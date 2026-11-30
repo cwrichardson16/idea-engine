@@ -5,8 +5,14 @@ use village_logic::*;
 /// The village with its art baked in memory: setup waits for `Game::ASSETS`
 /// (the animated Spearman), so a plain `Sim::new` never runs it. One call
 /// site, so the bake runs once per test binary.
+/// A world on the bare village (Keep only, trickle paused, 500/500), so these
+/// tests count exactly what they add; never_stuck.rs checks the real start.
 fn new_sim() -> Sim<Village> {
-    exact_game::sim_with_art!(Options::default()).unwrap()
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    // Setup runs with the first tick; the bare village replaces its start after it.
+    sim.run(1.0);
+    sim.world_mut().insert_resource(Town::bare());
+    sim
 }
 
 
@@ -15,7 +21,7 @@ const MIN: u64 = 60 * S;
 const HOUR: u64 = 60 * MIN;
 
 fn town_with(gold: u32, elixir: u32) -> Town {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     t.gold = gold;
     t.elixir = elixir;
     t
@@ -25,7 +31,7 @@ fn town_with(gold: u32, elixir: u32) -> Town {
 
 #[test]
 fn starts_with_a_town_hall_in_the_middle_and_resources() {
-    let t = Town::new();
+    let t = Town::bare();
     assert_eq!(t.buildings.len(), 1);
     let th = &t.buildings[0];
     assert_eq!((th.kind, th.level), (Kind::TownHall, 1));
@@ -50,9 +56,10 @@ fn the_world_publishes_the_hud() {
 
 #[test]
 fn placing_takes_the_cost_and_a_builder() {
-    let mut t = Town::new();
-    let id = t.place(Kind::ElixirCollector, 2, 2, 0).unwrap();
-    assert_eq!(t.gold, 350);
+    let mut t = Town::bare();
+    // A Granary (the first Farm would be free: never_stuck.rs).
+    let id = t.place(Kind::ElixirStorage, 2, 2, 0).unwrap();
+    assert_eq!(t.gold, 200);
     assert_eq!(t.builders_free(), 0);
     let b = t.get(id).unwrap();
     assert_eq!((b.level, b.busy()), (0, true));
@@ -75,9 +82,9 @@ fn cannot_overlap_or_go_off_the_grid() {
 #[test]
 fn cannot_buy_without_resources() {
     let t = town_with(100, 100);
-    assert_eq!(t.can_buy(Kind::GoldMine).unwrap_err(), "Need 150 grain");
+    assert_eq!(t.can_buy(Kind::GoldStorage).unwrap_err(), "Need 300 grain");
     let mut t = town_with(100, 100);
-    assert!(t.place(Kind::GoldMine, 0, 0, 0).is_err());
+    assert!(t.place(Kind::GoldStorage, 0, 0, 0).is_err());
     assert_eq!((t.gold, t.elixir), (100, 100));
 }
 
@@ -96,7 +103,7 @@ fn town_hall_level_caps_how_many() {
 
 #[test]
 fn mines_produce_at_their_rate_up_to_their_cap() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     // Built at 10 s; makes 250 gold an hour from then; holds 10 hours (2,500).
     t.settle(10 * S);
@@ -108,7 +115,7 @@ fn mines_produce_at_their_rate_up_to_their_cap() {
 
 #[test]
 fn collecting_moves_into_storage_and_overflow_stays() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     t.gold = 950; // cap 1000
     let at = 10 * S + 12 * HOUR; // 12 h of 250/h = 3,000, held at 2,500
@@ -123,8 +130,8 @@ fn collecting_moves_into_storage_and_overflow_stays() {
 
 #[test]
 fn collecting_often_loses_nothing() {
-    let mut a = Town::new();
-    let mut b = Town::new();
+    let mut a = Town::bare();
+    let mut b = Town::bare();
     let ia = a.place(Kind::GoldMine, 0, 0, 0).unwrap();
     let ib = b.place(Kind::GoldMine, 0, 0, 0).unwrap();
     a.gold = 0;
@@ -143,7 +150,7 @@ fn collecting_often_loses_nothing() {
 
 #[test]
 fn storages_raise_the_cap_once_built() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     let id = t.place(Kind::GoldStorage, 0, 0, 0).unwrap();
     assert_eq!(t.caps().0, 1000);
     t.settle(15 * S);
@@ -289,7 +296,7 @@ fn a_save_restores_the_village() {
 
 #[test]
 fn skipping_costs_gems_or_knowledge_by_time_left() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap(); // 10 s
     assert_eq!(t.skip_cost(id, 0, Pay::Gems), Some(1));
     assert_eq!(t.skip_cost(id, 0, Pay::Knowledge), Some(1));
@@ -413,7 +420,7 @@ fn the_world_saves_after_loading_and_a_reload_counts_time_away() {
     let b = w.resource::<Town>().get(id).unwrap().clone();
     assert_eq!(b.level, 1, "the 10 s build finished while away");
     assert_eq!(b.waiting(now_ms(w)), 2500, "and the mine filled up (10 hours' worth)");
-    assert_eq!(w.resource::<Town>().elixir, 350);
+    assert_eq!(w.resource::<Town>().elixir, 500, "the first Mint is free (never_stuck.rs)");
 }
 
 #[test]
@@ -681,7 +688,7 @@ fn the_army_round_trips_through_the_save_text() {
 
 #[test]
 fn dev_shortcuts_fill_storage_and_raise_the_town_hall() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     t.dev_rich();
     assert_eq!((t.gold, t.elixir), t.caps());
     t.dev_town_hall(0);
@@ -930,6 +937,15 @@ fn ask(sim: &Sim<Village>) -> String {
     sim.world().resource::<village_logic::cloud::Cloud>().ask.clone()
 }
 
+/// Accepts any save going up now (the Keep's trickle changes the village
+/// once a minute, so a save can come just before a poll).
+fn accept_saves(sim: &mut Sim<Village>, version: u32) {
+    while ask(sim).contains("\tsave\t") {
+        let id = ask(sim).split('\t').next().unwrap().to_string();
+        net(sim, &format!("{id}\tok\t{version}"));
+    }
+}
+
 #[test]
 fn cloud_joins_signs_in_counts_anki_reviews_once_and_uploads_with_its_version() {
     let mut sim = new_sim();
@@ -949,7 +965,7 @@ fn cloud_joins_signs_in_counts_anki_reviews_once_and_uploads_with_its_version() 
     // The same event again (say after a reload before the server heard) counts nothing.
     sim.run(6000.0);
     let up = ask(&sim);
-    assert!(up.starts_with("4\tsave\tTOKEN\t0\t5\t5\tv2|") && up.ends_with("\t0"), "{up:?}");
+    assert!(up.starts_with("4\tsave\tTOKEN\t0\t6\t5\tv2|") && up.ends_with("\t0"), "{up:?}");
     net(&mut sim, "4\tok\t1");
     {
         let c = sim.world().resource::<village_logic::cloud::Cloud>();
@@ -975,7 +991,7 @@ fn a_cloud_conflict_loads_the_other_devices_save() {
     sim.run(6000.0);
     assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t0\t"));
     // Another device saved a village with 777 gold first.
-    let mut other = Town::new();
+    let mut other = Town::bare();
     other.gold = 777;
     let text = format!("v2|5000|{}@1795850001000", other.encode());
     net(&mut sim, &format!("3\tconflict\t4\t{text}"));
@@ -1026,15 +1042,15 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     net(&mut sim, "2\tok\t3\t5:knowledge:10:20000\t");
     assert_eq!(sim.world().resource::<Town>().knowledge, k + 10);
     sim.run(6000.0);
-    assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t3\t5\t5\t"), "{:?}", ask(&sim));
+    assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t3\t6\t5\t"), "{:?}", ask(&sim));
     // Another device won with a save that never counted event 5.
-    let other = Town::new();
+    let other = Town::bare();
     let text = format!("v2|5000|{}@1795850001000", other.encode());
     net(&mut sim, &format!("3\tconflict\t4\t{text}"));
     net(&mut sim, &format!("4\tok\t4\t5:knowledge:10:20000\t{text}"));
     assert_eq!(sim.world().resource::<Town>().knowledge, 10, "event 5 counted into the adopted save");
     sim.run(6000.0);
-    assert!(ask(&sim).starts_with("5\tsave\tTOKEN\t4\t5\t5\t"), "{:?}", ask(&sim));
+    assert!(ask(&sim).starts_with("5\tsave\tTOKEN\t4\t6\t5\t"), "{:?}", ask(&sim));
 }
 
 fn signed_in(sim: &mut Sim<Village>) {
@@ -1059,8 +1075,10 @@ fn every_study_event_pays_once_even_across_a_reload() {
     let (k, g) = (sim.world().resource::<Town>().knowledge, sim.world().resource::<Town>().gold);
     // The 60 s poll brings Knowledge, a chest, a power hour and the streak.
     sim.run(61_000.0);
-    assert!(ask(&sim).starts_with("4\tstate\tTOKEN"), "{:?}", ask(&sim));
-    net(&mut sim, "4\tok\t1\t11:streak:2:20000,12:knowledge:30:20000,13:chest:1:20000,14:power:1:20000\t");
+    accept_saves(&mut sim, 1);
+    assert!(ask(&sim).contains("\tstate\tTOKEN"), "{:?}", ask(&sim));
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t1\t11:streak:2:20000,12:knowledge:30:20000,13:chest:1:20000,14:power:1:20000\t"));
     {
         let t = sim.world().resource::<Town>();
         assert_eq!((t.knowledge, t.study.streak, t.study.last_event), (k + 30, 2, 14));
@@ -1121,7 +1139,7 @@ fn a_state_reply_landing_mid_raid_waits_for_the_raid_to_end() {
     assert!(village_logic::fight::active(sim.world()));
     let (gold, k) = (sim.world().resource::<Town>().gold, sim.world().resource::<Town>().knowledge);
     // Another device saved a newer village (777 gold), and 25 Knowledge waits.
-    let mut other = Town::new();
+    let mut other = Town::bare();
     other.gold = 777;
     let text = format!("v2|5000|{}@1795850001000", other.encode());
     let reply = format!("\tok\t5\t21:knowledge:25:20000\t{text}");
@@ -1167,14 +1185,17 @@ fn link_anki_shows_a_code_and_the_study_panel_reads_the_servers_state() {
     assert_eq!(ask(&sim), "5\tankicode\tTOKEN");
     net(&mut sim, "5\tok\tABCD2345");
     assert_eq!(hud_after(&sim).anki_code, "ABCD2345");
-    // Linked: a minute later the panel reads the day.
-    sim.run(61_000.0);
+    // While the code shows, the panel checks every 5 s (still unpaired)...
+    sim.run(5_100.0);
+    accept_saves(&mut sim, 1);
     let a = ask(&sim);
+    assert!(a.contains("\tanki\t"), "a 5 s pairing check: {a:?}");
     let id = a.split('\t').next().unwrap().to_string();
-    if a.contains("\tstate\t") {
-        net(&mut sim, &format!("{id}\tok\t1\t\t"));
-    }
-    sim.run(100.0);
+    net(&mut sim, &format!("{id}\tok\t0"));
+    assert_eq!(hud_after(&sim).anki_code, "ABCD2345");
+    // ...and 5 s later the add-on has paired: linked, with today's numbers.
+    sim.run(5_100.0);
+    accept_saves(&mut sim, 1);
     let a = ask(&sim);
     assert!(a.contains("\tanki\t"), "{a:?}");
     let id = a.split('\t').next().unwrap().to_string();
@@ -1185,6 +1206,16 @@ fn link_anki_shows_a_code_and_the_study_panel_reads_the_servers_state() {
     assert_eq!(h.anki_counted, "counted 12 of 15 minutes");
     assert_eq!(h.anki_queue, "4 of 20 due cards left");
     assert_eq!(h.anki_gap, "Not counted: answers under 1.5 seconds (9)");
+    // Same cycle: the panel's state is followed at once by the events fetch.
+    sim.run(100.0);
+    accept_saves(&mut sim, 1);
+    assert!(ask(&sim).contains("\tstate\t"), "events right after the panel's state: {:?}", ask(&sim));
+    // Linked: back to the 60 s refresh (no 5 s checks).
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t1\t\t"));
+    sim.run(10_000.0);
+    accept_saves(&mut sim, 1);
+    assert!(!ask(&sim).contains("\tanki\t"), "{:?}", ask(&sim));
     // Closed: no more state reads.
     sim.post("study close");
     sim.run(100.0);
@@ -1257,7 +1288,7 @@ fn a_restore_code_moves_the_village_to_this_device() {
     assert_eq!(ask(&sim), "5\tsignin\t\told@players.invalid\tNEW/pw=");
     net(&mut sim, "5\tok\tTOKEN2");
     // The other device's village (older than this one) still wins.
-    let mut other = Town::new();
+    let mut other = Town::bare();
     other.gold = 888;
     let text = format!("v2|5000|{}@1000", other.encode());
     net(&mut sim, &format!("6\tok\t7\t\t{text}"));

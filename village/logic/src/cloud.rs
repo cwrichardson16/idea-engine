@@ -104,6 +104,9 @@ const RETRY_MS: u64 = 15_000;
 const SAVE_GAP_MS: u64 = 5_000;
 /// Server events and the study panel's state are read again this often.
 pub const POLL_MS: u64 = 60_000;
+/// While the study panel shows a pairing code, its state is read this often,
+/// so it flips to linked within seconds of pairing in Anki.
+pub const PAIR_POLL_MS: u64 = 5_000;
 
 impl Cloud {
     fn send(&mut self, kind: &str, token: &str, args: &[&str]) {
@@ -533,8 +536,8 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
     match (kind, what) {
         ("ankicode", "ok") => {
             c.anki_code = rest.first().unwrap_or(&"").to_string();
-            // Check for the pairing soon after.
-            c.anki_next = now + POLL_MS;
+            // Check for the pairing every few seconds while the code shows.
+            c.anki_next = now + PAIR_POLL_MS;
         }
         ("anki", "ok") => {
             let n = |i: usize| rest.get(i).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
@@ -551,8 +554,16 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
                 gap: rest.get(8).unwrap_or(&"").to_string(),
                 error: String::new(),
             };
+            if !c.anki.linked && !c.anki_code.is_empty() {
+                // A code is showing: the add-on may pair any second.
+                c.anki_next = now + PAIR_POLL_MS;
+            }
             if c.anki.linked {
                 c.anki_code.clear();
+                // Same cycle: the rewards behind these minutes are server
+                // events, so read them now rather than on the next 60 s poll
+                // (Conner's first review showed Knowledge ~2 min after the post).
+                c.next_poll = 0;
             }
         }
         (_, "auth") => {

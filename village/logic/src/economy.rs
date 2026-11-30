@@ -11,7 +11,14 @@ pub const GRID: i32 = 30;
 pub const MAX_LEVEL: u8 = 8;
 
 pub const START_GOLD: u32 = 500;
-pub const START_ELIXIR: u32 = 500;
+/// Enough grain for a Treasury, a Barracks, a Muster Ground and a Spearman in
+/// any order (ROADMAP step 4.5, test `never_stuck`).
+pub const START_ELIXIR: u32 = 750;
+/// The Keep trickles this much Gold and Grain an hour, forever (up to the
+/// caps), so a village can never be left with nothing to spend.
+pub const KEEP_TRICKLE_PER_HOUR: u64 = 60;
+/// `Town::bare`'s Keep clock: a trickle that never comes (tests only).
+pub const TRICKLE_PAUSED: u64 = 1 << 50;
 pub const START_GEMS: u32 = 50;
 /// Speed-ups: one gem finishes this many seconds of a timer (rounded up).
 pub const GEM_SECONDS: u64 = 10;
@@ -34,8 +41,9 @@ const HOUR_MS: u64 = 3_600_000;
 /// old format's string in `old_saves_decode` whenever a number `valid()` or
 /// `decode` reads changes (see village/CLAUDE.md "SAVE_CONTRACT").
 /// v4 = every save before the version was written in (no contract section);
-/// v5 = step 1 (production per hour, camps refill daily: `camp_day`).
-pub const SAVE_CONTRACT: u32 = 5;
+/// v5 = step 1 (production per hour, camps refill daily: `camp_day`);
+/// v6 = step 4.5 (START_ELIXIR 500 → 750, which `valid` and `clamp` read).
+pub const SAVE_CONTRACT: u32 = 6;
 
 /// What studying is worth today, and the power-hour window, in one place.
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -424,24 +432,24 @@ pub enum Pay {
 }
 
 impl Town {
-    /// A new village: a level-1 Town Hall in the middle and starting resources.
+    /// A new village: a level-1 Keep in the middle with a working Mint and
+    /// Farm beside it (never stuck: both resources flow from the start), and
+    /// the starting resources.
     pub fn new() -> Town {
         let s = Kind::TownHall.size();
         let mid = (GRID - s) / 2;
+        let b = |id, kind, x, z| Building { id, kind, level: 1, x, z, ..Building::default() };
         Town {
             gold: START_GOLD,
             elixir: START_ELIXIR,
             gems: START_GEMS,
             knowledge: 0,
-            buildings: vec![Building {
-                id: 1,
-                kind: Kind::TownHall,
-                level: 1,
-                x: mid,
-                z: mid,
-                ..Building::default()
-            }],
-            next_id: 2,
+            buildings: vec![
+                b(1, Kind::TownHall, mid, mid),
+                b(2, Kind::GoldMine, mid - 5, mid),
+                b(3, Kind::ElixirCollector, mid, mid + 6),
+            ],
+            next_id: 4,
             army: vec![0; TROOPS.len()],
             queue: Vec::new(),
             queue_start: 0,
@@ -450,6 +458,46 @@ impl Town {
             study: Study::default(),
             camp_day: 0,
         }
+    }
+
+    /// A village with only its Keep, its trickle paused (its clock far
+    /// ahead), and the old 500/500 start: the rules' tests build from this to
+    /// count exactly what they add. Never a player's village.
+    pub fn bare() -> Town {
+        let mut t = Town::new();
+        t.buildings.truncate(1);
+        t.buildings[0].mark = TRICKLE_PAUSED;
+        t.next_id = 2;
+        t.elixir = 500;
+        t
+    }
+
+    /// What buying a new `kind` costs now: the first Mint or Farm is free
+    /// when the village owns none (an old village that never built one).
+    pub fn price(&self, kind: Kind) -> (Res, u32) {
+        let (r, n) = kind.cost(1);
+        let producer = matches!(kind, Kind::GoldMine | Kind::ElixirCollector);
+        if producer && self.count(kind) == 0 { (r, 0) } else { (r, n) }
+    }
+
+    /// The Keep's trickle: whole units of Gold and Grain made since its
+    /// `mark` go straight into storage (up to the caps; what doesn't fit is
+    /// lost), and the mark moves on by the time those units took.
+    pub fn trickle(&mut self, now: u64) {
+        let Some(i) = self.buildings.iter().position(|b| b.kind == Kind::TownHall) else { return };
+        let per_unit = HOUR_MS / KEEP_TRICKLE_PER_HOUR;
+        let mark = self.buildings[i].mark;
+        if now <= mark {
+            return;
+        }
+        let units = (now - mark) / per_unit;
+        if units == 0 {
+            return;
+        }
+        self.buildings[i].mark = mark + units * per_unit;
+        let n = units.min(u64::from(u32::MAX)) as u32;
+        self.earn(Res::Gold, n);
+        self.earn(Res::Elixir, n);
     }
 
     /// Camps refill their loot once per review day (rolls at 4 am local, like
@@ -684,7 +732,7 @@ impl Town {
                 "Upgrade the Keep".into()
             });
         }
-        let (r, n) = kind.cost(1);
+        let (r, n) = self.price(kind);
         self.afford(r, n)?;
         if kind.build_secs(1) > 0 && self.builders_free() == 0 {
             return Err("No free mason".into());
@@ -713,7 +761,7 @@ impl Town {
     pub fn place(&mut self, kind: Kind, x: i32, z: i32, now: u64) -> Result<u32, String> {
         self.settle(now);
         self.can_place(kind, x, z)?;
-        let (r, n) = kind.cost(1);
+        let (r, n) = self.price(kind);
         self.spend(r, n);
         let id = self.next_id;
         self.next_id += 1;
@@ -777,6 +825,7 @@ impl Town {
     /// Finishes every timer due by `now`, in the order they end. Returns how many finished.
     pub fn settle(&mut self, now: u64) -> usize {
         self.settle_training(now);
+        self.trickle(now);
         let mut finished = 0;
         loop {
             let next = self
@@ -799,7 +848,10 @@ impl Town {
     fn finish(&mut self, i: usize, at: u64) {
         let b = &mut self.buildings[i];
         b.level += 1;
-        b.mark = at;
+        // The Keep's mark is its trickle clock (already settled past `at`).
+        if b.kind != Kind::TownHall {
+            b.mark = at;
+        }
         b.done_at = 0;
         b.started_at = 0;
     }
@@ -915,7 +967,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [5, day] => (5, small(day)?),
+                [v @ (5 | 6), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1022,6 +1074,8 @@ impl Town {
             // new holds) and camps refill daily: never refilled yet.
             self.camp_day = 0;
         }
+        // v5 → v6: START_ELIXIR rose (a looser grain limit for `valid`):
+        // nothing in a v5 village changes.
     }
 
     /// Clamps every number the rules limit, and pads or truncates per-troop and

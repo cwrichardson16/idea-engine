@@ -64,6 +64,18 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::GoldStorage, 18, 9),
         ],
     ),
+    (
+        "v6: step 4.5, START_ELIXIR 750 (same text shape, contract 6)",
+        "1900,1500,40,52,6;1,0,2,13,13,0,0,0,0;2,6,2,0,0,0,0,0,25000;3,7,2,5,0,0,0,0,30000;4,1,2,9,9,0,0,400000,90000;\
+         5,3,2,18,9,0,0,0,40000#4,3,1,61000#0,0#3,2,0,0#31,7,0,0#20000,260,3,2,0,1,20000,72000000,79200000,5#6,20001",
+        &[
+            (Kind::TownHall, 13, 13),
+            (Kind::Barracks, 0, 0),
+            (Kind::ArmyCamp, 5, 0),
+            (Kind::GoldMine, 9, 9),
+            (Kind::GoldStorage, 18, 9),
+        ],
+    ),
 ];
 
 #[test]
@@ -85,6 +97,7 @@ fn old_saves_decode() {
     let v4 = Town::decode(FROZEN[4].1).unwrap();
     assert_eq!((v4.stars.clone(), v4.study.reviews, v4.study.last_event, v4.camp_day), (vec![3, 2, 0, 0], 260, 5, 0));
     assert_eq!(Town::decode(FROZEN[5].1).unwrap().camp_day, 20001);
+    assert_eq!(Town::decode(FROZEN[6].1).unwrap().camp_day, 20001);
     // And through the page's load path, every one loads into the world.
     for (name, text, want) in FROZEN {
         let mut sim = new_sim();
@@ -136,7 +149,7 @@ fn decode_clamps_not_refuses() {
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0",       // 2 sections
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0", // 4 sections
         "500,500,50,0,2;1,0,1,13,13,0,0,x,0",
-        "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#6,0", // a newer contract
+        "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#7,0", // a newer contract
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#5", // contract without camp_day
     ] {
         assert!(Town::decode(bad).is_none(), "{bad:?}");
@@ -210,7 +223,7 @@ fn failed_load_never_uploads() {
     sim.post(format!("load 1795850000000 {corrupt}"));
     sim.run(100.0);
     net(&mut sim, "1\tok\tTOKEN");
-    let mut other = Town::new();
+    let mut other = Town::bare();
     other.gold = 777;
     let good = format!("v2|5000|{}@1795840000000", other.encode());
     net(&mut sim, &format!("2\tok\t3\t\t{good}"));

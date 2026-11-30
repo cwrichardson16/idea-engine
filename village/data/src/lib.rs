@@ -74,25 +74,31 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
 /// (the old count-based `review`) are left alone.
 pub const EVENT_KINDS: [&str; 5] = ["knowledge", "chest", "power", "streak", "week_chest"];
 
-/// Why some of today's minutes didn't count, in words (most rows first).
-fn reason_words(code: &str) -> &'static str {
+/// Why `n` of today's answers didn't count, as a sentence for the player.
+fn reason_sentence(code: &str, n: u64) -> String {
+    let one = n == 1;
+    let (answers, were) = if one { ("answer", "was") } else { ("answers", "were") };
+    let cards = if one { "card" } else { "cards" };
     match code {
-        "cap" => "today's minute cap",
-        "budget" => "late reviews wait for tomorrow",
-        "early" => "cards reviewed before they were due",
-        "fast" => "answers under 1.5 seconds",
-        "uncounted" => "more than 50 new cards a day",
-        "per_day" => "the same card again today",
-        "lapse_short" | "lapse_cap" => "relearning very young cards",
-        "manual" | "resched" | "tampered" => "cards rescheduled by hand",
-        "stuck" => "Good or Easy that didn't grow the interval",
-        "filtered" => "filtered-deck reviews",
-        _ => "other study rules",
+        "fast" => format!("{n} {answers} {were} too fast to count (under 1.5 seconds)"),
+        "cap" => format!("{n} {answers} went past today's minute cap"),
+        "budget" => format!("{n} late {answers} will count tomorrow"),
+        "early" => format!("{n} {cards} {were} reviewed before {} due", if one { "it was" } else { "they were" }),
+        "uncounted" => format!("{n} new {cards} {were} past the 50 new cards a day that count"),
+        "per_day" => format!("{n} {answers} repeated a card already counted today"),
+        "lapse_short" | "lapse_cap" => format!("{n} {answers} relearned very young {cards}"),
+        "manual" | "resched" | "tampered" => format!("{n} {cards} {were} rescheduled by hand"),
+        "stuck" => format!("{n} Good or Easy {answers} didn't grow the interval"),
+        "filtered" => format!("{n} {answers} {were} in a filtered deck"),
+        "order" => format!("{n} {answers} arrived out of order"),
+        _ => format!("{n} {answers} didn't meet the study rules"),
     }
 }
 
 /// The Anki state reply as one line: `id ok 0` (not linked) or
-/// `id ok 1 credited raw cap cleared due remaining streak gap`.
+/// `id ok 1 credited raw cap cleared due remaining streak gap`. The gap says
+/// why any answers didn't count, whether or not the minutes show it (37 fast
+/// answers can cost under a minute), most answers first, up to three.
 fn anki_line(id: u64, j: &Json) -> String {
     if j["paired"] != true {
         return format!("{id}\tok\t0");
@@ -102,22 +108,27 @@ fn anki_line(id: u64, j: &Json) -> String {
     let q = &j["queue"];
     let mut why: Vec<String> = Vec::new();
     if j["flags"].as_array().is_some_and(|f| !f.is_empty()) {
-        why.push("a pattern check halved today's minutes".into());
+        why.push("A pattern check halved today's minutes".into());
     }
     if let Some(r) = j["reasons"].as_object() {
-        let mut rs: Vec<(&String, u64)> = r.iter().map(|(k, v)| (k, num(v))).filter(|(_, n)| *n > 0).collect();
-        rs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        for (k, n) in rs {
-            let w = format!("{} ({n})", reason_words(k));
-            if why.len() < 3 && !why.iter().any(|x| x.starts_with(reason_words(k))) {
-                why.push(w);
+        // Codes that say the same thing add up ("lapse_short" + "lapse_cap").
+        let mut rs: Vec<(String, u64)> = Vec::new();
+        for (k, v) in r {
+            let n = num(v);
+            let key = reason_sentence(k, 0);
+            match rs.iter_mut().find(|(c, _)| reason_sentence(c, 0) == key) {
+                Some(e) => e.1 += n,
+                None => rs.push((k.clone(), n)),
             }
         }
+        rs.retain(|(_, n)| *n > 0);
+        rs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        why.extend(rs.into_iter().take(3).map(|(k, n)| reason_sentence(&k, n)));
     }
     if why.is_empty() && raw > credited && cap > 0 && credited >= cap {
-        why.push(format!("today's cap is {cap} minutes"));
+        why.push(format!("Today's cap is {cap} minutes"));
     }
-    let gap = if raw > credited && !why.is_empty() { format!("Not counted: {}", why.join(", ")) } else { String::new() };
+    let gap = why.join(". ");
     format!(
         "{id}\tok\t1\t{credited}\t{raw}\t{cap}\t{}\t{}\t{}\t{}\t{}",
         u8::from(q["cleared"] == true),
@@ -303,11 +314,17 @@ mod tests {
         assert_eq!(normalize(6, "anki", 200, br#"{"paired":false}"#), "6\tok\t0");
         assert_eq!(
             normalize(6, "anki", 200, br#"{"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":2,"early":5},"flags":[]}"#),
-            "6\tok\t1\t12\t15\t60\t0\t20\t4\t3\tNot counted: cards reviewed before they were due (5), answers under 1.5 seconds (2)"
+            "6\tok\t1\t12\t15\t60\t0\t20\t4\t3\t5 cards were reviewed before they were due. 2 answers were too fast to count (under 1.5 seconds)"
         );
         assert_eq!(
             normalize(6, "anki", 200, br#"{"paired":true,"credited_min":0,"raw_min":0,"cap_min":60,"counted":"counted 0 of 0 minutes","queue":{"cleared":false,"due":0,"remaining":0,"frozen":false},"streak":0,"reasons":{}}"#),
             "6\tok\t1\t0\t0\t60\t0\t0\t0\t0\t"
+        );
+        // Conner's first real review (11-30): 37 fast answers cost under a
+        // minute, so the minutes matched, and the reason still shows.
+        assert_eq!(
+            normalize(6, "anki", 200, br#"{"paired":true,"credited_min":1,"raw_min":1,"cap_min":60,"queue":{"cleared":false,"due":22,"remaining":17},"streak":1,"reasons":{"fast":37,"lapse_short":1,"lapse_cap":1},"flags":[]}"#),
+            "6\tok\t1\t1\t1\t60\t0\t22\t17\t1\t37 answers were too fast to count (under 1.5 seconds). 2 answers relearned very young cards"
         );
         assert_eq!(normalize(6, "anki", 401, b""), "6\tauth");
         assert_eq!(normalize(7, "claim", 404, br#"{"error":"no account has that code"}"#), "7\terror\tno account has that code");

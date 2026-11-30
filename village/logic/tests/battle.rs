@@ -137,7 +137,7 @@ fn drops_inside_the_red_border_or_off_the_map_are_refused() {
 
 #[test]
 fn a_player_village_becomes_a_raidable_layout() {
-    let town = Town::new();
+    let town = Town::bare();
     let layout = plans_from_town(&town);
     assert!(layout.iter().any(|p| p.kind == Kind::TownHall));
     let b = Battle::on(&layout, vec![1, 0, 0], 0);
@@ -146,7 +146,7 @@ fn a_player_village_becomes_a_raidable_layout() {
 
 #[test]
 fn raids_keep_best_stars_mark_loot_and_cap_it_by_storage() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     t.gold = 900; // the starting cap is 1000
     let kept = t.record_raid(1, 2, 0b101, 500, 50);
     assert_eq!(kept, (100, 50), "only what fits is kept");
@@ -157,7 +157,7 @@ fn raids_keep_best_stars_mark_loot_and_cap_it_by_storage() {
 
 #[test]
 fn the_campaign_round_trips_and_an_army_era_save_still_loads() {
-    let mut t = Town::new();
+    let mut t = Town::bare();
     t.record_raid(0, 3, 0b11111, 0, 0);
     let back = Town::decode(&t.encode()).unwrap();
     assert_eq!(back, t);

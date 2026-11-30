@@ -1227,7 +1227,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         .iter()
         .filter(|k| **k != Kind::TownHall)
         .map(|&k| {
-            let (r, cost) = k.cost(1);
+            let (r, cost) = town.price(k);
             ShopRow {
                 key: k.key().into(),
                 name: k.name().into(),

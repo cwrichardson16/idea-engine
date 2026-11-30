@@ -21,7 +21,7 @@ fn every_mine_and_collector_holds_2_to_12_hours() {
         }
     }
     // Production is per hour: a level-1 Mint makes its hourly rate in an hour, not a minute.
-    let mut t = Town::new();
+    let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     t.settle(10_000);
     let (_, per_hour, _) = Kind::GoldMine.production(1).unwrap();
@@ -60,7 +60,7 @@ fn camps_scale_with_the_keep_and_refill_once_per_anki_day() {
     let before = review_day(midnight + 11 * H - 60_000, tz); // 03:59 local
     let after = review_day(midnight + 11 * H, tz); // 04:00 local
     assert_eq!(before + 1, after);
-    let mut t = Town::new();
+    let mut t = Town::bare();
     assert!(t.refill_camps(before));
     t.record_raid(0, 3, 0b11111, 0, 0);
     // Later the same Anki day (still before 4 am): no refill.
