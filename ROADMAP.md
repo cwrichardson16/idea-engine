@@ -12,6 +12,7 @@ The playtest must answer Conner's question: do students study more and keep comi
 | 2 | Art spike: Keep, Mint, one animated KayKit troop, one defense through the release web build; size + load test; Conner opens it on his iPhone and one Android phone | Find engine, art and phone problems first | 1–1.5 |
 | 3 | Readable battles: HP bars + visible shots only (hit/death animations move to step 8) | Players need to see what's happening; animations need the step-8 troops | 0.5 |
 | 4 | Anki link per ANTICHEAT.md (v3: minutes + queue cleared, owner decision 2026-11-28) + measurement (visits, raw daily minutes and counts, playtest_daily view) + add-on packaging/install + periodic re-fetch + chest retune + "counted X of Y minutes" | The hook testers sign up for, and the numbers that answer the question | 5.5 |
+| 4.5 | Look + layout pass (owner direction 2026-11-30): landscape; edge HUD like the picked target (village/art/target/chosen-look.png); floating diorama island + dressed edges (trees, rocks, river); warm light, closer camera; collect/bounce/smoke details; never-stuck economy fix (start with Mint + Farm, Keep trickle, free first producer, `never_stuck` test) | Conner: current look "horrible"; he picked the target; new players soft-locked | 2–3 |
 | 5 | Move buildings | Basic base-building expectation | 0.5–1 |
 | 6 | Lean async PvP with its server work (raids table, trophies, opponent list + top-10 RPCs, skip abandoned accounts, game handles 'raid' events), 10% loot, 8 h shield, revenge, defense log; camps stay the main raid supply | The Clash core | 4–5 |
 | 7 | Trebuchet (splash defense) | Defense variety | 0.5 |
@@ -73,6 +74,13 @@ Every step also needs: `bun exact.mjs test-rust` green, `contract build --json` 
 - Periodic re-fetch: every 60 s while not in a battle. Chrome: with the game open, a scripted post appears as Knowledge within 90 s with no reload.
 - Packaging: a script builds `stonehaven.ankiaddon`, served from the private link (no AnkiWeb listing without Conner's go).
 - Real Anki (Conner, once): installs desktop Anki on this Mac (new app, ask first) and the add-on; pairs using a code shown on a phone-sized game window; does 1 real review. Evidence: screenshot + SQL row in raw_daily and events, Knowledge up on the deployed link. If Conner has AnkiMobile/AnkiDroid: 1 phone review counts after a desktop sync. Windows install: checked only if Conner or a tester has a Windows PC; otherwise listed as untested in the guide.
+
+**Step 4.5: look + layout pass** (owner direction 2026-11-30; target image village/art/target/chosen-look.png, Gemini concept C1)
+- Landscape on phones (iPhone Safari + desktop Chrome); HUD only on the edges: top-left level + name + trophies, top-centre builders + shield, top-right four resource bars with icons (Gold, Grain, Crowns, Knowledge), left round buttons, bottom-left Attack, bottom-right Shop; nothing overlaps at 844×390 and 1440×812 (page test + screenshots).
+- The village is a floating square island with dirt sides over a sky, filling most of the screen; edges dressed with trees, rocks and a river; warm light and soft shadows; camera closer than today.
+- Side-by-side screenshot vs the target goes to a fresh reviewer (art match notes) and then to Conner for a thumbs-up on his phone.
+- Never stuck: a new village starts with a Mint and a Farm; the Keep trickles a little Gold and Grain forever; the first Mint/Farm is free if you own none; test `never_stuck` tries every spend order of the starting resources and passes only if a troop can be trained within 10 minutes of play. Any save-number change follows SAVE_CONTRACT.
+- Walls move from stretch (step 10) to planned.
 
 **Step 5: move buildings**
 - Tests: move to a free tile succeeds; to a blocked tile is refused; save round trip keeps the new x/z; a building mid-upgrade keeps its timer after a move.
