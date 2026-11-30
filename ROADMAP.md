@@ -83,6 +83,7 @@ Every step also needs: `bun exact.mjs test-rust` green, `contract build --json` 
 - Walls move from stretch (step 10) to planned.
 
 **Step 5: move buildings**
+- Owner feedback 2026-11-30 (iPhone): camera pan feels smooth, but placing/moving a building is choppy and tap-only. Done means: press-and-drag a building (or a new one from the shop) with a finger, it follows the finger smoothly with a green/red footprint, release to drop; same in Chrome with the mouse. Checked on Conner's iPhone.
 - Tests: move to a free tile succeeds; to a blocked tile is refused; save round trip keeps the new x/z; a building mid-upgrade keeps its timer after a move.
 - Chrome screenshots before/after a move, and after reload.
 
