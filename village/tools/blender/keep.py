@@ -1,4 +1,8 @@
-"""Keep, level 1. blender -b -P tools/blender/keep.py -- [--no-render]"""
+"""Keep (Town Hall) in three tiers: 1 = levels 1-3, 2 = levels 4-6, 3 = levels 7-8.
+blender -b -P tools/blender/keep.py -- [--tier=1|2|3|all] [--no-render]
+
+Built in "design units" (tier 1 curtain ~1.9 wide) and scaled by SCALE into tile units at
+export, so the 4-tile footprint is filled ~85% (tier 1) to ~95% (tier 3)."""
 import math
 import os
 import random
@@ -7,118 +11,217 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stonehaven as sh  # noqa: E402
 
-a = sh.args()
-sh.reset()
+SCALE = 1.75
+FOOT = 4
 
-W = 2.0          # footprint
-T = 0.52         # corner tower width
-WALL_H = 0.62
-WALL_T = 0.24
-TOWER_H = 0.92
-c = W / 2 - T / 2  # corner tower centre offset
-# gates and windows only on the two faces the fixed game camera sees (-y and +x): saves ~900 tris
-GATES = (0, 90)
 
-# plinth + courtyard
-sh.box((W + 0.08, W + 0.08, 0.07), (0, 0, 0), "stone_dark", bevel=0.03)
-sh.box((W - 0.2, W - 0.2, 0.09), (0, 0, 0), "stone_cool", bevel=0.02)
+def banner(x, y, z, h, rot, material="banner", pole=0.5):
+    """Pole with a hanging pennant on the outward side (rot: z rotation of the outward normal)."""
+    sh.cyl(0.018, pole, (x, y, z), "wood_dark", segments=6, bevel=0.0)
+    r = math.radians(rot)
+    dx, dy = math.sin(r) * 0.0, -math.cos(r) * 0.0
+    sh.box((0.16, 0.02, h), (x + 0.09 * math.cos(r) + dx, y + 0.09 * math.sin(r) + dy, z + pole - h - 0.02),
+           material, bevel=0.008, rot=(0, 0, rot))
 
-# curtain walls (between towers) with an orange trim band under the merlons
-inner = W / 2 - WALL_T / 2
-for (x, y, rot) in ((0, -inner, 0), (0, inner, 0), (-inner, 0, 90), (inner, 0, 90)):
-    sh.box((W - T * 1.2, WALL_T, WALL_H), (x, y, 0.06), "stone", bevel=0.05, rot=(0, 0, rot))
-    sh.box((W - T * 1.2, WALL_T + 0.06, 0.11), (x, y, 0.05), "stone_dark", bevel=0.03, rot=(0, 0, rot))
-    sh.box((W - T * 1.2, WALL_T + 0.05, 0.06), (x, y, 0.06 + WALL_H - 0.12), "roof_dark", bevel=0.02, rot=(0, 0, rot))
-    # merlons along the outer edge of the wall top
-    ox = 0 if rot == 0 else (WALL_T * 0.28 * (1 if x > 0 else -1))
-    oy = 0 if rot == 90 else (WALL_T * 0.28 * (1 if y > 0 else -1))
-    half = (W - T * 1.3) / 2
-    if rot == 0:
-        sh.crenellate_line(-half, y + oy, half, y + oy, 0.06 + WALL_H, mw=0.17, mh=0.15, gap=0.12, depth=0.13)
-    else:
-        sh.crenellate_line(x + ox, -half, x + ox, half, 0.06 + WALL_H, mw=0.17, mh=0.15, gap=0.12, depth=0.13)
-    # a few proud stone blocks for texture
-    for _ in range(5):
-        u = random.uniform(-0.6, 0.6)
-        if abs(u) < 0.3:
-            continue
-        z = random.uniform(0.2, WALL_H - 0.18)
-        if rot == 0:
-            sh.box((0.18, 0.04, 0.1), (u, y + (WALL_T / 2) * (1 if y > 0 else -1), z), "stone_dark", bevel=0.0)
-        else:
-            sh.box((0.04, 0.18, 0.1), (x + (WALL_T / 2) * (1 if x > 0 else -1), u, z), "stone_dark", bevel=0.0)
 
-# corner towers
-for sx in (-1, 1):
-    for sy in (-1, 1):
-        x, y = sx * c, sy * c
-        sh.box((T, T, TOWER_H), (x, y, 0.04), "stone", bevel=0.06)
-        sh.box((T + 0.06, T + 0.06, 0.13), (x, y, 0.04), "stone_dark", bevel=0.035)
-        for _ in range(2):
-            zz = random.choice((random.uniform(0.2, 0.3), random.uniform(0.66, 0.72)))
-            uu = random.uniform(-0.12, 0.12)
-            sh.box((0.16, 0.035, 0.1), (x + uu, y + sy * T / 2, zz), "stone_dark", bevel=0.0)
-            sh.box((0.035, 0.16, 0.1), (x + sx * T / 2, y + uu, 0.92 - zz), "stone_dark", bevel=0.0)
-        sh.box((T + 0.06, T + 0.06, 0.07), (x, y, TOWER_H - 0.06), "roof_dark", bevel=0.025)
-        # four corner merlons + mid merlons
-        m = T / 2 - 0.07
-        for (px, py) in ((-m, -m), (m, -m), (m, m), (-m, m)):
-            sh.box((0.15, 0.15, 0.16), (x + px, y + py, TOWER_H + 0.01), "stone", bevel=0.035)
-        # arrow-slit window on the two outward faces
-        sh.box((0.07, 0.03, 0.18), (x, y + sy * T / 2, TOWER_H * 0.55), "window", bevel=0.0)
-        sh.box((0.03, 0.07, 0.18), (x + sx * T / 2, y, TOWER_H * 0.55), "window", bevel=0.0)
+def flag(x, y, z, material="banner", pole=0.32):
+    sh.cyl(0.016, pole, (x, y, z), "wood_dark", segments=6, bevel=0.0)
+    sh.prism([(0, 0), (0.2, 0.045), (0, 0.11)], 0.015, (x + 0.012, y, z + pole - 0.12), material, bevel=0.0)
+    sh.cyl(0.03, 0.03, (x, y, z + pole), "gold", segments=8, bevel=0.01)
 
-# gatehouses: a proud stone block with a round-topped arch frame and a dark door
-for ang in GATES:
+
+def square_tower(x, y, T, H, sx, sy, tier):
+    sh.box((T, T, H), (x, y, 0.04), "mortar", bevel=0.05)
+    holes = {"-y": [(T / 2 - 0.06, T / 2 + 0.06, H * 0.42, H * 0.66)], "+x": [(T / 2 - 0.06, T / 2 + 0.06, H * 0.42, H * 0.66)]}
+    sh.skin_box(x, y, 0.04, T, T, H - 0.16, holes=holes, row_h=0.15, bw=(0.2, 0.3))
+    sh.box((T + 0.07, T + 0.07, 0.12), (x, y, 0.03), "stone_dark", bevel=0.03)
+    sh.box((T + 0.07, T + 0.07, 0.07), (x, y, H - 0.08), "roof_dark", bevel=0.025)
+    sh.box((T + 0.03, T + 0.03, 0.08), (x, y, H - 0.02), "stone", bevel=0.025)
+    m = T / 2 - 0.075
+    for (px, py) in ((-m, -m), (m, -m), (m, m), (-m, m), (0, -m), (m, 0), (0, m), (-m, 0)):
+        sh.box((0.14, 0.14, 0.15 + random.uniform(-0.015, 0.015)), (x + px, y + py, H + 0.05), "stone", bevel=0.035)
+    # arrow slits on the two faces the camera sees
+    sh.box((0.13, 0.03, 0.25), (x, y - T / 2 + 0.005, H * 0.42), "stone_dark", bevel=0.01)
+    sh.box((0.03, 0.13, 0.25), (x + T / 2 - 0.005, y, H * 0.42), "stone_dark", bevel=0.01)
+    sh.box((0.07, 0.03, 0.17), (x, y - T / 2 - 0.012, H * 0.45), "window", bevel=0.0)
+    sh.box((0.03, 0.07, 0.17), (x + T / 2 + 0.012, y, H * 0.45), "window", bevel=0.0)
+    if tier >= 2:
+        # a little pointed roof behind the merlons
+        sh.pyramid(T * 0.78, T * 0.78, 0.42, (x, y, H + 0.05), "roof", top=0.0, bevel=0.02)
+        flag(x, y, H + 0.42, "banner")
+
+
+def round_tower(x, y, R, H, tier):
+    seg = 12
+    rows = 6
+    rh = (H - 0.12) / rows
+    for i in range(rows):
+        ob = sh.cyl(R - (0.0 if i % 2 else 0.008), rh + 0.004, (x, y, 0.04 + i * rh), "stone", segments=seg, bevel=0.012,
+                    bsegs=1, rot=(0, 0, 15 * (i % 2)))
+        sh.tint(ob, sh._pick_tint())
+    sh.cyl(R + 0.04, 0.12, (x, y, 0.03), "stone_dark", segments=seg, bevel=0.03, bsegs=1)
+    sh.cyl(R + 0.05, 0.08, (x, y, H - 0.09), "roof_dark", segments=seg, bevel=0.02, bsegs=1)
+    sh.cyl(R + 0.03, 0.09, (x, y, H - 0.02), "stone", segments=seg, bevel=0.02, bsegs=1)
+    for k in range(8):
+        a = 2 * math.pi * k / 8 + 0.2
+        sh.box((0.13, 0.11, 0.14), (x + math.cos(a) * (R - 0.04), y + math.sin(a) * (R - 0.04), H + 0.06), "stone",
+               bevel=0.03, rot=(0, 0, math.degrees(a) + 90))
+    sh.cone(R * 0.95, 0.75, (x, y, H + 0.05), "roof", segments=seg, bevel=0.0)
+    sh.cyl(R * 0.98, 0.05, (x, y, H + 0.05), "roof_dark", segments=seg, bevel=0.015, bsegs=1)
+    # slit windows facing the camera
+    for ang in (-90, 0):
+        a = math.radians(ang)
+        sh.box((0.065, 0.03, 0.17), (x + math.cos(a) * R, y + math.sin(a) * R, H * 0.5), "window", bevel=0.0,
+               rot=(0, 0, ang + 90))
+    flag(x, y, H + 0.78, "banner", pole=0.3)
+
+
+def gatehouse(out, ang, tall=0.64):
     r = math.radians(ang)
     dx, dy = math.sin(r), -math.cos(r)
-    out = W / 2 + 0.03
-    sh.box((0.52, 0.2, 0.64), (dx * out, dy * out, 0.05), "stone", bevel=0.05, rot=(0, 0, ang))
-    sh.box((0.56, 0.24, 0.06), (dx * out, dy * out, 0.05 + 0.5), "roof_dark", bevel=0.02, rot=(0, 0, ang))
-    for (wd, ht, mat, push) in ((0.36, 0.44, "stone_dark", 0.13), (0.25, 0.35, "wood_dark", 0.15)):
-        # prism front faces -y before rotation; rotate so it faces outward
+    ox, oy = dx * out, dy * out
+    sh.box((0.56, 0.22, tall), (ox, oy, 0.04), "mortar", bevel=0.05, rot=(0, 0, ang))
+    # block skin on the outward face, with the arch left bare
+    face = "-y" if ang == 0 else "+x"
+    w, d = (0.56, 0.22) if ang == 0 else (0.22, 0.56)
+    sh.skin_box(ox, oy, 0.04, w, d, tall - 0.12, faces=(face,), holes={face: [(0.08, 0.48, 0.0, 0.5)]},
+                row_h=0.12, bw=(0.15, 0.24))
+    sh.box((0.6, 0.26, 0.06), (ox, oy, 0.04 + tall - 0.14), "roof_dark", bevel=0.02, rot=(0, 0, ang))
+    for (wd, ht, mat, push) in ((0.38, 0.46, "stone_dark", 0.11), (0.26, 0.36, "wood_dark", 0.13)):
         o = out + push
-        sh.prism(sh.arch_outline(wd, ht, 6), 0.04, (dx * o, dy * o, 0.06), mat,
-                 bevel=0.01 if mat == "stone_dark" else 0.0, rot=(0, 0, ang))
-    ex, ey = (0.17, 0) if ang in (0, 180) else (0, 0.17)
-    sh.crenellate_line(dx * (out + 0.05) - ex, dy * (out + 0.05) - ey, dx * (out + 0.05) + ex,
-                       dy * (out + 0.05) + ey, 0.69, mw=0.14, mh=0.13, gap=0.09, depth=0.12)
+        sh.prism(sh.arch_outline(wd, ht, 6), 0.04, (dx * o, dy * o, 0.05), mat,
+                 bevel=0.012 if mat == "stone_dark" else 0.0, rot=(0, 0, ang))
+    # door planks
+    o = out + 0.145
+    for k in (-1, 1):
+        sh.box((0.012, 0.012, 0.3), (dx * o + (k * 0.06 if ang == 0 else 0), dy * o + (0 if ang == 0 else k * 0.06), 0.06),
+               "wood", bevel=0.0, rot=(0, 0, ang))
+    ex, ey = (0.2, 0) if ang in (0, 180) else (0, 0.2)
+    sh.crenellate_line(ox - ex, oy - ey, ox + ex, oy + ey, tall - 0.01, mw=0.14, mh=0.14, gap=0.09, depth=0.13)
+    # stone path out of the gate
+    sh.box((0.34, 0.34, 0.03), (dx * (out + 0.28), dy * (out + 0.28), 0.0), "stone_cool", bevel=0.012, rot=(0, 0, ang))
 
-# central keep: wide lower body, orange skirt, narrower crenellated upper body, stepped roof
-LB = 1.12
-sh.box((LB, LB, 1.0), (0, 0, 0.05), "stone", bevel=0.06)
-sh.pyramid(LB + 0.28, LB + 0.28, 0.22, (0, 0, 0.96), "roof", top=0.72, bevel=0.03)
-UB = 0.84
-sh.box((UB, UB, 0.72), (0, 0, 1.1), "stone", bevel=0.05)
-sh.box((UB + 0.08, UB + 0.08, 0.07), (0, 0, 1.74), "roof_dark", bevel=0.025)
-m = UB / 2 - 0.07
-sh.crenellate_line(-m, -m, m, -m, 1.80, mw=0.15, mh=0.15, gap=0.08, depth=0.14)
-sh.crenellate_line(-m, m, m, m, 1.80, mw=0.15, mh=0.15, gap=0.08, depth=0.14)
-sh.crenellate_line(-m, -m + 0.2, -m, m - 0.2, 1.80, mw=0.15, mh=0.15, gap=0.08, depth=0.14)
-sh.crenellate_line(m, -m + 0.2, m, m - 0.2, 1.80, mw=0.15, mh=0.15, gap=0.08, depth=0.14)
-# windows on the keep
-for ang in GATES:
-    r = math.radians(ang)
-    dx, dy = math.sin(r), -math.cos(r)
-    for (bw, zw, ww, hw) in ((LB, 0.5, 0.15, 0.24), (UB, 1.32, 0.13, 0.2)):
-        o = bw / 2 + 0.012
-        sh.prism(sh.arch_outline(ww + 0.06, hw + 0.05, 6), 0.03, (dx * o, dy * o, zw - 0.03), "stone_dark",
-                 bevel=0.008, rot=(0, 0, ang))
-        o += 0.012
-        sh.prism(sh.arch_outline(ww, hw, 6), 0.03, (dx * o, dy * o, zw), "window", bevel=0.0, rot=(0, 0, ang))
-# stepped roof: stacked frustums read as shingle rows
-z = 1.78
-w = 0.72
-for i, (h, top) in enumerate(((0.2, 0.74), (0.2, 0.66), (0.2, 0.5), (0.22, 0.05))):
-    sh.pyramid(w, w, h, (0, 0, z), "roof" if i % 2 == 0 else "roof_dark", top=top, bevel=0.02)
-    w = w * top + (0.06 if i < 3 else 0)
-    z += h * 0.92
-sh.box((0.08, 0.08, 0.12), (0, 0, z - 0.06), "stone_dark", bevel=0.02)
 
-sh.finish("keep", a, probes=[
-    ("tower_left_face", (-c, -W / 2, 0.45), "#ebdec9", "stone"),
-    ("tower_right_face", (W / 2, -c + 0.1, 0.3), "#d5c5af"),
-    ("keep_left_face", (-0.25, -LB / 2, 0.75), "#ebdec9"),
-    ("skirt_roof", (0.0, -(LB + 0.28) / 2 + 0.12, 1.06), "#efb395", "roof"),
-    ("grass", (1.15, -1.15, 0.0), "#a2d7b7", "grass"),
-])
+def keep_body(LB, H1, UB, H2, tier):
+    sh.box((LB, LB, H1), (0, 0, 0.05), "mortar", bevel=0.06)
+    win = (LB / 2 - 0.115, LB / 2 + 0.115, H1 * 0.4 - 0.02, H1 * 0.4 + 0.3)
+    sh.skin_box(0, 0, 0.05, LB, LB, H1 - 0.04, holes={"-y": [win], "+x": [win]}, row_h=0.16, bw=(0.22, 0.38))
+    sh.pyramid(LB + 0.3, LB + 0.3, 0.22, (0, 0, H1 - 0.04), "roof", top=0.72, bevel=0.03)
+    sh.box((LB + 0.3, LB + 0.3, 0.04), (0, 0, H1 - 0.06), "roof_dark", bevel=0.015)
+    z2 = H1 + 0.1
+    sh.box((UB, UB, H2), (0, 0, z2), "mortar", bevel=0.05)
+    win2 = (UB / 2 - 0.105, UB / 2 + 0.105, H2 * 0.32 - 0.04, H2 * 0.32 + 0.26)
+    sh.skin_box(0, 0, z2, UB, UB, H2 - 0.1, holes={"-y": [win2], "+x": [win2]}, row_h=0.16, bw=(0.22, 0.38))
+    top = z2 + H2
+    sh.box((UB + 0.09, UB + 0.09, 0.07), (0, 0, top - 0.06), "roof_dark", bevel=0.025)
+    sh.box((UB + 0.04, UB + 0.04, 0.07), (0, 0, top), "stone", bevel=0.025)
+    m = UB / 2 - 0.07
+    for (a, b, c, d) in ((-m, -m, m, -m), (-m, m, m, m), (-m, -m + 0.2, -m, m - 0.2), (m, -m + 0.2, m, m - 0.2)):
+        sh.crenellate_line(a, b, c, d, top + 0.06, mw=0.15, mh=0.15, gap=0.08, depth=0.14)
+    for ang in (0, 90):
+        r = math.radians(ang)
+        dx, dy = math.sin(r), -math.cos(r)
+        for (bw, zw, ww, hw) in ((LB, 0.05 + H1 * 0.4, 0.16, 0.26), (UB, z2 + H2 * 0.32, 0.14, 0.22)):
+            o = bw / 2 + 0.012
+            sh.prism(sh.arch_outline(ww + 0.07, hw + 0.06, 6), 0.03, (dx * o, dy * o, zw - 0.03), "stone_dark",
+                     bevel=0.008, rot=(0, 0, ang))
+            o += 0.014
+            sh.prism(sh.arch_outline(ww, hw, 6), 0.03, (dx * o, dy * o, zw), "window", bevel=0.0, rot=(0, 0, ang))
+    return top + 0.04
+
+
+def stepped_roof(z, w, steps):
+    for i, (h, topf) in enumerate(steps):
+        sh.pyramid(w, w, h, (0, 0, z), "roof" if i % 2 == 0 else "roof_dark", top=topf, bevel=0.02)
+        w = w * topf + (0.06 if i < len(steps) - 1 else 0)
+        z += h * 0.92
+    return z
+
+
+def build(tier):
+    random.seed(100 + tier)
+    W = {1: 1.9, 2: 2.02, 3: 2.14}[tier]
+    T = {1: 0.5, 2: 0.52, 3: 0.27}[tier]      # square tower side, or round tower radius (tier 3)
+    WALL_H = {1: 0.6, 2: 0.66, 3: 0.72}[tier]
+    TOWER_H = {1: 0.9, 2: 1.02, 3: 1.2}[tier]
+    WALL_T = 0.24
+    c = W / 2 - (T / 2 if tier < 3 else T * 0.85)
+
+    # plinth + courtyard paving
+    sh.box((W + 0.1, W + 0.1, 0.06), (0, 0, 0), "stone_dark", bevel=0.03)
+    sh.box((W - 0.2, W - 0.2, 0.075), (0, 0, 0), "stone_cool", bevel=0.02)
+
+    inner = W / 2 - WALL_T / 2
+    span = W - (T * 1.15 if tier < 3 else T * 1.6)
+    for (x, y, rot) in ((0, -inner, 0), (0, inner, 0), (-inner, 0, 90), (inner, 0, 90)):
+        size = (span, WALL_T, WALL_H) if rot == 0 else (WALL_T, span, WALL_H)
+        sh.box(size, (x, y, 0.05), "mortar", bevel=0.05)
+        front = (rot == 0 and y < 0) or (rot == 90 and x > 0)
+        gate_hole = [(span / 2 - 0.32, span / 2 + 0.32, 0, WALL_H)] if front else []
+        face = "-y" if rot == 0 else "+x"
+        if front:
+            sh.skin_box(x, y, 0.05, size[0], size[1], WALL_H - 0.13, faces=(face,), holes={face: gate_hole},
+                        row_h=0.15, bw=(0.22, 0.36))
+        sh.box((size[0], size[1] + 0.0, 0.1) if rot == 0 else (size[0] + 0.0, size[1], 0.1), (x, y, 0.04),
+               "stone_dark", bevel=0.03)
+        trim = (span, WALL_T + 0.05, 0.055) if rot == 0 else (WALL_T + 0.05, span, 0.055)
+        sh.box(trim, (x, y, 0.05 + WALL_H - 0.12), "roof_dark", bevel=0.018)
+        half = span / 2 - 0.08
+        o = WALL_T * 0.28 * (1 if (y > 0 or x > 0) else -1)
+        if rot == 0:
+            sh.crenellate_line(-half, y + o, half, y + o, 0.05 + WALL_H - 0.02, mw=0.16, mh=0.15, gap=0.11, depth=0.13)
+        else:
+            sh.crenellate_line(x + o, -half, x + o, half, 0.05 + WALL_H - 0.02, mw=0.16, mh=0.15, gap=0.11, depth=0.13)
+
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            if tier < 3:
+                square_tower(sx * c, sy * c, T, TOWER_H, sx, sy, tier)
+            else:
+                round_tower(sx * c, sy * c, T, TOWER_H, tier)
+
+    gatehouse(W / 2 + 0.02, 0, tall=WALL_H + 0.06)
+    gatehouse(W / 2 + 0.02, 90, tall=WALL_H + 0.06)
+
+    if tier == 1:
+        top = keep_body(1.08, 0.98, 0.8, 0.66, tier)
+        z = stepped_roof(top - 0.03, 0.7, ((0.2, 0.74), (0.2, 0.66), (0.2, 0.5), (0.22, 0.05)))
+        sh.box((0.07, 0.07, 0.1), (0, 0, z - 0.06), "stone_dark", bevel=0.02)
+    elif tier == 2:
+        top = keep_body(1.16, 1.08, 0.86, 0.82, tier)
+        z = stepped_roof(top - 0.03, 0.76, ((0.22, 0.76), (0.22, 0.68), (0.22, 0.52), (0.26, 0.05)))
+        flag(0, 0, z - 0.1, "banner", pole=0.34)
+        for (x, y, rot) in ((-0.3, -0.585, -90), (0.585, 0.3, 0)):
+            sh.box((0.2, 0.02, 0.42), (x, y - 0.005 if rot == -90 else y, 0.4), "banner", bevel=0.008,
+                   rot=(0, 0, 0 if rot == -90 else 90))
+    else:
+        top = keep_body(1.24, 1.12, 0.94, 0.86, tier)
+        # third storey: a slimmer tower with its own crenels and a tall spire
+        sh.box((0.62, 0.62, 0.5), (0, 0, top - 0.02), "mortar", bevel=0.04)
+        sh.skin_box(0, 0, top - 0.02, 0.62, 0.62, 0.42, holes={"-y": [(0.24, 0.38, 0.12, 0.34)], "+x": [(0.24, 0.38, 0.12, 0.34)]},
+                    row_h=0.16, bw=(0.22, 0.38))
+        sh.box((0.68, 0.68, 0.06), (0, 0, top + 0.44), "roof_dark", bevel=0.02)
+        for ang in (0, 90):
+            r = math.radians(ang)
+            dx, dy = math.sin(r), -math.cos(r)
+            sh.prism(sh.arch_outline(0.12, 0.2, 6), 0.03, (dx * 0.322, dy * 0.322, top + 0.12), "window", bevel=0.0,
+                     rot=(0, 0, ang))
+        z = stepped_roof(top + 0.48, 0.62, ((0.24, 0.72), (0.24, 0.62), (0.3, 0.05)))
+        sh.cyl(0.04, 0.06, (0, 0, z - 0.08), "gold", segments=8, bevel=0.01)
+        flag(0, 0, z - 0.04, "banner", pole=0.3)
+        for (x, y, rot) in ((-0.32, -0.625, -90), (0.32, -0.625, -90), (0.625, 0.32, 0), (0.625, -0.32, 0)):
+            sh.box((0.2, 0.02, 0.46), (x, y, 0.42), "banner", bevel=0.008, rot=(0, 0, 0 if rot == -90 else 90))
+            sh.cyl(0.035, 0.012, (x, y - 0.012, 0.72) if rot == -90 else (x + 0.012, y, 0.72), "gold", segments=8,
+                   bevel=0.0, rot=(90, 0, 0) if rot == -90 else (0, 90, 0))
+
+
+if __name__ == "__main__":
+    a = sh.args()
+    tiers = [1, 2, 3]
+    for x in sys.argv:
+        if x.startswith("--tier=") and x != "--tier=all":
+            tiers = [int(x.split("=")[1])]
+    for t in tiers:
+        sh.reset()
+        build(t)
+        sh.finish(f"keep_{t}", a, scale=SCALE, footprint=FOOT, ao_h=0.5)
