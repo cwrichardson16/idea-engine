@@ -1,0 +1,437 @@
+"""Unit tests for the Stonehaven add-on, without Anki.
+
+    python3 -m unittest discover -s village/anki-addon/tests -v
+
+The fake collection is an in-memory sqlite database with Anki's real `cards`
+and `revlog` tables (copied from Anki 26.9.4's schema) behind a `db.all()`
+that records every statement, so the tests also prove the add-on only reads.
+"""
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+from stonehaven import core, revfilter  # noqa: E402
+from stonehaven.revfilter import anki_day, day_start_ms  # noqa: E402
+
+CARDS = """CREATE TABLE cards (id integer PRIMARY KEY, nid integer NOT NULL, did integer NOT NULL,
+  ord integer NOT NULL, mod integer NOT NULL, usn integer NOT NULL, type integer NOT NULL,
+  queue integer NOT NULL, due integer NOT NULL, ivl integer NOT NULL, factor integer NOT NULL,
+  reps integer NOT NULL, lapses integer NOT NULL, left integer NOT NULL, odue integer NOT NULL,
+  odid integer NOT NULL, flags integer NOT NULL, data text NOT NULL)"""
+REVLOG = """CREATE TABLE revlog (id integer PRIMARY KEY, cid integer NOT NULL, usn integer NOT NULL,
+  ease integer NOT NULL, ivl integer NOT NULL, lastIvl integer NOT NULL, factor integer NOT NULL,
+  time integer NOT NULL, type integer NOT NULL)"""
+
+OFF, ROLL = -420, 4  # Utah winter, 4 am rollover
+DAY_MS = 86_400_000
+HOME, FILTERED, NORESCHED = 1, 2, 3
+HEX32 = re.compile(r"^[0-9a-f]{32}$")
+
+
+class FakeDB:
+    def __init__(self):
+        self.con = sqlite3.connect(":memory:")
+        self.con.execute(CARDS)
+        self.con.execute(REVLOG)
+        self.sql = []
+
+    def all(self, sql, *args):
+        self.sql.append(sql)
+        return [list(r) for r in self.con.execute(sql, args).fetchall()]
+
+    # test setup only (the add-on never calls these)
+    def card(self, cid, typ=2, queue=2, due=0, ivl=10, did=HOME, odue=0, odid=0):
+        self.con.execute("insert into cards values (?,1,?,0,0,0,?,?,?,?,2500,1,0,0,?,?,0,'')",
+                         (cid, did, typ, queue, due, ivl, odue, odid))
+
+    def rev(self, rid, cid, typ=1, ease=3, time_ms=8000, ivl=20, last=10):
+        self.con.execute("insert into revlog values (?,?,0,?,?,?,2500,?,?)", (rid, cid, ease, ivl, last, time_ms, typ))
+
+
+def resched_off(did):
+    return did == NORESCHED
+
+
+TODAY = 20_400  # an absolute Anki day
+SCHED_TODAY = 900  # the same day as Anki counts it (days since collection creation)
+NOW = day_start_ms(TODAY, OFF, ROLL) + 10 * 3_600_000  # 2 pm local
+
+
+def at(day, hour, minute=0, sec=0):
+    return day_start_ms(day, OFF, ROLL) + ((hour - ROLL) * 3600 + minute * 60 + sec) * 1000
+
+
+def reader(db, now=NOW, salt="s" * 64):
+    return core.Reader(db, SCHED_TODAY + (anki_day(now, OFF, ROLL) - TODAY), ROLL, resched_off, salt,
+                       now_ms=now, utc_offset_min=OFF)
+
+
+class Server:
+    """Records posts and answers like the deployed function (validation ported from index.ts)."""
+
+    def __init__(self, replies=None):
+        self.posts = []
+        self.replies = list(replies or [])
+
+    def __call__(self, body):
+        self.posts.append(json.loads(json.dumps(body)))
+        if self.replies:
+            r = self.replies.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        if body["action"] == "pair":
+            return 200, {"ok": True, "device_key": "0" * 8 + "-0000-0000-0000-" + "0" * 12 + ".secret", "paired_ms": NOW, "pair_day": TODAY}
+        return 200, {"ok": True, "accepted": len(body.get("reviews", [])), "today": {"day": TODAY, "counted": "counted 1 of 1 minutes"}}
+
+
+def is_int(v, lo=-(2 ** 53), hi=2 ** 53):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def server_accepts_row(r):
+    """index.ts `reviews` row validation."""
+    return (isinstance(r, dict) and is_int(r["id"], 1) and isinstance(r["card"], str) and HEX32.match(r["card"])
+            and is_int(r["type"], 0, 5) and is_int(r["ease"], 0, 4) and is_int(r["time_ms"], 0, 3_600_000)
+            and is_int(r["ivl"], -10 ** 9, 10 ** 6) and is_int(r["last_ivl"], -10 ** 9, 10 ** 6)
+            and (r["factor"] is None or is_int(r["factor"], -10 ** 6, 10 ** 6)))
+
+
+def server_accepts_snap(c):
+    """index.ts cleanSnapshot."""
+    return (HEX32.match(c["card"]) and is_int(c["type"], 0, 3) and is_int(c["queue"], -3, 4)
+            and is_int(c["ivl"], -10 ** 9, 100_000) and is_int(c["due_day"], 0, 1_000_000))
+
+
+# A revlog fixture over 6 past days: every filter edge appears.
+def fixture(db):
+    rows = []
+    rid = at(TODAY - 6, 9)
+    edge = [  # (type, ease, time_ms) -> counts? worth
+        (0, 3, 9_000), (1, 3, 12_000), (2, 1, 20_000),  # counted, full time
+        (1, 3, 45_000), (1, 4, 30_000), (0, 1, 61_000),  # counted, capped at 30 s
+        (1, 3, 1_500), (1, 3, 1_499), (1, 3, 0),  # the floor: 1.5 s counts, 1.499 s doesn't
+        (3, 3, 10_000), (4, 0, 0), (5, 0, 0), (1, 0, 8_000),  # cram, manual, rescheduled, ease 0: never
+        (1, 3, 4_000_000),  # longer than the server accepts: clamped, still worth 30 s
+    ]
+    for d in range(TODAY - 6, TODAY):
+        rid = at(d, 9)
+        for k in range(3):
+            for i, (t, e, ms) in enumerate(edge):
+                cid = 1000 + i
+                rid += 37_000 + i * 11
+                db.rev(rid, cid, t, e, ms)
+                rows.append((rid, t, e, ms))
+        # one row just before the 4 am rollover belongs to the previous day
+        db.rev(at(d, 4) - 1000, 2000 + d, 1, 3, 10_000)
+        rows.append((at(d, 4) - 1000, 1, 3, 10_000))
+    for i in range(len(edge)):
+        db.card(1000 + i)
+    return rows
+
+
+class SameFilter(unittest.TestCase):
+    """ROADMAP step 4 Same-filter test: one fixture, same count AND same seconds both ways."""
+
+    def test_baseline_equals_live_posts(self):
+        db = FakeDB()
+        fixture(db)
+        # baseline: what pairing at NOW sends for the past 30 days
+        base = reader(db).baseline()
+        self.assertEqual(len(base), 30)
+        # live: the same rows posted as batches by a device paired before them
+        srv = Server()
+        store = core.SentStore(os.path.join(tempfile.mkdtemp(), "sent.sqlite3"))
+        link = {"device_key": "k", "paired_ms": at(TODAY - 7, 5), "pair_day": TODAY - 7}
+        while core.send_step(reader(db), link, store, http=srv):
+            pass
+        posted = [r for p in srv.posts for r in p["reviews"]]
+        live = revfilter.daily(posted, OFF, ROLL)
+
+        base_n = sum(v["reviews"] for v in base.values())
+        live_n = sum(n for n, _ in live.values())
+        base_s = sum(v["seconds"] for v in base.values())
+        live_s = sum(ms // 1000 for _, ms in live.values())
+        # hand count: per fixture day 3 x 8 counted rows (the clamped 4,000 s row counts 30 s) = 24,
+        # plus one pre-rollover row that lands on the day before -> 6 x 25
+        self.assertEqual(live_n, base_n)
+        self.assertEqual(live_s, base_s)
+        self.assertEqual(base_n, 6 * 25)
+        for d, v in base.items():
+            n, ms = live.get(int(d), (0, 0))
+            self.assertEqual((v["reviews"], v["seconds"]), (n, ms // 1000), d)
+        # the day before the fixture holds only its first pre-rollover row
+        self.assertEqual(base[str(TODAY - 7)], {"reviews": 1, "seconds": 10})
+        # 3 x (9 + 12 + 20 + 30 + 30 + 30 + 1.5 + 30) = 487.5 s, plus the next day's pre-rollover 10 s row
+        self.assertEqual(base[str(TODAY - 6)], {"reviews": 25, "seconds": 497})
+
+    def test_filter_matches_server_rule(self):
+        # engine.ts: r.type <= 2 && r.ease > 0 && r.time_ms >= FLOOR_MS; raw_ms += min(t, 30000)
+        for typ in range(6):
+            for ease in range(5):
+                for t in (0, 1499, 1500, 29_999, 30_000, 30_001, 3_600_000):
+                    r = {"id": NOW, "type": typ, "ease": ease, "time_ms": t}
+                    srv = typ <= 2 and ease > 0 and t >= 1500
+                    self.assertEqual(revfilter.counts(r), srv)
+                    self.assertEqual(revfilter.worth_ms(r), min(t, 30_000) if srv else 0)
+
+
+class ReadOnly(unittest.TestCase):
+    def test_every_query_is_a_select_and_nothing_changes(self):
+        db = FakeDB()
+        fixture(db)
+        db.card(5, due=SCHED_TODAY - 1)
+        db.con.commit()
+        before = db.con.total_changes
+        r = reader(db)
+        r.snapshot(), r.baseline(), r.due_today(), r.due_on(TODAY - 2)
+        srv = Server()
+        store = core.SentStore(os.path.join(tempfile.mkdtemp(), "sent.sqlite3"))
+        link = {"device_key": "k", "paired_ms": at(TODAY - 7, 5), "pair_day": TODAY - 7}
+        core.pair_step(r, "abcd-efgh", http=srv)
+        core.send_step(r, link, store, http=srv)
+        self.assertTrue(db.sql)
+        for sql in db.sql:
+            self.assertTrue(sql.strip().lower().startswith("select"), sql)
+        self.assertEqual(db.con.total_changes, before)
+
+    def test_addon_source_never_writes_the_collection(self):
+        pkg = os.path.join(os.path.dirname(HERE), "stonehaven")
+        for name in os.listdir(pkg):
+            if name.endswith(".py"):
+                src = open(os.path.join(pkg, name)).read()
+                for bad in ("col.db.execute", "db.execute(", "col.save", "update_card", "set_config", "col.decks.save",
+                            "col.sched.", "mw.col.db"):
+                    if bad == "col.sched." and "col.sched.today" in src:
+                        src = src.replace("col.sched.today", "")
+                    self.assertNotIn(bad, src, f"{name} uses {bad}")
+
+
+class Payloads(unittest.TestCase):
+    def test_card_ids_are_hmac16_and_never_raw(self):
+        db = FakeDB()
+        db.card(1234567890123, due=SCHED_TODAY)
+        db.rev(NOW - 60_000, 1234567890123)
+        r = reader(db, salt="a" * 64)
+        h = r.h(1234567890123)
+        self.assertRegex(h, HEX32)
+        self.assertEqual(h, core.card_hash("a" * 64, 1234567890123))
+        self.assertNotEqual(h, core.card_hash("b" * 64, 1234567890123))
+        srv = Server()
+        core.pair_step(r, "ABCDEFGH", http=srv)
+        core.send_step(r, {"device_key": "k", "paired_ms": NOW - DAY_MS, "pair_day": TODAY - 1},
+                       core.SentStore(os.path.join(tempfile.mkdtemp(), "s")), http=srv)
+        blob = json.dumps(srv.posts)
+        self.assertNotIn("1234567890123", blob)
+        self.assertNotIn("a" * 64, blob)  # the salt never leaves
+
+    def test_pair_body_shape(self):
+        db = FakeDB()
+        db.card(1, typ=0, queue=0, due=5)  # new: not in the snapshot
+        db.card(2, due=SCHED_TODAY + 3, ivl=12)
+        db.card(3, typ=1, queue=1, due=(NOW // 1000) + 600, ivl=0)  # intraday learning: epoch seconds
+        db.card(4, due=-100_000, odue=SCHED_TODAY - 2, odid=HOME, did=FILTERED)  # filtered: odue
+        db.card(5, typ=2, queue=-1, due=SCHED_TODAY + 40, ivl=60)  # suspended review card
+        srv = Server()
+        link, msg = core.pair_step(reader(db), " abcd-efgh ", http=srv)
+        self.assertIsNone(msg)
+        body = srv.posts[0]
+        self.assertEqual(body["action"], "pair")
+        self.assertEqual(body["code"], "ABCDEFGH")
+        self.assertEqual((body["utc_offset_min"], body["rollover_hour"]), (OFF, ROLL))
+        due = {c["card"]: c["due_day"] for c in body["snapshot"]}
+        r = reader(db)
+        self.assertEqual(set(due), {r.h(2), r.h(3), r.h(4), r.h(5)})
+        self.assertEqual(due[r.h(2)], TODAY + 3)
+        self.assertEqual(due[r.h(3)], TODAY)
+        self.assertEqual(due[r.h(4)], TODAY - 2)
+        self.assertEqual(due[r.h(5)], TODAY + 40)
+        self.assertTrue(all(server_accepts_snap(c) for c in body["snapshot"]))
+        self.assertEqual(sorted(int(d) for d in body["baseline"]), list(range(TODAY - 30, TODAY)))
+        self.assertEqual(link["device_key"].split(".")[1], "secret")
+        self.assertEqual((link["paired_ms"], link["pair_day"]), (NOW, TODAY))
+
+    def test_big_snapshot_goes_in_parts(self):
+        db = FakeDB()
+        for i in range(25):
+            db.card(100 + i, due=SCHED_TODAY + i)
+        old = core.MAX_SNAPSHOT
+        core.MAX_SNAPSHOT = 10
+        try:
+            srv = Server()
+            link, msg = core.pair_step(reader(db), "ABCDEFGH", http=srv)
+        finally:
+            core.MAX_SNAPSHOT = old
+        self.assertEqual([p["action"] for p in srv.posts], ["pair", "snapshot", "snapshot"])
+        self.assertEqual([len(p["snapshot"]) for p in srv.posts], [10, 10, 5])
+        self.assertEqual(link["snapshot_cards"], 25)
+        self.assertIsNone(msg)
+
+    def test_pair_errors(self):
+        db = FakeDB()
+        link, msg = core.pair_step(reader(db), "X", http=Server([(404, {"error": "that code isn't valid any more"})]))
+        self.assertIsNone(link)
+        self.assertIn("isn't valid", msg)
+        link, msg = core.pair_step(reader(db), "X", http=Server([core.Offline("no network")]))
+        self.assertIsNone(link)
+        self.assertIn("Can't reach", msg)
+
+    def test_rows_match_server_validation(self):
+        db = FakeDB()
+        fixture(db)
+        db.rev(NOW - 5000, 1000, 0, 2, 9000, ivl=-600, last=-60)  # learning steps: negative seconds
+        srv = Server()
+        link = {"device_key": "k", "paired_ms": at(TODAY - 7, 5), "pair_day": TODAY - 7}
+        while core.send_step(reader(db), link, core.SentStore(os.path.join(tempfile.mkdtemp(), "s")), http=srv):
+            break
+        rows = srv.posts[0]["reviews"]
+        self.assertTrue(rows)
+        self.assertTrue(all(server_accepts_row(x) for x in rows))
+        self.assertEqual(max(x["time_ms"] for x in rows), 3_600_000)
+
+
+class DueLists(unittest.TestCase):
+    def test_today_due_held_and_reviewed(self):
+        db = FakeDB()
+        db.card(1, due=SCHED_TODAY)  # due today
+        db.card(2, due=SCHED_TODAY - 5)  # overdue
+        db.card(3, due=SCHED_TODAY + 1)  # tomorrow: not due
+        db.card(4, typ=3, queue=3, due=SCHED_TODAY)  # day-learning: due
+        db.card(5, typ=1, queue=1, due=NOW // 1000 - 60)  # intraday learning: excluded
+        db.card(6, typ=0, queue=0, due=1)  # new: excluded
+        db.card(7, due=-100_000, odue=SCHED_TODAY - 1, odid=HOME, did=FILTERED)  # filtered, resched on: odue
+        db.card(8, due=-100_000, odue=SCHED_TODAY + 9, odid=HOME, did=FILTERED)  # filtered, not due by odue
+        db.card(9, due=-100_000, odue=SCHED_TODAY - 1, odid=HOME, did=NORESCHED)  # resched off: held
+        db.card(10, due=SCHED_TODAY + 30, ivl=30)  # reviewed earlier today (now due in 30 days)
+        db.rev(day_start_ms(TODAY, OFF, ROLL) + 60_000, 10)
+        db.card(11, due=SCHED_TODAY + 30, ivl=30)  # reviewed yesterday: not today's
+        db.rev(day_start_ms(TODAY, OFF, ROLL) - 60_000, 11)
+        db.card(12, typ=2, queue=-1, due=SCHED_TODAY - 1)  # suspended: not in the table read (queue 2/3 only)
+        r = reader(db)
+        due, held = r.due_today()
+        self.assertEqual(set(due), {r.h(c) for c in (1, 2, 4, 7, 10)})
+        self.assertEqual(held, [r.h(9)])
+
+    def test_past_day_rebuilt_from_revlog(self):
+        db = FakeDB()
+        D = TODAY - 3
+        for c in range(1, 7):
+            db.card(c, due=SCHED_TODAY + 50, ivl=60)
+        db.rev(at(D, 11), 1)  # reviewed on D
+        db.rev(at(D - 10, 11), 2, ivl=10)  # last answer D-10, ivl 10 -> due on D
+        db.rev(at(D - 10, 12), 3, ivl=11)  # due D+1: not due
+        db.rev(at(D - 20, 11), 4, ivl=5)  # due D-15, then a set-due-date row: skipped
+        db.rev(at(D - 12, 11), 4, typ=4, ease=0, ivl=0)
+        db.rev(at(D - 30, 11), 5, ivl=3)  # due long ago but now suspended: skipped
+        db.con.execute("update cards set queue = -1 where id = 5")
+        db.rev(at(D - 30, 12), 99, ivl=3)  # card since deleted: skipped
+        db.rev(at(D - 8, 11), 6, typ=3, ease=3, ivl=5)  # cram row last: skipped
+        r = reader(db)
+        self.assertEqual(set(r.due_on(D)), {r.h(1), r.h(2)})
+
+    def test_late_phone_rows_carry_past_due(self):
+        db = FakeDB()
+        for c in range(1, 5):
+            db.card(c, due=SCHED_TODAY + 20, ivl=30)
+        # rows from 2 days ago arrive (sync) after today's were already sent
+        db.rev(NOW - 3_600_000, 1)
+        srv = Server()
+        store = core.SentStore(os.path.join(tempfile.mkdtemp(), "s"))
+        link = {"device_key": "k", "paired_ms": at(TODAY - 5, 5), "pair_day": TODAY - 5}
+        core.send_step(reader(db), link, store, http=srv)
+        self.assertEqual(srv.posts[-1]["past_due"], [])
+        db.rev(at(TODAY - 2, 12), 2)
+        db.rev(at(TODAY - 2, 12, 1), 3)
+        res = core.send_step(reader(db), link, store, http=srv)
+        body = srv.posts[-1]
+        self.assertEqual(res["sent"], 2)
+        self.assertEqual(len(body["reviews"]), 2)  # the old row isn't resent
+        self.assertEqual([p["day"] for p in body["past_due"]], [TODAY - 2])
+        r = reader(db)
+        self.assertEqual(set(body["past_due"][0]["due_list"]), {r.h(2), r.h(3)})
+
+
+class Sending(unittest.TestCase):
+    def setUp(self):
+        self.db = FakeDB()
+        for i in range(2_500):
+            self.db.rev(NOW - 3_000_000 + i * 1000, 10 + i % 50)
+        self.db.rev(at(TODAY - 9, 12), 1)  # before pairing: never sent
+        self.store = core.SentStore(os.path.join(tempfile.mkdtemp(), "user_files", "sent.sqlite3"))
+        self.link = {"device_key": "dev.key", "paired_ms": at(TODAY - 8, 5), "pair_day": TODAY - 8}
+
+    def test_batches_of_2000_then_nothing(self):
+        srv = Server()
+        a = core.send_step(reader(self.db), self.link, self.store, http=srv)
+        self.assertEqual((a["sent"], a["more"], a["retry_s"]), (2_000, True, 21))
+        b = core.send_step(reader(self.db, NOW + 21_000), self.link, self.store, http=srv)
+        self.assertEqual((b["sent"], b["more"], b["retry_s"]), (500, False, None))
+        self.assertIsNone(core.send_step(reader(self.db, NOW + 42_000), self.link, self.store, http=srv))
+        ids = [r["id"] for p in srv.posts for r in p["reviews"]]
+        self.assertEqual(len(ids), 2_500)
+        self.assertEqual(len(set(ids)), 2_500)
+        self.assertEqual(ids, sorted(ids))
+        for p in srv.posts:
+            self.assertEqual(p["key"], "dev.key")
+            self.assertEqual(p["anki_day"], TODAY)
+            self.assertEqual((p["utc_offset_min"], p["rollover_hour"]), (OFF, ROLL))
+            self.assertLessEqual(len(p["reviews"]), 2_000)
+
+    def test_offline_keeps_rows_and_retries(self):
+        srv = Server([core.Offline("no route"), core.Offline("timeout")])
+        a = core.send_step(reader(self.db), self.link, self.store, http=srv)
+        self.assertEqual((a["sent"], a["retry_s"]), (0, 300))
+        self.assertIn("offline", a["error"])
+        core.send_step(reader(self.db), self.link, self.store, http=srv)
+        b = core.send_step(reader(self.db), self.link, self.store, http=srv)
+        self.assertEqual(b["sent"], 2_000)
+        self.assertEqual(len(srv.posts), 3)
+        self.assertEqual(srv.posts[0]["reviews"], srv.posts[2]["reviews"])
+
+    def test_server_refusals(self):
+        r = core.send_step(reader(self.db), self.link, self.store,
+                           http=Server([(429, {"error": "slow down: one batch every 20 seconds", "retry_ms": 7_300})]))
+        self.assertEqual((r["sent"], r["retry_s"]), (0, 8))
+        r = core.send_step(reader(self.db), self.link, self.store,
+                           http=Server([(401, {"error": "this add-on isn't paired any more (pair again from the game)"})]))
+        self.assertTrue(r["unpaired"])
+        self.assertFalse(r["more"])
+        r = core.send_step(reader(self.db), self.link, self.store,
+                           http=Server([(400, {"error": "your Anki day doesn't match the server's clock"})]))
+        self.assertEqual((r["sent"], r["retry_s"]), (0, 600))
+        self.assertEqual(self.store.ids(), set())
+
+    def test_store_prunes_old_ids(self):
+        self.store.add([NOW - 80 * DAY_MS, NOW - DAY_MS], NOW)
+        self.assertEqual(self.store.ids(), {NOW - DAY_MS})
+
+
+class DayMaths(unittest.TestCase):
+    def test_matches_server_and_test_server(self):
+        # index.ts: Math.floor((ms / 1000 + off * 60 - roll * 3600) / 86400)
+        for ms in (0, 1_796_036_400_000, NOW, at(TODAY, 4) - 1, at(TODAY, 4)):
+            for off in (-720, -420, 0, 330, 840):
+                for roll in (0, 4, 23):
+                    exp = (ms / 1000 + off * 60 - roll * 3600) // 86400
+                    self.assertEqual(anki_day(ms, off, roll), int(exp))
+                    self.assertEqual(anki_day(day_start_ms(anki_day(ms, off, roll), off, roll), off, roll), anki_day(ms, off, roll))
+        self.assertEqual(anki_day(at(TODAY, 4) - 1, OFF, ROLL), TODAY - 1)
+        self.assertEqual(anki_day(at(TODAY, 4), OFF, ROLL), TODAY)
+
+    def test_absolute_due(self):
+        r = reader(FakeDB())
+        self.assertEqual(r.abs_day(SCHED_TODAY), TODAY)
+        self.assertEqual(r.abs_day(SCHED_TODAY - 7), TODAY - 7)
+        self.assertEqual(r.abs_day(NOW // 1000), TODAY)
+        self.assertEqual(r.abs_day(-10 ** 7), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

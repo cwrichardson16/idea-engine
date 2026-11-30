@@ -18,11 +18,17 @@ all its rows (cascade), plus the rate-limit rows for the script's fake address.
 """
 import json
 import os
+import sqlite3
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from stonehaven import core as addon_core  # noqa: E402  the add-on's own payload code
+from stonehaven import revfilter  # noqa: E402  the ONE revlog filter (ROADMAP Same-filter test)
 
 URL = "https://lqcecndhhmbifrxbexne.supabase.co"
 PUBLISHABLE = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY"  # public by design (same as data/src/lib.rs)
@@ -89,9 +95,9 @@ def fn(body, now=None, bearer=None, norate=True, ip=None):
     return http(FN, body, h)
 
 
-# ---- Anki day maths (the add-on does the same) ----
+# ---- Anki day maths (the add-on's own) ----
 def day_of(ms):
-    return (ms // 1000 + OFF * 60 - ROLL * 3600) // 86400
+    return revfilter.anki_day(ms, OFF, ROLL)
 
 
 def at(day, hour, minute=0):
@@ -711,13 +717,84 @@ def queue_cases():
     cleared = [x["queue"]["cleared"] for x in st["days"] if L + 1 <= x["day"] <= L + 3]
     check(g, "3 past days in one late phone sync -> cleared, streak extends", (0, [True] * 3, 5), (before, cleared, st["streak"]))
 
+# ======================================================================
+# The add-on's own code (stonehaven.core) against the deployed function
+# ======================================================================
+def addon_case():
+    """Pair and post through the add-on's core (a scratch sqlite collection with
+    Anki's column names), then check the server's raw numbers equal the shared
+    filter's and that its due list clears the queue."""
+    g = "addon"
+    D = REAL_TODAY - 2
+    SCHED = 700  # Anki's own day number for D
+    db = sqlite3.connect(":memory:")
+    db.execute("create table cards (id integer primary key, did int, type int, queue int, due int, ivl int, odue int, odid int)")
+    db.execute("create table revlog (id integer primary key, cid int, usn int, ease int, ivl int, lastIvl int, factor int, time int, type int)")
+
+    class DB:
+        def all(self, sql, *args):
+            return [list(r) for r in db.execute(sql, args).fetchall()]
+
+    due_cids = list(range(10_001, 10_041))
+    for c in due_cids:
+        db.execute("insert into cards values (?,1,2,2,?,10,0,0)", (c, SCHED))
+    for i in range(300):
+        db.execute("insert into cards values (?,1,2,2,?,40,0,0)", (20_000 + i, SCHED + 70 + i % 60))
+
+    def reader(now):
+        return addon_core.Reader(DB(), SCHED + day_of(now) - D, ROLL, lambda did: False, "t" * 64,
+                                 now_ms=now, utc_offset_min=OFF)
+
+    def via(now):
+        return lambda body: fn(body, now=now)
+
+    p = Player("addon")
+    t0 = at(D, 5)
+    first, more = addon_core.pair_bodies(reader(t0), p.make(t0))
+    link, msg = addon_core.pair_network(first, more, http=via(t0))
+    check(g, "add-on pairs with a game code", "linked", "linked" if link else msg, link is not None)
+    if not link:
+        return
+    p.key = link["device_key"]
+    rows = session([str(c) for c in due_cids], at(D, 10), CYCLE18)
+    for r in rows:
+        db.execute("insert into revlog values (?,?,0,?,?,?,?,?,?)",
+                   (r["id"], int(r["card"]), r["ease"], r["ivl"], r["last_ivl"], r["factor"], r["time_ms"], r["type"]))
+    # Edge rows on cards already reviewed today, so a wrong filter shows a different number:
+    # 4 x 50 s (count 30 s each), 3 cram rows of 25 s and 3 Good rows of 1.4 s (never count), 1 manual row.
+    # Right filter: 44 reviews, 720 + 120 = 840 s = 14 min. No cap: 920 s; cram counted: 915 s; no floor: 47 reviews.
+    t = end_of(rows)
+    # (A manual row on a due card would rightly leave it "remaining", so it goes on a not-due card.)
+    edge = [(1, 3, 50_000)] * 4 + [(3, 3, 25_000)] * 3 + [(1, 3, 1_400)] * 3 + [(4, 0, 0)]
+    for i, (typ, ease, ms) in enumerate(edge):
+        t += ms + 5_000
+        cid = 20_001 if typ == 4 else due_cids[i]
+        db.execute("insert into revlog values (?,?,0,?,60,60,2500,?,?)", (t, cid, ease, ms, typ))
+    t1 = t + MIN
+    store = addon_core.SentStore(os.path.join(tempfile.mkdtemp(), "sent.sqlite3"))
+    try:
+        res = addon_core.send_step(reader(t1), link, store, http=via(t1))
+        again = addon_core.send_step(reader(t1 + MIN), link, store, http=via(t1 + MIN))
+    finally:
+        store.clear()
+    check(g, "add-on batch accepted (40 reviews + 11 edge rows)", (200, 51), (res and res["status"], res and res["resp"].get("accepted")))
+    check(g, "nothing resent after a confirmed batch", None, again)
+    posted = [dict(id=r[0], type=r[8], ease=r[3], time_ms=r[7]) for r in db.execute("select * from revlog").fetchall()]
+    n, ms = revfilter.daily(posted, OFF, ROLL)[D]
+    day = p.day(t1, D)
+    check(g, "Same filter: server raw reviews = add-on filter", n, day and day["raw_reviews"])
+    check(g, "Same filter: server raw minutes = add-on filter", ms // 60_000, day and day["raw_min"])
+    check(g, "add-on due list -> queue cleared", True, day and day["queue"]["cleared"])
+
 
 def main():
     t0 = time.time()
     print(f"real Anki day {REAL_TODAY}; run address {RUN_IP}", flush=True)
     try:
-        for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases):
-            guard("run", f.__name__, f)
+        only = sys.argv[1:]  # e.g. `test_server.py addon_case` runs one group
+        for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case):
+            if not only or f.__name__ in only:
+                guard("run", f.__name__, f)
     finally:
         s, j = fn({"action": "test_cleanup", "players": CREATED})
         ok = s == 200 and j.get("deleted") == len(CREATED)
