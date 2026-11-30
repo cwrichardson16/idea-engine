@@ -189,3 +189,4 @@ Each step: tests + Chrome check + reviewer + commit/push on the feature branch. 
 - 11-30 15:20 Conner OK'd Gemini design sheets; helper started (village/artifacts/design-sheets/01..14). Network drop killed all 3 helpers (design sheets, full Blender set, scene/HUD fidelity); all resumed with context.
 - 11-30 16:15 Design sheets 01–06 done (Gemini daily image limit hit, resets 6:38 PM). Sheets 07–14 being made in ChatGPT (owner approved his ChatGPT sub) with target + sheet 06 as style refs. Weak: 04 farm (4 patches), 02/03 keeps look alike.
 - 11-30 16:20 ChatGPT not signed in in Chrome → sheets 07–14 wait for Gemini reset at 6:38 PM (resume design-sheet helper then) unless Conner signs in to ChatGPT.
+- 11-30 16:25 Conner: got Gemini student plan; sheets 07–14 resumed in Gemini now (07 done). DECISION: Gemini only for sheets (consistency), no ChatGPT. Blender set commit b06f92b (stone-block skins, AO, two-strip wheat, Keep tier 1).
