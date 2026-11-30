@@ -1,28 +1,41 @@
 // The menus and HUD on a host: `bun exact.mjs test web` (also macos, ios).
 // Gameplay is tested hostless in logic/tests: `bun exact.mjs test-rust`.
 test "Play starts the village with its HUD"
+  size 844x390
   expect tree has "play"
   tap "play"
   expect tree has "world"
   clock +500
-  expect text "hud-gold" == "🪙 500 / 1000"
-  expect text "hud-th" == "🏰 Keep 1"
+  expect text "hud-gold" == "500"
+  expect text "hud-level" == "1"
+  expect text "hud-elixir" == "750"
   expect tree missing "dev-rich"
   expect tree missing "review"
 
-test "Buying then cancelling spends nothing"
+test "A new village shows its Mint and Farm as owned and the shop sells neither"
+  size 844x390
   tap "play"
   clock +500
   tap "shop-open"
   expect tree has "shop"
-  tap "buy-goldmine"
+  expect state hud.shop.0.owned == 1
+  expect state hud.shop.1.owned == 1
+
+test "Buying then cancelling spends nothing"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  expect tree has "shop"
+  tap "buy-goldstorage"
   clock +200
   expect tree has "placing"
   tap "cancel"
   clock +200
-  expect text "hud-elixir" == "🌾 500 / 1000"
+  expect text "hud-elixir" == "750"
 
 test "Five taps on the Keep badge unlock the dev shortcuts"
+  size 844x390
   tap "play"
   clock +500
   tap "hud-th"
@@ -33,9 +46,10 @@ test "Five taps on the Keep badge unlock the dev shortcuts"
   clock +200
   tap "dev-th"
   clock +200
-  expect text "hud-th" == "🏰 Keep 2"
+  expect text "hud-level" == "2"
 
 test "A raid: pick a camp, drop troops, see the result, go home"
+  size 844x390
   tap "play"
   clock +500
   tap "hud-th"
@@ -44,10 +58,10 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   tap "hud-th"
   tap "hud-th"
   clock +200
-  tap "raid-open"
-  expect tree has "campaign"
   tap "dev-army"
   clock +200
+  tap "raid-open"
+  expect tree has "campaign"
   tap "attack-0"
   clock +200
   expect tree has "raid-top"
@@ -62,6 +76,7 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "raid-open"
 
 test "The dev review button pays 1 Knowledge"
+  size 844x390
   tap "play"
   clock +500
   tap "hud-th"
@@ -73,10 +88,11 @@ test "The dev review button pays 1 Knowledge"
   tap "review"
   tap "review"
   clock +200
-  expect text "hud-knowledge" == "📚 2"
+  expect text "hud-knowledge" == "2"
 
 // Step 4C: the server's Anki events pay here (stubbed: no real account).
 test "A study reward from Anki shows up as Knowledge and a chest"
+  size 844x390
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
@@ -89,11 +105,12 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   clock +500
   clock data
   clock +500
-  expect text "hud-knowledge" == "📚 30"
-  expect text "hud-gold" == "🪙 650 / 1000"
+  expect text "hud-knowledge" == "30"
+  expect text "hud-gold" == "650"
   expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
 
 test "Link Anki shows an 8-letter code and the steps"
+  size 844x390
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
@@ -122,6 +139,7 @@ test "Link Anki shows an 8-letter code and the steps"
   expect tree missing "link-anki"
 
 test "The study panel says counted X of Y minutes, the queue and the gap"
+  size 844x390
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
   answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
@@ -140,7 +158,7 @@ test "The study panel says counted X of Y minutes, the queue and the gap"
   clock +300
   expect text "anki-counted" == "Today: counted 12 of 15 minutes"
   expect text "anki-queue" == "4 of 20 due cards left"
-  expect text "anki-gap" == "Not counted: answers under 1.5 seconds (9)"
+  expect text "anki-gap" == "9 answers were too fast to count (under 1.5 seconds)"
   tap "study-close"
   expect tree missing "study-panel"
 
@@ -148,6 +166,7 @@ test "The study panel says counted X of Y minutes, the queue and the gap"
 // from the bar's Transform in the world) is its battle.rs HP fraction ±5%
 // (thousandths: lo = hp − 50, hi = hp + 50), and the cannon's shots fly.
 test "A battle shows HP bars that match HP and visible shots"
+  size 844x390
   tap "play"
   clock +500
   tap "hud-th"
@@ -156,9 +175,9 @@ test "A battle shows HP bars that match HP and visible shots"
   tap "hud-th"
   tap "hud-th"
   clock +200
-  tap "raid-open"
   tap "dev-army"
   clock +200
+  tap "raid-open"
   tap "attack-1"
   clock +200
   tap "dev-drop"
@@ -174,3 +193,50 @@ test "A battle shows HP bars that match HP and visible shots"
   expect state hud.raid_bar_fill >= state hud.raid_bar_lo
   expect state hud.raid_bar_fill <= state hud.raid_bar_hi
   expect state hud.raid_shots_drawn >= 1
+
+// ROADMAP step 4.5: HUD only on the edges, nothing overlapping, at a
+// landscape phone and a desktop window.
+test "Landscape phone: the edge HUD fits without overlaps"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "hud-profile"
+  expect layout "hud-profile" left >= 0
+  expect layout "hud-profile" top >= 0
+  expect layout "hud-profile" right <= layout "hud-centre" left
+  expect layout "hud-centre" right <= layout "hud-res" left
+  expect layout "hud-res" right <= 844
+  expect layout "hud-profile" bottom <= layout "hud-left" top
+  expect layout "hud-left" bottom <= layout "raid-open" top
+  expect layout "raid-open" bottom <= 390
+  expect layout "hud-res" bottom <= layout "cloud" top
+  expect layout "cloud" bottom <= layout "shop-open" top
+  expect layout "shop-open" bottom <= 390
+  expect layout "shop-open" right <= 844
+  expect layout "raid-open" right <= layout "shop-open" left
+  expect tree missing "turn-phone"
+
+test "Desktop: the edge HUD fits without overlaps"
+  size 1440x812
+  tap "play"
+  clock +500
+  expect layout "hud-profile" right <= layout "hud-centre" left
+  expect layout "hud-centre" right <= layout "hud-res" left
+  expect layout "hud-res" right <= 1440
+  expect layout "hud-profile" bottom <= layout "hud-left" top
+  expect layout "hud-left" bottom <= layout "raid-open" top
+  expect layout "raid-open" bottom <= 812
+  expect layout "hud-res" bottom <= layout "cloud" top
+  expect layout "cloud" bottom <= layout "shop-open" top
+  expect layout "shop-open" bottom <= 812
+  expect layout "shop-open" right <= 1440
+
+test "An upright phone is asked to turn sideways, and can play on"
+  size 390x844
+  tap "play"
+  clock +500
+  expect tree has "turn-phone"
+  tap "play-upright"
+  expect tree missing "turn-phone"
+  expect layout "hud-res" right <= 390
+  expect layout "hud-profile" right <= layout "hud-res" left
