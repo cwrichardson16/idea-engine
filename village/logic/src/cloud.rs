@@ -427,6 +427,19 @@ fn restore_answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
 
 /// The cloud save and the review events waiting for this player.
 fn fetched(w: &mut World, rest: &[&str]) {
+    // The answer can land after a raid started (the request went out before):
+    // replacing the village or paying rewards under the battle is never safe.
+    // Drop it untouched (version, applied, events) and ask again once the raid
+    // is over: the Ready poll is due at once, and a first fetch or a conflict's
+    // fetch (take_cloud) stays in Fetch, which waits out the raid itself.
+    if fight::active(w) {
+        let mut c = w.resource_mut::<Cloud>();
+        if c.synced && !c.take_cloud {
+            c.step = Step::Ready;
+            c.next_poll = 0;
+        }
+        return;
+    }
     let version: i64 = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
     let events = rest.get(1).copied().unwrap_or("");
     let text = rest.get(2).copied().unwrap_or("");

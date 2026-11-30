@@ -1103,6 +1103,55 @@ fn the_poll_waits_out_a_raid() {
 }
 
 #[test]
+fn a_state_reply_landing_mid_raid_waits_for_the_raid_to_end() {
+    let mut sim = new_sim();
+    signed_in(&mut sim);
+    let mut t = army_town();
+    t.army = vec![8, 0, 0];
+    *sim.world_mut().resource_mut::<Town>() = t;
+    sim.run(6000.0);
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t1"));
+    // The 60 s refresh goes out, then a raid starts before its answer lands.
+    sim.run(61_000.0);
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    assert!(ask(&sim).contains("\tstate\t"), "{:?}", ask(&sim));
+    sim.post("attack 0");
+    sim.run(100.0);
+    assert!(village_logic::fight::active(sim.world()));
+    let (gold, k) = (sim.world().resource::<Town>().gold, sim.world().resource::<Town>().knowledge);
+    // Another device saved a newer village (777 gold), and 25 Knowledge waits.
+    let mut other = Town::new();
+    other.gold = 777;
+    let text = format!("v2|5000|{}@1795850001000", other.encode());
+    let reply = format!("\tok\t5\t21:knowledge:25:20000\t{text}");
+    net(&mut sim, &format!("{id}{reply}"));
+    sim.run(20_000.0);
+    {
+        let w = sim.world();
+        assert!(village_logic::fight::active(w), "the raid goes on");
+        assert_eq!((w.resource::<Town>().gold, w.resource::<Town>().knowledge), (gold, k), "nothing applied mid-raid");
+        let c = w.resource::<village_logic::cloud::Cloud>();
+        assert_eq!(c.version, 1);
+        assert!(c.applied.is_empty());
+        assert!(!c.ask.contains("\tstate\t"), "no fetch mid-raid: {:?}", c.ask);
+    }
+    sim.post("surrender");
+    sim.run(200.0);
+    sim.post("home");
+    sim.run(200.0);
+    // Right after the raid: the fetch goes again, and its answer applies.
+    assert!(ask(&sim).contains("\tstate\t"), "{:?}", ask(&sim));
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}{reply}"));
+    let w = sim.world();
+    assert_eq!(w.resource::<Town>().gold, 777);
+    assert_eq!(w.resource::<Town>().knowledge, other.knowledge + 25);
+    let c = w.resource::<village_logic::cloud::Cloud>();
+    assert_eq!((c.version, c.applied.clone()), (5, vec![21]));
+}
+
+#[test]
 fn link_anki_shows_a_code_and_the_study_panel_reads_the_servers_state() {
     let mut sim = new_sim();
     signed_in(&mut sim);
