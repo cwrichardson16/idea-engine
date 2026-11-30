@@ -173,9 +173,10 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === "snapshot" || body.action === "reviews") {
-    if (await tooManyWrong()) return json({ error: "too many wrong keys, wait an hour" }, 429);
+    // A valid key is never throttled by other people's wrong keys on the same address.
     const dev = await device(body.key);
     if (!dev) {
+      if (await tooManyWrong()) return json({ error: "too many wrong keys, wait an hour" }, 429);
       await wrong();
       return json({ error: "this add-on isn't paired any more (pair again from the game)" }, 401);
     }

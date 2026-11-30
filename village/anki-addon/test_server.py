@@ -510,6 +510,8 @@ def cheat_cases():
     flood_ip = RUN_IP + "-flood"
     codes = [fn({"action": "pair", "code": "AAAAAAAA"}, now=now, ip=flood_ip)[0] for _ in range(11)]
     check(g, "#19 wrong codes: 10 per hour per address", "10x404 then 429", codes, codes[:10] == [404] * 10 and codes[10] == 429)
+    s, _ = fn({"action": "reviews", "key": c.key, "anki_day": day_of(now + 16 * MIN), "reviews": []}, now=now + 16 * MIN, ip=flood_ip)
+    check(g, "#19 wrong keys on a shared address don't lock out a valid key", 200, s)
     fn({"action": "test_cleanup", "players": []}, ip=flood_ip)
 
 
@@ -570,12 +572,17 @@ def queue_cases():
     check(g, "19 reviewed + 1 suspended after listing -> not cleared", (False, 1), (x["queue"]["cleared"], x["queue"]["remaining"]))
 
     cs = [hexid() for _ in range(20)]
-    p = qplayer("q3", Q, [snap(c, Q - 2) for c in cs])
+    decoy = hexid()
+    p = qplayer("q3", Q, [snap(c, Q - 2) for c in cs] + [snap(decoy, Q + 1)])
     rows = session(cs[:15], at(Q, 10), CYCLE18)
     p.post(end_of(rows), rows, due=cs[:15])
     x = status(p, end_of(rows), Q)
     check(g, "due list omits 5 of 20 surely-due (suspended before send / edited add-on) -> not cleared + flag",
           (False, True), (x["queue"]["cleared"], "omission" in x["info"]))
+    rows = session([decoy], at(Q + 1, 10), [12])
+    p.post(end_of(rows), rows, due=[decoy])
+    x = status(p, end_of(rows), Q + 1)
+    check(g, "next day the same 5 still omitted (1 decoy reviewed) -> still not cleared", False, x["queue"]["cleared"])
 
     cs = [hexid() for _ in range(20)]
     p = qplayer("q4", Q, [snap(c, Q) for c in cs])

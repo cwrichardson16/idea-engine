@@ -219,13 +219,13 @@ export function run(inp: Input): Output {
   }
 
   // Days, in order: ramp, day cap, 24 h window, flags, queue cleared, streak.
-  const maxRowDay = rows.length ? Math.max(...rows.map((r) => r.day)) : inp.pairDay;
+  let maxRowDay = inp.pairDay;
+  for (const r of rows) if (r.day > maxRowDay) maxRowDay = r.day; // no spread: ledgers can hold 100k+ rows
   const last = Math.max(inp.today, maxRowDay);
   const out: DayOut[] = [];
   const earnedBy = new Map<number, number>();
   const window: { id: number; c: number }[] = [];
   let winSum = 0, winHead = 0;
-  const missingBefore = new Set<string>();
   const allCards = new Set<string>([...cards.keys()]);
   let streak = 0;
   const frozenDays: number[] = [];
@@ -331,18 +331,16 @@ export function run(inp: Input): Output {
       }
     }
     let missing = 0, heldDue = 0;
-    const newlyMissing: string[] = [];
     for (const c of surely) {
       if (held.has(c)) { heldDue++; continue; }
-      if (due.has(c) || clearedCards.has(c) || missingBefore.has(c)) continue;
+      // Every day is judged on its own: a card missing yesterday still counts today (no carried-over excuse).
+      if (due.has(c) || clearedCards.has(c)) continue;
       missing++;
-      newlyMissing.push(c);
       if (t4.has(c)) remaining++;
     }
     const omissionOk = missing <= Math.max(2, 0.05 * due.size);
     const heldOk = heldDue <= Math.max(2, 0.05 * surely.size);
     const reschedOk = reschedExcused === 0 || reschedExcused <= 0.2 * (surely.size + reschedExcused);
-    if (dl) for (const c of newlyMissing) missingBefore.add(c); // only days with a due list mark cards as gone
     if (!omissionOk) info.push("omission");
     if (!heldOk) info.push("held");
     if (!reschedOk) info.push("resched");
