@@ -21,6 +21,14 @@ _state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": No
 
 
 # ---------------------------------------------------------------- config (the add-on's own, never the collection)
+
+def _bg(task, done):
+    """Run network work off the main thread. `uses_collection` exists only on Anki 23.10+."""
+    try:
+        mw.taskman.run_in_background(task, done, uses_collection=False)
+    except TypeError:
+        mw.taskman.run_in_background(task, done)
+
 def _conf():
     c = mw.addonManager.getConfig(MODULE) or {}
     c.setdefault("profiles", {})
@@ -99,7 +107,7 @@ def _send():
             res = core.finish_batch(prep, status, resp, store)
             _record(res, prof)
 
-        mw.taskman.run_in_background(lambda: core.network_batch(prep), done, uses_collection=False)
+        _bg(lambda: core.network_batch(prep), done)
 
     def failed(e):
         _state["busy"] = False
@@ -174,7 +182,7 @@ def _pair():
             showInfo(msg or "Linked. Your reviews from now on count in Stonehaven.", title="Stonehaven")
             _schedule(2)
 
-        mw.taskman.run_in_background(lambda: core.pair_network(first, more), done, uses_collection=False)
+        _bg(lambda: core.pair_network(first, more), done)
 
     QueryOp(parent=mw, op=gather, success=gathered).with_progress("Reading your collection...").run_in_background()
 
