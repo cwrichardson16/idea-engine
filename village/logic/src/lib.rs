@@ -26,13 +26,14 @@ pub fn wall_ms(w: &World) -> u64 {
     ms.max(0.0) as u64
 }
 
-/// Counts `n` reviews now and tells the player what they earned.
-pub fn study(w: &mut World, n: u32) {
+/// Applies one study reward here as if the server had sent it (the dev
+/// `review` button: +1 Knowledge) and tells the player.
+pub fn study(w: &mut World, kind: &str, n: u32) {
     let day = economy::review_day(wall_ms(w), w.resource::<Tz>().0);
     let now = now_ms(w);
-    let said = w.resource_mut::<Town>().add_reviews(n, day, now);
+    let said = w.resource_mut::<Town>().apply_study(kind, n, day, now);
     if !said.is_empty() {
-        toast(w, said.join(" · "));
+        toast(w, said);
     }
 }
 
@@ -232,11 +233,19 @@ pub struct Hud {
     pub elixir_cap: u32,
     pub gems: u32,
     pub knowledge: u32,
-    /// Study today: reviews, the next chest's goal (0 when all opened), the streak, power-hour seconds left.
-    pub study_today: u32,
-    pub study_next: u32,
+    /// The study streak and power-hour seconds left.
     pub streak: u32,
     pub power_secs: u32,
+    /// The study panel (the server's Anki state): read yet, linked, the pairing
+    /// code once made, "counted X of Y minutes", the queue, why minutes didn't
+    /// count, and any error.
+    pub anki_fetched: bool,
+    pub anki_linked: bool,
+    pub anki_code: String,
+    pub anki_counted: String,
+    pub anki_queue: String,
+    pub anki_gap: String,
+    pub anki_error: String,
     pub builders_free: u32,
     pub builders: u32,
     pub town_hall: u32,
@@ -587,6 +596,12 @@ pub fn command(w: &mut World, cmd: &str) {
     if let Some(code) = cmd.strip_prefix("restore ") {
         return cloud::claim(w, code);
     }
+    if cmd == "anki link" {
+        return cloud::ask_anki_code(w);
+    }
+    if cmd == "study open" || cmd == "study close" {
+        return cloud::watch_anki(w, cmd == "study open");
+    }
     let now = now_ms(w);
     let mut words = cmd.split_whitespace();
     let verb = words.next().unwrap_or("");
@@ -678,7 +693,7 @@ pub fn command(w: &mut World, cmd: &str) {
         }
         "devmode" => w.resource_mut::<DevMode>().0 = arg == "on",
         "review" | "dev" if !w.resource::<DevMode>().0 => {}
-        "review" => study(w, 1),
+        "review" => study(w, "knowledge", 1),
         "tz" => {
             if let Ok(m) = arg.parse::<i64>() {
                 w.resource_mut::<Tz>().0 = m.clamp(-14 * 60, 14 * 60);
@@ -1204,6 +1219,7 @@ fn res_name(r: Res) -> String {
 pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
     let town = w.resource::<Town>();
     let today = economy::review_day(wall_ms(w), w.resource::<Tz>().0);
+    let anki = w.resource::<cloud::Cloud>().anki.clone();
     let ui = w.resource::<Ui>();
     let (gold_cap, elixir_cap) = town.caps();
     let th = town.town_hall_level();
@@ -1266,13 +1282,22 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         ask: w.resource::<cloud::Cloud>().ask.clone(),
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
-        study_today: if town.study.day == today { town.study.reviews } else { 0 },
-        study_next: economy::CHEST_TIERS
-            .iter()
-            .enumerate()
-            .find(|&(i, _)| town.study.day != today || town.study.chests & (1 << i) == 0)
-            .map_or(0, |(_, &n)| n),
         streak: town.study.streak_on(today),
+        anki_fetched: anki.fetched,
+        anki_linked: anki.linked,
+        anki_code: w.resource::<cloud::Cloud>().anki_code.clone(),
+        anki_counted: format!("counted {} of {} minutes", anki.credited, anki.raw),
+        anki_queue: if anki.cleared {
+            "✅ Review queue cleared today".into()
+        } else if anki.due == 0 {
+            "No due cards reported yet today".into()
+        } else if anki.remaining == 0 {
+            format!("{} due cards reviewed, but the queue couldn't be checked as cleared", anki.due)
+        } else {
+            format!("{} of {} due cards left", anki.remaining, anki.due)
+        },
+        anki_gap: anki.gap.clone(),
+        anki_error: anki.error.clone(),
         power_secs: (town.study.power_until.saturating_sub(now) / 1000).min(u64::from(u32::MAX)) as u32,
         builders_free: town.builders_free() as u32,
         builders: town.builders() as u32,

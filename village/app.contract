@@ -59,10 +59,15 @@ shape Hud
   ask: string
   cloud: string
   restore_code: string
-  study_today: number
-  study_next: number
   streak: number
   power_secs: number
+  anki_fetched: bool
+  anki_linked: bool
+  anki_code: string
+  anki_counted: string
+  anki_queue: string
+  anki_gap: string
+  anki_error: string
   builders_free: number
   builders: number
   town_hall: number
@@ -116,6 +121,7 @@ component Village
   state armyOpen = false
   state campOpen = false
   state accountOpen = false
+  state studyOpen = false
   state claimDraft = ""
   state bugDraft = ""
   // The village, kept by the page between visits (Rust writes it).
@@ -159,6 +165,12 @@ component Village
 
   action toggleAccount
     accountOpen = not accountOpen
+
+  // The study panel reads the server's Anki state while it is open.
+  action toggleStudy
+    let open = not studyOpen
+    studyOpen = open
+    postMessage(open ? "study open" : "study close", "world")
 
   action editClaim(v: string)
     claimDraft = v.toUpperCase().split("").filter(c => "ABCDEFGHJKMNPQRSTUVWXYZ23456789".includes(c)).join("").slice(0, 8)
@@ -227,15 +239,42 @@ component Village
                   text "Dev TH+1"
                 button press=send("review") testId="review" aria-label="Do a review (test)" padding=10 border-radius=10 background-color="#1f7a4d" box-shadow="inset 0 -4px 0 #00000055, 0 2px 0 #00000088" border-width=2 border-style="solid" border-color="#00000066"
                   text "+ Review (test)"
-          // Studying today: reviews, the next chest, the streak, and a power hour when one is on.
-          row testId="study" position="absolute" top=80 right=16 gap=8 padding=10 border-radius=12 background-color="#0b3b22e6" align-items="center" box-shadow="inset 0 -4px 0 #00000055, 0 2px 0 #00000088" border-width=2 border-style="solid" border-color="#00000066"
-            text `📖 ${hud.study_today} today` testId="study-today" font-variant-numeric="tabular-nums"
-            if hud.study_next > 0
-              text `🎁 at ${hud.study_next}` testId="study-next" font-size=13 color="#b7f5c0"
-            if hud.streak > 0
-              text `🔥 ${hud.streak} ${hud.streak == 1 ? "day" : "days"}` testId="study-streak"
-            if hud.power_secs > 0
-              text `⚡ ${hud.power_time}` testId="study-power" color="#ffe082"
+          // Studying: the streak and a power hour; tap for the study panel (Anki).
+          if not hud.raiding
+            button press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" top=80 right=16 gap=8 padding=10 border-radius=12 background-color="#0b3b22e6" box-shadow="inset 0 -4px 0 #00000055, 0 2px 0 #00000088" border-width=2 border-style="solid" border-color="#00000066"
+              row gap=8 align-items="center"
+                text "📖 Study" testId="study-open"
+                if hud.streak > 0
+                  text `🔥 ${hud.streak} ${hud.streak == 1 ? "day" : "days"}` testId="study-streak"
+                if hud.power_secs > 0
+                  text `⚡ ${hud.power_time}` testId="study-power" color="#ffe082"
+          if studyOpen and not hud.raiding
+            column testId="study-panel" position="absolute" top=136 right=16 width="20rem" gap=8 padding=14 border-radius=12 background-color="#202731f0"
+              text "Study with Anki" font-size=18
+              if not hud.anki_fetched
+                text "Checking Anki…" testId="anki-loading" font-size=13
+              if hud.anki_fetched and hud.anki_linked
+                text `Today: ${hud.anki_counted}` testId="anki-counted" font-variant-numeric="tabular-nums"
+                text hud.anki_queue testId="anki-queue" font-size=13
+                if hud.anki_gap != ""
+                  text hud.anki_gap testId="anki-gap" font-size=12 color="#ffcc80"
+                text "Every counted minute is 1 📚. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue." font-size=12 color="#b7f5c0"
+              if hud.anki_fetched and not hud.anki_linked
+                text "Anki isn't linked yet. Your Anki reviews earn Knowledge, chests and power hours." testId="anki-unlinked" font-size=13
+              if hud.anki_code == ""
+                button press=send("anki link") testId="link-anki" padding=10 border-radius=10 background-color="#1f7a4d"
+                  text (hud.anki_linked ? "Link Anki again (a new computer)" : "Link Anki")
+              else
+                text "Your code (works once, for 10 minutes):" font-size=13
+                text hud.anki_code testId="anki-code" font-size=28 letter-spacing=4 text-align="center"
+                text "1. Install the Stonehaven add-on in desktop Anki and restart Anki." font-size=12
+                text "2. In Anki: Tools, Stonehaven, Link Stonehaven. Type this code." font-size=12
+                text "3. Study as usual. Phone reviews count after your desktop syncs." font-size=12
+                text "Get the add-on: link coming" testId="anki-addon-link" font-size=12 color="#9cffc4"
+              if hud.anki_error != ""
+                text hud.anki_error testId="anki-error" font-size=12 color="#ff8a80"
+              button press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
+                text "Close"
           if hud.cloud != "" and not hud.raiding
             button press=toggleAccount testId="cloud" aria-label="Account and restore code" aria-expanded=accountOpen position="absolute" bottom=96 right=16 font-size=12 padding=6 border-radius=8 background-color="#00000066"
               text hud.cloud

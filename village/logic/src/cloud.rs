@@ -69,10 +69,41 @@ pub struct Cloud {
     /// A bug report waiting to go (sent once signed in), and the one out now.
     pub bug: String,
     pub bug_sending: String,
+    /// The next periodic fetch (village ms): new server events every 60 s, never mid-raid.
+    pub next_poll: u64,
+    /// The Anki link: the pairing code once made, a code asked for, whether
+    /// the study panel is open (its state is fetched then, every 60 s), and
+    /// the last state read.
+    pub anki_code: String,
+    pub want_anki_code: bool,
+    pub anki_watch: bool,
+    pub anki_next: u64,
+    pub anki: Anki,
+}
+
+/// The server's view of today's studying (the anki function's `state`).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Anki {
+    /// Read at least once; then whether Anki is linked.
+    pub fetched: bool,
+    pub linked: bool,
+    pub credited: u32,
+    pub raw: u32,
+    pub cap: u32,
+    pub cleared: bool,
+    pub due: u32,
+    pub remaining: u32,
+    pub streak: u32,
+    /// Why some minutes didn't count ("" when none).
+    pub gap: String,
+    /// The last failure to show ("" when fine).
+    pub error: String,
 }
 
 const RETRY_MS: u64 = 15_000;
 const SAVE_GAP_MS: u64 = 5_000;
+/// Server events and the study panel's state are read again this often.
+pub const POLL_MS: u64 = 60_000;
 
 impl Cloud {
     fn send(&mut self, kind: &str, token: &str, args: &[&str]) {
@@ -125,6 +156,7 @@ pub fn step(w: &mut World, net: &str) {
     }
     let raid = fight::active(w);
     let failed = w.resource::<Ui>().load_failed;
+    let tz = w.resource::<Tz>().0.to_string();
     let mut c = w.resource_mut::<Cloud>();
     if c.pending != 0 {
         return;
@@ -148,7 +180,19 @@ pub fn step(w: &mut World, net: &str) {
         c.send("mkcode", &t, &[]);
         return;
     }
+    if c.want_anki_code && !c.token.is_empty() {
+        c.want_anki_code = false;
+        let t = c.token.clone();
+        c.send("ankicode", &t, &[]);
+        return;
+    }
     if now < c.wait_until {
+        return;
+    }
+    if c.anki_watch && c.step == Step::Ready && now >= c.anki_next {
+        c.anki_next = now + POLL_MS;
+        let t = c.token.clone();
+        c.send("anki", &t, &[]);
         return;
     }
     match c.step {
@@ -167,7 +211,7 @@ pub fn step(w: &mut World, net: &str) {
                 return;
             }
             let t = c.token.clone();
-            c.send("state", &t, &[]);
+            c.send("state", &t, &[&tz]);
         }
         Step::Moved => {}
         Step::Ready => {
@@ -183,7 +227,13 @@ pub fn step(w: &mut World, net: &str) {
                 c.sending_events = c.applied.clone();
                 c.last_put = now;
                 let contract = SAVE_CONTRACT.to_string();
-                c.send("save", &t, &[&base, &contract, &events.join(","), &text]);
+                c.send("save", &t, &[&base, &contract, &events.join(","), &text, &tz]);
+            } else if !raid && now >= c.next_poll {
+                // Every 60 s outside a raid: anything new from the server (Anki rewards).
+                c.next_poll = now + POLL_MS;
+                c.step = Step::Fetch;
+                let t = c.token.clone();
+                c.send("state", &t, &[&tz]);
             }
         }
     }
@@ -211,6 +261,9 @@ fn answer(w: &mut World, line: &str, now: u64) {
     }
     if kind == "mkcode" || kind == "claim" {
         return restore_answer(w, &kind, what, &rest);
+    }
+    if kind == "ankicode" || kind == "anki" {
+        return anki_answer(w, &kind, what, &rest, now);
     }
     match what {
         "offline" | "error" => {
@@ -403,26 +456,106 @@ fn fetched(w: &mut World, rest: &[&str]) {
         };
         // Upload after this tick's save has captured what the events changed.
         c.last_put = now;
+        c.next_poll = now + POLL_MS;
     }
+    let mut told: Vec<String> = Vec::new();
     for e in events.split(',').filter(|e| !e.is_empty()) {
+        // `id:kind:n:day`, oldest first; each id pays once (the save keeps the newest).
         let mut p = e.split(':');
-        let (Some(Ok(id)), Some(Ok(n)), Some(Ok(day))) =
-            (p.next().map(str::parse::<u64>), p.next().map(str::parse::<u32>), p.next().map(str::parse::<u32>))
+        let (Some(Ok(id)), Some(kind), Some(Ok(n)), Some(Ok(day))) =
+            (p.next().map(str::parse::<u64>), p.next(), p.next().map(str::parse::<u32>), p.next().map(str::parse::<u32>))
         else {
             continue;
         };
         if id <= w.resource::<Town>().study.last_event {
+            // Counted here already (a reload before the server heard): mark it applied.
+            let mut c = w.resource_mut::<Cloud>();
+            if !c.applied.contains(&id) {
+                c.applied.push(id);
+            }
             continue;
         }
         let now = now_ms(w);
         let said = {
             let mut t = w.resource_mut::<Town>();
             t.study.last_event = id;
-            t.add_reviews(n, day, now)
+            t.apply_study(kind, n, day, now)
         };
         w.resource_mut::<Cloud>().applied.push(id);
         if !said.is_empty() {
-            toast(w, format!("📖 {n} Anki reviews · {}", said.join(" · ")));
+            told.push(said);
+        }
+    }
+    if !told.is_empty() {
+        toast(w, told.join(" · "));
+    }
+    if !events.is_empty() {
+        // Rewards arrived: the study panel's numbers moved too.
+        w.resource_mut::<Cloud>().anki_next = 0;
+    }
+}
+
+/// `anki link`: ask the server for a one-time code to type into the add-on.
+pub fn ask_anki_code(w: &mut World) {
+    if w.resource::<Cloud>().step == Step::Moved {
+        return toast(w, "This village moved to another device");
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    c.want_anki_code = true;
+    c.anki_code.clear();
+    c.anki.error.clear();
+}
+
+/// `study open` / `study close`: the study panel reads the server's state while open.
+pub fn watch_anki(w: &mut World, on: bool) {
+    let mut c = w.resource_mut::<Cloud>();
+    c.anki_watch = on;
+    if on {
+        c.anki_next = 0;
+    }
+}
+
+fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
+    let mut c = w.resource_mut::<Cloud>();
+    match (kind, what) {
+        ("ankicode", "ok") => {
+            c.anki_code = rest.first().unwrap_or(&"").to_string();
+            // Check for the pairing soon after.
+            c.anki_next = now + POLL_MS;
+        }
+        ("anki", "ok") => {
+            let n = |i: usize| rest.get(i).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            c.anki = Anki {
+                fetched: true,
+                linked: n(0) == 1,
+                credited: n(1),
+                raw: n(2),
+                cap: n(3),
+                cleared: n(4) == 1,
+                due: n(5),
+                remaining: n(6),
+                streak: n(7),
+                gap: rest.get(8).unwrap_or(&"").to_string(),
+                error: String::new(),
+            };
+            if c.anki.linked {
+                c.anki_code.clear();
+            }
+        }
+        (_, "auth") => {
+            c.token.clear();
+            c.step = Step::SignIn;
+            if kind == "ankicode" {
+                c.want_anki_code = true;
+            }
+        }
+        (_, "offline") => {
+            c.anki.error = "Offline: try again when connected".into();
+            c.anki_next = now + RETRY_MS;
+        }
+        _ => {
+            c.anki.error = rest.first().copied().unwrap_or("try again").to_string();
+            c.anki_next = now + RETRY_MS;
         }
     }
 }

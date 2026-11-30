@@ -61,10 +61,9 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   clock +200
   expect tree has "raid-open"
 
-test "Reviews count toward Knowledge and show in the study panel"
+test "The dev review button pays 1 Knowledge"
   tap "play"
   clock +500
-  expect text "study-today" == "📖 0 today"
   tap "hud-th"
   tap "hud-th"
   tap "hud-th"
@@ -73,12 +72,77 @@ test "Reviews count toward Knowledge and show in the study panel"
   clock +200
   tap "review"
   tap "review"
-  tap "review"
-  tap "review"
-  tap "review"
   clock +200
-  expect text "study-today" == "📖 5 today"
-  expect text "hud-knowledge" == "📚 1"
+  expect text "hud-knowledge" == "📚 2"
+
+// Step 4C: the server's Anki events pay here (stubbed: no real account).
+test "A study reward from Anki shows up as Knowledge and a chest"
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"knowledge","n":30,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect text "hud-knowledge" == "📚 30"
+  expect text "hud-gold" == "🪙 650 / 1000"
+  expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
+
+test "Link Anki shows an 8-letter code and the steps"
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki?a=state" with 200 {"paired":false}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki?a=make" with 200 {"code":"ABCD2345","expires_ms":1}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  tap "study"
+  expect tree has "study-panel"
+  clock +300
+  clock data
+  clock +300
+  expect tree has "anki-unlinked"
+  tap "link-anki"
+  clock +300
+  clock data
+  clock +300
+  expect text "anki-code" == "ABCD2345"
+  expect text "anki-addon-link" == "Get the add-on: link coming"
+  expect tree missing "link-anki"
+
+test "The study panel says counted X of Y minutes, the queue and the gap"
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki?a=state" with 200 {"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":9},"flags":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  tap "study"
+  clock +300
+  clock data
+  clock +300
+  expect text "anki-counted" == "Today: counted 12 of 15 minutes"
+  expect text "anki-queue" == "4 of 20 due cards left"
+  expect text "anki-gap" == "Not counted: answers under 1.5 seconds (9)"
+  tap "study-close"
+  expect tree missing "study-panel"
 
 // ROADMAP step 3: a damaged thing shows an HP bar whose drawn fill (read back
 // from the bar's Transform in the world) is its battle.rs HP fraction ±5%

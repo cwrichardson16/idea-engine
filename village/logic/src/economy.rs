@@ -17,15 +17,14 @@ pub const START_GEMS: u32 = 50;
 pub const GEM_SECONDS: u64 = 10;
 /// Speed-ups: one Knowledge finishes this many seconds (5 minutes: study pays better than gems).
 pub const KNOWLEDGE_SECONDS: u64 = 300;
-/// Study (SPEC-3 T2): counted reviews per Knowledge.
-pub const REVIEWS_PER_KNOWLEDGE: u32 = 5;
-/// Daily chest tiers: reviews in one review day (4 am to 4 am) that open each chest.
-pub const CHEST_TIERS: [u32; 4] = [50, 200, 400, 800];
-/// A streak day needs this many reviews.
-pub const STREAK_REVIEWS: u32 = 50;
-/// Every this many reviews in a day adds a power hour, up to `POWER_HOURS_MAX` a day.
-pub const POWER_REVIEWS: u32 = 100;
+/// Study rewards come from the server (ROADMAP step 4, ANTICHEAT.md v3): it
+/// sends `knowledge`, `chest`, `power`, `streak` and `week_chest` events and the
+/// game only pays them (`Town::apply_study`). Chest n = 1 to 4 is the 10 / 30 /
+/// 60 / 90 credited-minute tier; n = 5 is the queue-cleared chest, paid like tier 2.
+pub const QUEUE_CHEST: u32 = 5;
+/// Power hours one event can add (the server pays at most 4 a day).
 pub const POWER_HOURS_MAX: u32 = 4;
+pub const CHEST_NAMES: [&str; 5] = ["10-minute chest", "30-minute chest", "60-minute chest", "90-minute chest", "Queue-cleared chest"];
 /// What each daily chest tier pays per Keep level (before the streak bonus).
 pub const CHEST_PAY: [u32; 4] = [150, 400, 800, 1600];
 const HOUR_MS: u64 = 3_600_000;
@@ -41,15 +40,15 @@ pub const SAVE_CONTRACT: u32 = 5;
 /// What studying is worth today, and the power-hour window, in one place.
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct Study {
-    /// The review day these counts belong to (days since 1970, rolling at 4 am local).
+    /// Before step 4 the game counted reviews itself: `day`, `reviews`,
+    /// `chests`, `power_today` and `toward` are those old local counts, still
+    /// read and written so old saves keep their format, never used now.
     pub day: u32,
     pub reviews: u32,
-    /// Bit i: chest tier i already opened today.
     pub chests: u32,
     pub power_today: u32,
-    /// Reviews counted toward the next Knowledge.
     pub toward: u32,
-    /// Days in a row with at least `STREAK_REVIEWS`, and the last such day.
+    /// The server's study streak (its last `streak` event) and the Anki day it came for.
     pub streak: u32,
     pub streak_day: u32,
     /// Power hour, in village ms: production and capacity doubled, training halved.
@@ -1140,60 +1139,46 @@ impl Town {
             }
         }
     }
-    /// The study hook: `n` counted reviews on review day `day` at village time `now`.
-    /// Pays Knowledge, the day's chests, the streak and power hours; returns what to tell the player.
-    pub fn add_reviews(&mut self, n: u32, day: u32, now: u64) -> Vec<String> {
-        let mut said = Vec::new();
-        let n = n.min(5_000);
-        let all = self.study.toward + n;
-        self.knowledge = self.knowledge.saturating_add(all / REVIEWS_PER_KNOWLEDGE);
-        self.study.toward = all % REVIEWS_PER_KNOWLEDGE;
-        if day < self.study.day {
-            // A late report for an earlier day: Knowledge only.
-            return said;
-        }
-        if day > self.study.day {
-            self.study.day = day;
-            self.study.reviews = 0;
-            self.study.chests = 0;
-            self.study.power_today = 0;
-        }
-        let before = self.study.reviews;
-        let after = before + n;
-        self.study.reviews = after;
+    /// The study hook: one server event (`kind`, `n`, Anki `day`) at village
+    /// time `now`. The server already decided what is earned (ANTICHEAT.md v3);
+    /// this only pays it. Returns what to tell the player ("" for nothing).
+    pub fn apply_study(&mut self, kind: &str, n: u32, day: u32, now: u64) -> String {
         let th = u32::from(self.town_hall_level());
-        if before < STREAK_REVIEWS && after >= STREAK_REVIEWS && self.study.streak_day != day {
-            self.study.streak = if self.study.streak > 0 && self.study.streak_day + 1 == day { self.study.streak + 1 } else { 1 };
-            self.study.streak_day = day;
-            let s = self.study.streak;
-            said.push(format!("🔥 {s}-day study streak"));
-            if s % 7 == 0 {
+        match kind {
+            "knowledge" => {
+                let n = n.min(10_000);
+                self.knowledge = self.knowledge.saturating_add(n);
+                format!("📚 +{n} Knowledge from Anki")
+            }
+            "chest" if (1..=QUEUE_CHEST).contains(&n) => {
+                let tier = if n == QUEUE_CHEST { 1 } else { n as usize - 1 };
+                let (g, e) = self.pay_chest(tier, self.study.streak_on(day));
+                let name = CHEST_NAMES[n as usize - 1];
+                if g + e == 0 {
+                    format!("🎁 {name} opened, but storage is full: spend some first next time")
+                } else {
+                    format!("🎁 {name}: +{g} 🪙 +{e} 🌾")
+                }
+            }
+            "power" if n > 0 => {
+                let n = n.min(POWER_HOURS_MAX);
+                self.start_power(now, n);
+                format!("⚡ {n} power {}: double production and training", if n == 1 { "hour" } else { "hours" })
+            }
+            "streak" => {
+                let grew = n > self.study.streak_on(day);
+                self.study.streak = n;
+                self.study.streak_day = day;
+                if grew && n > 0 { format!("🔥 {n}-day study streak") } else { String::new() }
+            }
+            "week_chest" => {
                 let g = self.earn(Res::Gold, 3000 * th);
                 let e = self.earn(Res::Elixir, 3000 * th);
                 self.gems += 25;
-                said.push(format!("🎁 Week chest: +{g} 🪙 +{e} 🌾 +25 👑"));
+                format!("🎁 Week chest: +{g} 🪙 +{e} 🌾 +25 👑")
             }
+            _ => String::new(),
         }
-        let streak = self.study.streak_on(day);
-        for (i, &need) in CHEST_TIERS.iter().enumerate() {
-            if after >= need && self.study.chests & (1 << i) == 0 {
-                self.study.chests |= 1 << i;
-                let (g, e) = self.pay_chest(i, streak);
-                said.push(if g + e == 0 {
-                    format!("🎁 Chest {} opened, but storage is full: spend some first next time", i + 1)
-                } else {
-                    format!("🎁 Chest {}: +{g} 🪙 +{e} 🌾", i + 1)
-                });
-            }
-        }
-        let due = (after / POWER_REVIEWS).min(POWER_HOURS_MAX);
-        if self.study.power_today < due {
-            let hours = due - self.study.power_today;
-            self.study.power_today = due;
-            self.start_power(now, hours);
-            said.push("⚡ Power hour: double production and training".into());
-        }
-        said
     }
 
     /// Pays daily chest `tier` (0 to 3): `CHEST_PAY[tier]` × Keep level of each

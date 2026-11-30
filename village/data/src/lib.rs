@@ -3,7 +3,8 @@
 //! call and turns the reply into one tab-separated line the world reads from
 //! its live `net` argument. The world never sees HTTP or JSON.
 //!
-//! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save)
+//! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save, bug,
+//!        mkcode, claim, ankicode, anki)
 //! Reply: `id \t ok \t fields…` | `id \t conflict \t version \t text` |
 //!        `id \t auth` (sign in again) | `id \t offline` | `id \t error \t why`
 //!
@@ -32,7 +33,18 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
             "/auth/v1/token?grant_type=password".to_string(),
             json!({ "email": args.first()?, "password": args.get(1)? }),
         ),
-        "state" => ("/rest/v1/rpc/get_state".to_string(), json!({})),
+        // The player's UTC offset (minutes) lets the server log today's visit on their Anki day.
+        "state" => (
+            "/rest/v1/rpc/get_state".to_string(),
+            match args.first().and_then(|t| t.parse::<i64>().ok()) {
+                Some(tz) => json!({ "p_tz": tz }),
+                None => json!({}),
+            },
+        ),
+        // The Anki link (supabase/functions/anki). The action is in the query too so
+        // page tests can answer each one separately; the function reads the body.
+        "ankicode" => ("/functions/v1/anki?a=make".to_string(), json!({ "action": "make" })),
+        "anki" => ("/functions/v1/anki?a=state".to_string(), json!({ "action": "state" })),
         "bug" => (
             "/rest/v1/bug_reports".to_string(),
             json!({ "text": args.first()?, "save": args.get(1).copied().unwrap_or("") }),
@@ -47,14 +59,73 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
                 _ => Vec::new(),
             };
             let text = args.get(3)?;
-            (
-                "/rest/v1/rpc/put_save".to_string(),
-                json!({ "p_text": text, "p_contract": contract, "p_base": base, "p_event_ids": events }),
-            )
+            let mut body = json!({ "p_text": text, "p_contract": contract, "p_base": base, "p_event_ids": events });
+            if let Some(tz) = args.get(4).and_then(|t| t.parse::<i64>().ok()) {
+                body["p_tz"] = json!(tz);
+            }
+            ("/rest/v1/rpc/put_save".to_string(), body)
         }
         _ => return None,
     };
     Some((id, path, token, body))
+}
+
+/// The server events the game applies (the Anki link's v3 payouts). Others
+/// (the old count-based `review`) are left alone.
+pub const EVENT_KINDS: [&str; 5] = ["knowledge", "chest", "power", "streak", "week_chest"];
+
+/// Why some of today's minutes didn't count, in words (most rows first).
+fn reason_words(code: &str) -> &'static str {
+    match code {
+        "cap" => "today's minute cap",
+        "budget" => "late reviews wait for tomorrow",
+        "early" => "cards reviewed before they were due",
+        "fast" => "answers under 1.5 seconds",
+        "uncounted" => "more than 50 new cards a day",
+        "per_day" => "the same card again today",
+        "lapse_short" | "lapse_cap" => "relearning very young cards",
+        "manual" | "resched" | "tampered" => "cards rescheduled by hand",
+        "stuck" => "Good or Easy that didn't grow the interval",
+        "filtered" => "filtered-deck reviews",
+        _ => "other study rules",
+    }
+}
+
+/// The Anki state reply as one line: `id ok 0` (not linked) or
+/// `id ok 1 credited raw cap cleared due remaining streak gap`.
+fn anki_line(id: u64, j: &Json) -> String {
+    if j["paired"] != true {
+        return format!("{id}\tok\t0");
+    }
+    let num = |v: &Json| v.as_f64().unwrap_or(0.0).max(0.0) as u64;
+    let (credited, raw, cap) = (num(&j["credited_min"]), num(&j["raw_min"]), num(&j["cap_min"]));
+    let q = &j["queue"];
+    let mut why: Vec<String> = Vec::new();
+    if j["flags"].as_array().is_some_and(|f| !f.is_empty()) {
+        why.push("a pattern check halved today's minutes".into());
+    }
+    if let Some(r) = j["reasons"].as_object() {
+        let mut rs: Vec<(&String, u64)> = r.iter().map(|(k, v)| (k, num(v))).filter(|(_, n)| *n > 0).collect();
+        rs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        for (k, n) in rs {
+            let w = format!("{} ({n})", reason_words(k));
+            if why.len() < 3 && !why.iter().any(|x| x.starts_with(reason_words(k))) {
+                why.push(w);
+            }
+        }
+    }
+    if why.is_empty() && raw > credited && cap > 0 && credited >= cap {
+        why.push(format!("today's cap is {cap} minutes"));
+    }
+    let gap = if raw > credited && !why.is_empty() { format!("Not counted: {}", why.join(", ")) } else { String::new() };
+    format!(
+        "{id}\tok\t1\t{credited}\t{raw}\t{cap}\t{}\t{}\t{}\t{}\t{}",
+        u8::from(q["cleared"] == true),
+        num(&q["due"]),
+        num(&q["remaining"]),
+        num(&j["streak"]),
+        clean(&gap)
+    )
 }
 
 fn clean(s: &str) -> String {
@@ -79,14 +150,15 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             return format!("{id}\tauth");
         }
         let why = j["error"].as_str().or(j["msg"].as_str()).or(j["message"].as_str()).unwrap_or("error");
-        if kind == "claim" || kind == "mkcode" || kind == "bug" {
+        if kind == "claim" || kind == "mkcode" || kind == "bug" || kind == "ankicode" || kind == "anki" {
             // Shown to the player as is ("no account has that code").
             return format!("{id}\terror\t{}", clean(why));
         }
         return format!("{id}\terror\tHTTP {status}: {}", clean(why));
     }
     match kind {
-        "mkcode" => match j["code"].as_str() {
+        "anki" => anki_line(id, &j),
+        "mkcode" | "ankicode" => match j["code"].as_str() {
             Some(c) => format!("{id}\tok\t{}", clean(c)),
             None => format!("{id}\terror\tno code"),
         },
@@ -103,8 +175,16 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
                 .as_array()
                 .map(|a| {
                     a.iter()
-                        .filter(|e| e["kind"] == "review")
-                        .map(|e| format!("{}:{}:{}", e["id"].as_i64().unwrap_or(0), e["n"].as_i64().unwrap_or(0), e["day"].as_i64().unwrap_or(0)))
+                        .filter(|e| EVENT_KINDS.contains(&e["kind"].as_str().unwrap_or("")))
+                        .map(|e| {
+                            format!(
+                                "{}:{}:{}:{}",
+                                e["id"].as_i64().unwrap_or(0),
+                                e["kind"].as_str().unwrap_or(""),
+                                e["n"].as_i64().unwrap_or(0),
+                                e["day"].as_i64().unwrap_or(0)
+                            )
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -200,9 +280,14 @@ mod tests {
         assert_eq!(normalize(2, "save", 200, br#"{"ok":false,"conflict":true,"version":6,"text":"v2|9"}"#), "2\tconflict\t6\tv2|9");
         assert_eq!(normalize(3, "state", 200, br#"{"save":null,"events":[]}"#), "3\tok\t0\t\t");
         assert_eq!(
-            normalize(3, "state", 200, br#"{"save":{"version":2,"text":"v2|1|x","contract":4},"events":[{"id":9,"kind":"review","n":40,"day":20000}]}"#),
-            "3\tok\t2\t9:40:20000\tv2|1|x"
+            normalize(3, "state", 200, br#"{"save":{"version":2,"text":"v2|1|x","contract":4},"events":[{"id":8,"kind":"review","n":40,"day":20000},{"id":9,"kind":"knowledge","n":30,"day":20000},{"id":10,"kind":"chest","n":5,"day":20000}]}"#),
+            "3\tok\t2\t9:knowledge:30:20000,10:chest:5:20000\tv2|1|x"
         );
+        let (_, path, _, body) = request("3\tstate\ttok\t-420").unwrap();
+        assert_eq!((path.as_str(), body["p_tz"].as_i64()), ("/rest/v1/rpc/get_state", Some(-420)));
+        assert_eq!(request("3\tstate\ttok").unwrap().3, json!({}));
+        let (_, _, _, body) = request("7\tsave\ttok\t3\t4\t\tv2|1|500\t60").unwrap();
+        assert_eq!(body["p_tz"], 60);
         assert_eq!(normalize(4, "signin", 400, br#"{"error":"invalid_grant"}"#), "4\tauth");
         assert_eq!(normalize(4, "state", 401, b""), "4\tauth");
         assert_eq!(normalize(5, "join", 200, br#"{"email":"a@b","password":"p"}"#), "5\tok\ta@b\tp");
@@ -210,6 +295,21 @@ mod tests {
         let (_, path, _, body) = request("9\tbug\ttok\tit froze\tv2|1|x").unwrap();
         assert_eq!((path.as_str(), body["text"].as_str(), body["save"].as_str()), ("/rest/v1/bug_reports", Some("it froze"), Some("v2|1|x")));
         assert_eq!(normalize(6, "mkcode", 200, br#"{"code":"ABCD2345"}"#), "6\tok\tABCD2345");
+        assert_eq!(normalize(6, "ankicode", 200, br#"{"code":"WXYZ2345","expires_ms":1}"#), "6\tok\tWXYZ2345");
+        let (_, path, _, body) = request("6\tankicode\ttok").unwrap();
+        assert_eq!((path.as_str(), body["action"].as_str()), ("/functions/v1/anki?a=make", Some("make")));
+        let (_, path, _, body) = request("6\tanki\ttok").unwrap();
+        assert_eq!((path.as_str(), body["action"].as_str()), ("/functions/v1/anki?a=state", Some("state")));
+        assert_eq!(normalize(6, "anki", 200, br#"{"paired":false}"#), "6\tok\t0");
+        assert_eq!(
+            normalize(6, "anki", 200, br#"{"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":2,"early":5},"flags":[]}"#),
+            "6\tok\t1\t12\t15\t60\t0\t20\t4\t3\tNot counted: cards reviewed before they were due (5), answers under 1.5 seconds (2)"
+        );
+        assert_eq!(
+            normalize(6, "anki", 200, br#"{"paired":true,"credited_min":0,"raw_min":0,"cap_min":60,"counted":"counted 0 of 0 minutes","queue":{"cleared":false,"due":0,"remaining":0,"frozen":false},"streak":0,"reasons":{}}"#),
+            "6\tok\t1\t0\t0\t60\t0\t0\t0\t0\t"
+        );
+        assert_eq!(normalize(6, "anki", 401, b""), "6\tauth");
         assert_eq!(normalize(7, "claim", 404, br#"{"error":"no account has that code"}"#), "7\terror\tno account has that code");
         assert_eq!(normalize(7, "claim", 200, br#"{"email":"a@b","password":"q/+="}"#), "7\tok\ta@b\tq/+=");
         let (_, path, _, body) = request("8\tclaim\t\tABCD2345").unwrap();

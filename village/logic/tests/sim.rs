@@ -331,7 +331,7 @@ fn knowledge_only_comes_from_reviews_and_dev_needs_the_switch() {
         sim.post("review");
     }
     sim.run(100.0);
-    assert_eq!(sim.world().resource::<Town>().knowledge, 2, "1 Knowledge per 5 reviews");
+    assert_eq!(sim.world().resource::<Town>().knowledge, 10, "the dev review button pays 1 Knowledge");
 }
 
 // ---- Picking ----
@@ -378,8 +378,9 @@ fn a_town_round_trips_through_its_save_text() {
     let mut t = town_with(1000, 1000);
     t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     t.place(Kind::BuilderHut, 5, 0, 0).unwrap();
-    t.add_reviews(260, 20_000, 0);
-    assert!(t.study.reviews == 260 && t.study.power_until > 0);
+    t.apply_study("power", 2, 20_000, 0);
+    t.apply_study("streak", 3, 20_000, 0);
+    assert!(t.study.streak == 3 && t.study.power_until > 0);
     let text = t.encode();
     assert_eq!(Town::decode(&text).unwrap().study, t.study);
     let back = Town::decode(&text).unwrap();
@@ -816,23 +817,25 @@ const DAY: u32 = 20_000;
 const H: u64 = 3_600_000;
 
 #[test]
-fn reviews_pay_knowledge_chests_once_a_day_and_roll_at_4am() {
+fn server_study_events_pay_exactly_what_they_say() {
     let mut t = town_with(0, 0);
-    let said = t.add_reviews(49, DAY, 0);
-    assert!(said.is_empty());
-    assert_eq!((t.knowledge, t.study.toward), (9, 4));
-    let said = t.add_reviews(1, DAY, 0);
-    assert!(said.iter().any(|s| s.contains("streak")) && said.iter().any(|s| s.contains("Chest 1")), "{said:?}");
-    let gold = t.gold;
-    assert!(gold > 0);
-    // The same tier never pays twice in a day.
-    assert!(!t.add_reviews(10, DAY, 0).iter().any(|s| s.contains("Chest 1")));
-    // A new day opens the chests again.
-    assert!(t.add_reviews(50, DAY + 1, 0).iter().any(|s| s.contains("Chest 1")));
-    // A late report for an old day pays only Knowledge.
-    let k = t.knowledge;
-    assert!(t.add_reviews(500, DAY, 0).is_empty());
-    assert_eq!(t.knowledge, k + 100);
+    // Knowledge: the server's number, no local maths.
+    assert_eq!(t.apply_study("knowledge", 30, DAY, 0), "📚 +30 Knowledge from Anki");
+    assert_eq!(t.knowledge, 30);
+    // Chests 1 to 4 are the 10/30/60/90-minute tiers; 5 (queue cleared) pays like tier 2.
+    let th = u32::from(t.town_hall_level());
+    let g = t.gold;
+    assert!(t.apply_study("chest", 1, DAY, 0).contains("10-minute chest"));
+    assert_eq!(t.gold - g, CHEST_PAY[0] * th);
+    let g = t.gold;
+    assert!(t.apply_study("chest", 5, DAY, 0).contains("Queue-cleared chest"));
+    assert_eq!(t.gold - g, CHEST_PAY[1] * th);
+    // Out-of-range chests and unknown kinds pay nothing.
+    let g = t.gold;
+    assert_eq!(t.apply_study("chest", 6, DAY, 0), "");
+    assert_eq!(t.apply_study("chest", 0, DAY, 0), "");
+    assert_eq!(t.apply_study("review", 50, DAY, 0), "");
+    assert_eq!((t.gold, t.knowledge), (g, 30));
     // 4 am local rollover: 03:59 and 04:00 on the same UTC date are different review days.
     let midnight = 1_764_288_000_000u64; // 2025-11-28 00:00 UTC
     assert_eq!(review_day(midnight + 4 * H - 60_000, 0) + 1, review_day(midnight + 4 * H, 0));
@@ -841,20 +844,22 @@ fn reviews_pay_knowledge_chests_once_a_day_and_roll_at_4am() {
 }
 
 #[test]
-fn streaks_count_days_in_a_row_and_break_after_a_missed_day() {
+fn the_streak_is_the_servers_and_raises_chests_and_week_chests_pay_once_each() {
     let mut t = town_with(0, 0);
-    for d in 0..6 {
-        t.add_reviews(50, DAY + d, 0);
-    }
+    assert_eq!(t.apply_study("streak", 6, DAY + 5, 0), "🔥 6-day study streak");
     assert_eq!(t.study.streak_on(DAY + 5), 6);
+    // The streak bonus: +10% a day on chests.
+    let th = u32::from(t.town_hall_level());
+    let g = t.gold;
+    t.apply_study("chest", 1, DAY + 5, 0);
+    let base = CHEST_PAY[0] * th;
+    assert_eq!(t.gold - g, base + base * 6 / 10);
     let gems = t.gems;
-    let said = t.add_reviews(50, DAY + 6, 0);
-    assert_eq!(t.study.streak, 7);
-    assert!(said.iter().any(|s| s.contains("Week chest")) && t.gems == gems + 25, "{said:?}");
-    // Skipping a day shows the streak as broken, and the next study day starts at 1.
+    assert!(t.apply_study("week_chest", 7, DAY + 6, 0).contains("Week chest"));
+    assert_eq!(t.gems, gems + 25);
+    // A broken streak (the server sends 0) says nothing and shows 0.
+    assert_eq!(t.apply_study("streak", 0, DAY + 8, 0), "");
     assert_eq!(t.study.streak_on(DAY + 8), 0);
-    t.add_reviews(50, DAY + 8, 0);
-    assert_eq!(t.study.streak, 1);
 }
 
 #[test]
@@ -863,25 +868,24 @@ fn power_hours_double_production_and_capacity_then_expire() {
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     t.settle(20_000);
     let mark = t.get(id).unwrap().mark;
-    // 100 reviews: one power hour starting now.
-    t.add_reviews(100, DAY, mark);
+    // One power hour starting now.
+    t.apply_study("power", 1, DAY, mark);
     assert!(t.study.powered(mark) && !t.study.powered(mark + H));
     let b = t.get(id).unwrap().clone();
     // Level 1 makes 250/h and holds 2,500: in power it makes 500/h and holds 5,000.
     assert_eq!(b.waiting_in(mark + 30 * MIN, t.power()), 250);
     assert_eq!(b.waiting_in(mark + 20 * HOUR, t.power()), 5000);
     assert_eq!(b.waiting(mark + 20 * HOUR), 2500, "without the window: normal cap");
-    // A 4-hour cap per day.
-    t.add_reviews(900, DAY, mark);
-    assert_eq!(t.study.power_today, 4);
-    assert_eq!(t.study.power_until, mark + 4 * H);
+    // More hours extend the running window; one event adds at most 4.
+    t.apply_study("power", 9, DAY, mark);
+    assert_eq!(t.study.power_until, mark + 5 * H);
 }
 
 #[test]
 fn training_is_twice_as_fast_in_a_power_hour() {
     let mut t = army_town();
     let normal = t.train_ms(Troop::Fighter, 0);
-    t.add_reviews(100, DAY, 0);
+    t.apply_study("power", 1, DAY, 0);
     assert_eq!(t.train_ms(Troop::Fighter, 0) * 2, normal);
     assert_eq!(t.train_ms(Troop::Fighter, H), normal);
 }
@@ -903,9 +907,9 @@ fn a_power_hour_bank_above_the_normal_cap_survives_save_and_reload() {
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     t.settle(20_000);
     let mark = t.get(id).unwrap().mark;
-    t.add_reviews(100, DAY, mark);
+    t.apply_study("power", 1, DAY, mark);
     // A second power hour banks every mine at its doubled cap.
-    t.add_reviews(100, DAY, mark + 20 * HOUR);
+    t.apply_study("power", 1, DAY, mark + 20 * HOUR);
     assert_eq!(t.get(id).unwrap().banked_milli, 5_000_000);
     let back = Town::decode(&t.encode()).expect("a power-hour bank must reload");
     assert_eq!(back.get(id).unwrap().banked_milli, 5_000_000);
@@ -937,15 +941,15 @@ fn cloud_joins_signs_in_counts_anki_reviews_once_and_uploads_with_its_version() 
     assert_eq!(ask(&sim), "2\tsignin\t\tp@players.invalid\tsecret");
     net(&mut sim, "2\tok\tTOKEN");
     assert!(ask(&sim).starts_with("3\tstate\tTOKEN"));
-    // No cloud save yet, and 60 Anki reviews waiting (event 5).
+    // No cloud save yet, and 12 Knowledge from Anki waiting (event 5).
     let k = sim.world().resource::<Town>().knowledge;
-    net(&mut sim, "3\tok\t0\t5:60:20000\t");
+    net(&mut sim, "3\tok\t0\t5:knowledge:12:20000\t");
     assert_eq!(sim.world().resource::<Town>().knowledge, k + 12);
     assert_eq!(sim.world().resource::<Town>().study.last_event, 5);
     // The same event again (say after a reload before the server heard) counts nothing.
     sim.run(6000.0);
     let up = ask(&sim);
-    assert!(up.starts_with("4\tsave\tTOKEN\t0\t5\t5\tv2|"), "{up:?}");
+    assert!(up.starts_with("4\tsave\tTOKEN\t0\t5\t5\tv2|") && up.ends_with("\t0"), "{up:?}");
     net(&mut sim, "4\tok\t1");
     {
         let c = sim.world().resource::<village_logic::cloud::Cloud>();
@@ -1019,7 +1023,7 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     sim.run(100.0);
     net(&mut sim, "1\tok\tTOKEN");
     let k = sim.world().resource::<Town>().knowledge;
-    net(&mut sim, "2\tok\t3\t5:50:20000\t");
+    net(&mut sim, "2\tok\t3\t5:knowledge:10:20000\t");
     assert_eq!(sim.world().resource::<Town>().knowledge, k + 10);
     sim.run(6000.0);
     assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t3\t5\t5\t"), "{:?}", ask(&sim));
@@ -1027,10 +1031,115 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     let other = Town::new();
     let text = format!("v2|5000|{}@1795850001000", other.encode());
     net(&mut sim, &format!("3\tconflict\t4\t{text}"));
-    net(&mut sim, &format!("4\tok\t4\t5:50:20000\t{text}"));
+    net(&mut sim, &format!("4\tok\t4\t5:knowledge:10:20000\t{text}"));
     assert_eq!(sim.world().resource::<Town>().knowledge, 10, "event 5 counted into the adopted save");
     sim.run(6000.0);
     assert!(ask(&sim).starts_with("5\tsave\tTOKEN\t4\t5\t5\t"), "{:?}", ask(&sim));
+}
+
+fn signed_in(sim: &mut Sim<Village>) {
+    net(sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("tz -420");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(sim, "1\tok\tTOKEN");
+    assert_eq!(ask(sim), "2\tstate\tTOKEN\t-420", "get_state carries the UTC offset (visits)");
+    net(sim, "2\tok\t0\t\t");
+}
+
+#[test]
+fn every_study_event_pays_once_even_across_a_reload() {
+    let mut sim = new_sim();
+    signed_in(&mut sim);
+    sim.run(6000.0);
+    let up = ask(&sim);
+    assert!(up.starts_with("3\tsave\tTOKEN\t0\t") && up.ends_with("\t-420"), "{up:?}");
+    net(&mut sim, "3\tok\t1");
+    let (k, g) = (sim.world().resource::<Town>().knowledge, sim.world().resource::<Town>().gold);
+    // The 60 s poll brings Knowledge, a chest, a power hour and the streak.
+    sim.run(61_000.0);
+    assert!(ask(&sim).starts_with("4\tstate\tTOKEN"), "{:?}", ask(&sim));
+    net(&mut sim, "4\tok\t1\t11:streak:2:20000,12:knowledge:30:20000,13:chest:1:20000,14:power:1:20000\t");
+    {
+        let t = sim.world().resource::<Town>();
+        assert_eq!((t.knowledge, t.study.streak, t.study.last_event), (k + 30, 2, 14));
+        assert!(t.gold > g);
+    }
+    assert!(sim.world().resource::<Ui>().toast.contains("+30 Knowledge"));
+    // The same events again (the server hadn't heard yet): nothing pays twice, and they get marked applied.
+    let (k, g) = (sim.world().resource::<Town>().knowledge, sim.world().resource::<Town>().gold);
+    let keep = sim.world().resource::<Town>().encode();
+    sim.world_mut().resource_mut::<village_logic::cloud::Cloud>().applied.clear();
+    sim.world_mut().resource_mut::<village_logic::cloud::Cloud>().step = village_logic::cloud::Step::Fetch;
+    sim.run(100.0);
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t1\t11:streak:2:20000,12:knowledge:30:20000,13:chest:1:20000,14:power:1:20000\t"));
+    assert_eq!((sim.world().resource::<Town>().knowledge, sim.world().resource::<Town>().gold), (k, g));
+    assert_eq!(sim.world().resource::<village_logic::cloud::Cloud>().applied, vec![11, 12, 13, 14]);
+    // A reloaded save keeps the newest event counted.
+    assert_eq!(Town::decode(&keep).unwrap().study.last_event, 14);
+}
+
+#[test]
+fn the_poll_waits_out_a_raid() {
+    let mut sim = new_sim();
+    signed_in(&mut sim);
+    let mut t = army_town();
+    t.army = vec![8, 0, 0];
+    *sim.world_mut().resource_mut::<Town>() = t;
+    sim.run(6000.0);
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t1"));
+    sim.post("attack 0");
+    sim.run(100.0);
+    sim.run(70_000.0);
+    assert_eq!(ask(&sim), "", "no fetch mid-raid");
+    sim.post("surrender");
+    sim.run(200.0);
+    sim.post("home");
+    sim.run(6_000.0);
+    assert!(ask(&sim).contains("\tstate\t") || ask(&sim).contains("\tsave\t"), "{:?}", ask(&sim));
+}
+
+#[test]
+fn link_anki_shows_a_code_and_the_study_panel_reads_the_servers_state() {
+    let mut sim = new_sim();
+    signed_in(&mut sim);
+    sim.run(6000.0);
+    net(&mut sim, "3\tok\t1");
+    sim.post("study open");
+    sim.run(100.0);
+    assert_eq!(ask(&sim), "4\tanki\tTOKEN");
+    net(&mut sim, "4\tok\t0");
+    assert!(!hud_after(&sim).anki_linked && hud_after(&sim).anki_fetched);
+    sim.post("anki link");
+    sim.run(100.0);
+    assert_eq!(ask(&sim), "5\tankicode\tTOKEN");
+    net(&mut sim, "5\tok\tABCD2345");
+    assert_eq!(hud_after(&sim).anki_code, "ABCD2345");
+    // Linked: a minute later the panel reads the day.
+    sim.run(61_000.0);
+    let a = ask(&sim);
+    let id = a.split('\t').next().unwrap().to_string();
+    if a.contains("\tstate\t") {
+        net(&mut sim, &format!("{id}\tok\t1\t\t"));
+    }
+    sim.run(100.0);
+    let a = ask(&sim);
+    assert!(a.contains("\tanki\t"), "{a:?}");
+    let id = a.split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t1\t12\t15\t60\t0\t20\t4\t3\tNot counted: answers under 1.5 seconds (9)"));
+    let h = hud_after(&sim);
+    assert!(h.anki_linked);
+    assert_eq!(h.anki_code, "");
+    assert_eq!(h.anki_counted, "counted 12 of 15 minutes");
+    assert_eq!(h.anki_queue, "4 of 20 due cards left");
+    assert_eq!(h.anki_gap, "Not counted: answers under 1.5 seconds (9)");
+    // Closed: no more state reads.
+    sim.post("study close");
+    sim.run(100.0);
+    assert!(!sim.world().resource::<village_logic::cloud::Cloud>().anki_watch);
 }
 
 #[test]
@@ -1059,7 +1168,7 @@ fn signing_in_again_after_the_token_expires_keeps_newer_local_play() {
     sim.post("dev rich");
     sim.run(6000.0);
     let up = ask(&sim);
-    let sent_text = up.rsplit('\t').next().unwrap().to_string();
+    let sent_text = up.split('\t').nth(6).unwrap().to_string();
     net(&mut sim, "3\tok\t1");
     // More play, then the token expires on the next upload.
     sim.post("dev army");
