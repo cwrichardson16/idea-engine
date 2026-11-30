@@ -118,7 +118,7 @@ test "Link Anki shows an 8-letter code and the steps"
   clock data
   clock +300
   expect text "anki-code" == "ABCD2345"
-  expect text "anki-addon-link" == "Get the add-on: link coming"
+  expect text "anki-addon-link" == "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
   expect tree missing "link-anki"
 
 test "The study panel says counted X of Y minutes, the queue and the gap"

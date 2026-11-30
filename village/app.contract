@@ -270,7 +270,9 @@ component Village
                 text "1. Install the Stonehaven add-on in desktop Anki and restart Anki." font-size=12
                 text "2. In Anki: Tools, Stonehaven, Link Stonehaven. Type this code." font-size=12
                 text "3. Study as usual. Phone reviews count after your desktop syncs." font-size=12
-                text "Get the add-on: link coming" testId="anki-addon-link" font-size=12 color="#9cffc4"
+                text "Get the add-on (on a computer):" font-size=12
+                link href="https://stonehaven-spike.vercel.app/stonehaven.ankiaddon" testId="anki-addon-link" font-size=12 color="#9cffc4"
+                  text "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
               if hud.anki_error != ""
                 text hud.anki_error testId="anki-error" font-size=12 color="#ff8a80"
               button press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
