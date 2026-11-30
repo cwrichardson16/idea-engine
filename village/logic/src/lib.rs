@@ -6,6 +6,7 @@ pub mod battle;
 pub mod economy;
 pub mod fight;
 pub mod cloud;
+pub mod look;
 
 /// Dev shortcuts (`dev …`, the test `review`) only work after the HUD's hidden
 /// 5-tap switch sends `devmode on`. Not saved: off on every fresh start.
@@ -102,13 +103,16 @@ pub struct CamView {
     pub pan_x: f32,
     pub pan_z: f32,
     pub zoom: f32,
+    /// How far back the screen's shape needs the camera (1 at FRAME_ASPECT
+    /// or wider; 0 is read as 1).
+    pub fit: f32,
     /// While dragging: the pointer and the ground point it grabbed.
     pub grab: Option<(u64, Vec3)>,
 }
 
 impl CamView {
     pub fn home() -> Self {
-        CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, grab: None }
+        CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, fit: 1.0, grab: None }
     }
 }
 
@@ -119,7 +123,8 @@ pub const ZOOM_MAX: f32 = 1.35;
 /// The camera's pose for a view.
 pub fn camera_pose(v: &CamView) -> Transform {
     let look = Vec3::new(LOOK.x + v.pan_x, 0.0, LOOK.z + v.pan_z);
-    let eye = look + (EYE - LOOK) * v.zoom;
+    let fit = if v.fit > 0.0 { v.fit } else { 1.0 };
+    let eye = look + (EYE - LOOK) * v.zoom * fit;
     Transform::at(eye.x, eye.y, eye.z).looking_at(look, Vec3::Y)
 }
 
@@ -233,6 +238,11 @@ pub struct Hud {
     pub elixir_cap: u32,
     pub gems: u32,
     pub knowledge: u32,
+    /// How full Gold and Grain storage are, 0 to 100 (the bars' fill).
+    pub gold_pct: u32,
+    pub elixir_pct: u32,
+    /// Stars won across the campaign camps (the trophy tile until PvP trophies).
+    pub trophies: u32,
     /// The study streak and power-hour seconds left.
     pub streak: u32,
     pub power_secs: u32,
@@ -315,11 +325,13 @@ pub fn duration(secs: u64) -> String {
 
 pub const HZ: u32 = 30;
 /// Where the camera sits and looks; picking uses the same numbers.
-/// A steep corner-on ("diamond") view: 55° down, 45° round, a narrow 35°
-/// lens from 60 m away, so the whole 30×30 grid fits a 16:9 view at zoom 1.
-pub const EYE: Vec3 = Vec3::new(3.0 + 24.3, 49.1, 3.0 + 24.3);
-pub const LOOK: Vec3 = Vec3::new(3.0, 0.0, 3.0);
-pub const FOV_Y: f32 = 35.0;
+/// A corner-on ("diamond") view like the target: 40° down, 45° round, a 30°
+/// lens, close enough that the island fills a landscape phone at zoom 1.
+pub const EYE: Vec3 = Vec3::new(3.6 + 33.0, 39.2, 3.6 + 33.0);
+pub const LOOK: Vec3 = Vec3::new(3.6, 0.0, 3.6);
+pub const FOV_Y: f32 = 30.0;
+/// The widest screen the home view is framed for; narrower ones step back.
+pub const FRAME_ASPECT: f32 = 2.2;
 
 /// The camera's lens; the drawn camera and picking share it.
 pub fn lens() -> Camera {
@@ -351,35 +363,15 @@ impl Game for Village {
         w.insert_resource(SaveContract {
             version: SAVE_CONTRACT,
         });
-        // Cartoon look: a clear bright sky, fog only far away, saturated grass.
-        let sky = Color::hex("#6ec6f5");
-        w.insert_resource(Environment {
-            background: Some(sky),
-            ambient: 0.75,
-            fog: Some(Fog {
-                color: Some(sky),
-                linear: Some([60.0, 110.0]),
-                ..Fog::new(0.01, 0.04)
-            }),
-            ..Environment::default()
-        });
-        // Meadow, a dirt rim, then the village's buildable grid on top.
-        w.spawn((
-            Transform::at(0.0, -0.03, 0.0),
-            Mesh::plane(120.0, 120.0),
-            Material::hex("#4fae2e"),
-        ));
-        w.spawn((
-            Transform::at(0.0, -0.015, 0.0),
-            Mesh::plane(GRID as f32 + 1.2, GRID as f32 + 1.2),
-            Material::hex("#c9975b"),
-        ));
+        // The look (look.rs): sky, sun, the floating island and its border.
+        look::environment(w);
+        look::island(w);
         w.spawn_named(
             "grid",
             (
                 Transform::default(),
                 Mesh::plane(GRID as f32, GRID as f32),
-                grid_look(false),
+                look::grid_look(false),
             ),
         );
         w.spawn_named(
@@ -387,20 +379,6 @@ impl Game for Village {
             (
                 camera_pose(&CamView::home()),
                 lens(),
-            ),
-        );
-        for (name, x, z, k) in SCENERY {
-            w.spawn((Transform::at(*x, 0.0, *z).with_scale(*k), Mesh::asset(*name)));
-        }
-        w.spawn_named(
-            "sun",
-            (
-                Transform::at(12.0, 24.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
-                DirectionalLight {
-                    color: [1.0, 0.94, 0.82],
-                    illuminance: 12000.0,
-                    shadows: true,
-                },
             ),
         );
         w.insert_resource(Town::new());
@@ -772,7 +750,11 @@ fn steer(w: &mut World, input: &Input) {
     let wheel = input.wheel().y;
     let pose = {
         let mut v = w.resource_mut::<CamView>();
-        let before = (v.pan_x, v.pan_z, v.zoom);
+        let before = (v.pan_x, v.pan_z, v.zoom, v.fit);
+        // Narrower than the framed landscape: step back so the island still fits.
+        if view.x > 0.0 && view.y > 0.0 {
+            v.fit = (FRAME_ASPECT / (view.x / view.y)).clamp(1.0, 2.6);
+        }
         // A drag that ended this tick (even one whole press-move-release inside
         // one tick) finishes with its ground point under where the finger let go.
         let mut ended = Vec::new();
@@ -822,7 +804,7 @@ fn steer(w: &mut World, input: &Input) {
         }
         v.pan_x = v.pan_x.clamp(-PAN_LIMIT, PAN_LIMIT);
         v.pan_z = v.pan_z.clamp(-PAN_LIMIT, PAN_LIMIT);
-        if before == (v.pan_x, v.pan_z, v.zoom) {
+        if before == (v.pan_x, v.pan_z, v.zoom, v.fit) {
             return;
         }
         camera_pose(&v)
@@ -905,25 +887,34 @@ fn centre(x: i32, z: i32, size: i32) -> (f32, f32) {
     )
 }
 
-/// Kenney Castle Kit models (CC0, see art/LICENSE-kenney-castle-kit.txt) and
-/// KayKit Medieval Hexagon buildings (CC0, art/LICENSE-kaykit-medieval-hexagon.txt):
-/// blue for the player, red for camps. Streamed: nothing a tick reads.
+/// KayKit Medieval Hexagon buildings and props (CC0,
+/// art/LICENSE-kaykit-medieval-hexagon.txt), imported by tools/import_kaykit.py:
+/// red roofs for the player, blue for the rival camps' Keep, Mint and
+/// Watchtower. Streamed: nothing a tick reads.
 pub const MODELS: &[&str] = &[
-    "tower-square.model",
-    "tower-hexagon-base.model",
-    "tower-hexagon-roof.model",
-    "siege-catapult.model",
-    "tree-large.model",
-    "tree-small.model",
-    "rocks-large.model",
-    "rocks-small.model",
-    "flag.model",
-    "building_castle_blue.model",
-    "building_mine_blue.model",
-    "building_tower_B_blue.model",
     "building_castle_red.model",
     "building_mine_red.model",
     "building_tower_B_red.model",
+    "building_castle_blue.model",
+    "building_mine_blue.model",
+    "building_tower_B_blue.model",
+    "building_grain.model",
+    "building_market_red.model",
+    "building_windmill_red.model",
+    "building_home_A_red.model",
+    "building_barracks_red.model",
+    "building_tower_catapult_red.model",
+    "tent.model",
+    "weaponrack.model",
+    "target.model",
+    "rock_single_A.model",
+    "rock_single_C.model",
+    "rock_single_E.model",
+    "cloud_big.model",
+    "cloud_small.model",
+    "waterlily_A.model",
+    "sack.model",
+    "crate_A_big.model",
 ];
 
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
@@ -932,51 +923,32 @@ pub const MODELS: &[&str] = &[
 pub const ANIMATED: &[&str] = &["knight.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 
-/// The model pieces for a kind: (model, height of its base above the stone
-/// slab, scale). The models are about one tile wide with their origin at the
-/// bottom centre. An empty list means the kind is drawn with plain shapes.
-fn pieces(kind: Kind, level: u8, enemy: bool) -> Vec<(&'static str, f32, f32)> {
-    let grow = 0.85 + 0.15 * f32::from(level.max(1));
-    // KayKit buildings are about 2 m across at scale 1; they grow less per level.
-    let kk = 0.9 + 0.05 * f32::from(level.max(1));
-    let team = |blue: &'static str, red: &'static str| if enemy { red } else { blue };
+/// The model pieces for a kind: (model, x and z offset from the footprint's
+/// centre in tiles, scale, yaw). KayKit buildings are about 2 m across at
+/// scale 1, origin at the bottom centre.
+fn pieces(kind: Kind, level: u8, enemy: bool) -> Vec<(&'static str, f32, f32, f32, f32)> {
+    // Buildings grow a little with level.
+    let kk = 0.92 + 0.04 * f32::from(level.max(1));
+    let team = |red: &'static str, blue: &'static str| if enemy { blue } else { red };
     match kind {
-        Kind::TownHall => vec![(team("building_castle_blue.model", "building_castle_red.model"), 0.0, 1.55 * kk)],
-        Kind::GoldMine => vec![(team("building_mine_blue.model", "building_mine_red.model"), 0.0, 1.55 * kk)],
-        Kind::ArcherTower => vec![(team("building_tower_B_blue.model", "building_tower_B_red.model"), 0.0, 1.9 * kk)],
-        Kind::Barracks => {
-            let s = 1.9 * grow;
-            vec![("tower-square.model", 0.0, s), ("flag.model", 1.31 * s, s * 0.6)]
-        }
-        Kind::Cannon => vec![("siege-catapult.model", 0.0, 1.15 * grow)],
-        Kind::BuilderHut => vec![
-            ("tower-hexagon-base.model", 0.0, 1.3),
-            ("tower-hexagon-roof.model", 1.31 * 1.3, 1.4),
+        Kind::TownHall => vec![(team("building_castle_red.model", "building_castle_blue.model"), 0.0, 0.0, 2.05 * kk, 0.0)],
+        Kind::GoldMine => vec![(team("building_mine_red.model", "building_mine_blue.model"), -0.3, -0.3, 1.7 * kk, 0.0)],
+        Kind::ElixirCollector => vec![("building_grain.model", 0.0, 0.0, 1.95, 0.0)],
+        Kind::GoldStorage => vec![("building_market_red.model", 0.0, 0.0, 1.8 * kk, 0.0)],
+        Kind::ElixirStorage => vec![("building_windmill_red.model", 0.0, 0.0, 1.7 * kk, 0.0)],
+        Kind::BuilderHut => vec![("building_home_A_red.model", 0.0, 0.0, 1.3, 0.0)],
+        Kind::Barracks => vec![("building_barracks_red.model", 0.0, 0.0, 1.8 * kk, 0.0)],
+        Kind::ArmyCamp => vec![
+            ("tent.model", -0.95, -0.95, 2.6, 0.4),
+            ("tent.model", 0.95, -0.95, 2.6, -0.4),
+            ("tent.model", -0.95, 0.95, 2.6, 2.6),
+            ("weaponrack.model", 1.0, 0.8, 2.4, 0.8),
+            ("target.model", 0.4, 1.35, 2.2, 0.0),
         ],
-        _ => Vec::new(),
+        Kind::Cannon => vec![("building_tower_catapult_red.model", 0.0, 0.0, 1.6 * kk, 0.0)],
+        Kind::ArcherTower => vec![(team("building_tower_B_red.model", "building_tower_B_blue.model"), 0.0, 0.0, 1.65 * kk, 0.0)],
     }
 }
-
-/// Trees and rocks around the edge of the village (fixed, not saved).
-pub const SCENERY: &[(&str, f32, f32, f32)] = &[
-    ("tree-large.model", -17.5, -12.0, 2.2),
-    ("tree-small.model", -18.5, -6.0, 2.0),
-    ("tree-large.model", -17.0, 3.0, 2.4),
-    ("rocks-large.model", -18.0, 9.0, 2.0),
-    ("tree-small.model", -17.5, 14.0, 2.1),
-    ("tree-large.model", 17.5, -14.0, 2.3),
-    ("rocks-small.model", 18.0, -7.0, 2.0),
-    ("tree-large.model", 17.0, 0.0, 2.2),
-    ("tree-small.model", 18.5, 6.0, 2.0),
-    ("tree-large.model", 17.5, 12.0, 2.5),
-    ("tree-small.model", -12.0, -17.5, 2.0),
-    ("tree-large.model", -4.0, -18.0, 2.3),
-    ("rocks-large.model", 4.0, -17.5, 1.8),
-    ("tree-large.model", 11.0, -18.0, 2.2),
-    ("tree-small.model", -9.0, 17.5, 2.0),
-    ("rocks-small.model", 0.0, 18.0, 1.8),
-    ("tree-large.model", 8.0, 17.5, 2.3),
-];
 
 fn colour(kind: Kind) -> &'static str {
     match kind {
@@ -1007,16 +979,34 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     };
     // A blocked ghost floats above whatever is in the way, so it can't hide inside it.
     let lift = if ghost == Some(false) { 2.8 } else { 0.0 };
+    // A packed-earth plot under every building (paler stone for the Keep).
+    let plot = if kind == Kind::TownHall { "#cbbba0" } else { "#d6bb8a" };
     parts.push(w.spawn((
-        Transform::at(cx, lift + 0.1, cz),
-        Mesh::cuboid(Vec3::new(s - 0.15, 0.2, s - 0.15)),
-        Material::hex(&tint("#7f7f7f")),
+        Transform::at(cx, lift + 0.05, cz),
+        Mesh::cuboid(Vec3::new(s - 0.25, 0.1, s - 0.25)),
+        Material::hex(&tint(plot)).rough(1.0),
     )));
-    // Finished buildings with a model draw it; ghosts and first builds keep plain shapes.
+    // Finished buildings draw their models; ghosts and first builds keep plain shapes.
     let models = if ghost.is_none() && level > 0 { pieces(kind, level, enemy) } else { Vec::new() };
     if !models.is_empty() {
-        for (name, y, k) in models {
-            parts.push(w.spawn((Transform::at(cx, 0.2 + y, cz).with_scale(k), Mesh::asset(name))));
+        for (name, dx, dz, k, yaw) in models {
+            let mut t = Transform::at(cx + dx, 0.1, cz + dz).with_scale(k);
+            t.rotation = Quat::from_rotation_y(yaw);
+            parts.push(w.spawn((t, Mesh::asset(name))));
+        }
+        // A Mint shows its coin piles: more with level.
+        if kind == Kind::GoldMine {
+            let piles = [(0.85f32, 0.55f32), (0.55, 0.95), (0.95, 1.0), (-0.95, 0.9)];
+            for (i, &(dx, dz)) in piles.iter().take(2 + usize::from(level.min(2))).enumerate() {
+                let n = 3 + (i % 2) as u8 + level.min(3);
+                for j in 0..n {
+                    parts.push(w.spawn((
+                        Transform::at(cx + dx, 0.15 + 0.11 * f32::from(j), cz + dz),
+                        Mesh::cylinder(0.3, 0.1),
+                        Material::hex("#f2c230").metallic(0.35).rough(0.35).emissive(0.08, 0.06, 0.0),
+                    )));
+                }
+            }
         }
         let top = 0.2 + 2.0 * s.min(3.0);
         if busy {
@@ -1024,6 +1014,13 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
                 Transform::at(cx, top, cz),
                 Mesh::cuboid(Vec3::new(s - 0.2, 0.15, s - 0.2)),
                 Material::hex("#ffd54f").emissive(0.6, 0.45, 0.05),
+            )));
+        }
+        if ready {
+            parts.push(w.spawn((
+                Transform::at(cx, top + 0.6, cz),
+                Mesh::sphere(0.35),
+                Material::hex(colour(kind)).emissive(1.5, 1.2, 0.3),
             )));
         }
         return parts;
@@ -1060,15 +1057,6 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
 }
 
 /// Redraws what changed and publishes the HUD when it changed.
-/// Plain grass, with tile lines only while placing a building.
-fn grid_look(lines: bool) -> Material {
-    if lines {
-        Material::grid(Color::hex("#7fcf45"), 1.0)
-    } else {
-        Material::hex("#6cc43a")
-    }
-}
-
 fn draw(w: &mut World) {
     let now = now_ms(w);
     let (selected, placing, gx, gz) = {
@@ -1079,7 +1067,7 @@ fn draw(w: &mut World) {
     let lines = !placing.is_empty();
     if w.resource::<Shown>().grid_lines != lines {
         w.resource_mut::<Shown>().grid_lines = lines;
-        *w.require_mut::<Material>("grid") = grid_look(lines);
+        *w.require_mut::<Material>("grid") = look::grid_look(lines);
     }
     // Buildings: the village's, or during a raid the camp's (ids from 1000;
     // a destroyed one is rubble, and each sits on its red no-drop border).
@@ -1272,7 +1260,11 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             }
         })
         .unwrap_or_default();
+    let pct = |n: u32, cap: u32| if cap == 0 { 0 } else { (u64::from(n) * 100 / u64::from(cap)).min(100) as u32 };
     Hud {
+        gold_pct: pct(town.gold, gold_cap),
+        elixir_pct: pct(town.elixir, elixir_cap),
+        trophies: town.stars.iter().map(|&s| u32::from(s)).sum(),
         gold: town.gold,
         gold_cap,
         elixir: town.elixir,
