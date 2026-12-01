@@ -14,6 +14,8 @@ The playtest must answer Conner's question: do students study more and keep comi
 | 4 | Anki link per ANTICHEAT.md (v3: minutes + queue cleared, owner decision 2026-11-28) + measurement (visits, raw daily minutes and counts, playtest_daily view) + add-on packaging/install + periodic re-fetch + chest retune + "counted X of Y minutes" | The hook testers sign up for, and the numbers that answer the question | 5.5 |
 | 4.5 | Look + layout pass (owner direction 2026-11-30): landscape; edge HUD like the picked target (village/reference/chosen-look.png); floating diorama island + dressed edges (trees, rocks, river); warm light, closer camera; collect/bounce/smoke details; never-stuck economy fix (start with Mint + Farm, Keep trickle, free first producer, `never_stuck` test) | Conner: current look "horrible"; he picked the target; new players soft-locked | 2–3 |
 | 5 | Move buildings | Basic base-building expectation | 0.5–1 |
+| 5.2 | Smooth + fits the phone (owner 2026-11-30, diagnosis in STATE 23:55): cap render scale, cut hidden forest + merge river/checker, idle redraw off, phone quality tier, finger-locked pan, Keep z-fight fix; HUD fits iPhone portrait+landscape with safe areas | Owner: "hitchy and glitchy on phone", "doesn't fit on the phone" | 1–1.5 |
+| 5.3 | Clash screens (CLASH-REFERENCE.md, crown-and-clan-howto.md): Shop bottom tray with tabs + picture cards + x/y + "At limit" + drag-from-card; tap-building card (Info/Move/Upgrade/Progression, "Need N more"); upgrade confirm with before/after + cancel/refund; under-construction = real building + fence + timer bar + builder; tappable builder list; collect bubbles, Zzz, Collect all; every button works or says "soon" | Owner: "none of the buttons even do anything", wants Clash's shop and construction look | 2–3 |
 | 5.5 | Progression Keep 1–5 (owner direction 2026-11-30, PROGRESSION-DRAFT.md): new building/troop/trap unlocks per Keep level, Keep-upgrade gate (everything placed), walls as individual 1×1 pieces that join up like the reference game, with per-level limits (drag lines, free+instant place, gold upgrades; absorbs step 10 + Ram), traps (hidden, free re-arm), Scholar's Hall research paid in Gold/Grain, Champion's Hall + first champion, Chapel spells; all ground (fliers from Keep 6); character models for new troops | Conner: every building has a purpose; Clash-like progression; testers start on Keep 1–5 | 6–9 |
 | 6 | Lean async PvP with its server work (raids table, trophies, opponent list + top-10 RPCs, skip abandoned accounts, game handles 'raid' events), 10% loot, 8 h shield, revenge, defense log; camps stay the main raid supply | The Clash core | 4–5 |
 | 7 | Trebuchet (splash defense) — folded into 5.5 (Keep 3) | Defense variety | 0 |
@@ -87,6 +89,12 @@ Every step also needs: `bun exact.mjs test-rust` green, `contract build --json` 
 - Owner feedback 2026-11-30 (iPhone): camera pan feels smooth, but placing/moving a building is choppy and tap-only. Done means: press-and-drag a building (or a new one from the shop) with a finger, it follows the finger smoothly with a green/red footprint, release to drop; same in Chrome with the mouse. Checked on Conner's iPhone.
 - Tests: move to a free tile succeeds; to a blocked tile is refused; save round trip keeps the new x/z; a building mid-upgrade keeps its timer after a move.
 - Chrome screenshots before/after a move, and after reload.
+
+**Step 5.2: smooth + fits the phone**
+- Done means: Mac Chrome full-size ≥ 55 fps median while dragging (rAF timing, before 13–28 fps); engine per-frame triangles and objects at least halved; 0 coplanar overlaps in every glb (scan script); HUD fully visible at 390×844, 844×390 and Conner's iPhone; Conner says it feels smooth on his iPhone.
+
+**Step 5.3: Clash screens**
+- Done means: each item in the step-5.3 row works in Chrome at 844×390 and 1440×812 (screenshots), page tests for shop tab switch, upgrade confirm/cancel refund, construction timer shown; no HUD button that does nothing; Conner's thumbs-up.
 
 **Step 6: async PvP**
 - Migrations: `raids` table, `players.trophies`, SECURITY DEFINER RPCs `list_opponents` (≤ 10 near level, excludes self, shielded, abandoned starter accounts and non-roster accounts once the roster exists) and `top10`; raid loot computed on the server from the save head (10% of storage, capped).
