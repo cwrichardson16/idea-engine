@@ -218,7 +218,7 @@ def build(tier):
     global DENSITY
     DENSITY = 1.0 if tier == 2 else 0.6
     tier = {2: 1, 3: 3}[tier]   # the castle code below calls the reference castle "1"
-    W = {1: 2.0, 2: 2.02, 3: 2.14}[tier]
+    W = {1: 2.0, 2: 2.02, 3: 2.0}[tier]
     T = {1: 0.5, 2: 0.52, 3: 0.27}[tier]      # square tower side, or round tower radius (tier 3)
     WALL_H = {1: 0.6, 2: 0.66, 3: 0.72}[tier]
     TOWER_H = {1: 0.9, 2: 1.02, 3: 1.2}[tier]
@@ -258,8 +258,11 @@ def build(tier):
             else:
                 round_tower(sx * c, sy * c, T, TOWER_H, tier)
 
-    gatehouse(W / 2 + 0.02, 0, tall=WALL_H + 0.06)
-    gatehouse(W / 2 + 0.02, 90, tall=WALL_H + 0.06)
+    # the gatehouse's outermost part (its step) is 0.21 beyond its centre line; keep it inside
+    # the 4-tile footprint (half = 2 tiles = 2 / SCALE design units)
+    out = min(W / 2 + 0.02, FOOT / 2 / SCALE - 0.015 - 0.21)
+    gatehouse(out, 0, tall=WALL_H + 0.06)
+    gatehouse(out, 90, tall=WALL_H + 0.06)
 
     if tier == 1:
         top = keep_body(1.08, 0.98, 0.8, 0.66, tier)

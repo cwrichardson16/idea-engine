@@ -101,8 +101,14 @@ def village():
     put("treasury", -4.8, 1.95)
     put("barracks", -5.5, 5.3)
     put("lodge", -3.3, 5.6)
-    put("lodge", -1.3, 4.0)
-    put("treasury", -1.3, 6.0, 0, 0.75)
+    # decorative cottages in the gaps of every yard, like the target's many small houses
+    for (n, x, y, rot) in (("cottage_4", -1.2, 4.75, 0), ("cottage_1", -0.72, 6.35, 0), ("cottage_2", -1.75, 6.4, 0),
+                           ("cottage_2", 0.6, 3.05, 90), ("cottage_1", 2.75, 3.1, 0),
+                           ("cottage_3", 6.0, 6.0, 0), ("cottage_2", 6.4, 3.95, 0),
+                           ("cottage_3", 5.75, -5.75, 0), ("cottage_4", 3.95, -5.9, 270),
+                           ("cottage_2", -2.98, -2.25, 0), ("cottage_1", -2.95, 3.0, 90),
+                           ("cottage_1", -6.55, -2.3, 0), ("cottage_2", -6.55, 3.0, 90)):
+        put(n, x, y, rot)
     put("watchtower", 1.6, 4.9)
     put("granary", 4.8, 5.1)
     put("ballista", 4.8, 1.9)
@@ -152,7 +158,8 @@ def lineup():
     _cache.clear()
     names = ["keep_1", "keep_2", "keep_3", "farm", "mint", "treasury", "granary", "barracks", "muster",
              "ballista", "watchtower", "lodge", "wall_straight", "wall_corner", "wall_post",
-             "tree_1", "tree_2", "tree_3", "rock_1", "rock_2", "rock_3"]
+             "tree_1", "tree_2", "tree_3", "rock_1", "rock_2", "rock_3",
+             "cottage_1", "cottage_2", "cottage_3", "cottage_4"]
     # rows along screen-right (+x+y), placed on a diagonal grid
     cols = 7
     for i, n in enumerate(names):

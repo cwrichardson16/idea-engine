@@ -293,6 +293,14 @@ def barracks():
     barrel(0.95, -0.3)
 
 
+def beam(p0, p1, z, w, h, material, bevel=0.015):
+    """A bar of width w and height h from (x, y) p0 to p1, its base at height z."""
+    L = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+    ang = math.degrees(math.atan2(p1[1] - p0[1], p1[0] - p0[0]))
+    return sh.box((L + w * 0.5, w, h), ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, z), material, bevel=bevel,
+                  rot=(0, 0, ang))
+
+
 def fence_run(x0, y0, x1, y1, posts):
     L = math.hypot(x1 - x0, y1 - y0)
     ang = math.degrees(math.atan2(y1 - y0, x1 - x0))
@@ -406,16 +414,18 @@ def ballista():
     # stock
     sh.box((0.14, 1.05, 0.1), (0, 0, top + 0.38), "wood", bevel=0.02, rot=(-8, 0, 0))
     sh.box((0.08, 0.95, 0.03), (0, 0, top + 0.48), "wood_dark", bevel=0.0, rot=(-8, 0, 0))
-    # bow arms: two angled limbs from the front of the stock
+    # bow: each limb is two straight segments that sweep back from the front of the stock to
+    # an iron-capped tip; the string runs from both tips to the nut on the stock
+    zb = top + 0.45
+    fy = -0.44
     for k in (-1, 1):
-        arm = sh.box((0.5, 0.07, 0.07), (k * 0.25, -0.42, top + 0.44), "wood_dark", bevel=0.015, rot=(0, 0, k * -18))
-        sh.box((0.06, 0.08, 0.08), (k * 0.5, -0.33, top + 0.44), "iron", bevel=0.01)
-        _ = arm
-    # string back to the trigger
-    for k in (-1, 1):
-        L = math.hypot(0.5, 0.45)
-        sh.box((L, 0.015, 0.015), (k * 0.25, -0.1, top + 0.47), "plaster", bevel=0.0,
-               rot=(0, 0, math.degrees(math.atan2(0.23, 0.5)) * -k))
+        pts = [(0.0, fy), (k * 0.26, fy + 0.03), (k * 0.5, fy + 0.13)]
+        for (p0, p1), w in zip(zip(pts, pts[1:]), (0.085, 0.07)):
+            beam(p0, p1, zb, w, w, "wood_dark")
+        sh.box((0.07, 0.07, 0.09), (pts[-1][0], pts[-1][1], zb - 0.01), "iron", bevel=0.012,
+               rot=(0, 0, math.degrees(math.atan2(0.1, 0.24)) * k))
+        beam(pts[-1], (0.0, 0.12), zb + 0.02, 0.016, 0.016, "plaster", bevel=0.0)
+    sh.box((0.16, 0.12, 0.12), (0.0, fy, zb - 0.02), "iron", bevel=0.015)
     # loaded bolt with an iron head
     sh.cyl(0.022, 0.9, (0, 0.25, top + 0.52), "wood", segments=6, bevel=0.0, rot=(90, 0, 0))
     sh.cone(0.05, 0.14, (0, -0.65, top + 0.52), "iron", segments=4, rot=(90, 0, 0))
@@ -435,99 +445,223 @@ def ballista():
     crate(0.52, 0.52, 10, 0.9)
 
 
+def tile_hip(w, h, loc, rows=4, overhang=0.16):
+    """Pyramid roof of overlapping tile courses with a lip on every course and a ridge cap at
+    each hip, as on design sheet 11."""
+    x, y, z = loc
+    W = w + 2 * overhang
+    step = h / rows
+    for i in range(rows):
+        top = W * (1 - 1 / (rows - i + 0.15))
+        frust(W, W, max(0.06, top), max(0.06, top), step * 1.12, (x, y, z + i * step),
+              "roof" if i % 2 == 0 else "roof_dark", bevel=0.03)
+        W = top + 0.07
+    return z + h
+
+
 def watchtower():
-    """Watchtower (archer tower), after the reference's timber towers: a stone footing,
-    four raked timber legs with X braces, a railed platform and a small tiled hip roof."""
+    """Watchtower (archer tower) after design sheet 11: a tall square stone base with a plank
+    door, four timber legs with X braces, a railed plank deck, corner posts holding a tiled
+    pyramid roof with a pennant, and a ladder up the right side."""
     random.seed(56)
     ground(2.4, 2.4, "grass")
-    sh.tint(sh.blob(1.05, (0.0, -0.05, 0.0), "sand", subdiv=2, squash=(1.0, 1.0, 0.05), jitter=0.08), (0.97, 0.95, 0.92))
-    B, BH = 1.2, 0.42
-    sh.box((B, B, BH), (0, 0, 0.03), "mortar", bevel=0.04)
-    sh.skin_box(0, 0, 0.03, B, B, BH - 0.02, row_h=0.14, bw=(0.2, 0.32))
-    sh.box((B + 0.06, B + 0.06, 0.06), (0, 0, BH), "stone", bevel=0.025)
-    z0 = BH + 0.06
-    H = 1.35
-    bot, topw = 0.48, 0.36
+    sh.tint(sh.blob(1.0, (0.0, -0.05, 0.0), "sand", subdiv=2, squash=(1.0, 1.0, 0.05), jitter=0.08), (0.97, 0.95, 0.92))
+    # stone base, a third of the height
+    B, BH = 1.05, 1.0
+    sh.box((B + 0.1, B + 0.1, 0.14), (0, 0, 0.02), "stone_dark", bevel=0.035)
+    sh.box((B, B, BH), (0, 0, 0.1), "mortar", bevel=0.04)
+    dw = 0.3
+    sh.skin_box(0, 0, 0.1, B, B, BH - 0.02, holes={"-y": [(B / 2 - dw / 2 - 0.06, B / 2 + dw / 2 + 0.06, 0, 0.56)]},
+                row_h=0.165, bw=(0.22, 0.34))
+    # merlon rim round the top of the base (the legs stand inside it)
+    zt = 0.1 + BH
+    m = B / 2 - 0.07
+    for (x0, y0, x1, y1) in ((-m, -m, m, -m), (m, -m + 0.2, m, m - 0.2), (-m, m, m, m), (-m, -m + 0.2, -m, m - 0.2)):
+        sh.crenellate_line(x0, y0, x1, y1, zt - 0.02, mw=0.17, mh=0.13, gap=0.1, depth=0.14)
+    # plank door with a stone lintel
+    sh.box((dw + 0.14, 0.05, 0.08), (0, -B / 2 - 0.02, 0.6), "stone", bevel=0.02)
+    door(0, -B / 2 - 0.01, 0, w=dw, h=0.5, frame="wood", leaf="wood", arched=False)
+    for k in (-1, 0, 1):
+        sh.box((0.012, 0.012, 0.44), (k * 0.08, -B / 2 - 0.05, 0.12), "wood_dark", bevel=0.0)
+    sh.cyl(0.02, 0.012, (0.09, -B / 2 - 0.06, 0.32), "gold", segments=6, bevel=0.0, rot=(90, 0, 0))
+    # timber legs, raked in slightly
+    z0 = zt - 0.04
+    H = 0.95
+    bot, topw = 0.4, 0.34
     for sx in (-1, 1):
         for sy in (-1, 1):
             dx, dy = (topw - bot) * sx, (topw - bot) * sy
-            ang_x = math.degrees(math.atan2(-dy, H))
-            ang_y = math.degrees(math.atan2(dx, H))
-            sh.box((0.1, 0.1, H + 0.05), (bot * sx, bot * sy, z0), "wood", bevel=0.02, rot=(ang_x, ang_y, 0))
-    # braces on the two visible sides + a mid ring
-    for (zz, half) in ((z0 + H * 0.45, (bot + topw) / 2 + 0.02),):
-        for f in ((0, -half, 0), (half, 0, 90), (0, half, 0), (-half, 0, 90)):
-            sh.box((2 * half, 0.06, 0.07), (f[0], f[1], zz), "wood_dark", bevel=0.012, rot=(0, 0, f[2]))
-    for (x, y, rot) in ((0, -(bot + topw) / 2 - 0.03, 0), ((bot + topw) / 2 + 0.03, 0, 90)):
+            sh.box((0.11, 0.11, H + 0.05), (bot * sx, bot * sy, z0), "wood", bevel=0.022,
+                   rot=(math.degrees(math.atan2(-dy, H)), math.degrees(math.atan2(dx, H)), 0))
+    # X braces on all four sides
+    half = (bot + topw) / 2
+    L = math.hypot(2 * half, H * 0.8)
+    a = math.degrees(math.atan2(H * 0.8, 2 * half))
+    for (x, y, rot) in ((0, -half - 0.05, 0), (half + 0.05, 0, 90), (0, half + 0.05, 0), (-half - 0.05, 0, 90)):
         for k in (-1, 1):
-            sh.box((math.hypot(0.85, H * 0.45), 0.05, 0.06), (x, y, z0 + H * 0.22), "wood_dark", bevel=0.01,
-                   rot=(0, k * math.degrees(math.atan2(H * 0.45, 0.85)), rot))
-    # platform
+            sh.box((L, 0.06, 0.08), (x, y, z0 + H * 0.12), "wood", bevel=0.015, rot=(0, k * a, rot))
+    # deck: a deep timber beam frame with planks
     zp = z0 + H
-    PW = 1.15
-    sh.box((PW, PW, 0.1), (0, 0, zp), "wood_dark", bevel=0.025)
+    PW = 1.12
+    sh.box((PW + 0.06, PW + 0.06, 0.14), (0, 0, zp), "wood", bevel=0.03)
+    sh.box((PW + 0.08, PW + 0.08, 0.04), (0, 0, zp + 0.04), "wood_dark", bevel=0.01)
     for i in range(6):
-        sh.box((PW - 0.04, PW / 6 - 0.02, 0.03), (0, -PW / 2 + (i + 0.5) * PW / 6, zp + 0.09), "wood", bevel=0.008)
-    # railing: posts and a top rail, a stone-block parapet on the camera sides
-    m = PW / 2 - 0.04
+        sh.box((PW - 0.02, PW / 6 - 0.025, 0.03), (0, -PW / 2 + (i + 0.5) * PW / 6, zp + 0.13), "wood", bevel=0.008)
+    # corner posts, rails and balusters
+    m = PW / 2 - 0.05
     for (px, py) in ((-m, -m), (m, -m), (m, m), (-m, m)):
-        sh.box((0.08, 0.08, 0.68), (px, py, zp + 0.08), "wood", bevel=0.015)
+        sh.box((0.1, 0.1, 0.72), (px, py, zp + 0.12), "wood", bevel=0.02)
     for (x, y, rot) in ((0, -m, 0), (m, 0, 90), (0, m, 0), (-m, 0, 90)):
-        sh.box((PW - 0.04, 0.05, 0.05), (x, y, zp + 0.36), "wood", bevel=0.01, rot=(0, 0, rot))
-        sh.box((PW - 0.08, 0.04, 0.2), (x, y, zp + 0.1), "wood_dark", bevel=0.01, rot=(0, 0, rot))
-    # hip roof on the posts
-    hip_roof(PW - 0.1, PW - 0.1, 0.5, (0, 0, zp + 0.74), rows=3, overhang=0.12)
-    # banner hanging from the platform
-    sh.box((0.24, 0.025, 0.4), (0.25, -PW / 2 - 0.03, zp - 0.4), "banner", bevel=0.01)
-    # ladder up the front
+        for zz in (0.27, 0.4):
+            sh.box((PW - 0.06, 0.05, 0.05), (x, y, zp + zz), "wood", bevel=0.012, rot=(0, 0, rot))
+        for k in (-1, 1):
+            off = k * 0.22
+            sh.box((0.05, 0.05, 0.28), (x + (off if rot == 0 else 0), y + (off if rot == 90 else 0), zp + 0.15), "wood",
+                   bevel=0.01, rot=(0, 0, rot))
+    # tiled pyramid roof on the posts, a finial and a pennant
+    zr = zp + 0.82
+    sh.box((PW + 0.02, PW + 0.02, 0.08), (0, 0, zr - 0.06), "wood", bevel=0.02)
+    ztop = tile_hip(PW - 0.08, 0.62, (0, 0, zr), rows=4, overhang=0.17)
+    sh.cone(0.06, 0.14, (0, 0, ztop - 0.04), "roof_dark", segments=6)
+    sh.cyl(0.018, 0.42, (0, 0, ztop), "wood_dark", segments=6, bevel=0.0)
+    sh.cone(0.03, 0.08, (0, 0, ztop + 0.42), "gold", segments=6)
+    sh.prism([(0, 0), (0.3, 0.0), (0.24, 0.07), (0.3, 0.14), (0, 0.14)], 0.015, (0.015, 0, ztop + 0.24), "banner", bevel=0.0)
+    sh.box((0.06, 0.02, 0.14), (0.09, -0.003, ztop + 0.24), "gold", bevel=0.0)
+    # ladder up the right (+x) side, from the ground to the deck
+    lx = B / 2 + 0.12
+    lean = math.degrees(math.atan2(0.1, zp))
     for k in (-1, 1):
-        sh.box((0.04, 0.04, H + 0.05), (-0.2 + k * 0.11, -bot - 0.12, z0), "wood", bevel=0.0, rot=(-8, 0, 0))
-    for i in range(6):
-        sh.box((0.24, 0.03, 0.03), (-0.2, -bot - 0.12 + i * 0.03, z0 + 0.15 + i * 0.22), "wood", bevel=0.0)
-    barrel(0.7, -0.75)
+        sh.box((0.05, 0.05, zp + 0.25), (lx, 0.2 + k * 0.13, 0.0), "wood", bevel=0.01, rot=(0, -lean, 0))
+    n = 9
+    for i in range(n):
+        zz = 0.16 + i * (zp - 0.05) / n
+        sh.box((0.04, 0.3, 0.04), (lx - 0.1 * zz / zp + 0.01, 0.2, zz), "wood", bevel=0.008)
+    barrel(0.72, -0.72)
+    crate(-0.7, -0.7, 15, 0.9)
+
+
+def stone_block(x, y, z, w, d, h, rot=0):
+    ob = sh.box((w, d, h), (x, y, z), "stone", bevel=0.03, rot=(0, 0, rot))
+    sh.tint(ob, sh._pick_tint())
+    return ob
+
+
+def plank_stack(x, y, rot=0, n=3):
+    r = math.radians(rot)
+    for i in range(n):
+        sh.box((0.42, 0.24, 0.05), (x, y, 0.03 + i * 0.05), "wood" if i % 2 == 0 else "wood_dark", bevel=0.012,
+               rot=(0, 0, rot + random.uniform(-4, 4)))
+    for k in (-1, 1):
+        ox, oy = math.cos(r) * k * 0.13, math.sin(r) * k * 0.13
+        sh.box((0.03, 0.25, 0.155), (x + ox, y + oy, 0.03), "gold", bevel=0.0, rot=(0, 0, rot))
 
 
 def lodge():
-    """Mason's Lodge (builder hut), 2x2: a small timber cottage with a blue roof, a
-    workbench and a pile of cut stone blocks."""
+    """Mason's Lodge (builder hut), 2x2, after design sheet 12 but built as a mason's yard so it
+    never reads as the Barracks: a small stone-and-plank workshop with a blue tile roof at the
+    back, a timber crane hoisting a cut block, stacked blocks, a block on trestles being
+    dressed, a bench of tools and a stack of banded planks."""
     random.seed(57)
-    ground(1.7, 1.7, "grass")
-    sh.tint(sh.blob(0.7, (0.1, -0.2, 0.0), "sand", subdiv=2, squash=(1.1, 0.9, 0.05), jitter=0.08), (0.97, 0.95, 0.92))
-    L, D = 0.95, 0.8
-    cx, cy = -0.12, 0.2
-    sh.box((L + 0.06, D + 0.06, 0.16), (cx, cy, 0.03), "stone", bevel=0.03)
-    sh.skin_box(cx, cy, 0.03, L + 0.06, D + 0.06, 0.16, row_h=0.16, bw=(0.2, 0.3),
-                holes={"-y": [(L / 2 - 0.15, L / 2 + 0.15, 0, 0.2)]})
-    z1 = 0.19
-    sh.box((L, D, 0.5), (cx, cy, z1), "plaster", bevel=0.03)
-    timber_frame(cx, cy, z1, L, D, 0.5, braces=False)
-    gable_end(L, D, 0.36, (cx, cy, z1 + 0.5))
+    yard = sh.box((1.85, 1.85, 0.035), (0, 0, 0), "sand", bevel=0.03)
+    sh.tint(yard, (0.98, 0.95, 0.9))
+    sh.noao(yard)
+    # workshop at the back left
+    L, D = 0.92, 0.72
+    cx, cy = -0.35, 0.42
+    sh.box((L + 0.08, D + 0.08, 0.1), (cx, cy, 0.03), "stone_dark", bevel=0.025)
+    sh.box((L, D, 0.42), (cx, cy, 0.1), "mortar", bevel=0.03)
+    sh.skin_box(cx, cy, 0.1, L, D, 0.42, row_h=0.14, bw=(0.18, 0.28),
+                holes={"-y": [(0.5, 0.82, 0, 0.42)], "+x": [(0.25, 0.47, 0.16, 0.36)]})
+    # plank upper storey (sheet 12's wooden gable)
+    z1 = 0.52
+    sh.box((L + 0.04, D + 0.04, 0.06), (cx, cy, z1), "wood", bevel=0.015)
+    sh.box((L, D, 0.26), (cx, cy, z1 + 0.05), "wood", bevel=0.02)
+    for i in range(7):
+        sh.box((0.012, 0.012, 0.24), (cx - L / 2 + (i + 0.5) * L / 7, cy - D / 2 - 0.005, z1 + 0.06), "wood_dark", bevel=0.0)
+    for (x, y) in ((cx - L / 2, cy - D / 2), (cx + L / 2, cy - D / 2), (cx + L / 2, cy + D / 2)):
+        sh.box((0.07, 0.07, 0.78), (x, y, 0.08), "wood", bevel=0.015)
+    gable_end(L, D, 0.3, (cx, cy, z1 + 0.31), material="wood")
     import bpy
     before = set(bpy.data.objects)
-    gable_roof(L, D, 0.4, (cx, cy, z1 + 0.5), courses=2, overhang=0.1)
+    gable_roof(L, D, 0.36, (cx, cy, z1 + 0.31), courses=2, overhang=0.1)
     for ob in set(bpy.data.objects) - before:
-        if ob.data.materials and ob.data.materials[0].name == "roof":
+        if ob.data.materials and ob.data.materials[0].name in ("roof", "roof_dark"):
+            dark = ob.data.materials[0].name == "roof_dark"
             ob.data.materials[0] = sh.mat("roof_blue")
-        elif ob.data.materials and ob.data.materials[0].name == "roof_dark":
-            ob.data.materials[0] = sh.mat("roof_blue")
-            sh.tint(ob, (0.88, 0.9, 0.95))
-    sh.box((0.16, 0.16, 0.5), (cx - 0.28, cy + 0.15, z1 + 0.4), "stone", bevel=0.025)
-    door(cx + 0.1, cy - D / 2 - 0.02, 0, w=0.24, h=0.4, frame="wood", leaf="wood_dark", arched=False)
-    window(cx - 0.22, cy - D / 2 - 0.01, z1 + 0.18, 0, w=0.14, h=0.15)
-    window(cx + L / 2 + 0.01, cy, z1 + 0.18, 90, w=0.14, h=0.15)
-    # cut stone pile
-    for (x, y, z, w, r) in ((0.45, -0.25, 0.03, 0.24, 5), (0.62, -0.05, 0.03, 0.22, -10), (0.52, -0.15, 0.18, 0.22, 20),
-                            (0.65, -0.42, 0.03, 0.2, 30)):
-        ob = sh.box((w, w * 0.8, 0.15), (x, y, z), "stone", bevel=0.025, rot=(0, 0, r))
-        sh.tint(ob, sh._pick_tint())
-    # workbench with a mallet
-    bx, by = -0.35, -0.5
-    sh.box((0.44, 0.2, 0.05), (bx, by, 0.25), "wood", bevel=0.01)
+            if dark:
+                sh.tint(ob, (0.88, 0.9, 0.95))
+    # chimney
+    sh.box((0.16, 0.16, 0.56), (cx - 0.24, cy + 0.14, z1 + 0.3), "stone", bevel=0.025)
+    sh.box((0.2, 0.2, 0.05), (cx - 0.24, cy + 0.14, z1 + 0.84), "stone_dark", bevel=0.015)
+    # big plank door with a lintel, a window on the side
+    sh.box((0.34, 0.05, 0.06), (cx + 0.2, cy - D / 2 - 0.02, 0.44), "wood", bevel=0.012)
+    door(cx + 0.2, cy - D / 2 - 0.005, 0, w=0.24, h=0.36, frame="wood", leaf="wood", arched=False)
     for k in (-1, 1):
-        sh.box((0.04, 0.16, 0.24), (bx + k * 0.17, by, 0.03), "wood_dark", bevel=0.0)
-    sh.box((0.1, 0.06, 0.06), (bx + 0.08, by, 0.3), "wood_dark", bevel=0.01)
-    sh.box((0.16, 0.02, 0.02), (bx - 0.02, by, 0.32), "wood", bevel=0.0)
-    sh.box((0.14, 0.12, 0.08), (bx - 0.12, by, 0.3), "stone", bevel=0.015)
+        sh.box((0.012, 0.012, 0.32), (cx + 0.2 + k * 0.06, cy - D / 2 - 0.045, 0.02), "wood_dark", bevel=0.0)
+    window(cx + L / 2 + 0.005, cy - 0.0, 0.28, 90, w=0.14, h=0.15)
+    window(cx - 0.18, cy - D / 2 - 0.005, z1 + 0.09, 0, w=0.12, h=0.12)
+    # timber crane at the front right: a mast on a cross foot, a raking jib, rope and a block
+    mx, my = 0.5, 0.35
+    for rot in (0, 90):
+        sh.box((0.5, 0.08, 0.07), (mx, my, 0.03), "wood_dark", bevel=0.012, rot=(0, 0, rot))
+    sh.box((0.09, 0.09, 1.25), (mx, my, 0.03), "wood", bevel=0.018)
+    for (dx, dy) in ((0.18, 0), (0, -0.18)):
+        beam((mx + dx, my + dy), (mx + dx * 0.15, my + dy * 0.15), 0.08, 0.05, 0.05, "wood")
+    jib_a = 26
+    jl = 1.05
+    # the jib swings out across the yard toward the camera's left, so it reads side-on
+    jib = sh.box((jl, 0.07, 0.07), (mx, my, 1.02), "wood", bevel=0.015, rot=(0, -jib_a, -140))
+    # jib tip, computed from the rotation: the box runs +x from its origin side
+    import mathutils
+    bpy.context.view_layer.update()
+    tip = jib.matrix_world @ mathutils.Vector((jl / 2, 0, 0.035))
+    sh.box((0.08, 0.08, 0.08), (tip.x, tip.y, tip.z - 0.04), "iron", bevel=0.012)
+    tail = jib.matrix_world @ mathutils.Vector((-jl / 2, 0, 0.0))
+    sh.box((0.14, 0.14, 0.12), (tail.x, tail.y, tail.z - 0.1), "stone_dark", bevel=0.02)
+    # brace from mast to jib
+    beam((mx, my), (mx - 0.2, my - 0.17), 0.7, 0.05, 0.05, "wood_dark")
+    hang = 0.42
+    sh.cyl(0.012, tip.z - hang - 0.12, (tip.x, tip.y, hang + 0.12), "trunk", segments=5, bevel=0.0)
+    sh.box((0.16, 0.16, 0.03), (tip.x, tip.y, hang + 0.12), "wood_dark", bevel=0.0)
+    stone_block(tip.x, tip.y, hang - 0.08, 0.22, 0.2, 0.17, rot=12)
+    # winch drum by the mast
+    sh.cyl(0.07, 0.24, (mx - 0.2, my + 0.05, 0.16), "wood_dark", segments=8, bevel=0.0, rot=(0, 90, 0))
+    for k in (-1, 1):
+        sh.box((0.04, 0.08, 0.22), (mx - 0.2 + k * 0.13, my + 0.05, 0.03), "wood", bevel=0.008)
+    # stacked cut blocks (a little pyramid) and loose ones
+    for (x, y, z, w, r) in ((-0.62, -0.38, 0.03, 0.2, 4), (-0.4, -0.4, 0.03, 0.2, -3), (-0.18, -0.42, 0.03, 0.2, 6),
+                            (-0.51, -0.39, 0.2, 0.2, 2), (-0.29, -0.4, 0.2, 0.2, -6), (-0.4, -0.38, 0.37, 0.19, 10)):
+        stone_block(x, y, z, w, w * 0.9, 0.17, r)
+    stone_block(0.72, -0.15, 0.03, 0.22, 0.2, 0.16, 25)
+    stone_block(0.78, -0.4, 0.03, 0.17, 0.16, 0.14, -15)
+    # a big block on trestles, half dressed, with a chisel and mallet on it
+    bx, by = 0.22, -0.48
+    for k in (-1, 1):
+        sh.box((0.05, 0.3, 0.05), (bx + k * 0.15, by, 0.2), "wood", bevel=0.01)
+        for j in (-1, 1):
+            sh.box((0.04, 0.04, 0.2), (bx + k * 0.15, by + j * 0.1, 0.03), "wood_dark", bevel=0.0, rot=(j * 12, 0, 0))
+    stone_block(bx, by, 0.25, 0.42, 0.28, 0.2, 0)
+    sh.box((0.13, 0.06, 0.06), (bx - 0.05, by - 0.02, 0.45), "wood_dark", bevel=0.012, rot=(0, 0, 30))
+    sh.box((0.15, 0.02, 0.02), (bx + 0.04, by - 0.06, 0.47), "wood", bevel=0.0, rot=(0, 0, 30))
+    sh.box((0.1, 0.018, 0.018), (bx + 0.1, by + 0.06, 0.45), "iron", bevel=0.0, rot=(0, 0, -20))
+    # chips round the trestle
+    for _ in range(5):
+        ob = sh.blob(0.03, (bx + random.uniform(-0.3, 0.3), by + random.uniform(-0.25, 0.15), 0.035), "stone", subdiv=1,
+                     jitter=0.2)
+        sh.noao(ob)
+    # tool bench against the workshop with a hammer, a square and a pick
+    tx, ty = -0.82, 0.02
+    sh.box((0.18, 0.46, 0.04), (tx, ty, 0.25), "wood", bevel=0.01)
+    for k in (-1, 1):
+        sh.box((0.15, 0.04, 0.24), (tx, ty + k * 0.18, 0.03), "wood_dark", bevel=0.0)
+    sh.box((0.07, 0.05, 0.05), (tx, ty - 0.12, 0.29), "iron", bevel=0.01)
+    sh.box((0.02, 0.14, 0.02), (tx, ty - 0.05, 0.3), "wood", bevel=0.0)
+    sh.box((0.12, 0.02, 0.012), (tx, ty + 0.1, 0.29), "iron", bevel=0.0)
+    sh.box((0.02, 0.1, 0.012), (tx + 0.05, ty + 0.14, 0.29), "iron", bevel=0.0)
+    # banded planks and a bucket
+    plank_stack(0.7, 0.85 - 0.1, rot=90)
+    sh.cyl(0.07, 0.12, (-0.2, -0.05, 0.03), "wood", segments=8, bevel=0.0, radius2=0.08)
+    sh.cyl(0.072, 0.02, (-0.2, -0.05, 0.1), "iron", segments=8, bevel=0.0)
 
 
 BUILDINGS = {
@@ -536,7 +670,7 @@ BUILDINGS = {
     "barracks": (barracks, 3),
     "muster": (muster, 4),
     "ballista": (ballista, 3),
-    "watchtower": (watchtower, 3),
+    "watchtower": (watchtower, 3, 1.18),
     "lodge": (lodge, 2),
 }
 
@@ -546,9 +680,11 @@ if __name__ == "__main__":
     for x in sys.argv:
         if x.startswith("--only="):
             only = x.split("=")[1].split(",")
-    for name, (fn, foot) in BUILDINGS.items():
+    for name, spec in BUILDINGS.items():
+        fn, foot = spec[:2]
+        scale = spec[2] if len(spec) > 2 else 1.0
         if only and name not in only:
             continue
         sh.reset()
         fn()
-        sh.finish(name, a, footprint=foot)
+        sh.finish(name, a, footprint=foot, scale=scale)

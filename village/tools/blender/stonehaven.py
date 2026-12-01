@@ -525,7 +525,8 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
                               export_extras=False, export_cameras=False, export_lights=False)
     quantize_glb(path)
     size = os.path.getsize(path)
-    print(f"STAT {name} tris={stats(ob)} bytes={size} path={path}")
+    ext = max(max(abs(v.co.x), abs(v.co.y)) for v in ob.data.vertices)
+    print(f"STAT {name} tris={stats(ob)} bytes={size} half_extent={ext:.3f} path={path}")
     if a.get("render", True):
         fp = footprint or 2.6
         kw = dict(tile_size=fp + 0.3)
