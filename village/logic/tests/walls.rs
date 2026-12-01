@@ -299,3 +299,66 @@ fn walls_save_compactly_and_old_saves_have_none() {
     assert!(clamped.get(first + 29).is_none(), "the newest go");
     assert!(clamped.valid());
 }
+
+#[test]
+fn a_selected_row_moves_as_one_piece_all_or_nothing() {
+    let mut t = town_at(3);
+    let ids: Vec<u32> = (0..5).map(|i| wall(&mut t, 8 + i, 30)).collect();
+    let rock = wall(&mut t, 11, 26); // stands where the row's 4th wall would land
+    // Every wall must fit: one overlap refuses the lot, and nothing moves.
+    let before = t.clone();
+    assert_eq!(t.move_row(&ids, ids[0], 8, 26).unwrap_err(), "Something is in the way");
+    assert_eq!(t, before);
+    // Off the map by one wall: refused too.
+    assert!(t.move_row(&ids, ids[0], GRID - 4, 10).is_err());
+    // Its own tiles count as free: one tile along is fine.
+    t.move_row(&ids, ids[0], 9, 30).unwrap();
+    let at: Vec<(i32, i32)> = ids.iter().map(|&id| t.get(id).map(|b| (b.x, b.z)).unwrap()).collect();
+    assert_eq!(at, (0..5).map(|i| (9 + i, 30)).collect::<Vec<_>>(), "all of it, in shape");
+    t.move_row(&ids, ids[2], 20, 10).unwrap();
+    let at: Vec<(i32, i32)> = ids.iter().map(|&id| t.get(id).map(|b| (b.x, b.z)).unwrap()).collect();
+    assert_eq!(at, (0..5).map(|i| (18 + i, 10)).collect::<Vec<_>>());
+    assert_eq!(t.get(rock).map(|b| (b.x, b.z)), Some((11, 26)));
+    assert_eq!(t.count(Kind::Wall), 6);
+}
+
+#[test]
+fn move_after_select_row_lifts_the_whole_row_and_cancel_puts_it_back() {
+    let mut sim = new_sim();
+    let mut t = town_at(3);
+    let ids: Vec<u32> = (0..4).map(|i| wall(&mut t, 8 + i, 32)).collect();
+    sim.world_mut().insert_resource(t);
+    sim.run(100.0);
+    sim.post("tap 9 32");
+    sim.run(100.0);
+    sim.post("selectrow");
+    sim.run(100.0);
+    sim.post("lift");
+    sim.run(100.0);
+    assert_eq!(sim.world().resource::<Ui>().move_row, ids);
+    assert_eq!(sim.world().resource::<Ui>().moving, ids[1]);
+    // A tap on the ground carries it there; ✗ puts every wall back.
+    sim.post("tap 21 12");
+    sim.run(100.0);
+    sim.post("cancel");
+    sim.run(100.0);
+    let town = sim.world().resource::<Town>();
+    assert!(ids.iter().enumerate().all(|(i, &id)| town.get(id).map(|b| (b.x, b.z)) == Some((8 + i as i32, 32))));
+    drop(town);
+    assert!(sim.world().resource::<Ui>().move_row.is_empty());
+    // Again (still selected), and ✓ places all four, still a row.
+    assert_eq!(sim.world().resource::<Ui>().selected, ids[1]);
+    sim.post("selectrow");
+    sim.run(100.0);
+    sim.post("lift");
+    sim.run(100.0);
+    sim.post("tap 21 12");
+    sim.run(100.0);
+    sim.post("place");
+    sim.run(100.0);
+    let town = sim.world().resource::<Town>();
+    let at: Vec<(i32, i32)> = ids.iter().map(|&id| town.get(id).map(|b| (b.x, b.z)).unwrap()).collect();
+    assert_eq!(at, vec![(20, 12), (21, 12), (22, 12), (23, 12)]);
+    drop(town);
+    assert_eq!(sim.world().resource::<Ui>().moving, 0);
+}

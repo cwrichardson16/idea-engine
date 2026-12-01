@@ -790,6 +790,47 @@ test "Walls: check places one and offers the next, cross stops; Select row then 
   expect state hud.gold == 500
   expect state hud.selected.level == 2
 
+test "Walls: Move after Select row lifts the whole row; cross puts it back, check places it all"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 2
+  tap "move"
+  clock +300
+  expect state hud.moving == "2 walls"
+  tap "cancel"
+  clock +300
+  expect state hud.moving == ""
+  tap "select-row"
+  clock +300
+  tap "move"
+  clock +300
+  expect state hud.moving == "2 walls"
+  tap "place"
+  clock +300
+  expect state hud.moving == ""
+
 test "Walls: a row costing more than storage holds says so, not Max"
   stored devHarness true
   size 844x390

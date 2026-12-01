@@ -103,6 +103,9 @@ pub struct Ui {
     pub moving: u32,
     pub move_x: i32,
     pub move_z: i32,
+    /// A wall row lifted whole (Select row, then Move; Clash): its ids, with
+    /// `moving` the wall it hangs from. Empty when one building moves.
+    pub move_row: Vec<u32>,
     pub toast: String,
     pub toast_until: u64,
     /// True once the page has sent what it kept (or that it kept nothing);
@@ -868,6 +871,7 @@ pub fn load(w: &mut World, text: &str) -> bool {
     let mut ui = w.resource_mut::<Ui>();
     ui.selected = 0;
     ui.moving = 0;
+    ui.move_row.clear();
     ui.placing.clear();
     drop(ui);
     // A village that arrives mid-carry (the cloud's copy adopted) drops
@@ -973,6 +977,7 @@ pub fn command(w: &mut World, cmd: &str) {
             ui.placing.clear();
             ui.selected = 0;
             ui.moving = 0;
+            ui.move_row.clear();
             ui.row.clear();
             ui.chain = None;
             ui.get_for.clear();
@@ -1060,6 +1065,8 @@ pub fn command(w: &mut World, cmd: &str) {
             let placing = !w.resource::<Ui>().placing.is_empty();
             if let (Some((x, z)), false) = (at, placing) {
                 let mut ui = w.resource_mut::<Ui>();
+                // After Select row the whole row lifts as one piece.
+                ui.move_row = if ui.row.len() > 1 && ui.row.contains(&selected) { std::mem::take(&mut ui.row) } else { Vec::new() };
                 ui.row.clear();
                 ui.moving = selected;
                 ui.move_x = x;
@@ -1072,10 +1079,16 @@ pub fn command(w: &mut World, cmd: &str) {
                 let ui = w.resource::<Ui>();
                 (ui.moving, ui.move_x, ui.move_z)
             };
-            let moved = w.resource_mut::<Town>().move_to(id, x, z);
+            let row = w.resource::<Ui>().move_row.clone();
+            let moved = if row.is_empty() {
+                w.resource_mut::<Town>().move_to(id, x, z)
+            } else {
+                w.resource_mut::<Town>().move_row(&row, id, x, z)
+            };
             match moved {
                 Ok(()) => {
                     w.resource_mut::<Ui>().moving = 0;
+                    w.resource_mut::<Ui>().move_row.clear();
                     *w.resource_mut::<Lift>() = Lift::default();
                     // The view stays put under the player's hand: a village
                     // rearranged by hand no longer eases its zoom to fit.
@@ -1166,6 +1179,7 @@ pub fn command(w: &mut World, cmd: &str) {
         // ✗ while moving: it goes back where it stands, still selected.
         "cancel" if w.resource::<Ui>().moving != 0 => {
             w.resource_mut::<Ui>().moving = 0;
+            w.resource_mut::<Ui>().move_row.clear();
             *w.resource_mut::<Lift>() = Lift::default();
         }
         "cancel" => {
@@ -1350,6 +1364,7 @@ fn lift_new(w: &mut World, kind: Kind) {
     ui.ghost_z = z;
     ui.selected = 0;
     ui.moving = 0;
+    ui.move_row.clear();
     ui.row.clear();
     ui.chain = None;
     ui.chain_dir = (1, 0);
@@ -1790,7 +1805,14 @@ fn press(w: &mut World, view: Vec2, pointer: u64, at: Vec2) {
             // drag that starts anywhere else, on a building or not, pans.
             None => w.resource::<Town>().get(ui.moving).and_then(|b| {
                 let s = b.kind.size();
-                let on = (ui.move_x..ui.move_x + s).contains(&tile.0) && (ui.move_z..ui.move_z + s).contains(&tile.1);
+                // A lifted row is grabbed by any of its walls.
+                let spots: Vec<(i32, i32)> = if ui.move_row.is_empty() {
+                    vec![(ui.move_x, ui.move_z)]
+                } else {
+                    let town = w.resource::<Town>();
+                    town.row_moved(&ui.move_row, b.id, ui.move_x, ui.move_z).unwrap_or_default().into_iter().map(|(_, x, z)| (x, z)).collect()
+                };
+                let on = spots.iter().any(|&(x, z)| (x..x + s).contains(&tile.0) && (z..z + s).contains(&tile.1));
                 on.then_some((b.id, ui.move_x, ui.move_z))
             }),
         }
@@ -1845,7 +1867,15 @@ fn follow(w: &mut World, view: Vec2, at: Vec2) {
     let tile = (spot.x.round() as i32, spot.y.round() as i32);
     let fits = {
         let town = w.resource::<Town>();
-        if id == 0 { town.can_place(kind, tile.0, tile.1) } else { town.can_move(id, tile.0, tile.1) }.is_ok()
+        let ui = w.resource::<Ui>();
+        if id == 0 {
+            town.can_place(kind, tile.0, tile.1)
+        } else if !ui.move_row.is_empty() && ui.moving == id {
+            town.can_move_row(&ui.move_row, id, tile.0, tile.1)
+        } else {
+            town.can_move(id, tile.0, tile.1)
+        }
+        .is_ok()
     };
     {
         let mut ui = w.resource_mut::<Ui>();
@@ -2834,11 +2864,28 @@ fn draw(w: &mut World) {
         let ui = w.resource::<Ui>();
         (ui.moving, ui.move_x, ui.move_z)
     };
+    let move_row = w.resource::<Ui>().move_row.clone();
     let move_reason = if moving == 0 {
         String::new()
-    } else {
+    } else if move_row.is_empty() {
         w.resource::<Town>().can_move(moving, mx, mz).err().unwrap_or_default()
+    } else {
+        w.resource::<Town>().can_move_row(&move_row, moving, mx, mz).err().unwrap_or_default()
     };
+    // What floats: the moved building, or every wall of a lifted row, with
+    // each one's offset from the one it hangs from.
+    let lifted: Vec<(u32, i32, i32)> = {
+        let town = w.resource::<Town>();
+        let anchor = town.get(moving).map(|b| (b.x, b.z)).unwrap_or_default();
+        if moving == 0 {
+            Vec::new()
+        } else if move_row.is_empty() {
+            vec![(moving, 0, 0)]
+        } else {
+            move_row.iter().filter_map(|&id| town.get(id).map(|b| (id, b.x - anchor.0, b.z - anchor.1))).collect()
+        }
+    };
+    let is_lifted = |id: u32| lifted.iter().any(|l| l.0 == id);
     let (carried, lift_at, lift_tile, lift_fits) = {
         let l = w.resource::<Lift>();
         (if l.pointer.is_some() && l.lifted { Some(l.id) } else { None }, l.at, l.tile, l.fits)
@@ -2861,7 +2908,7 @@ fn draw(w: &mut World) {
     // one being moved), so each piece joins its neighbours.
     let wall_tiles: Vec<(i32, i32)> = match &raid {
         Some(targets) => targets.iter().filter(|t| t.0 == Kind::Wall && t.4).map(|t| (t.2, t.3)).collect(),
-        None => w.resource::<Town>().buildings.iter().filter(|b| b.kind == Kind::Wall && b.id != moving).map(|b| (b.x, b.z)).collect(),
+        None => w.resource::<Town>().buildings.iter().filter(|b| b.kind == Kind::Wall && !is_lifted(b.id)).map(|b| (b.x, b.z)).collect(),
     };
     let row = w.resource::<Ui>().row.clone();
     let wanted: Vec<(u32, String, Kind, i32, i32, u8, bool, bool)> = match &raid {
@@ -2883,8 +2930,8 @@ fn draw(w: &mut World) {
                     .kind
                     .production(b.level)
                     .is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, w.resource::<Town>().power())), holds));
-                let mark = if b.id == moving { 2 } else if row.contains(&b.id) { 3 } else { u8::from(b.id == selected) };
-                let j = if b.kind == Kind::Wall && b.id != moving { joins(&wall_tiles, b.x, b.z) } else { 0 };
+                let mark = if is_lifted(b.id) { 2 } else if row.contains(&b.id) { 3 } else { u8::from(b.id == selected) };
+                let j = if b.kind == Kind::Wall && !is_lifted(b.id) { joins(&wall_tiles, b.x, b.z) } else { 0 };
                 // A sprung trap draws differently (`ready` carries "sprung" for traps).
                 let ready = ready || (b.kind.is_trap() && w.resource::<Town>().sprung.contains(&b.id));
                 let sig = format!("{:?}{}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z, j);
@@ -2962,7 +3009,7 @@ fn draw(w: &mut World) {
             }
             parts
         } else if kind == Kind::Wall {
-            let j = if id == moving { 0 } else { joins(&wall_tiles, x, z) };
+            let j = if is_lifted(id) { 0 } else { joins(&wall_tiles, x, z) };
             spawn_wall(w, x, z, j)
         } else if kind.is_trap() {
             // `ready` carries "sprung" for a village trap.
@@ -2971,7 +3018,7 @@ fn draw(w: &mut World) {
         } else {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
-        if (id == selected || row.contains(&id)) && id != moving {
+        if (id == selected || row.contains(&id)) && !is_lifted(id) {
             // Selected: a soft light footprint under it.
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
@@ -3029,14 +3076,20 @@ fn draw(w: &mut World) {
             let Some((kind, bx, bz)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.x, b.z)) else { continue };
             let s = kind.size() as f32;
             let home = Vec3::new(d.home.x, 0.0, d.home.y);
-            let want = if carried == Some(d.id) {
+            // A lifted row's wall keeps its place beside the one carried.
+            let off = lifted.iter().find(|l| l.0 == d.id).map(|l| (l.1, l.2));
+            let want = if let (Some((ox, oz)), true) = (off, carried.is_some() && carried == Some(moving)) {
+                let lift = if lift_fits { CARRY_LIFT } else { BLOCKED_LIFT };
+                let to = Vec3::new(lift_at.x + ox as f32 + s / 2.0 - half, 0.0, lift_at.y + oz as f32 + s / 2.0 - half) - home;
+                Vec3::new(to.x, ease(d.shift.y, lift), to.z)
+            } else if carried == Some(d.id) {
                 let lift = if lift_fits { CARRY_LIFT } else { BLOCKED_LIFT };
                 let to = Vec3::new(lift_at.x + s / 2.0 - half, 0.0, lift_at.y + s / 2.0 - half) - home;
                 Vec3::new(to.x, ease(d.shift.y, lift), to.z)
-            } else if d.id == moving {
+            } else if let Some((ox, oz)) = off {
                 // Let go, or never dragged: it floats over its pending tile.
                 let lift = if move_reason.is_empty() { CARRY_LIFT } else { BLOCKED_LIFT };
-                let (cx, cz) = centre(mx, mz, kind.size());
+                let (cx, cz) = centre(mx + ox, mz + oz, kind.size());
                 let to = Vec3::new(cx, 0.0, cz) - home;
                 Vec3::new(ease(d.shift.x, to.x), ease(d.shift.y, lift), ease(d.shift.z, to.z))
             } else {
@@ -3117,29 +3170,49 @@ fn draw(w: &mut World) {
 
     // The footprint on the tile it would land on: under the ghost, or under
     // a carried building. Green fits, red doesn't.
-    let pad = match (Kind::from_key(&placing), carried) {
-        (Some(kind), _) => Some((kind, (gx, gz), fits)),
-        (None, _) if moving != 0 => w.resource::<Town>().get(moving).map(|b| (b.kind, (mx, mz), move_reason.is_empty())),
-        (None, Some(id)) => w.resource::<Town>().get(id).map(|b| (b.kind, lift_tile, lift_fits)),
-        (None, None) => None,
+    // A lifted row has one per wall, each green or red on its own.
+    let pads: Vec<(Kind, (i32, i32), bool)> = match (Kind::from_key(&placing), carried) {
+        (Some(kind), _) => vec![(kind, (gx, gz), fits)],
+        (None, _) if moving != 0 && lifted.len() > 1 => {
+            let (ax, az) = if carried == Some(moving) { lift_tile } else { (mx, mz) };
+            let town = w.resource::<Town>();
+            lifted
+                .iter()
+                .filter_map(|&(id, ox, oz)| {
+                    let kind = town.get(id)?.kind;
+                    let (x, z) = (ax + ox, az + oz);
+                    Some((kind, (x, z), town.fits_skipping(kind, x, z, &move_row).is_ok()))
+                })
+                .collect()
+        }
+        (None, _) if moving != 0 && carried != Some(moving) => {
+            w.resource::<Town>().get(moving).map(|b| (b.kind, (mx, mz), move_reason.is_empty())).into_iter().collect()
+        }
+        (None, Some(id)) => w.resource::<Town>().get(id).map(|b| (b.kind, lift_tile, lift_fits)).into_iter().collect(),
+        (None, None) => Vec::new(),
     };
-    let pad_sig = pad.map(|(k, _, f)| format!("{}{f}", k.size())).unwrap_or_default();
+    // Ends "true"/"false": whether all of it fits.
+    let mut pad_sig: String = pads.iter().map(|(k, (x, z), f)| format!("{x},{z}:{}{f};", k.size())).collect();
+    if !pads.is_empty() {
+        pad_sig += &pads.iter().all(|p| p.2).to_string();
+    }
     // A red one rises to just under the floating building, so what is in
     // the way can't hide it.
-    let pad_at = pad.map(|(k, (x, z), fits)| {
+    let pad_at = |k: Kind, (x, z): (i32, i32), fits: bool| {
         let (cx, cz) = centre(x, z, k.size());
         Vec3::new(cx, if fits { 0.04 } else { BLOCKED_LIFT - 0.05 }, cz)
-    });
-    let redraw = w.resource::<Shown>().pad_sig != pad_sig;
-    if redraw {
+    };
+    if w.resource::<Shown>().pad_sig != pad_sig {
         let old = std::mem::take(&mut w.resource_mut::<Shown>().pad);
         for e in old {
             w.despawn(e);
         }
-        let parts = match (pad, pad_at) {
-            (Some((kind, _, fits)), Some(at)) => {
+        let parts: Vec<_> = pads
+            .iter()
+            .map(|&(kind, tile, fits)| {
+                let at = pad_at(kind, tile, fits);
                 let s = kind.size() as f32;
-                vec![w.spawn((
+                w.spawn((
                     Transform::at(at.x, at.y, at.z),
                     Mesh::plane(s, s),
                     if fits {
@@ -3147,24 +3220,13 @@ fn draw(w: &mut World) {
                     } else {
                         Material::hex("#ff6b6b").emissive(0.8, 0.15, 0.15)
                     },
-                ))]
-            }
-            _ => Vec::new(),
-        };
+                ))
+            })
+            .collect();
         let mut sh = w.resource_mut::<Shown>();
         sh.pad = parts;
         sh.pad_sig = pad_sig;
-        sh.pad_at = pad_at.unwrap_or_default();
-    } else if let Some(at) = pad_at {
-        if w.resource::<Shown>().pad_at != at {
-            let parts = w.resource::<Shown>().pad.clone();
-            for e in parts {
-                if let Some(mut t) = w.get_mut::<Transform>(e) {
-                    t.position = at;
-                }
-            }
-            w.resource_mut::<Shown>().pad_at = at;
-        }
+        sh.pad_at = pads.first().map(|&(k, t, f)| pad_at(k, t, f)).unwrap_or_default();
     }
 
     if raid.is_none() {
@@ -3391,7 +3453,12 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         builders: town.builders() as u32,
         town_hall: u32::from(th),
         placing: Kind::from_key(&ui.placing).map(|k| k.name().to_string()).unwrap_or_default(),
-        moving: town.get(ui.moving).map(|b| b.kind.name().to_string()).unwrap_or_default(),
+        // A lifted wall row: "N walls" (Select row, then Move).
+        moving: if ui.move_row.len() > 1 && ui.moving != 0 {
+            format!("{} walls", ui.move_row.len())
+        } else {
+            town.get(ui.moving).map(|b| b.kind.name().to_string()).unwrap_or_default()
+        },
         place_reason,
         place_x: ui.place_x,
         place_y: ui.place_y,

@@ -1096,16 +1096,57 @@ impl Town {
     /// Why a `kind` footprint can't sit with its top-left at tile (x, z),
     /// ignoring building `skip` (the one being moved; 0 for none).
     pub fn fits(&self, kind: Kind, x: i32, z: i32, skip: u32) -> Result<(), String> {
+        self.fits_skipping(kind, x, z, &[skip])
+    }
+
+    /// As `fits`, ignoring every building in `skip` (a wall row being moved).
+    pub fn fits_skipping(&self, kind: Kind, x: i32, z: i32, skip: &[u32]) -> Result<(), String> {
         let s = kind.size();
         if x < 0 || z < 0 || x + s > GRID || z + s > GRID {
             return Err("Off the edge".into());
         }
         let overlaps = self.buildings.iter().any(|b| {
             let bs = b.kind.size();
-            b.id != skip && x < b.x + bs && b.x < x + s && z < b.z + bs && b.z < z + s
+            !skip.contains(&b.id) && x < b.x + bs && b.x < x + s && z < b.z + bs && b.z < z + s
         });
         if overlaps {
             return Err("Something is in the way".into());
+        }
+        Ok(())
+    }
+
+    /// Where each wall of row `ids` lands when wall `anchor` goes to tile
+    /// (x, z) and the rest keep their places beside it: (id, x, z).
+    pub fn row_moved(&self, ids: &[u32], anchor: u32, x: i32, z: i32) -> Result<Vec<(u32, i32, i32)>, String> {
+        let a = self.get(anchor).ok_or("No such building")?;
+        if !ids.contains(&anchor) {
+            return Err("Not in the row".into());
+        }
+        let (dx, dz) = (x - a.x, z - a.z);
+        ids.iter()
+            .map(|&id| self.get(id).map(|b| (id, b.x + dx, b.z + dz)).ok_or_else(|| "No such building".to_string()))
+            .collect()
+    }
+
+    /// Why wall row `ids` can't move as one piece with `anchor` at (x, z):
+    /// every wall must land on a free tile (the row's own tiles count as free).
+    pub fn can_move_row(&self, ids: &[u32], anchor: u32, x: i32, z: i32) -> Result<(), String> {
+        for (id, nx, nz) in self.row_moved(ids, anchor, x, z)? {
+            let kind = self.get(id).map(|b| b.kind).ok_or("No such building")?;
+            self.fits_skipping(kind, nx, nz, ids)?;
+        }
+        Ok(())
+    }
+
+    /// Moves wall row `ids` as one piece (Clash: Select row, then Move): all
+    /// of it or, refused, none of it.
+    pub fn move_row(&mut self, ids: &[u32], anchor: u32, x: i32, z: i32) -> Result<(), String> {
+        self.can_move_row(ids, anchor, x, z)?;
+        for (id, nx, nz) in self.row_moved(ids, anchor, x, z)? {
+            if let Some(i) = self.index(id) {
+                self.buildings[i].x = nx;
+                self.buildings[i].z = nz;
+            }
         }
         Ok(())
     }
