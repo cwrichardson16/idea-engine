@@ -82,6 +82,7 @@ pub fn pic(kind: Kind) -> &'static str {
         Kind::Bomb => "powderkeg",
         Kind::SpringTrap => "snare",
         Kind::GiantBomb => "greatkeg",
+        Kind::Lab => "scholarshall",
     }
 }
 
@@ -93,6 +94,7 @@ pub fn action(kind: Kind) -> &'static str {
         Kind::ArmyCamp => "army",
         Kind::Wall => "wall",
         Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => "trap",
+        Kind::Lab => "research",
         _ => "",
     }
 }
@@ -115,6 +117,7 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::Bomb => "A hidden keg of black powder. It blasts raiders who walk near, then must be re-armed (free).",
         Kind::SpringTrap => "A hidden snare that flings raiders clean off the map, the biggest first. Re-arm it after a raid (free).",
         Kind::GiantBomb => "A huge hidden keg that blasts a wide circle of raiders. Re-arm it after a raid (free).",
+        Kind::Lab => "Scholars study your troops to make them stronger: one research at a time, paid in grain. Higher levels open higher troop levels.",
     }
 }
 
@@ -150,6 +153,10 @@ pub fn stats(kind: Kind, level: u8) -> Vec<(&'static str, u64, u64)> {
     if kind == Kind::Barracks {
         let n = |l: u8| TROOPS.iter().filter(|t| t.barracks_level() <= l).count() as u64;
         out.push(("Troop kinds", n(level), n(top)));
+    }
+    if kind == Kind::Lab {
+        let best = |l: u8| TROOPS.iter().map(|t| t.top_with_hall(l)).max().unwrap_or(1) as u64;
+        out.push(("Highest troop level", best(level), best(top)));
     }
     if let (Some((range, shot, every)), Some((_, tshot, tevery))) = (defense(kind, level), defense(kind, top)) {
         let dps = |shot: i32, every: u32| (shot.max(0) as u64 * u64::from(TPS)).div_ceil(10 * u64::from(every.max(1)));
@@ -246,6 +253,11 @@ pub fn unlocks(kind: Kind, level: u8) -> Vec<String> {
             .filter(|t| t.barracks_level() == next)
             .map(|t: &Troop| format!("New troop: {}", t.name()))
             .collect(),
+        Kind::Lab => TROOPS
+            .iter()
+            .filter(|t| t.top_with_hall(next) > t.top_with_hall(level))
+            .map(|t: &Troop| format!("{} level {}", t.name(), t.top_with_hall(next)))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -316,4 +328,75 @@ pub fn per_hour(town: &Town) -> (u64, u64) {
         Some((Res::Elixir, rate, _)) if !b.busy() => (g, e + rate),
         _ => (g, e),
     })
+}
+
+/// One troop in the Scholar's Hall's Research window: its level now, the
+/// next level's stats before → after, cost, time, the Hall level it needs,
+/// and why it can't start (empty when it can).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct ResearchRow {
+    pub key: String,
+    pub name: String,
+    pub level: u32,
+    /// The level research reaches next (0 at the top).
+    pub next: u32,
+    pub cost: u32,
+    pub secs: u32,
+    pub time: String,
+    pub need_hall: u32,
+    pub reason: String,
+    /// How much more Grain it needs (0 when enough).
+    pub short: u32,
+    /// This troop is the one researching now.
+    pub running: bool,
+    pub rows: Vec<StatRow>,
+}
+
+/// A troop's stats at `level` for the Research window: hit points, damage
+/// per hit and per second (whole units).
+fn troop_numbers(t: Troop, level: u8) -> [(&'static str, u64); 3] {
+    let (hp, hit, every, ..) = crate::battle::troop_stats(t, level);
+    let tenths = |v: i32| (v.max(0) / 10) as u64;
+    let dps = (hit.max(0) as u64 * u64::from(TPS)).div_ceil(10 * u64::from(every.max(1)));
+    [("Hit points", tenths(hp)), ("Damage per hit", tenths(hit)), ("Damage per second", dps)]
+}
+
+/// The Research window's rows, one per troop.
+pub fn research_rows(town: &Town) -> Vec<ResearchRow> {
+    TROOPS
+        .iter()
+        .map(|&t| {
+            let level = town.troop_level(t);
+            let up = t.research(level + 1);
+            let next = if up.is_some() { level + 1 } else { level };
+            let top = troop_numbers(t, crate::economy::TROOP_TOP);
+            let rows = troop_numbers(t, level)
+                .into_iter()
+                .zip(troop_numbers(t, next))
+                .zip(top)
+                .map(|(((label, v), (_, n)), (_, tv))| StatRow {
+                    label: label.into(),
+                    now: num(v),
+                    next: if n == v { String::new() } else { num(n) },
+                    now_pct: pct(v, tv),
+                    next_pct: pct(n, tv),
+                })
+                .collect();
+            let (cost, secs, need) = up.unwrap_or_default();
+            ResearchRow {
+                key: t.key().into(),
+                name: t.name().into(),
+                level: u32::from(level),
+                next: if up.is_some() { u32::from(next) } else { 0 },
+                cost,
+                secs: secs as u32,
+                time: crate::duration(secs),
+                need_hall: u32::from(need),
+                reason: if town.research == Some(t) { "Researching".into() } else { town.can_research(t).err().unwrap_or_default() },
+                short: short(town, Res::Elixir, cost),
+                running: town.research == Some(t),
+                rows,
+            }
+        })
+        .collect()
 }

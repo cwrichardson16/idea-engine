@@ -120,6 +120,25 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v10: step 5.5, the Scholar's Hall (kind 15) and a #troop-levels;research section",
+        "1900,1500,40,52,15;1,0,4,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;\
+         5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000\
+         #4,3,1,61000#0,0#3,2,0,0#31,7,0,0#20000,260,3,2,0,1,20000,72000000,79200000,5#10,20001#9.10.30.1,10.11.30.2#12#2,1,1;1,60000,3660000",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 7 (the 30-tile map): migration
@@ -164,6 +183,12 @@ fn old_saves_decode() {
     assert!(!v9.armed(12) && v9.armed(13));
     assert_eq!((v9.count(Kind::Mortar), v9.count(Kind::Bomb), v9.count(Kind::SpringTrap)), (1, 1, 1));
     assert_eq!(v9.get(12).map(|b| b.level), Some(2));
+    // The v9 village reads with every troop at level 1 (as it fought) and
+    // no research; the v10 one keeps its Hall, levels and running research.
+    assert_eq!((v9.troop_levels.clone(), v9.research), (vec![1, 1, 1], None));
+    let v10 = Town::decode(FROZEN[10].1).unwrap();
+    assert_eq!((v10.hall_level(), v10.troop_levels.clone(), v10.research), (2, vec![2, 1, 1], Some(Troop::Archer)));
+    assert_eq!((v10.research_start, v10.research_done), (60_000, 3_660_000));
     // And through the page's load path, every one loads into the world.
     for (name, text, want) in FROZEN {
         let mut sim = new_sim();

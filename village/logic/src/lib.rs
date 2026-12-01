@@ -571,6 +571,20 @@ pub struct Hud {
     pub result_percent_shown: u32,
     /// Traps sprung in a raid and waiting to be re-armed ("Re-arm all").
     pub sprung: u32,
+    /// Step 5.5 research: the Scholar's Hall's level (0 without one), the
+    /// Research window's rows, and the research running: its troop's name
+    /// (empty when none), the level it reaches, time left (seconds and for
+    /// people), how far along (0 to 100), its Crowns to finish now, and
+    /// the Grain a cancel gives back (half).
+    pub hall_level: u32,
+    pub research: Vec<screens::ResearchRow>,
+    pub researching: String,
+    pub research_level: u32,
+    pub research_left: u32,
+    pub research_time: String,
+    pub research_pct: u32,
+    pub research_gems: u32,
+    pub research_refund: u32,
 }
 
 /// A duration for people: "45s", "2m 30s" (under 10 minutes), "12m",
@@ -723,6 +737,9 @@ impl Game for Village {
         cloud::step(w, &args.net);
         if w.resource::<Town>().builders_busy() > 0 {
             w.busy("builders at work");
+        }
+        if w.resource::<Town>().research.is_some() {
+            w.busy("research running");
         }
         draw(w);
     }
@@ -1151,6 +1168,29 @@ pub fn command(w: &mut World, cmd: &str) {
             let done = w.resource_mut::<Town>().train(t, now);
             if let Err(why) = done {
                 toast(w, why);
+            }
+        }
+        // Step 5.5 research, in the Scholar's Hall: `research <troop>`
+        // starts one; `researchfinish` pays Crowns; `researchcancel` gives
+        // half the Grain back.
+        "research" => {
+            let Some(t) = Troop::from_key(arg) else { return };
+            let done = w.resource_mut::<Town>().start_research(t, now);
+            if let Err(why) = done {
+                toast(w, why);
+            }
+        }
+        "researchfinish" => {
+            let done = w.resource_mut::<Town>().finish_research(now);
+            if let Err(why) = done {
+                toast(w, why);
+            }
+        }
+        "researchcancel" => {
+            let done = w.resource_mut::<Town>().cancel_research(now);
+            match done {
+                Ok(n) => toast(w, format!("Research stopped: {} grain back", screens::num(u64::from(n)))),
+                Err(why) => toast(w, why),
             }
         }
         "untrain" => {
@@ -1769,7 +1809,8 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
-        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => return Vec::new(),
+        // The Scholar's Hall too (`spawn_hall`).
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -1790,6 +1831,7 @@ fn colour(kind: Kind) -> &'static str {
         Kind::Mortar => "#8d8a84",
         Kind::Bomb | Kind::GiantBomb => "#6d4325",
         Kind::SpringTrap => "#9e9e9e",
+        Kind::Lab => "#3f6fb5",
     }
 }
 
@@ -1825,6 +1867,38 @@ fn spawn_trebuchet(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
     parts.push(w.spawn((Transform::at(cw.x, cw.y, cw.z), Mesh::cuboid(Vec3::new(0.62, 0.62, 0.62)), Material::hex("#5f5b55").rough(0.9))));
     let st = at(1.45);
     parts.push(w.spawn((Transform::at(st.x, st.y.max(0.75), st.z), Mesh::sphere(0.22), Material::hex("#6f6a62").rough(0.9))));
+    if busy {
+        site(w, &mut parts, cx, cz, 3.0);
+    }
+    parts
+}
+
+/// The Scholar's Hall from shapes until it has a model (art pass): a stone
+/// footing, a pale stone hall with a slate roof, and a round study tower
+/// with a blue dome and a brass telescope; higher levels raise the tower.
+fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Option<bool>) -> Vec<Entity> {
+    let tint = |hex: &str| match ghost {
+        Some(true) => "#7ee787".to_string(),
+        Some(false) => "#ff6b6b".to_string(),
+        None => hex.to_string(),
+    };
+    let up = 0.12 * f32::from(level.clamp(1, 6) - 1);
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.6, 0.3, 2.6)), Material::hex(&tint("#8d8a84")).rough(0.95))),
+        // The hall: pale stone walls, a dark slate roof.
+        w.spawn((Transform::at(cx - 0.35, 0.85, cz + 0.3), Mesh::cuboid(Vec3::new(1.7, 1.1, 1.7)), Material::hex(&tint("#e6dcc4")).rough(0.9))),
+        w.spawn((Transform::at(cx - 0.35, 1.6, cz + 0.3), Mesh::cone(1.25, 0.8), Material::hex(&tint("#4a5a73")).rough(0.8))),
+        // The study tower.
+        w.spawn((Transform::at(cx + 0.55, 1.2 + up / 2.0, cz - 0.55), Mesh::cylinder(0.62, 2.1 + up), Material::hex(&tint("#d8ccb0")).rough(0.9))),
+        w.spawn((Transform::at(cx + 0.55, 2.3 + up, cz - 0.55), Mesh::cylinder(0.7, 0.12), Material::hex(&tint("#8d8a84")))),
+        w.spawn((Transform::at(cx + 0.55, 2.4 + up, cz - 0.55), Mesh::sphere(0.58), Material::hex(&tint(colour(Kind::Lab))).rough(0.4))),
+    ];
+    // A brass telescope out of the dome, and a lit window.
+    let mut scope = Transform::at(cx + 0.85, 2.75 + up, cz - 0.85);
+    scope.rotation = Quat::from_rotation_x(-0.6);
+    parts.push(w.spawn((scope, Mesh::cylinder(0.08, 0.7), Material::hex("#c9a23a").rough(0.3))));
+    parts.push(w.spawn((Transform::at(cx - 0.35, 0.95, cz + 1.16), Mesh::cuboid(Vec3::new(0.4, 0.5, 0.04)), Material::hex("#ffd36b").emissive(1.2, 0.9, 0.3))));
     if busy {
         site(w, &mut parts, cx, cz, 3.0);
     }
@@ -1874,6 +1948,10 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     let (cx, cz) = centre(x, z, kind.size());
     if kind == Kind::Mortar {
         return spawn_trebuchet(w, cx, cz, busy);
+    }
+    if kind == Kind::Lab {
+        // Like the other buildings, its ghost is the real thing (the pad says green or red).
+        return spawn_hall(w, cx, cz, level, busy, None);
     }
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
@@ -2152,6 +2230,7 @@ fn label_height(kind: Kind) -> f32 {
         Kind::Wall | Kind::Bomb | Kind::SpringTrap => 1.3,
         Kind::GiantBomb => 1.6,
         Kind::Mortar => 3.2,
+        Kind::Lab => 3.4,
         _ => 2.6,
     }
 }
@@ -2756,6 +2835,20 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         result_elixir_shown: ui.result_elixir,
         result_percent_shown: ui.result_percent,
         sprung: town.sprung.len() as u32,
+        hall_level: u32::from(town.hall_level()),
+        research: screens::research_rows(&town),
+        researching: town.research.map(|t| t.name().to_string()).unwrap_or_default(),
+        research_level: town.research.map_or(0, |t| u32::from(town.troop_level(t)) + 1),
+        research_left: town.research_left(now) as u32,
+        research_time: duration(town.research_left(now)),
+        research_pct: if town.research.is_some() {
+            let span = town.research_done.saturating_sub(town.research_start).max(1);
+            (now.saturating_sub(town.research_start).min(span) * 100 / span) as u32
+        } else {
+            0
+        },
+        research_gems: town.research_skip_cost(now).unwrap_or(0),
+        research_refund: town.research.and_then(|t| t.research(town.troop_level(t) + 1)).map_or(0, |(c, ..)| c / 2),
         ..raid_hud(w)
     }
 }

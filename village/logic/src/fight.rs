@@ -120,12 +120,13 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             let town = w.resource::<Town>();
             let reserve = town.army.clone();
             let looted = town.looted.get(camp).copied().unwrap_or(0);
-            // Troop levels come from research (not built yet): every troop is level 1.
-            let (keep, troop_level) = (town.town_hall_level(), 1);
+            // Each troop fights at its level researched in the Scholar's Hall
+            // (the camp's defences keep their own levels).
+            let (keep, levels) = (town.town_hall_level(), town.army_levels());
             let first = reserve.iter().position(|&n| n > 0).unwrap_or(0) as u32;
             drop(town);
             let mut f = w.resource_mut::<Fight>();
-            f.battle = Some(Battle::camp(camp, keep, troop_level, reserve, looted));
+            f.battle = Some(Battle::camp_levels(camp, keep, levels, reserve, looted));
             f.troop = first;
             f.result = None;
             f.shots_drawn = 0;
@@ -352,7 +353,7 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
         }
     }
     for (i, u) in b.units.iter().enumerate() {
-        let (max, ..) = troop_stats(u.troop, b.troop_level);
+        let (max, ..) = troop_stats(u.troop, b.level_of(u.troop));
         if u.alive() && u.hp < max {
             let (x, z) = unit_spot(i, u.x, u.z);
             let top = match u.troop {

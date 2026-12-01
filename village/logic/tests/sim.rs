@@ -1474,7 +1474,7 @@ fn damaged_things_show_hp_bars_and_ranged_hits_fly() {
             let hp = if bar.unit {
                 let u = &b.units[bar.index as usize];
                 assert!(u.alive());
-                u.hp as f32 / village_logic::battle::troop_stats(u.troop, b.troop_level).0 as f32
+                u.hp as f32 / village_logic::battle::troop_stats(u.troop, b.level_of(u.troop)).0 as f32
             } else {
                 let t = &b.targets[bar.index as usize];
                 assert!(t.alive() && t.hp < t.max_hp);

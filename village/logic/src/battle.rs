@@ -161,8 +161,8 @@ pub const WALL_DETOUR: u32 = 16;
 /// Damage per shot in tenths, by level.
 const CANNON_SHOT: [i32; 10] = [56, 80, 104, 136, 184, 240, 320, 384, 448, 512];
 const TOWER_SHOT: [i32; 10] = [55, 75, 95, 125, 150, 175, 210, 240, 280, 315];
-/// Troops by level 1-5 (Laboratory research, not built yet: every troop is
-/// level 1 for now): hit points and damage per hit, whole units.
+/// Troops by level 1-5 (researched in the Scholar's Hall; camps' raiders
+/// and tests may pick any level): hit points and damage per hit, whole units.
 const SPEAR_HP: [i32; 5] = [45, 54, 65, 85, 105];
 const SPEAR_HIT: [i32; 5] = [9, 12, 15, 18, 23];
 const BOW_HP: [i32; 5] = [22, 26, 29, 33, 40];
@@ -189,6 +189,8 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::Mortar => at_level(&MORTAR_HP, level),
         // A trap has no hit points: "alive" means armed and still hidden.
         Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => 1,
+        // Clash's Laboratory: 500 to 750.
+        Kind::Lab => at_level(&[500, 550, 600, 650, 700, 750], level),
     }
 }
 
@@ -471,8 +473,9 @@ pub struct Battle {
     pub elixir: u32,
     pub over: bool,
     pub deployed: u32,
-    /// The attacker's troop level (their Barracks level); 0 counts as 1.
-    pub troop_level: u8,
+    /// The attacker's troop levels, per `TROOPS` index (researched in the
+    /// Scholar's Hall); missing or 0 counts as 1.
+    pub troop_levels: Vec<u8>,
     /// Ranged hits of the last tick, for drawing (cleared every step).
     pub shots: Vec<Shot>,
     /// Ticks spent scouting before the first drop (up to `SCOUT_TICKS`).
@@ -495,11 +498,22 @@ impl Battle {
         Battle::camp(camp, 1, 1, reserve, looted)
     }
 
-    /// A raid on camp `camp` by a player at Keep level `keep` with troop level `troop_level`.
+    /// A raid on camp `camp` by a player at Keep level `keep`, every troop at `troop_level`.
     pub fn camp(camp: usize, keep: u8, troop_level: u8, reserve: Vec<u32>, looted: u32) -> Battle {
+        Battle::camp_levels(camp, keep, vec![troop_level; TROOPS.len()], reserve, looted)
+    }
+
+    /// A raid on camp `camp` by a player at Keep level `keep` whose troops
+    /// fight at `levels` (per `TROOPS` index: their researched levels).
+    pub fn camp_levels(camp: usize, keep: u8, levels: Vec<u8>, reserve: Vec<u32>, looted: u32) -> Battle {
         let plan = camp_plan(camp, keep);
         let camp = camp.min(CAMPS.len() - 1) as u32;
-        Battle { camp, troop_level, ..Battle::on(&plan, reserve, looted) }
+        Battle { camp, troop_levels: levels, ..Battle::on(&plan, reserve, looted) }
+    }
+
+    /// The level troop `t` fights at in this battle.
+    pub fn level_of(&self, t: Troop) -> u8 {
+        self.troop_levels.get(t.index()).copied().unwrap_or(1).max(1)
     }
 
     /// A battle against any layout (a campaign camp or a player's village).
@@ -524,7 +538,7 @@ impl Battle {
                 }
             })
             .collect();
-        Battle { targets, reserve, troop_level: 1, ..Battle::default() }
+        Battle { targets, reserve, troop_levels: vec![1; TROOPS.len()], ..Battle::default() }
     }
 
     /// Still scouting: nothing dropped and the 30 s not run out.
@@ -611,7 +625,7 @@ impl Battle {
         self.reserve[t.index()] -= 1;
         let n = i64::from(self.deployed);
         let (dx, dz) = ((n % 5 - 2) * 150, (n / 5 % 5 - 2) * 150);
-        let (hp, ..) = troop_stats(t, self.troop_level);
+        let (hp, ..) = troop_stats(t, self.level_of(t));
         self.units.push(Unit {
             troop: t,
             x: i64::from(x) * MILLI + MILLI / 2 + dx,
@@ -669,7 +683,7 @@ impl Battle {
             };
             self.units[i].target = target.map(|t| t as u32);
             let Some(mut ti) = target else { continue };
-            let (_, damage, every, speed, reach) = troop_stats(self.units[i].troop, self.troop_level);
+            let (_, damage, every, speed, reach) = troop_stats(self.units[i].troop, self.level_of(self.units[i].troop));
             // Walls (only when some stand): a troop that can't reach its
             // building in a straight line follows the cheapest way in, going
             // round through a gap unless that is `WALL_DETOUR` tiles longer,

@@ -53,8 +53,12 @@ const HOUR_MS: u64 = 3_600_000;
 /// v9 = step 5.5 traps + Trebuchet (Kind::Mortar, Bomb, SpringTrap,
 /// GiantBomb with Clash's counts per Keep; a `#id,id,...` section of
 /// traps sprung in a raid and waiting to be re-armed; older villages have
-/// no traps, so nothing is sprung).
-pub const SAVE_CONTRACT: u32 = 9;
+/// no traps, so nothing is sprung);
+/// v10 = step 5.5 research (Kind::Lab, the Scholar's Hall, one from Keep 3;
+/// a `#levels;troop,start,done` section of researched troop levels and the
+/// research running. Older villages have no Hall, and every troop fought at
+/// level 1 in v9, so they read as level 1 with nothing running).
+pub const SAVE_CONTRACT: u32 = 10;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -195,6 +199,21 @@ const GIANT_COUNT: [usize; 8] = [0, 0, 0, 0, 0, 1, 2, 3];
 const GIANT_COST: [u32; 3] = [12500, 75000, 220000];
 const GIANT_SECS: [u64; 3] = [0, 3600, 10800];
 const GIANT_TOP: [u8; 8] = [0, 0, 0, 0, 0, 2, 2, 3];
+/// The Scholar's Hall (Clash's Laboratory, CLASH-NUMBERS-ECONOMY.md 8):
+/// one from Keep 3, paid in Grain (Clash's Elixir).
+const LAB_COUNT: [usize; 8] = [0, 0, 1, 1, 1, 1, 1, 1];
+const LAB_COST: [u32; 6] = [5000, 25000, 50000, 100000, 200000, 400000];
+const LAB_SECS: [u64; 6] = [60, 1800, 7200, 14400, 28800, 57600];
+const LAB_TOP: [u8; 8] = [0, 0, 1, 2, 3, 4, 5, 6];
+/// The highest troop level research reaches (Clash's at Laboratory 6).
+pub const TROOP_TOP: u8 = 5;
+/// Research to troop level 2 to 5 (CLASH-NUMBERS-COMBAT.md 1.4): Grain
+/// cost, seconds, and the Hall level it needs. Barbarian, Archer, Giant.
+const RESEARCH: [[(u32, u64, u8); 4]; 3] = [
+    [(10_000, 1800, 1), (50_000, 3600, 3), (130_000, 7200, 5), (300_000, 14_400, 6)],
+    [(20_000, 3600, 1), (80_000, 7200, 3), (200_000, 10_800, 5), (500_000, 28_800, 6)],
+    [(40_000, 7200, 2), (150_000, 14_400, 4), (400_000, 21_600, 5), (800_000, 43_200, 6)],
+];
 
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
 fn lv<T: Copy, const N: usize>(table: &[T; N], level: u8) -> T {
@@ -222,6 +241,8 @@ pub enum Kind {
     Bomb,
     SpringTrap,
     GiantBomb,
+    // Step 5.5 chunk 3: the Scholar's Hall (Clash's Laboratory).
+    Lab,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,7 +253,7 @@ pub enum Res {
     Gems,
 }
 
-pub const KINDS: [Kind; 15] = [
+pub const KINDS: [Kind; 16] = [
     Kind::TownHall,
     Kind::GoldMine,
     Kind::ElixirCollector,
@@ -248,6 +269,7 @@ pub const KINDS: [Kind; 15] = [
     Kind::Bomb,
     Kind::SpringTrap,
     Kind::GiantBomb,
+    Kind::Lab,
 ];
 
 impl Kind {
@@ -268,6 +290,7 @@ impl Kind {
             Kind::Bomb => "powderkeg",
             Kind::SpringTrap => "snare",
             Kind::GiantBomb => "greatkeg",
+            Kind::Lab => "scholarshall",
         }
     }
     pub fn from_key(key: &str) -> Option<Kind> {
@@ -290,6 +313,7 @@ impl Kind {
             Kind::Bomb => "Powder Keg",
             Kind::SpringTrap => "Snare",
             Kind::GiantBomb => "Great Keg",
+            Kind::Lab => "Scholar's Hall",
         }
     }
     /// Footprint, in tiles per side.
@@ -322,6 +346,7 @@ impl Kind {
             Kind::Bomb => lv(&BOMB_TOP, th),
             Kind::SpringTrap => lv(&SPRING_TOP, th),
             Kind::GiantBomb => lv(&GIANT_TOP, th),
+            Kind::Lab => lv(&LAB_TOP, th),
         }
     }
     /// The Keep level that first allows `level`.
@@ -346,6 +371,7 @@ impl Kind {
             Kind::Bomb => (Res::Gold, lv(&BOMB_COST, level)),
             Kind::SpringTrap => (Res::Gold, lv(&SPRING_COST, level)),
             Kind::GiantBomb => (Res::Gold, lv(&GIANT_COST, level)),
+            Kind::Lab => (Res::Elixir, lv(&LAB_COST, level)),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
@@ -364,6 +390,7 @@ impl Kind {
             Kind::Bomb => lv(&BOMB_SECS, level),
             Kind::SpringTrap => lv(&SPRING_SECS, level),
             Kind::GiantBomb => lv(&GIANT_SECS, level),
+            Kind::Lab => lv(&LAB_SECS, level),
         }
     }
     /// What a mine or collector makes: (resource, per HOUR, holds).
@@ -410,6 +437,7 @@ impl Kind {
             Kind::Bomb => BOMB_COUNT[i],
             Kind::SpringTrap => SPRING_COUNT[i],
             Kind::GiantBomb => GIANT_COUNT[i],
+            Kind::Lab => LAB_COUNT[i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -510,6 +538,16 @@ impl Troop {
             Troop::Brute => 120,
         }
     }
+    /// Researching it to `level` (2 to `TROOP_TOP`): (Grain, seconds,
+    /// Scholar's Hall level needed). None for level 1 or past the top.
+    pub fn research(self, level: u8) -> Option<(u32, u64, u8)> {
+        let i = usize::from(level.checked_sub(2)?);
+        RESEARCH[self.index()].get(i).copied()
+    }
+    /// The highest level research can reach with a Hall at `hall` (1 without one).
+    pub fn top_with_hall(self, hall: u8) -> u8 {
+        (2..=TROOP_TOP).take_while(|&l| self.research(l).is_some_and(|(_, _, need)| need <= hall)).last().unwrap_or(1)
+    }
     /// The barracks level that unlocks it (Clash: Barbarian 1, Archer 2, Giant 3).
     pub fn barracks_level(self) -> u8 {
         match self {
@@ -608,6 +646,13 @@ pub struct Town {
     /// Traps (by building id) that fired in a raid on this village and wait
     /// to be re-armed (free, Clash's "Rearm all"); they don't fire till then.
     pub sprung: Vec<u32>,
+    /// Researched level of each troop, per `TROOPS` index (1 until researched).
+    pub troop_levels: Vec<u8>,
+    /// The research running in the Scholar's Hall (one at a time, Clash):
+    /// the troop going up a level, and when it started and ends (village ms).
+    pub research: Option<Troop>,
+    pub research_start: u64,
+    pub research_done: u64,
 }
 
 /// How many campaign camps there are (battle::CAMPS).
@@ -647,6 +692,10 @@ impl Town {
             study: Study::default(),
             camp_day: 0,
             sprung: Vec::new(),
+            troop_levels: vec![1; TROOPS.len()],
+            research: None,
+            research_start: 0,
+            research_done: 0,
         }
     }
 
@@ -814,6 +863,92 @@ impl Town {
         let took = n.min(have);
         self.army[t.index()] = have - took;
         took
+    }
+    /// The Scholar's Hall's finished level (0 without one, or while it is first built).
+    pub fn hall_level(&self) -> u8 {
+        self.buildings.iter().filter(|b| b.kind == Kind::Lab).map(|b| b.level).max().unwrap_or(0)
+    }
+    /// The level troop `t` fights at: what research reached (at least 1).
+    pub fn troop_level(&self, t: Troop) -> u8 {
+        self.troop_levels.get(t.index()).copied().unwrap_or(1).max(1)
+    }
+    /// Every troop's level, per `TROOPS` index (what a raid uses).
+    pub fn army_levels(&self) -> Vec<u8> {
+        TROOPS.iter().map(|&t| self.troop_level(t)).collect()
+    }
+    /// Why troop `t` can't start research to its next level now.
+    pub fn can_research(&self, t: Troop) -> Result<(), String> {
+        let hall = self.buildings.iter().find(|b| b.kind == Kind::Lab).ok_or("Build a Scholar's Hall first")?;
+        let next = self.troop_level(t) + 1;
+        let Some((cost, _, need)) = t.research(next) else {
+            return Err("Max level".into());
+        };
+        if let Some(r) = self.research {
+            return Err(format!("Already researching {}", r.name()));
+        }
+        if hall.busy() {
+            return Err("The Scholar's Hall is being upgraded".into());
+        }
+        if self.barracks_level() < t.barracks_level() {
+            return Err(format!("Needs Barracks level {}", t.barracks_level()));
+        }
+        if hall.level < need {
+            return Err(format!("Needs Scholar's Hall level {need}"));
+        }
+        self.afford(Res::Elixir, cost)
+    }
+    /// Starts researching troop `t`'s next level: Grain now, its own timer
+    /// (not a mason's), one at a time.
+    pub fn start_research(&mut self, t: Troop, now: u64) -> Result<(), String> {
+        self.settle(now);
+        self.can_research(t)?;
+        let (cost, secs, _) = t.research(self.troop_level(t) + 1).ok_or("Max level")?;
+        self.spend(Res::Elixir, cost);
+        self.research = Some(t);
+        self.research_start = now;
+        self.research_done = now + secs * 1000;
+        Ok(())
+    }
+    /// Seconds left on the research (0 when none runs).
+    pub fn research_left(&self, now: u64) -> u64 {
+        if self.research.is_none() { 0 } else { self.research_done.saturating_sub(now).div_ceil(1000) }
+    }
+    /// Crowns to finish the research now (Clash's gem curve), or None.
+    pub fn research_skip_cost(&self, now: u64) -> Option<u32> {
+        self.research?;
+        let left = self.research_left(now);
+        (left > 0).then(|| gems_for(left).max(1))
+    }
+    /// Finishes the research now for Crowns.
+    pub fn finish_research(&mut self, now: u64) -> Result<(), String> {
+        self.settle(now);
+        let cost = self.research_skip_cost(now).ok_or("Nothing to finish")?;
+        if self.gems < cost {
+            return Err(format!("Need {cost} Crowns"));
+        }
+        self.gems -= cost;
+        self.end_research();
+        Ok(())
+    }
+    /// Stops the research: half its Grain comes back (Clash's cancel rule),
+    /// up to what storage holds (the rest is lost, as in Clash). Returns the refund.
+    pub fn cancel_research(&mut self, now: u64) -> Result<u32, String> {
+        self.settle(now);
+        let t = self.research.ok_or("Nothing to cancel")?;
+        let (cost, ..) = t.research(self.troop_level(t) + 1).unwrap_or_default();
+        self.research = None;
+        self.research_start = 0;
+        self.research_done = 0;
+        Ok(self.earn(Res::Elixir, cost / 2))
+    }
+    /// The research ends: its troop goes up one level.
+    fn end_research(&mut self) {
+        if let Some(t) = self.research.take() {
+            self.troop_levels.resize(TROOPS.len(), 1);
+            self.troop_levels[t.index()] = (self.troop_level(t) + 1).min(TROOP_TOP);
+        }
+        self.research_start = 0;
+        self.research_done = 0;
     }
     /// Dev only: fill both storages.
     pub fn dev_rich(&mut self) {
@@ -1015,6 +1150,11 @@ impl Town {
         if b.level >= b.kind.max_level() {
             return Err("Max level".into());
         }
+        if b.kind == Kind::Lab {
+            if let Some(t) = self.research {
+                return Err(format!("Researching {}: wait or finish it", t.name()));
+            }
+        }
         let next = b.level + 1;
         if next > b.kind.max_level_at(self.town_hall_level()) {
             return Err(format!("Needs Keep level {}", b.kind.keep_for(next)));
@@ -1053,6 +1193,9 @@ impl Town {
     pub fn settle(&mut self, now: u64) -> usize {
         self.settle_training(now);
         self.trickle(now);
+        if self.research.is_some() && self.research_done <= now {
+            self.end_research();
+        }
         let mut finished = 0;
         loop {
             let next = self
@@ -1182,6 +1325,13 @@ impl Town {
         // Since SAVE_CONTRACT 9: "#id,id,..." traps sprung and not re-armed.
         let sprung: Vec<String> = self.sprung.iter().map(|id| id.to_string()).collect();
         out += &format!("#{}", sprung.join(","));
+        // Since SAVE_CONTRACT 10: "#level,level,...;troop,start,done" (the
+        // research part only while one runs).
+        let levels: Vec<String> = self.troop_levels.iter().map(|n| n.to_string()).collect();
+        out += &format!("#{}", levels.join(","));
+        if let Some(t) = self.research {
+            out += &format!(";{},{},{}", t.index(), self.research_start, self.research_done);
+        }
         out
     }
 
@@ -1196,8 +1346,8 @@ impl Town {
         // Sections by format: 1 = v1; 3 = + army; 5 = + campaign; 6 = + study;
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
-        // 8 = + walls (v8 on); 9 = + sprung traps (v9 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9) {
+        // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -1205,7 +1355,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [v @ (5..=9), day] => (v as u32, small(day)?),
+                [v @ (5..=10), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1271,9 +1421,14 @@ impl Town {
             let [id, kind, level, x, z, done_at, started_at, banked_milli, mark] = f[..] else {
                 return None;
             };
+            let kind = *KINDS.get(usize::try_from(kind).ok()?)?;
+            // The Scholar's Hall exists from contract 10 only.
+            if kind == Kind::Lab && version < 10 {
+                return None;
+            }
             buildings.push(Building {
                 id: small(id)?,
-                kind: *KINDS.get(usize::try_from(kind).ok()?)?,
+                kind,
                 level: u8::try_from(level).ok()?,
                 x: i32::try_from(x).ok()?,
                 z: i32::try_from(z).ok()?,
@@ -1311,6 +1466,30 @@ impl Town {
             None if version >= 9 => return None,
             None => Vec::new(),
         };
+        // Research: only in its own section, and only from contract 10.
+        let (troop_levels, research, research_start, research_done) = match sections.get(9) {
+            Some(_) if version < 10 => return None,
+            None if version >= 10 => return None,
+            None => (vec![1; TROOPS.len()], None, 0, 0),
+            Some(rs) => {
+                let (levels, running) = match rs.split_once(';') {
+                    Some((l, r)) => (l, Some(r)),
+                    None => (*rs, None),
+                };
+                let levels = if levels.is_empty() {
+                    Vec::new()
+                } else {
+                    nums(levels)?.into_iter().map(|n| u8::try_from(n.min(255)).ok()).collect::<Option<Vec<u8>>>()?
+                };
+                match running.map(nums) {
+                    None => (levels, None, 0, 0),
+                    Some(r) => match r?[..] {
+                        [t, start, done] => (levels, Some(*TROOPS.get(usize::try_from(t).ok()?)?), start, done),
+                        _ => return None,
+                    },
+                }
+            }
+        };
         let mut town = Town {
             gold,
             elixir,
@@ -1326,6 +1505,10 @@ impl Town {
             study,
             camp_day,
             sprung,
+            troop_levels,
+            research,
+            research_start,
+            research_done,
         };
         town.migrate(version);
         town.clamp();
@@ -1349,6 +1532,16 @@ impl Town {
         // v7 → v8: walls arrived; an older village has none (nothing to change).
         // v8 → v9: the Trebuchet and traps arrived; an older village has
         // none, so nothing is sprung (nothing to change).
+        if from < 10 {
+            // v9 → v10: research arrived. Through v9 every one of the
+            // player's troops fought at level 1 (fight.rs: "every troop is
+            // level 1"), so researched levels start at 1: nobody loses (or
+            // gains) strength. No Hall, so nothing is researching.
+            self.troop_levels = vec![1; TROOPS.len()];
+            self.research = None;
+            self.research_start = 0;
+            self.research_done = 0;
+        }
     }
 
     /// v6 → v7 (step 5.4, Clash's numbers): the map grew from 30 to 44 tiles,
@@ -1486,6 +1679,30 @@ impl Town {
             // A power hour lets a mine hold twice as much until it is collected.
             b.banked_milli = b.banked_milli.min(holds * 2000);
         }
+        // Troop levels: one per troop, 1 up to what this Hall allows (Clash's
+        // "Laboratory Level Required"); research needs a Hall that can take
+        // the troop one level up, or it is dropped and refunded in full
+        // (over storage: Crowns, like the other refunds here).
+        self.troop_levels.resize(TROOPS.len(), 1);
+        let hall = self.hall_level();
+        for t in TROOPS {
+            let l = &mut self.troop_levels[t.index()];
+            *l = (*l).clamp(1, t.top_with_hall(hall));
+        }
+        if let Some(t) = self.research {
+            let ok = self.troop_level(t) < t.top_with_hall(hall) && self.research_done >= self.research_start;
+            if !ok {
+                let (cost, ..) = t.research(self.troop_level(t) + 1).unwrap_or_default();
+                self.research = None;
+                self.research_start = 0;
+                self.research_done = 0;
+                self.refund((Res::Elixir, cost));
+                trimmed = true;
+            }
+        } else {
+            self.research_start = 0;
+            self.research_done = 0;
+        }
         self.army.resize(TROOPS.len(), 0);
         self.stars.resize(CAMP_COUNT, 0);
         self.looted.resize(CAMP_COUNT, 0);
@@ -1565,6 +1782,8 @@ impl Town {
             && banked_ok
             && self.builders_busy() <= self.builders()
             && self.army.len() == TROOPS.len()
+            && self.troop_levels.len() == TROOPS.len()
+            && TROOPS.iter().all(|t| (1..=t.top_with_hall(self.hall_level())).contains(&self.troop_level(*t)))
             && self.stars.len() == CAMP_COUNT
             && self.stars.iter().all(|&s| s <= 3)
             && self.looted.len() == CAMP_COUNT
@@ -1843,6 +2062,6 @@ fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
         Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
         Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
         Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
-        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => (Res::Gold, 0),
+        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab => (Res::Gold, 0),
     }
 }
