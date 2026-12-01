@@ -51,6 +51,8 @@ shape DeployRow
 
 shape Hud
   gold: number
+  gold_shown: number
+  elixir_shown: number
   gold_cap: number
   elixir: number
   elixir_cap: number
@@ -92,6 +94,7 @@ shape Hud
   raiding: bool
   dev: bool
   raid_camp: string
+  raid_scouting: bool
   raid_secs: number
   raid_percent: number
   raid_stars: number
@@ -313,8 +316,8 @@ component Village
                     text "0" testId="hud-shield" aria-label="Shield: none" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
-            ResBar(tid="hud-gold", label=fmt(hud.gold), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
-            ResBar(tid="hud-elixir", label=fmt(hud.elixir), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=144)
+            ResBar(tid="hud-gold", label=fmt(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
+            ResBar(tid="hud-elixir", label=fmt(hud.elixir_shown), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=144)
             ResBar(tid="hud-gems", label=fmt(hud.gems), fill=0, color="#f6a043", icon="crown", wide=120)
             ResBar(tid="hud-knowledge", label=fmt(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=120)
           // Left edge: the drawer tab opens the Study panel (Anki).
@@ -505,19 +508,19 @@ component Village
                   text "Close"
               row gap=8 flex-wrap="wrap"
                 for r in hud.shop key=r.key
-                  button min-height=44 press=buy(r.key) testId=`buy-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : "grain"}` : `${r.name}, ${r.reason}`) width="calc(50% - 4px)" box-sizing="border-box" padding=10 border-radius=12 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
+                  button min-height=44 press=buy(r.key) testId=`buy-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}` : `${r.name}, ${r.reason}`) width="calc(50% - 4px)" box-sizing="border-box" padding=10 border-radius=12 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
                     row gap=8 align-items="center"
-                      Icon(name=(r.res == "gold" ? "gold" : "grain"), size=26)
+                      Icon(name=(r.res == "gold" ? "gold" : (r.res == "crowns" ? "crown" : "grain")), size=26)
                       column gap=2
                         text `${r.name} (${r.owned}/${r.max})` font-size=14
-                        text (r.reason == "" ? (r.cost == 0 ? `Free${r.secs > 0 ? ` · ${r.time}` : ""}` : `${r.cost} ${r.res == "gold" ? "gold" : "grain"}${r.secs > 0 ? ` · ${r.time}` : ""}`) : r.reason) font-size=12 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+                        text (r.reason == "" ? (r.cost == 0 ? `Free${r.secs > 0 ? ` · ${r.time}` : ""}` : `${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}${r.secs > 0 ? ` · ${r.time}` : ""}`) : r.reason) font-size=12 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
             column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16
               text hud.raid_camp testId="raid-camp" font-size=19
               text `Available: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` testId="raid-left" font-size=14 color="#ffe29a"
               row gap=14 align-items="center"
-                text `⏱ ${hud.raid_time}` testId="raid-time" font-variant-numeric="tabular-nums"
+                text (hud.raid_scouting ? `🔍 Scout ${hud.raid_time}` : `⏱ ${hud.raid_time}`) testId="raid-time" font-variant-numeric="tabular-nums"
                 text `${hud.raid_percent}%` testId="raid-percent" font-variant-numeric="tabular-nums"
                 text `⭐ ${hud.raid_stars}` testId="raid-stars"
               text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-size=14 font-variant-numeric="tabular-nums"

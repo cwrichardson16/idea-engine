@@ -8,18 +8,22 @@
 use crate::economy::GRID;
 use exact_game::*;
 
+/// The scenery was laid out round the old 30-tile plot; the 44-tile map
+/// (step 5.4) scales all of it by this, so the world looks as it did from a
+/// camera that stands this much further back (and draws as many trees).
+pub const S: f32 = GRID as f32 / 30.0;
 /// The grass apron's half width round the plot; the forest starts beyond it.
-pub const ISLAND: f32 = 21.5;
+pub const ISLAND: f32 = 21.5 * S;
 /// How far the forest reaches (beyond it, forest-floor ground under haze).
-pub const FOREST: f32 = 52.0;
+pub const FOREST: f32 = 52.0 * S;
 /// The stream runs along the plot's +x side (the near-right on screen).
-pub const RIVER_X: f32 = 17.9;
+pub const RIVER_X: f32 = 17.9 * S;
 
 pub const SKY: &str = "#a9c4de";
 /// Where the haze starts and where it hides everything, in metres from the
 /// camera on a landscape screen; an upright phone's camera stands `fit`
 /// times further back, and its haze with it (`fog_for`).
-pub const FOG: [f32; 2] = [68.0, 150.0];
+pub const FOG: [f32; 2] = [68.0 * S, 150.0 * S];
 
 /// The haze for a camera standing `fit` times further back.
 pub fn fog_for(w: &mut World, fit: f32) {
@@ -60,7 +64,7 @@ impl Dice {
 
 /// The river's centre line at depth `z`: a gentle S along the +x edge.
 pub fn river_x(z: f32) -> f32 {
-    RIVER_X + 0.7 * math::sin(z * 0.21) + 0.35 * math::sin(z * 0.47 + 1.0)
+    RIVER_X + S * (0.7 * math::sin(z / S * 0.21) + 0.35 * math::sin(z / S * 0.47 + 1.0))
 }
 
 /// Sky, light and shadows, after the target: a soft blue sky that is
@@ -94,7 +98,7 @@ pub fn environment(w: &mut World) {
     w.insert_resource(Shadows {
         softness: 4.0,
         strength: 0.35,
-        fixed_box: Some(ShadowBox { center: Vec3::new(-4.0, 0.0, -4.0), half_width: 48.0, half_depth: 70.0 }),
+        fixed_box: Some(ShadowBox { center: Vec3::new(-4.0 * S, 0.0, -4.0 * S), half_width: 48.0 * S, half_depth: 70.0 * S }),
         cache_static: true,
         resolution: 2048,
         cascades: 1,
@@ -173,7 +177,7 @@ impl Cams {
 pub fn island(w: &mut World) {
     // Open ground far past any view: forest floor, with the grass apron on it.
     w.spawn((Transform::at(0.0, -0.06, 0.0), Mesh::plane(1200.0, 1200.0), Material::hex(FOREST_FLOOR).rough(1.0)));
-    w.spawn((Transform::at(0.0, -0.03, 0.0), Mesh::cylinder(ISLAND + 9.0, 0.02), Material::hex(GRASS).rough(0.9)));
+    w.spawn((Transform::at(0.0, -0.03, 0.0), Mesh::cylinder(ISLAND + 9.0 * S, 0.02), Material::hex(GRASS).rough(0.9)));
     // The buildable plot: no wall round it (players build their own walls),
     // just a lighter, faintly checkered square of grass with a soft edge.
     plot(w);
@@ -184,7 +188,7 @@ pub fn island(w: &mut World) {
     let cams = Cams::new();
     let bank = Material::hex(BANK).rough(1.0);
     let water = Material::hex(WATER).rough(0.3).emissive(0.01, 0.03, 0.06);
-    const STEP: f32 = 2.5;
+    const STEP: f32 = 2.5 * S;
     let mut z = -FOREST;
     while z <= FOREST {
         let (x0, x1) = (river_x(z), river_x(z + STEP));
@@ -193,8 +197,8 @@ pub fn island(w: &mut World) {
             let (mx, mz) = (x0 + dx / 2.0, z + dz / 2.0);
             let len = math::hypot(dx, dz) + 1.0;
             let yaw = math::atan2(dx, dz);
-            w.spawn((turned(Transform::at(mx, -0.005, mz), yaw).with_scale(Vec3::new(3.24, 1.0, len + 0.2)), Mesh::plane(1.0, 1.0), bank));
-            w.spawn((turned(Transform::at(mx, 0.007, mz), yaw).with_scale(Vec3::new(2.8, 1.0, len)), Mesh::plane(1.0, 1.0), water));
+            w.spawn((turned(Transform::at(mx, -0.005, mz), yaw).with_scale(Vec3::new(3.24 * S, 1.0, len + 0.2)), Mesh::plane(1.0, 1.0), bank));
+            w.spawn((turned(Transform::at(mx, 0.007, mz), yaw).with_scale(Vec3::new(2.8 * S, 1.0, len)), Mesh::plane(1.0, 1.0), water));
         }
         z += STEP;
     }
@@ -211,11 +215,11 @@ fn grass_patches(w: &mut World) {
     let mut tries = 0;
     while n < 40 && tries < 3000 {
         tries += 1;
-        let x = dice.range(-ISLAND - 8.0, ISLAND + 8.0);
-        let z = dice.range(-ISLAND - 8.0, ISLAND + 8.0);
-        let r = dice.range(3.0, 6.0);
-        let off_cap = math::hypot(x, z) + r > ISLAND + 8.5;
-        if off_cap || (x.abs() < edge + r && z.abs() < edge + r) || (x - river_x(z)).abs() < 2.0 + r {
+        let x = dice.range(-ISLAND - 8.0 * S, ISLAND + 8.0 * S);
+        let z = dice.range(-ISLAND - 8.0 * S, ISLAND + 8.0 * S);
+        let r = dice.range(3.0, 6.0) * S;
+        let off_cap = math::hypot(x, z) + r > ISLAND + 8.5 * S;
+        if off_cap || (x.abs() < edge + r && z.abs() < edge + r) || (x - river_x(z)).abs() < 2.0 * S + r {
             continue;
         }
         let k = dice.range(0.94, 1.06);
@@ -273,7 +277,7 @@ fn forest_tree(w: &mut World, cams: &Cams, x: f32, z: f32, big: f32, dice: &mut 
 
 /// A forest rock, likewise.
 fn forest_rock(w: &mut World, cams: &Cams, x: f32, z: f32, k: f32, dice: &mut Dice) {
-    if seen(cams, x, z, 2.0) {
+    if seen(cams, x, z, 2.0 * S) {
         rock(w, x, z, k, dice);
     } else {
         dice.next();
@@ -301,41 +305,41 @@ fn scenery(w: &mut World, cams: &Cams) {
         tries += 1;
         let x = dice.range(-ISLAND, ISLAND);
         let z = dice.range(-ISLAND, ISLAND);
-        if (x.abs() < inner && z.abs() < inner) || (x - river_x(z)).abs() < 2.4 {
+        if (x.abs() < inner && z.abs() < inner) || (x - river_x(z)).abs() < 2.4 * S {
             continue;
         }
-        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.4) {
+        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.4 * S) {
             continue;
         }
         placed.push((x, z));
         if dice.next() < 0.45 {
-            let k = dice.range(1.8, 3.0);
+            let k = dice.range(1.8, 3.0) * S;
             rock(w, x, z, k, &mut dice);
         } else {
-            tree(w, x, z, &mut dice);
+            sized_tree(w, x, z, S, &mut dice);
         }
     }
-    let step = 2.0;
+    let step = 2.0 * S;
     let n = (FOREST / step) as i32;
     for i in -n..=n {
         for j in -n..=n {
-            let x = i as f32 * step + dice.range(-0.8, 0.8);
-            let z = j as f32 * step + dice.range(-0.8, 0.8);
+            let x = i as f32 * step + dice.range(-0.8, 0.8) * S;
+            let z = j as f32 * step + dice.range(-0.8, 0.8) * S;
             let d = x.abs().max(z.abs());
-            if d < ISLAND || d > FOREST || (x - river_x(z)).abs() < 2.6 {
+            if d < ISLAND || d > FOREST || (x - river_x(z)).abs() < 2.6 * S {
                 continue;
             }
             // Thin at the forest's edge, dense several tiles in.
-            let fill = ((d - ISLAND) / 9.0).clamp(0.15, 0.9);
+            let fill = ((d - ISLAND) / (9.0 * S)).clamp(0.15, 0.9);
             if dice.next() > fill {
-                if d < ISLAND + 4.0 && dice.next() < 0.3 {
-                    let k = dice.range(1.6, 2.8);
+                if d < ISLAND + 4.0 * S && dice.next() < 0.3 {
+                    let k = dice.range(1.6, 2.8) * S;
                     forest_rock(w, cams, x, z, k, &mut dice);
                 }
                 continue;
             }
             if d < DEEP {
-                forest_tree(w, cams, x, z, 1.0, &mut dice);
+                forest_tree(w, cams, x, z, S, &mut dice);
             } else {
                 // Rolled as before, so the near trees stay exactly as they were.
                 dice.next();
@@ -347,26 +351,26 @@ fn scenery(w: &mut World, cams: &Cams) {
     // Deeper in, where the haze thickens, fewer and bigger trees fill the
     // same ground (about a third as many to draw).
     let mut dice = Dice(11);
-    let step = 3.4;
+    let step = 3.4 * S;
     let n = (FOREST / step) as i32 + 1;
     for i in -n..=n {
         for j in -n..=n {
-            let x = i as f32 * step + dice.range(-1.2, 1.2);
-            let z = j as f32 * step + dice.range(-1.2, 1.2);
+            let x = i as f32 * step + dice.range(-1.2, 1.2) * S;
+            let z = j as f32 * step + dice.range(-1.2, 1.2) * S;
             let d = x.abs().max(z.abs());
-            if d < DEEP || d > FOREST || (x - river_x(z)).abs() < 3.4 {
+            if d < DEEP || d > FOREST || (x - river_x(z)).abs() < 3.4 * S {
                 continue;
             }
             if dice.next() > 0.92 {
                 continue;
             }
-            forest_tree(w, cams, x, z, 1.6, &mut dice);
+            forest_tree(w, cams, x, z, 1.6 * S, &mut dice);
         }
     }
 }
 
 /// Where the forest's big far trees take over from the near ones.
-const DEEP: f32 = ISLAND + 10.0;
+const DEEP: f32 = ISLAND + 10.0 * S;
 
 /// The build plot's grass: plain, with tile lines only while placing.
 pub fn grid_look() -> Material {

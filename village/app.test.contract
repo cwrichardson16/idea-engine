@@ -6,7 +6,7 @@ test "Play starts the village with its HUD"
   tap "play"
   expect tree has "world"
   clock +500
-  expect text "hud-gold" == "500"
+  expect text "hud-gold" == "750"
   expect text "hud-level" == "1"
   expect text "hud-elixir" == "750"
   expect tree missing "dev-rich"
@@ -107,7 +107,7 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   clock data
   clock +500
   expect text "hud-knowledge" == "30"
-  expect text "hud-gold" == "650"
+  expect text "hud-gold" == "900"
   expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
 
 test "Link Anki shows an 8-letter code and the steps"

@@ -110,6 +110,35 @@ pub struct Ui {
     /// The page kept a save this build can't read. Nothing is saved or uploaded
     /// over it (locally or to the cloud) until a readable village loads.
     pub load_failed: bool,
+    /// The Gold and Grain the HUD shows: they roll toward the real amounts
+    /// (about half a second), so collecting and spending visibly count.
+    pub shown_gold: u32,
+    pub shown_elixir: u32,
+    pub shown_set: bool,
+}
+
+/// One tick of a rolling counter toward `to`: a third of the way, at least 1.
+pub fn roll(shown: u32, to: u32) -> u32 {
+    if shown < to {
+        shown + (to - shown).div_ceil(3)
+    } else {
+        shown - (shown - to).div_ceil(3)
+    }
+}
+
+/// Rolls the HUD's Gold and Grain toward the village's (snaps the first time).
+fn roll_counters(w: &mut World) {
+    let (gold, elixir) = {
+        let t = w.resource::<Town>();
+        (t.gold, t.elixir)
+    };
+    let mut ui = w.resource_mut::<Ui>();
+    if ui.shown_set {
+        ui.shown_gold = roll(ui.shown_gold, gold);
+        ui.shown_elixir = roll(ui.shown_elixir, elixir);
+    } else {
+        (ui.shown_gold, ui.shown_elixir, ui.shown_set) = (gold, elixir, true);
+    }
 }
 
 /// What the player sees while a kept save can't be read.
@@ -194,7 +223,8 @@ pub struct Lift {
 /// The closest a village's own zoom gets (a new village), and the furthest
 /// (buildings out to the plot's edge).
 pub const ZOOM_SMALL: f32 = 0.55;
-pub const ZOOM_GROWN: f32 = 0.92;
+/// Frames the whole 44-tile plot (0.92 framed the old 30-tile one).
+pub const ZOOM_GROWN: f32 = 0.92 * look::S;
 
 /// The home zoom for a village: framed on how far its buildings reach from
 /// the plot's centre, so a small village fills the screen like a grown one.
@@ -219,9 +249,9 @@ pub fn zoom_to_fit(parts: impl Iterator<Item = (i32, i32, i32)>) -> f32 {
     ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
 }
 
-pub const PAN_LIMIT: f32 = 12.0;
+pub const PAN_LIMIT: f32 = 12.0 * look::S;
 pub const ZOOM_MIN: f32 = 0.45;
-pub const ZOOM_MAX: f32 = 1.2;
+pub const ZOOM_MAX: f32 = 1.2 * look::S;
 
 /// The camera's pose for a view.
 pub fn camera_pose(v: &CamView) -> Transform {
@@ -354,6 +384,9 @@ pub struct Hud {
     /// This account's one-time restore code, once asked for.
     pub restore_code: String,
     pub gold: u32,
+    /// The rolling Gold and Grain the HUD's bars show (`Ui::shown_gold`).
+    pub gold_shown: u32,
+    pub elixir_shown: u32,
     pub gold_cap: u32,
     pub elixir: u32,
     pub elixir_cap: u32,
@@ -403,6 +436,8 @@ pub struct Hud {
     /// In a raid (including its result screen).
     pub raiding: bool,
     pub raid_camp: String,
+    /// Scouting before the first drop: `raid_secs` counts the 30 s down.
+    pub raid_scouting: bool,
     pub raid_secs: u32,
     pub raid_percent: u32,
     pub raid_stars: u32,
@@ -580,6 +615,7 @@ impl Game for Village {
         steer(w, input, &owned);
         taps(w, input, &dropped);
         fight::step(w);
+        roll_counters(w);
         save(w);
         cloud::step(w, &args.net);
         if w.resource::<Town>().builders_busy() > 0 {
@@ -967,7 +1003,7 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
             town.get(hit).is_some_and(|b| match b.kind.production(b.level) {
                 Some((Res::Gold, ..)) => town.gold >= gc && b.waiting_in(now, town.power()) > 0,
                 Some((Res::Elixir, ..)) => town.elixir >= ec && b.waiting_in(now, town.power()) > 0,
-                None => false,
+                _ => false,
             })
         };
         let got = w.resource_mut::<Town>().collect(hit, now);
@@ -1664,7 +1700,7 @@ fn draw(w: &mut World) {
                 let ready = b
                     .kind
                     .production(b.level)
-                    .is_some_and(|(_, _, holds)| u64::from(b.waiting_in(now, w.resource::<Town>().power())) * 10 >= holds);
+                    .is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, w.resource::<Town>().power())), holds));
                 let mark = if b.id == moving { 2 } else { u8::from(b.id == selected) };
                 let sig = format!("{:?}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark);
                 (b.id, sig, b.kind, b.x, b.z, b.level, b.busy(), ready)
@@ -1880,10 +1916,17 @@ fn draw(w: &mut World) {
     }
 }
 
+/// The collect bubble shows once a producer is 2% full (Clash-like: early,
+/// so collecting is a frequent small win; was 10%).
+pub fn ready_to_collect(waiting: u64, holds: u64) -> bool {
+    waiting > 0 && waiting * 50 >= holds
+}
+
 fn res_name(r: Res) -> String {
     match r {
         Res::Gold => "gold".into(),
         Res::Elixir => "elixir".into(),
+        Res::Gems => "crowns".into(),
     }
 }
 
@@ -1951,6 +1994,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         elixir_pct: pct(town.elixir, elixir_cap),
         trophies: town.stars.iter().map(|&s| u32::from(s)).sum(),
         gold: town.gold,
+        gold_shown: if ui.shown_set { ui.shown_gold } else { town.gold },
+        elixir_shown: if ui.shown_set { ui.shown_elixir } else { town.elixir },
         gold_cap,
         elixir: town.elixir,
         elixir_cap,
@@ -2030,6 +2075,7 @@ fn raid_hud(w: &World) -> Hud {
     Hud {
         raiding: true,
         raid_camp: battle::CAMPS[(b.camp as usize).min(battle::CAMPS.len() - 1)].0.into(),
+        raid_scouting: b.scouting(),
         raid_secs: b.ticks_left().div_ceil(battle::TPS),
         raid_time: duration(u64::from(b.ticks_left().div_ceil(battle::TPS))),
         raid_percent: b.percent(),
