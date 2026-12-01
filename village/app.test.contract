@@ -608,3 +608,62 @@ test "A window opened for one building never pops up for the next"
   expect tree missing "upgrade-window"
   expect tree missing "finish-window"
   expect tree missing "busy-window"
+
+// Verifier round (step 5.3).
+test "The first troop dropped while scouting starts the battle"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  tap "attack-0"
+  clock +1000
+  expect state hud.raid_scouting == true
+  tap "world" drag 2 0 from 420 230
+  clock +300
+  expect state hud.raid_scouting == false
+
+test "Opening a panel dismisses a note"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "bar-knowledge"
+  expect tree has "note"
+  tap "study"
+  expect tree has "study-panel"
+  expect tree missing "note"
+  tap "study-close"
+  tap "log-open"
+  expect tree has "note"
+  tap "shop-open"
+  expect tree missing "note"
+
+test "Check and cross float above the new building, not in the bottom bar"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +500
+  expect tree has "place-pair"
+  expect layout "place-pair" bottom <= layout "placing" top
+  expect layout "place" width >= 44
+  expect layout "place-pair" top >= 0
+
+test "The Build list keeps its rows while open when a timer ends"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  tap "place"
+  clock +500
+  tap "shop-open"
+  expect tree has "job-4"
+  clock +11000
+  expect state hud.jobs.length == 0
+  expect tree has "job-done-4"
+  expect tree has "buy-goldstorage"
