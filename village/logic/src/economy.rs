@@ -5,23 +5,26 @@
 
 use exact_game::*;
 
-/// The village is GRID × GRID tiles.
-pub const GRID: i32 = 30;
-/// The highest level of any building (SPEC-3 T0: depth for a multi-week playtest).
+/// The village is GRID × GRID tiles (Clash's 44, owner 2026-12-01).
+pub const GRID: i32 = 44;
+/// How far save contract 7 moved every old building (from the 30-tile map),
+/// so an old village stays in the middle of the bigger one.
+pub const V7_SHIFT: i32 = (44 - 30) / 2;
+/// The Keep's highest level (Clash Town Hall 1-8 for now). Other buildings
+/// have their own top levels (`Kind::max_level`) and per-Keep limits
+/// (`Kind::max_level_at`), as in Clash: they may run ahead of the Keep.
 pub const MAX_LEVEL: u8 = 8;
 
-pub const START_GOLD: u32 = 500;
-/// Enough grain for a Treasury, a Barracks, a Muster Ground and a Spearman in
-/// any order (ROADMAP step 4.5, test `never_stuck`).
+/// Clash's starting Gold, Elixir and Gems (CLASH-NUMBERS-ECONOMY.md section 12).
+pub const START_GOLD: u32 = 750;
 pub const START_ELIXIR: u32 = 750;
 /// The Keep trickles this much Gold and Grain an hour, forever (up to the
-/// caps), so a village can never be left with nothing to spend.
+/// caps), so a village can never be left with nothing to spend. Ours, not
+/// Clash's (like Knowledge): the never-stuck floor.
 pub const KEEP_TRICKLE_PER_HOUR: u64 = 60;
 /// `Town::bare`'s Keep clock: a trickle that never comes (tests only).
 pub const TRICKLE_PAUSED: u64 = 1 << 50;
-pub const START_GEMS: u32 = 50;
-/// Speed-ups: one gem finishes this many seconds of a timer (rounded up).
-pub const GEM_SECONDS: u64 = 10;
+pub const START_GEMS: u32 = 250;
 /// Speed-ups: one Knowledge finishes this many seconds (5 minutes: study pays better than gems).
 pub const KNOWLEDGE_SECONDS: u64 = 300;
 /// Study rewards come from the server (ROADMAP step 4, ANTICHEAT.md v3): it
@@ -42,8 +45,31 @@ const HOUR_MS: u64 = 3_600_000;
 /// `decode` reads changes (see village/CLAUDE.md "SAVE_CONTRACT").
 /// v4 = every save before the version was written in (no contract section);
 /// v5 = step 1 (production per hour, camps refill daily: `camp_day`);
-/// v6 = step 4.5 (START_ELIXIR 500 → 750, which `valid` and `clamp` read).
-pub const SAVE_CONTRACT: u32 = 6;
+/// v6 = step 4.5 (START_ELIXIR 500 → 750, which `valid` and `clamp` read);
+/// v7 = step 5.4 (Clash's numbers: map 44, holds, caps, counts, per-Keep
+/// levels, Lancer housing 5, start gold 750, Lodges 4 + the Keep's mason).
+pub const SAVE_CONTRACT: u32 = 7;
+
+/// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
+/// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
+/// goes on past a week); anything up to 246 s costs 1.
+pub fn gems_for(secs: u64) -> u32 {
+    if secs == 0 {
+        return 0;
+    }
+    if secs <= 246 {
+        return 1;
+    }
+    let (s0, s1, g0, g1) = if secs <= 3600 {
+        (60, 3600, 1, 20)
+    } else if secs <= 86_400 {
+        (3600, 86_400, 20, 260)
+    } else {
+        (86_400, 604_800, 260, 1000)
+    };
+    let gems = ((secs + 1 - s0) * (g1 - g0)).div_ceil(s1 - s0) + g0 - 1;
+    gems.min(u64::from(u32::MAX)) as u32
+}
 
 /// What studying is worth today, and the power-hour window, in one place.
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -82,13 +108,47 @@ pub fn review_day(wall_ms: u64, utc_offset_min: i64) -> u32 {
     (local.max(0) / 86_400_000) as u32
 }
 
-/// Mint and Farm output per hour, by level.
-const RATE_PER_HOUR: [u64; 8] = [250, 320, 400, 500, 900, 1200, 1500, 1900];
-/// How many hours of output a Mint or Farm holds before it stops, by level.
-const HOLD_HOURS: [u64; 8] = [10, 10, 10, 10, 10, 10, 10, 10];
-const MINE_COST: [u32; 8] = [150, 300, 700, 1400, 3000, 6000, 12000, 24000];
-const STORE_COST: [u32; 8] = [300, 600, 1200, 3000, 8000, 20000, 50000, 100000];
-const STORE_HOLDS: [u32; 8] = [1500, 3000, 6000, 12000, 30000, 70000, 160000, 350000];
+// Clash's tables (CLASH-NUMBERS-ECONOMY.md and -COMBAT.md), by level from 1.
+// `*_TOP` = the highest level allowed at Keep 1 to 8.
+/// Gold Mine / Elixir Collector = Mint / Farm.
+const MINE_RATE: [u64; 12] = [200, 400, 600, 800, 1000, 1300, 1600, 1900, 2200, 2800, 3500, 4200];
+const MINE_HOLDS: [u64; 12] = [1000, 2000, 3000, 5000, 10000, 20000, 30000, 50000, 75000, 100000, 150000, 200000];
+const MINE_COST: [u32; 12] = [150, 300, 700, 1400, 3000, 7000, 14000, 28000, 56000, 75000, 85000, 170000];
+const MINE_SECS: [u64; 12] = [5, 15, 60, 120, 300, 900, 1800, 3600, 5400, 7200, 10800, 14400];
+const MINE_TOP: [u8; 8] = [2, 4, 6, 8, 10, 10, 11, 12];
+/// Gold / Elixir Storage = Treasury / Granary.
+const STORE_COST: [u32; 11] = [300, 750, 1500, 3000, 6000, 12000, 25000, 50000, 100000, 250000, 500000];
+const STORE_HOLDS: [u32; 11] = [1500, 3000, 6000, 12000, 25000, 45000, 100000, 225000, 450000, 850000, 1750000];
+const STORE_SECS: [u64; 11] = [10, 120, 300, 900, 1800, 3600, 7200, 10800, 14400, 18000, 21600];
+const STORE_TOP: [u8; 8] = [1, 3, 6, 8, 9, 10, 11, 11];
+/// Town Hall = Keep.
+const KEEP_COST: [u32; 8] = [0, 1000, 4000, 25000, 150000, 500000, 1000000, 2000000];
+const KEEP_SECS: [u64; 8] = [0, 10, 1800, 10800, 21600, 43200, 64800, 86400];
+const KEEP_HOLDS: [u32; 8] = [1000, 2500, 10000, 50000, 100000, 300000, 500000, 750000];
+const BARRACKS_COST: [u32; 10] = [100, 500, 2500, 5000, 20000, 120000, 270000, 600000, 1000000, 1400000];
+const BARRACKS_SECS: [u64; 10] = [10, 15, 120, 1800, 7200, 14400, 21600, 43200, 86400, 129600];
+const BARRACKS_TOP: [u8; 8] = [3, 4, 5, 6, 7, 8, 9, 10];
+/// Army Camp = Muster Ground.
+const CAMP_COST: [u32; 6] = [200, 2000, 10000, 100000, 250000, 500000];
+const CAMP_SECS: [u64; 6] = [60, 300, 1800, 7200, 21600, 43200];
+const CAMP_HOUSING: [u32; 6] = [20, 30, 35, 40, 45, 50];
+const CAMP_TOP: [u8; 8] = [1, 2, 3, 4, 5, 6, 6, 6];
+/// Cannon = Ballista.
+const CANNON_COST: [u32; 10] = [250, 1000, 4000, 16000, 50000, 60000, 100000, 160000, 250000, 330000];
+const CANNON_SECS: [u64; 10] = [5, 30, 120, 1200, 1800, 3600, 7200, 10800, 12600, 14400];
+const CANNON_TOP: [u8; 8] = [2, 3, 4, 5, 6, 7, 8, 10];
+/// Archer Tower = Watchtower.
+const TOWER_COST: [u32; 10] = [1000, 2000, 5000, 20000, 70000, 80000, 150000, 200000, 400000, 460000];
+const TOWER_SECS: [u64; 10] = [15, 120, 1200, 3600, 5400, 7200, 10800, 14400, 18000, 21600];
+const TOWER_TOP: [u8; 8] = [0, 2, 3, 4, 6, 7, 8, 10];
+/// Builder's Huts past the first (ours: the Keep's own mason is the first
+/// builder, so Lodges are Clash's 2nd to 5th huts): free, then Crowns.
+const LODGE_CROWNS: [u32; 4] = [0, 500, 1000, 2000];
+
+/// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
+fn lv<T: Copy, const N: usize>(table: &[T; N], level: u8) -> T {
+    table[usize::from(level.clamp(1, N as u8)) - 1]
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Data)]
 pub enum Kind {
@@ -110,6 +170,8 @@ pub enum Kind {
 pub enum Res {
     Gold,
     Elixir,
+    /// Crowns (Clash's gems): Lodges past the first free one cost them.
+    Gems,
 }
 
 pub const KINDS: [Kind; 10] = [
@@ -165,50 +227,62 @@ impl Kind {
             _ => 3,
         }
     }
+    /// The highest level it ever reaches (Clash's, up to Town Hall 8).
     pub fn max_level(self) -> u8 {
+        self.max_level_at(MAX_LEVEL)
+    }
+    /// The highest level a Keep at level `th` allows (Clash lets most
+    /// buildings run ahead of the Keep; 0 where it isn't allowed yet).
+    pub fn max_level_at(self, th: u8) -> u8 {
         match self {
+            Kind::TownHall => MAX_LEVEL,
             Kind::BuilderHut => 1,
-            _ => MAX_LEVEL,
+            Kind::GoldMine | Kind::ElixirCollector => lv(&MINE_TOP, th),
+            Kind::GoldStorage | Kind::ElixirStorage => lv(&STORE_TOP, th),
+            Kind::Barracks => lv(&BARRACKS_TOP, th),
+            Kind::ArmyCamp => lv(&CAMP_TOP, th),
+            Kind::Cannon => lv(&CANNON_TOP, th),
+            Kind::ArcherTower => lv(&TOWER_TOP, th),
         }
     }
-    /// What reaching `level` costs (level 1 is placing it).
+    /// The Keep level that first allows `level`.
+    pub fn keep_for(self, level: u8) -> u8 {
+        (1..=MAX_LEVEL).find(|&th| self.max_level_at(th) >= level).unwrap_or(MAX_LEVEL)
+    }
+    /// What reaching `level` costs (level 1 is placing it; Lodges: `Town::price`).
     pub fn cost(self, level: u8) -> (Res, u32) {
-        let i = usize::from(level.clamp(1, MAX_LEVEL) - 1);
         match self {
-            Kind::TownHall => (Res::Gold, [0, 1000, 3000, 8000, 20000, 50000, 120000, 300000][i]),
-            Kind::GoldMine => (Res::Elixir, MINE_COST[i]),
-            Kind::ElixirCollector => (Res::Gold, MINE_COST[i]),
-            Kind::GoldStorage => (Res::Elixir, STORE_COST[i]),
-            Kind::ElixirStorage => (Res::Gold, STORE_COST[i]),
-            Kind::BuilderHut => (Res::Gold, if i == 0 { 500 } else { 0 }),
-            Kind::Barracks => (Res::Elixir, [180, 550, 1400, 3000, 7000, 15000, 30000, 60000][i]),
-            Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
-            Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
-            Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
+            Kind::TownHall => (Res::Gold, lv(&KEEP_COST, level)),
+            Kind::GoldMine => (Res::Elixir, lv(&MINE_COST, level)),
+            Kind::ElixirCollector => (Res::Gold, lv(&MINE_COST, level)),
+            Kind::GoldStorage => (Res::Elixir, lv(&STORE_COST, level)),
+            Kind::ElixirStorage => (Res::Gold, lv(&STORE_COST, level)),
+            Kind::BuilderHut => (Res::Gold, 0),
+            Kind::Barracks => (Res::Elixir, lv(&BARRACKS_COST, level)),
+            Kind::ArmyCamp => (Res::Elixir, lv(&CAMP_COST, level)),
+            Kind::Cannon => (Res::Gold, lv(&CANNON_COST, level)),
+            Kind::ArcherTower => (Res::Gold, lv(&TOWER_COST, level)),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
     pub fn build_secs(self, level: u8) -> u64 {
-        let i = usize::from(level.clamp(1, MAX_LEVEL) - 1);
         match self {
-            Kind::TownHall => [0, 60, 600, 1800, 3600, 7200, 14400, 28800][i],
-            Kind::GoldMine | Kind::ElixirCollector => [10, 30, 60, 300, 900, 1800, 3600, 7200][i],
-            Kind::GoldStorage | Kind::ElixirStorage => [15, 40, 80, 600, 1800, 3600, 7200, 14400][i],
+            Kind::TownHall => lv(&KEEP_SECS, level),
+            Kind::GoldMine | Kind::ElixirCollector => lv(&MINE_SECS, level),
+            Kind::GoldStorage | Kind::ElixirStorage => lv(&STORE_SECS, level),
             Kind::BuilderHut => 0,
-            Kind::Barracks | Kind::ArmyCamp => [25, 70, 140, 900, 2700, 5400, 10800, 21600][i],
-            Kind::Cannon => [20, 50, 100, 900, 2700, 5400, 10800, 21600][i],
-            Kind::ArcherTower => [50, 110, 200, 1200, 3600, 7200, 14400, 28800][i],
+            Kind::Barracks => lv(&BARRACKS_SECS, level),
+            Kind::ArmyCamp => lv(&CAMP_SECS, level),
+            Kind::Cannon => lv(&CANNON_SECS, level),
+            Kind::ArcherTower => lv(&TOWER_SECS, level),
         }
     }
     /// What a mine or collector makes: (resource, per HOUR, holds).
-    /// Every level holds `HOLD_HOURS` of production (test: 2 to 12 hours).
     pub fn production(self, level: u8) -> Option<(Res, u64, u64)> {
         if level == 0 {
             return None;
         }
-        let i = usize::from(level.min(MAX_LEVEL) - 1);
-        let rate = RATE_PER_HOUR[i];
-        let holds = rate * HOLD_HOURS[i];
+        let (rate, holds) = (lv(&MINE_RATE, level), lv(&MINE_HOLDS, level));
         match self {
             Kind::GoldMine => Some((Res::Gold, rate, holds)),
             Kind::ElixirCollector => Some((Res::Elixir, rate, holds)),
@@ -220,14 +294,13 @@ impl Kind {
         if level == 0 {
             return (0, 0);
         }
-        let i = usize::from(level.min(MAX_LEVEL) - 1);
         match self {
             Kind::TownHall => {
-                let n = [1000, 2000, 3000, 5000, 10000, 20000, 40000, 80000][i];
+                let n = lv(&KEEP_HOLDS, level);
                 (n, n)
             }
-            Kind::GoldStorage => (STORE_HOLDS[i], 0),
-            Kind::ElixirStorage => (0, STORE_HOLDS[i]),
+            Kind::GoldStorage => (lv(&STORE_HOLDS, level), 0),
+            Kind::ElixirStorage => (0, lv(&STORE_HOLDS, level)),
             _ => (0, 0),
         }
     }
@@ -236,12 +309,13 @@ impl Kind {
         let i = usize::from(th.clamp(1, MAX_LEVEL) - 1);
         match self {
             Kind::TownHall => 1,
-            Kind::GoldMine | Kind::ElixirCollector => [1, 2, 3, 4, 5, 6, 6, 7][i],
-            Kind::GoldStorage | Kind::ElixirStorage => [1, 1, 2, 2, 3, 3, 4, 4][i],
-            Kind::BuilderHut | Kind::Barracks => 1,
+            Kind::GoldMine | Kind::ElixirCollector => [1, 2, 3, 4, 5, 6, 6, 6][i],
+            Kind::GoldStorage | Kind::ElixirStorage => [1, 1, 2, 2, 2, 2, 2, 3][i],
+            Kind::BuilderHut => LODGE_CROWNS.len(),
+            Kind::Barracks => 1,
             Kind::ArmyCamp => [1, 1, 2, 2, 3, 3, 4, 4][i],
-            Kind::Cannon => [2, 2, 3, 3, 4, 4, 5, 5][i],
-            Kind::ArcherTower => [0, 1, 2, 2, 3, 3, 4, 4][i],
+            Kind::Cannon => [1, 2, 2, 2, 3, 3, 5, 5][i],
+            Kind::ArcherTower => [0, 1, 1, 2, 3, 3, 4, 5][i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -251,7 +325,7 @@ impl Kind {
     /// Army camp space at a level.
     pub fn housing(self, level: u8) -> u32 {
         match (self, level) {
-            (Kind::ArmyCamp, 1..) => [20, 24, 28, 32, 36, 40, 45, 50][usize::from(level.min(MAX_LEVEL) - 1)],
+            (Kind::ArmyCamp, 1..) => lv(&CAMP_HOUSING, level),
             _ => 0,
         }
     }
@@ -306,30 +380,34 @@ impl Troop {
     /// Army camp space one takes.
     pub fn housing(self) -> u32 {
         match self {
-            Troop::Brute => 6,
+            Troop::Brute => 5,
             _ => 1,
         }
     }
-    /// Elixir to train one.
+    /// Grain to train one: classic Clash (Barbarian 15, Archer 30, Giant 150
+    /// at level 1, CLASH-NUMBERS-COMBAT.md 1.2; owner 2026-12-01: training
+    /// stays classic).
     pub fn cost(self) -> u32 {
         match self {
-            Troop::Fighter => 30,
-            Troop::Archer => 60,
-            Troop::Brute => 280,
+            Troop::Fighter => 15,
+            Troop::Archer => 30,
+            Troop::Brute => 150,
         }
     }
+    /// Classic training times: Barbarian 20 s, Archer 24 s, Giant 2 min.
     pub fn train_secs(self) -> u64 {
         match self {
-            Troop::Fighter => 6,
-            Troop::Archer => 10,
-            Troop::Brute => 24,
+            Troop::Fighter => 20,
+            Troop::Archer => 24,
+            Troop::Brute => 120,
         }
     }
-    /// The barracks level that unlocks it.
+    /// The barracks level that unlocks it (Clash: Barbarian 1, Archer 2, Giant 3).
     pub fn barracks_level(self) -> u8 {
         match self {
-            Troop::Brute => 2,
-            _ => 1,
+            Troop::Fighter => 1,
+            Troop::Archer => 2,
+            Troop::Brute => 3,
         }
     }
 }
@@ -468,13 +546,19 @@ impl Town {
         t.buildings.truncate(1);
         t.buildings[0].mark = TRICKLE_PAUSED;
         t.next_id = 2;
+        t.gold = 500;
         t.elixir = 500;
         t
     }
 
     /// What buying a new `kind` costs now: the first Mint or Farm is free
-    /// when the village owns none (an old village that never built one).
+    /// when the village owns none (an old village that never built one), and
+    /// Lodges go free, 500, 1,000, 2,000 Crowns (Clash's 2nd to 5th huts).
     pub fn price(&self, kind: Kind) -> (Res, u32) {
+        if kind == Kind::BuilderHut {
+            let n = LODGE_CROWNS[self.count(kind).min(LODGE_CROWNS.len() - 1)];
+            return if n == 0 { (Res::Gold, 0) } else { (Res::Gems, n) };
+        }
         let (r, n) = kind.cost(1);
         let producer = matches!(kind, Kind::GoldMine | Kind::ElixirCollector);
         if producer && self.count(kind) == 0 { (r, 0) } else { (r, n) }
@@ -691,12 +775,14 @@ impl Town {
         match r {
             Res::Gold => self.gold,
             Res::Elixir => self.elixir,
+            Res::Gems => self.gems,
         }
     }
     fn spend(&mut self, r: Res, n: u32) {
         match r {
             Res::Gold => self.gold -= n,
             Res::Elixir => self.elixir -= n,
+            Res::Gems => self.gems -= n,
         }
     }
     /// Adds what fits under the caps and returns how much fitted.
@@ -705,6 +791,7 @@ impl Town {
         let (have, cap) = match r {
             Res::Gold => (&mut self.gold, gc),
             Res::Elixir => (&mut self.elixir, ec),
+            Res::Gems => (&mut self.gems, u32::MAX),
         };
         let fits = n.min(cap.saturating_sub(*have));
         *have += fits;
@@ -716,6 +803,7 @@ impl Town {
             let what = match r {
                 Res::Gold => "gold",
                 Res::Elixir => "grain",
+                Res::Gems => "Crowns",
             };
             return Err(format!("Need {n} {what}"));
         }
@@ -816,8 +904,8 @@ impl Town {
             return Err("Max level".into());
         }
         let next = b.level + 1;
-        if b.kind != Kind::TownHall && next > self.town_hall_level() {
-            return Err("Upgrade the Keep first".into());
+        if next > b.kind.max_level_at(self.town_hall_level()) {
+            return Err(format!("Needs Keep level {}", b.kind.keep_for(next)));
         }
         let (r, n) = b.kind.cost(next);
         self.afford(r, n)?;
@@ -911,11 +999,10 @@ impl Town {
             return None;
         }
         let left_s = (b.done_at - now).div_ceil(1000);
-        let per = match pay {
-            Pay::Gems => GEM_SECONDS,
-            Pay::Knowledge => KNOWLEDGE_SECONDS,
-        };
-        Some(left_s.div_ceil(per).max(1) as u32)
+        Some(match pay {
+            Pay::Gems => gems_for(left_s).max(1),
+            Pay::Knowledge => left_s.div_ceil(KNOWLEDGE_SECONDS).max(1) as u32,
+        })
     }
 
     /// Finishes `id`'s timer now, paying with gems or Knowledge.
@@ -989,7 +1076,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [v @ (5 | 6), day] => (v as u32, small(day)?),
+                [v @ (5..=7), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1098,6 +1185,50 @@ impl Town {
         }
         // v5 → v6: START_ELIXIR rose (a looser grain limit for `valid`):
         // nothing in a v5 village changes.
+        if from < 7 {
+            self.migrate_v7();
+        }
+    }
+
+    /// v6 → v7 (step 5.4, Clash's numbers): the map grew from 30 to 44 tiles,
+    /// so every building moves `V7_SHIFT` tiles in to stay in the middle;
+    /// where Clash allows fewer of a kind at this Keep than we did, the
+    /// lowest-level extras (idle before busy, newest first) are removed and what they cost (at the v6 prices
+    /// they were bought at, plus a running upgrade) comes back. Timers carry
+    /// over; `clamp` then trims levels to the new per-Keep limits.
+    fn migrate_v7(&mut self) {
+        for b in &mut self.buildings {
+            b.x = b.x.saturating_add(V7_SHIFT);
+            b.z = b.z.saturating_add(V7_SHIFT);
+        }
+        let th = self.town_hall_level();
+        // The kinds Clash allows fewer of than v6 did (never the Keep: two
+        // Keeps is not a village, and `valid` refuses it).
+        let fewer = [Kind::GoldMine, Kind::ElixirCollector, Kind::GoldStorage, Kind::ElixirStorage, Kind::Cannon, Kind::ArcherTower];
+        for kind in fewer {
+            let allowed = kind.max_count(th);
+            while self.count(kind) > allowed {
+                let Some(i) = (0..self.buildings.len())
+                    .filter(|&i| self.buildings[i].kind == kind)
+                    .min_by_key(|&i| {
+                        let b = &self.buildings[i];
+                        (b.level, b.busy(), std::cmp::Reverse(b.id))
+                    })
+                else {
+                    break;
+                };
+                let b = self.buildings.remove(i);
+                let top = if b.busy() { b.level + 1 } else { b.level };
+                for level in 1..=top {
+                    let (r, n) = v6_cost(b.kind, level);
+                    match r {
+                        Res::Gold => self.gold = self.gold.saturating_add(n),
+                        Res::Elixir => self.elixir = self.elixir.saturating_add(n),
+                        Res::Gems => self.gems = self.gems.saturating_add(n),
+                    }
+                }
+            }
+        }
     }
 
     /// Clamps every number the rules limit, and pads or truncates per-troop and
@@ -1114,8 +1245,12 @@ impl Town {
         }
         let th = self.town_hall_level();
         for b in &mut self.buildings {
-            if b.kind != Kind::TownHall {
-                b.level = b.level.min(th);
+            let max = b.kind.max_level_at(th).max(1);
+            b.level = b.level.min(max);
+            if b.busy() && b.level >= max {
+                // Upgrading past what this Keep allows: the work is dropped.
+                b.done_at = 0;
+                b.started_at = 0;
             }
             let holds = b.kind.production(b.level).map_or(0, |(_, _, h)| h);
             // A power hour lets a mine hold twice as much until it is collected.
@@ -1168,7 +1303,7 @@ impl Town {
             && KINDS.iter().all(|&k| self.count(k) <= k.max_count(MAX_LEVEL));
         let levels_ok = bs.iter().all(|b| {
             let top = if b.busy() { b.level + 1 } else { b.level.max(1) };
-            top <= b.kind.max_level() && (b.kind == Kind::TownHall || b.level <= th)
+            top <= b.kind.max_level_at(th).max(1)
         });
         let grid_ok = bs.iter().enumerate().all(|(i, b)| {
             let s = b.kind.size();
@@ -1295,5 +1430,25 @@ impl Town {
                 x < b.x + bs + 1 && b.x < x + s + 1 && z < b.z + bs + 1 && b.z < z + s + 1
             })
         })
+    }
+}
+
+/// What a building cost to reach `level` under save contract 6 (the prices
+/// before Clash's), for refunding what migration v7 removes.
+fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
+    let i = usize::from(level.clamp(1, 8) - 1);
+    let mine = [150, 300, 700, 1400, 3000, 6000, 12000, 24000][i];
+    let store = [300, 600, 1200, 3000, 8000, 20000, 50000, 100000][i];
+    match kind {
+        Kind::TownHall => (Res::Gold, [0, 1000, 3000, 8000, 20000, 50000, 120000, 300000][i]),
+        Kind::GoldMine => (Res::Elixir, mine),
+        Kind::ElixirCollector => (Res::Gold, mine),
+        Kind::GoldStorage => (Res::Elixir, store),
+        Kind::ElixirStorage => (Res::Gold, store),
+        Kind::BuilderHut => (Res::Gold, if i == 0 { 500 } else { 0 }),
+        Kind::Barracks => (Res::Elixir, [180, 550, 1400, 3000, 7000, 15000, 30000, 60000][i]),
+        Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
+        Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
+        Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
     }
 }

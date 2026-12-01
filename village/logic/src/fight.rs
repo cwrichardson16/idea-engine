@@ -113,7 +113,8 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             let town = w.resource::<Town>();
             let reserve = town.army.clone();
             let looted = town.looted.get(camp).copied().unwrap_or(0);
-            let (keep, troop_level) = (town.town_hall_level(), town.barracks_level());
+            // Troop levels come from research (not built yet): every troop is level 1.
+            let (keep, troop_level) = (town.town_hall_level(), 1);
             let first = reserve.iter().position(|&n| n > 0).unwrap_or(0) as u32;
             drop(town);
             let mut f = w.resource_mut::<Fight>();
