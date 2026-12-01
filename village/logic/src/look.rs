@@ -21,7 +21,6 @@ const DIRT_TOP: &str = "#8d6a4f";
 const DIRT_LOW: &str = "#765842";
 const BANK: &str = "#c9dfb4";
 const WATER: &str = "#4f9fe0";
-const STONE: &str = "#efe6d2";
 
 fn turned(t: Transform, yaw: f32) -> Transform {
     let mut t = t;
@@ -30,13 +29,13 @@ fn turned(t: Transform, yaw: f32) -> Transform {
 }
 
 /// A small fixed pseudo-random stream (the scenery is the same every run).
-struct Dice(u64);
+pub struct Dice(pub u64);
 impl Dice {
-    fn next(&mut self) -> f32 {
+    pub fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((self.0 >> 33) as f32) / (u32::MAX >> 1) as f32
     }
-    fn range(&mut self, lo: f32, hi: f32) -> f32 {
+    pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
         lo + (hi - lo) * self.next()
     }
 }
@@ -102,16 +101,9 @@ pub fn island(w: &mut World) {
     w.spawn((Transform::at(0.0, -2.0, 0.0), Mesh::cuboid(Vec3::new(side - 0.1, 3.0, side - 0.1)), Material::hex(DIRT_TOP).rough(1.0)));
     w.spawn((Transform::at(0.0, -5.2, 0.0), Mesh::cuboid(Vec3::new(side - 1.6, 3.6, side - 1.6)), Material::hex(DIRT_LOW).rough(1.0)));
     w.spawn((Transform::at(0.0, -7.6, 0.0), Mesh::cuboid(Vec3::new(side - 5.0, 1.6, side - 5.0)), Material::hex(DIRT_LOW).rough(1.0)));
-    // The buildable plot, ringed by a low cream stone wall with corner posts
-    // (the target's walls, at the plot's edge; real wall pieces are step 10).
-    let r = GRID as f32 / 2.0 + 0.45;
-    let stone = Material::hex(STONE).rough(0.95);
-    for (x, z, sx, sz) in [(0.0, -r, 2.0 * r + 0.7, 0.7), (0.0, r, 2.0 * r + 0.7, 0.7), (-r, 0.0, 0.7, 2.0 * r + 0.7), (r, 0.0, 0.7, 2.0 * r + 0.7)] {
-        w.spawn((Transform::at(x, 0.32, z), Mesh::cuboid(Vec3::new(sx, 0.64, sz)), stone.clone()));
-    }
-    for (x, z) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
-        w.spawn((Transform::at(x, 0.5, z), Mesh::cuboid(Vec3::new(1.2, 1.0, 1.2)), stone.clone()));
-    }
+    // The buildable plot, ringed by the set's stone wall: straight pieces
+    // (1 tile along x; turned a quarter for the z sides), corners and posts.
+    wall(w);
     // River: overlapping flat discs along a curve, sandy banks beneath.
     let mut z = -ISLAND;
     while z <= ISLAND {
@@ -125,24 +117,59 @@ pub fn island(w: &mut World) {
     w.spawn((Transform::at(fx, -1.6, ISLAND + 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.02, 0.05, 0.09)));
     let bx = river_x(-ISLAND);
     w.spawn((Transform::at(bx, -1.6, -ISLAND - 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.02, 0.05, 0.09)));
-    for (i, z) in [-14.0f32, -6.5, 3.0, 11.5].into_iter().enumerate() {
-        let x = river_x(z) + if i % 2 == 0 { 0.5 } else { -0.5 };
-        w.spawn((turned(Transform::at(x, 0.02, z), i as f32).with_scale(1.4), Mesh::asset("waterlily_A.model")));
-    }
     scenery(w);
     clouds(w);
 }
 
-/// Trees, bushes and rocks in the border round the plot (never on the river).
+/// The plot's wall, one tile outside the grid on every side.
+fn wall(w: &mut World) {
+    use std::f32::consts::FRAC_PI_2;
+    let r = GRID as f32 / 2.0 + 0.5;
+    let half = GRID / 2;
+    for i in -half..half {
+        let t = i as f32 + 0.5;
+        for (x, z, yaw) in [(t, -r, 0.0), (t, r, 0.0), (-r, t, FRAC_PI_2), (r, t, FRAC_PI_2)] {
+            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.8, 1.6)), Mesh::asset("wall_straight.model")));
+        }
+    }
+    // Corner arms run +x and -z unturned (README): turn each to point inward.
+    for (x, z, yaw) in [(-r, -r, -FRAC_PI_2), (r, -r, std::f32::consts::PI), (r, r, FRAC_PI_2), (-r, r, 0.0)] {
+        w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.6, 1.8, 1.6)), Mesh::asset("wall_corner.model")));
+    }
+    // Posts every six tiles break up the long runs.
+    for k in 1..5 {
+        let t = -(GRID as f32) / 2.0 + 6.0 * k as f32;
+        for (x, z) in [(t, -r), (t, r), (-r, t), (r, t)] {
+            w.spawn((Transform::at(x, 0.0, z).with_scale(Vec3::new(1.5, 1.8, 1.5)), Mesh::asset("wall_post.model")));
+        }
+    }
+}
+
+/// One of the set's trees, turned and sized at random.
+pub fn tree(w: &mut World, x: f32, z: f32, dice: &mut Dice) -> Entity {
+    const TREES: [&str; 3] = ["tree_1.model", "tree_2.model", "tree_3.model"];
+    let name = TREES[(dice.next() * 3.0) as usize % 3];
+    let yaw = dice.range(0.0, std::f32::consts::TAU);
+    let k = dice.range(2.2, 3.0);
+    w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(k), Mesh::asset(name)))
+}
+
+/// One of the set's rocks, turned and sized at random.
+pub fn rock(w: &mut World, x: f32, z: f32, k: f32, dice: &mut Dice) -> Entity {
+    const ROCKS: [&str; 3] = ["rock_1.model", "rock_2.model", "rock_3.model"];
+    let name = ROCKS[(dice.next() * 3.0) as usize % 3];
+    let yaw = dice.range(0.0, std::f32::consts::TAU);
+    w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(k), Mesh::asset(name)))
+}
+
+/// Trees and rocks in the border round the plot (never on the river).
 fn scenery(w: &mut World) {
     let mut dice = Dice(7);
-    let inner = GRID as f32 / 2.0 + 1.3;
+    let inner = GRID as f32 / 2.0 + 1.4;
     let outer = ISLAND - 0.9;
-    let rocks = ["rock_single_A.model", "rock_single_C.model", "rock_single_E.model"];
-    // Walk the border in steps; each step drops a tree clump or a rock.
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let mut tries = 0;
-    while placed.len() < 50 && tries < 4000 {
+    while placed.len() < 56 && tries < 4000 {
         tries += 1;
         let x = dice.range(-outer, outer);
         let z = dice.range(-outer, outer);
@@ -152,48 +179,25 @@ fn scenery(w: &mut World) {
         if (x - river_x(z)).abs() < 2.4 {
             continue;
         }
-        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.3) {
+        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.0) {
             continue;
         }
         placed.push((x, z));
-        let roll = dice.next();
-        let yaw = dice.range(0.0, std::f32::consts::TAU);
-        if roll < 0.3 {
-            let name = rocks[(dice.next() * 3.0) as usize % 3];
-            let k = dice.range(3.0, 4.4);
-            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(k), Mesh::asset(name)));
+        if dice.next() < 0.28 {
+            let k = dice.range(2.2, 3.4);
+            rock(w, x, z, k, &mut dice);
         } else {
-            let k = dice.range(0.85, 1.25);
-            let shade = (dice.next() * 3.0) as usize % 3;
-            let puffs = 1 + (dice.next() * 2.4) as usize;
-            round_tree(w, x, z, k, shade, puffs, &mut dice);
+            tree(w, x, z, &mut dice);
         }
     }
-    // A few rocks and trees on the far bank, and props by the plot's corners.
+    // A few trees and rocks on the far bank.
     for (i, z) in [-17.0f32, -9.0, 0.5, 8.5, 16.0].into_iter().enumerate() {
         let x = (river_x(z) + 2.6).min(ISLAND - 0.6);
         if i % 2 == 0 {
-            round_tree(w, x, z, 0.9, i % 3, 1, &mut dice);
+            tree(w, x, z, &mut dice);
         } else {
-            w.spawn((turned(Transform::at(x, 0.0, z), i as f32 * 1.7).with_scale(1.5), Mesh::asset("rock_single_C.model")));
+            rock(w, x, z, 2.4, &mut dice);
         }
-    }
-    for (x, z, name) in [(-15.9f32, 15.9f32, "crate_A_big.model"), (-15.4, 16.3, "sack.model"), (15.9, -15.8, "sack.model")] {
-        w.spawn((turned(Transform::at(x, 0.0, z), 0.6).with_scale(1.5), Mesh::asset(name)));
-    }
-}
-
-/// A soft round toy tree: a short trunk under one to three leafy balls.
-fn round_tree(w: &mut World, x: f32, z: f32, k: f32, shade: usize, puffs: usize, dice: &mut Dice) {
-    const LEAVES: [&str; 3] = ["#9ccf88", "#a8d795", "#90c682"];
-    w.spawn((Transform::at(x, 0.45 * k, z), Mesh::cylinder(0.17 * k, 0.9 * k), Material::hex("#8a6a4f").rough(1.0)));
-    let leaf = Material::hex(LEAVES[shade % 3]).rough(0.85);
-    // A slightly tall, soft crown like the target's toy trees.
-    w.spawn((Transform::at(x, 1.55 * k, z).with_scale(Vec3::new(1.0, 1.2, 1.0)), Mesh::sphere(0.95 * k), leaf.clone()));
-    for _ in 1..puffs {
-        let a = dice.range(0.0, std::f32::consts::TAU);
-        let (sa, ca) = math::sin_cos(a);
-        w.spawn((Transform::at(x + 0.55 * k * ca, 1.15 * k, z + 0.55 * k * sa), Mesh::sphere(0.68 * k), leaf.clone()));
     }
 }
 

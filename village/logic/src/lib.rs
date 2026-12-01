@@ -166,6 +166,9 @@ pub struct Shown {
     pub buildings: Vec<Drawn>,
     pub ghost: Vec<Entity>,
     pub ghost_sig: String,
+    /// The yard's decorative trees and rocks, and which spots they fill.
+    pub decor: Vec<Entity>,
+    pub decor_sig: String,
     /// Whether the grid shows its tile lines (only while placing).
     pub grid_lines: bool,
     pub hud: Hud,
@@ -926,34 +929,30 @@ fn centre(x: i32, z: i32, size: i32) -> (f32, f32) {
     )
 }
 
-/// KayKit Medieval Hexagon buildings and props (CC0,
-/// art/LICENSE-kaykit-medieval-hexagon.txt), imported by tools/import_kaykit.py:
-/// red roofs for the player, blue for the rival camps' Keep, Mint and
-/// Watchtower. Streamed: nothing a tick reads.
+/// The custom Blender building set, walls, trees and rocks (art/custom/,
+/// made by tools/blender/). Streamed: nothing a tick reads.
 pub const MODELS: &[&str] = &[
-    "building_castle_red.model",
-    "building_mine_red.model",
-    "building_tower_B_red.model",
-    "building_castle_blue.model",
-    "building_mine_blue.model",
-    "building_tower_B_blue.model",
-    "building_grain.model",
-    "building_market_red.model",
-    "building_windmill_red.model",
-    "building_home_A_red.model",
-    "building_barracks_red.model",
-    "building_tower_catapult_red.model",
-    "tent.model",
-    "weaponrack.model",
-    "target.model",
-    "rock_single_A.model",
-    "rock_single_C.model",
-    "rock_single_E.model",
-    "cloud_big.model",
-    "cloud_small.model",
-    "waterlily_A.model",
-    "sack.model",
-    "crate_A_big.model",
+    "keep_1.model",
+    "keep_2.model",
+    "keep_3.model",
+    "mint.model",
+    "farm.model",
+    "treasury.model",
+    "granary.model",
+    "lodge.model",
+    "barracks.model",
+    "muster.model",
+    "ballista.model",
+    "watchtower.model",
+    "wall_straight.model",
+    "wall_corner.model",
+    "wall_post.model",
+    "tree_1.model",
+    "tree_2.model",
+    "tree_3.model",
+    "rock_1.model",
+    "rock_2.model",
+    "rock_3.model",
 ];
 
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
@@ -963,30 +962,29 @@ pub const ANIMATED: &[&str] = &["knight.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
-/// centre in tiles, scale, yaw). KayKit buildings are about 2 m across at
-/// scale 1, origin at the bottom centre.
-fn pieces(kind: Kind, level: u8, enemy: bool) -> Vec<(&'static str, f32, f32, f32, f32)> {
-    // Buildings grow a little with level.
-    let kk = 0.92 + 0.04 * f32::from(level.max(1));
-    let team = |red: &'static str, blue: &'static str| if enemy { blue } else { red };
-    match kind {
-        Kind::TownHall => vec![(team("building_castle_red.model", "building_castle_blue.model"), 0.0, 0.0, 2.05 * kk, 0.0)],
-        Kind::GoldMine => vec![(team("building_mine_red.model", "building_mine_blue.model"), -0.3, -0.3, 1.7 * kk, 0.0)],
-        Kind::ElixirCollector => vec![("building_grain.model", 0.0, 0.0, 1.95, 0.0)],
-        Kind::GoldStorage => vec![("building_market_red.model", 0.0, 0.0, 1.8 * kk, 0.0)],
-        Kind::ElixirStorage => vec![("building_windmill_red.model", 0.0, 0.0, 1.7 * kk, 0.0)],
-        Kind::BuilderHut => vec![("building_home_A_red.model", 0.0, 0.0, 1.3, 0.0)],
-        Kind::Barracks => vec![("building_barracks_red.model", 0.0, 0.0, 1.8 * kk, 0.0)],
-        Kind::ArmyCamp => vec![
-            ("tent.model", -0.95, -0.95, 2.6, 0.4),
-            ("tent.model", 0.95, -0.95, 2.6, -0.4),
-            ("tent.model", -0.95, 0.95, 2.6, 2.6),
-            ("weaponrack.model", 1.0, 0.8, 2.4, 0.8),
-            ("target.model", 0.4, 1.35, 2.2, 0.0),
-        ],
-        Kind::Cannon => vec![("building_tower_catapult_red.model", 0.0, 0.0, 1.6 * kk, 0.0)],
-        Kind::ArcherTower => vec![(team("building_tower_B_red.model", "building_tower_B_blue.model"), 0.0, 0.0, 1.65 * kk, 0.0)],
-    }
+/// centre in tiles, scale, yaw).
+fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f32, f32)> {
+    // The custom Blender set (tools/blender/README.md): 1 tile = 1 unit, origin
+    // at the footprint centre, drawn at scale 1 and never turned (their
+    // back faces are dropped for this camera).
+    let name = match kind {
+        Kind::TownHall => match level {
+            0..=3 => "keep_1.model",
+            4..=6 => "keep_2.model",
+            _ => "keep_3.model",
+        },
+        Kind::GoldMine => "mint.model",
+        Kind::ElixirCollector => "farm.model",
+        Kind::GoldStorage => "treasury.model",
+        Kind::ElixirStorage => "granary.model",
+        Kind::BuilderHut => "lodge.model",
+        Kind::Barracks => "barracks.model",
+        Kind::ArmyCamp => "muster.model",
+        Kind::Cannon => "ballista.model",
+        Kind::ArcherTower => "watchtower.model",
+    };
+    // A touch over the footprint, so a village reads as full as the target.
+    vec![(name, 0.0, 0.0, 1.12, 0.0)]
 }
 
 fn colour(kind: Kind) -> &'static str {
@@ -1032,20 +1030,6 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
             let mut t = Transform::at(cx + dx, 0.1, cz + dz).with_scale(k);
             t.rotation = Quat::from_rotation_y(yaw);
             parts.push(w.spawn((t, Mesh::asset(name))));
-        }
-        // A Mint shows its coin piles: more with level.
-        if kind == Kind::GoldMine {
-            let piles = [(0.85f32, 0.55f32), (0.55, 0.95), (0.95, 1.0), (-0.95, 0.9)];
-            for (i, &(dx, dz)) in piles.iter().take(2 + usize::from(level.min(2))).enumerate() {
-                let n = 3 + (i % 2) as u8 + level.min(3);
-                for j in 0..n {
-                    parts.push(w.spawn((
-                        Transform::at(cx + dx, 0.15 + 0.11 * f32::from(j), cz + dz),
-                        Mesh::cylinder(0.3, 0.1),
-                        Material::hex("#f2c230").metallic(0.35).rough(0.35).emissive(0.08, 0.06, 0.0),
-                    )));
-                }
-            }
         }
         let top = 0.2 + 2.0 * s.min(3.0);
         if busy {
@@ -1095,6 +1079,76 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     parts
 }
 
+/// What stands on a yard spot: scenery only (every building has a purpose,
+/// so the yard holds no houses).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Decor {
+    Tree,
+    Rock,
+}
+
+/// Spots in the plot's yard where a small tree or rock may stand: fixed for
+/// every village (seeded), as (tile x, tile z, what), all within four tiles
+/// of the plot's edge.
+pub fn yard_spots() -> Vec<(i32, i32, Decor)> {
+    let mut dice = look::Dice(11);
+    let mut spots: Vec<(i32, i32, Decor)> = Vec::new();
+    let mut tries = 0;
+    while spots.len() < 44 && tries < 4000 {
+        tries += 1;
+        let what = if dice.next() < 0.3 { Decor::Rock } else { Decor::Tree };
+        let x = (dice.next() * GRID as f32) as i32 % GRID;
+        let z = (dice.next() * GRID as f32) as i32 % GRID;
+        let edge = x.min(z).min(GRID - 1 - x).min(GRID - 1 - z);
+        if edge > 3 || spots.iter().any(|&(sx, sz, _)| (sx - x).abs() < 2 && (sz - z).abs() < 2) {
+            continue;
+        }
+        spots.push((x, z, what));
+    }
+    spots
+}
+
+/// Draws the yard's trees and rocks on the spots no building is
+/// on or next to. Scenery only: placing, picking and troops ignore it, and a
+/// building placed over a spot clears it.
+fn yard(w: &mut World, occupied: &[(i32, i32, i32)]) {
+    let free: Vec<(i32, i32, Decor)> = yard_spots()
+        .into_iter()
+        .filter(|&(x, z, d)| {
+            let _ = d;
+            !occupied.iter().any(|&(bx, bz, s)| x < bx + s + 1 && bx - 1 < x + 1 && z < bz + s + 1 && bz - 1 < z + 1)
+        })
+        .collect();
+    let sig: String = free.iter().map(|(x, z, _)| format!("{x},{z};")).collect();
+    if w.resource::<Shown>().decor_sig == sig {
+        return;
+    }
+    let old = std::mem::take(&mut w.resource_mut::<Shown>().decor);
+    for e in old {
+        w.despawn(e);
+    }
+    let half = GRID as f32 / 2.0;
+    let mut parts = Vec::new();
+    for (x, z, what) in free {
+        let mut dice = look::Dice(1000 + (x * 31 + z) as u64);
+        let jitter = |d: &mut look::Dice| d.range(-0.2, 0.2);
+        parts.push(match what {
+            Decor::Rock => {
+                let (px, pz) = (x as f32 - half + 0.5 + jitter(&mut dice), z as f32 - half + 0.5 + jitter(&mut dice));
+                let k = dice.range(1.3, 1.9);
+                look::rock(w, px, pz, k, &mut dice)
+            }
+            Decor::Tree => {
+                let (px, pz) = (x as f32 - half + 0.5 + jitter(&mut dice), z as f32 - half + 0.5 + jitter(&mut dice));
+                look::tree(w, px, pz, &mut dice)
+            }
+        });
+    }
+    let mut shown = w.resource_mut::<Shown>();
+    shown.decor = parts;
+    shown.decor_sig = sig;
+}
+
 /// Redraws what changed and publishes the HUD when it changed.
 fn draw(w: &mut World) {
     let now = now_ms(w);
@@ -1137,6 +1191,7 @@ fn draw(w: &mut World) {
             })
             .collect(),
     };
+    let occupied: Vec<(i32, i32, i32)> = wanted.iter().map(|&(_, _, kind, x, z, ..)| (x, z, kind.size())).collect();
     let mut shown = std::mem::take(&mut w.resource_mut::<Shown>().buildings);
     shown.retain(|d| {
         let keep = wanted.iter().any(|(id, sig, ..)| *id == d.id && *sig == d.sig);
@@ -1185,6 +1240,7 @@ fn draw(w: &mut World) {
         shown.push(Drawn { id, sig, parts });
     }
     w.resource_mut::<Shown>().buildings = shown;
+    yard(w, &occupied);
 
     // The ghost of what's being placed: green where it fits, red where it doesn't.
     let place_reason = match Kind::from_key(&placing) {
