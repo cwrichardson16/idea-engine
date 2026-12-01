@@ -8,6 +8,36 @@ shape ShopRow
   max: number
   reason: string
   time: string
+  group: string
+  short: number
+  pic: string
+  status: string
+
+shape StatRow
+  label: string
+  now: string
+  next: string
+  now_pct: number
+  next_pct: number
+
+shape Job
+  id: number
+  key: string
+  pic: string
+  name: string
+  level: number
+  left: number
+  left_time: string
+  pct: number
+  skip_gems: number
+
+shape Fly
+  seq: number
+  res: string
+  x: number
+  y: number
+  n: number
+  go: bool
 
 shape Selected
   id: number
@@ -25,6 +55,15 @@ shape Selected
   skip_knowledge: number
   left_time: string
   upgrade_time: string
+  key: string
+  pic: string
+  action: string
+  short: number
+  can_upgrade: bool
+  upgrade_rows: StatRow[]
+  unlocks: string[]
+  info_rows: StatRow[]
+  blurb: string
 
 shape TrainRow
   key: string
@@ -119,6 +158,17 @@ shape Hud
   raid_bar_hi: number
   raid_shots: number
   raid_shots_drawn: number
+  jobs: Job[]
+  soonest: Job
+  ready: number
+  flies: Fly[]
+  idle: number[]
+  gold_per_hour: number
+  elixir_per_hour: number
+  wipe: bool
+  result_gold_shown: number
+  result_elixir_shown: number
+  result_percent_shown: number
 
 shape Time
   epochAtZero: number
@@ -147,6 +197,42 @@ shape View
 // Whole numbers with a space between thousands, like the target ("935 660").
 fn fmt(n: number): string = formatNumber(n, "decimal").replaceAll(",", " ").replaceAll(".", " ").replaceAll(" ", " ")
 
+// Step 5.3, button feel: every HUD button squashes when pressed.
+style Press
+  transition = "scale 120ms ease-out"
+  :active
+    -exact-press-scale = 0.9
+
+// Windows pop in (scale from 0.9 and fade), side panels slide in.
+keyframes Pop
+  from scale=0.9 opacity=0
+  to scale=1 opacity=1
+keyframes SlideIn
+  from translate="100% 0px"
+  to translate="0px 0px"
+keyframes SlideUp
+  from translate="0px 40px" opacity=0
+  to translate="0px 0px" opacity=1
+// Clouds cover the screen, then part (into a raid and back home).
+keyframes CloudsPart
+  from opacity=1 scale=1
+  35% opacity=1 scale=1.05
+  to opacity=0 scale=1.9
+// A result star lands: from nothing, past full size, then settles.
+keyframes StarPop
+  from scale=0 opacity=0
+  70% scale=1.35 opacity=1
+  to scale=1 opacity=1
+// "+120" rises off a collected building and fades.
+keyframes FloatUp
+  from translate="0px 0px" opacity=1
+  to translate="0px -48px" opacity=0
+// The sleeping mason's Z drifts up and down.
+keyframes Doze
+  from translate="0px 0px" opacity=0.7
+  50% translate="0px -6px" opacity=1
+  to translate="0px 0px" opacity=0.7
+
 // The HUD's chunky rounded type (SIL OFL, assets/fonts/LICENSE-LilitaOne-OFL.txt).
 font "Lilita One" = "assets/fonts/LilitaOne-Regular.ttf"
 
@@ -158,6 +244,14 @@ component Village
   state devHarness = false persist
   state again = false
   state shopOpen = false
+  // Step 5.3 windows: the Store and its tab, a building's Info, the upgrade
+  // confirm, "Finish now?" and "All masons are busy!".
+  state storeOpen = false
+  state storeTab = "offers"
+  state infoOpen = false
+  state upOpen = false
+  state finishOpen = false
+  state busyOpen = false
   state armyOpen = false
   state campOpen = false
   state accountOpen = false
@@ -272,6 +366,64 @@ component Village
     shopOpen = false
     postMessage(`buy ${key}`, "world")
 
+  // A Build list row: with every mason busy, the masons dialog says so.
+  action pick(key: string, reason: string)
+    if reason == "No free mason"
+      shopOpen = false
+      busyOpen = true
+    else
+      shopOpen = false
+      postMessage(`buy ${key}`, "world")
+
+  action toggleStore
+    storeOpen = not storeOpen
+    shopOpen = false
+    armyOpen = false
+    campOpen = false
+
+  action tab(t: string)
+    storeTab = t
+
+  action toggleInfo
+    infoOpen = not infoOpen
+
+  // Upgrade on the card: the confirm window, or the masons dialog if none is free.
+  action askUpgrade
+    if hud.builders_free == 0
+      busyOpen = true
+    else
+      upOpen = true
+
+  action closeUpgrade
+    upOpen = false
+
+  action confirmUpgrade
+    upOpen = false
+    postMessage("upgrade", "world")
+
+  action askFinish
+    finishOpen = not finishOpen
+
+  action confirmFinish(id: number)
+    finishOpen = false
+    postMessage(`finish ${id}`, "world")
+
+  action closeBusy
+    busyOpen = false
+
+  action finishSoonest(id: number)
+    busyOpen = false
+    postMessage(`finish ${id}`, "world")
+
+  // The building's own button: Collect, or the army panel (Train / Army).
+  action own(a: string)
+    if a == "collect"
+      postMessage("collect", "world")
+    else
+      armyOpen = true
+      shopOpen = false
+      campOpen = false
+
   view
     main viewport-fit="cover" width="100%" height="100%" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
       if playing
@@ -282,7 +434,7 @@ component Village
           if not hud.raiding
             column testId="hud-profile" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
               row gap=0 align-items="center"
-                button press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
+                button class=Press press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
                   svg width=56 height=56 viewBox="0 0 56 56" aria-hidden=true position="absolute" left=0 top=0
                     circle cx=28 cy=28 r=26 fill="#24364f" stroke="#1b2433" stroke-width=2
                     circle cx=28 cy=28 r=21.5 fill="none" stroke="#3b5878" stroke-width=6
@@ -303,26 +455,29 @@ component Village
           // Top-centre: masons free, and the raid shield (PvP, step 6).
           if not hud.raiding
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
-              row gap=0 align-items="center"
-                box z-index=1 display="flex"
-                  Icon(name="mason", size=46)
-                box margin-left=-10 height=30 min-width=74 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
-                  text `${hud.builders_free}/${hud.builders}` testId="hud-builders" font-size=18 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
+              // (The masons' count is on the Build button, as in the target.)
               if not compact
-                row gap=0 align-items="center"
+                button class=Press press=showNote("Shields come with raids between players: coming soon.") testId="shield-info" aria-label="Shield: none. About shields" padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" gap=0
                   box z-index=1 display="flex"
                     Icon(name="shield", size=48)
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
-                    text "0" testId="hud-shield" aria-label="Shield: none" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
+                    text "0" testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
-            ResBar(tid="hud-gold", label=fmt(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
-            ResBar(tid="hud-elixir", label=fmt(hud.elixir_shown), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=144)
-            ResBar(tid="hud-gems", label=fmt(hud.gems), fill=0, color="#f6a043", icon="crown", wide=120)
-            ResBar(tid="hud-knowledge", label=fmt(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=120)
+            button class=Press press=showNote(`Gold: ${fmt(hud.gold)} of ${fmt(hud.gold_cap)}. Your Mints make ${fmt(hud.gold_per_hour)} an hour.`) testId="bar-gold" aria-label="Gold details" padding=0 border-width=0 background-color="transparent"
+              ResBar(tid="hud-gold", label=fmt(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
+            button class=Press press=showNote(`Grain: ${fmt(hud.elixir)} of ${fmt(hud.elixir_cap)}. Your Farms grow ${fmt(hud.elixir_per_hour)} an hour.`) testId="bar-elixir" aria-label="Grain details" padding=0 border-width=0 background-color="transparent"
+              ResBar(tid="hud-elixir", label=fmt(hud.elixir_shown), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=144)
+            row gap=4 align-items="center"
+              button class=Press press=toggleStore testId="gems-plus" aria-label="Store" width=26 height=26 padding=0 border-radius=7 background-color="#4caf50" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #2e7d32" display="flex" align-items="center" justify-content="center"
+                text "+" font-size=20 margin-top=-2
+              button class=Press press=toggleStore testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
+                ResBar(tid="hud-gems", label=fmt(hud.gems), fill=0, color="#f6a043", icon="crown", wide=120)
+            button class=Press press=showNote("Knowledge comes from studying in Anki (the book tab). Spend it to finish timers.") testId="bar-knowledge" aria-label="Knowledge details" padding=0 border-width=0 background-color="transparent"
+              ResBar(tid="hud-knowledge", label=fmt(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=120)
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == ""
-            button press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? "calc(env(safe-area-inset-top) + 300px)" : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button class=Press press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? "calc(env(safe-area-inset-top) + 300px)" : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="book", size=22)
               Icon(name="chevron", size=20)
               if hud.streak > 0
@@ -332,71 +487,72 @@ component Village
           // Left side, above Attack: battle log and troops.
           if not hud.raiding and hud.placing == ""
             column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="bottom left"
-              button press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="log", size=38)
-              button press=openTroops testId="army-open" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press press=openTroops testId="army-open" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="troops", size=36)
           // Bottom-left: Attack (the rival strongholds list).
           if hud.placing == "" and not hud.raiding
-            button press=toggleCamp testId="raid-open" aria-label="Attack" aria-expanded=campOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button class=Press press=toggleCamp testId="raid-open" aria-label="Attack" aria-expanded=campOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="swords", size=56)
               text (campOpen ? "Close" : "Attack!") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
           // Right side, above Shop: move buildings (coming) and settings (account).
           if hud.placing == "" and not hud.raiding
             column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 scale=k transform-origin="bottom right"
-              button press=showNote("Tap a building, then Move. Drag it to a green spot and tap ✓.") testId="edit-open" aria-label="Move buildings" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                Icon(name="move", size=36)
-              button press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                Icon(name="crown", size=36)
+              button class=Press press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="gear", size=36)
-          // Bottom-right: Shop.
+          // Bottom-right: Build (the building list), with the masons' free/total tag.
           if hud.placing == "" and not hud.raiding
-            button press=toggleShop testId="shop-open" aria-label="Shop" aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
-              Icon(name="shop", size=56)
-              text (shopOpen ? "Close" : "Shop") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
+            button class=Press press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+              Icon(name="mason", size=54)
+              text (shopOpen ? "Close" : "Build") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
+              text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
           // A short note for buttons whose feature is still to come.
           if note != "" and not hud.raiding
-            button press=showNote("") testId="note" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(22rem, calc(100% - 260px))" padding=14 border-radius=14 background-color="#26324af2" border-width=2.5 border-style="solid" border-color="#f3f6fa" box-shadow="0 4px 0 #1b243366" z-index=7
+            button class=Press press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(22rem, calc(100% - 260px))" padding=14 border-radius=14 background-color="#26324af2" border-width=2.5 border-style="solid" border-color="#f3f6fa" box-shadow="0 4px 0 #1b243366" z-index=7
               column gap=6 align-items="center"
                 text note testId="note-text" font-size=16 text-align="center" text-shadow="0 1.5px 0.5px #0b1220"
                 text "Tap to close" font-size=12 color="#c9d6e3"
           // Dev shortcuts (5 taps on the level ring); hidden in a raid.
           if hud.dev and not hud.raiding
             row position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 156px)" : "calc(env(safe-area-inset-top) + 56px)") left="50%" transform="translateX(-50%)" gap=6
-              button press=send("dev rich") testId="dev-rich" aria-label="Dev: fill storage" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev rich") testId="dev-rich" aria-label="Dev: fill storage" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
                 text "Dev +5000"
-              button press=send("dev army") testId="dev-army" aria-label="Dev: fill the army" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev army") testId="dev-army" aria-label="Dev: fill the army" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
                 text "Dev army"
-              button press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
                 text "Dev TH+1"
-              button press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=12 border-radius=8 background-color="#1f7a4d"
+              button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=12 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
           if hud.toast != ""
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : "calc(env(safe-area-inset-top) + 92px)") left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding=10 border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
           if hud.cloud != "" and accountOpen and not hud.raiding
-            column testId="account" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
+            column testId="account" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text hud.cloud testId="cloud-status" font-size=13
               text "Your village is saved online." font-size=16
               text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=13
               if hud.restore_code == ""
-                button min-height=44 press=send("restorecode") testId="make-code" padding=10 border-radius=10 background-color="#1f7a4d"
+                button class=Press min-height=44 press=send("restorecode") testId="make-code" padding=10 border-radius=10 background-color="#1f7a4d"
                   text "Get my restore code"
               else
                 text hud.restore_code testId="restore-code" font-size=28 letter-spacing=4 text-align="center"
               text "Have a code from another device?" font-size=13
               row gap=8
                 input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="claim-input" maxlength=8 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" font-size=18 letter-spacing=2 text-shadow="none"
-                button min-height=44 press=claimCode testId="claim" disabled=(claimDraft.length != 8) padding=10 border-radius=10 background-color="#1565c0"
+                button class=Press min-height=44 press=claimCode testId="claim" disabled=(claimDraft.length != 8) padding=10 border-radius=10 background-color="#1565c0"
                   text "Restore"
               text "Restoring replaces the village on this device." font-size=12
               text "Something broken or confusing? Tell us." font-size=13
               row gap=8
                 input value=bugDraft input=editBug submit=sendBug aria-label="Describe the bug" testId="bug-input" maxlength=2000 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" text-shadow="none"
-                button min-height=44 press=sendBug testId="bug-send" disabled=(bugDraft.trim() == "") padding=10 border-radius=10 background-color="#8e24aa"
+                button class=Press min-height=44 press=sendBug testId="bug-send" disabled=(bugDraft.trim() == "") padding=10 border-radius=10 background-color="#8e24aa"
                   text "Report a bug"
-              button min-height=44 press=toggleAccount testId="account-close" padding=8 border-radius=10 background-color="#455a64"
+              button class=Press min-height=44 press=toggleAccount testId="account-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           if studyOpen and not hud.raiding
-            column testId="study-panel" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
+            column testId="study-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text "Study with Anki" font-size=18
               if hud.streak > 0
                 text `🔥 ${hud.streak}-day streak` font-size=13
@@ -413,7 +569,7 @@ component Village
               if hud.anki_fetched and not hud.anki_linked
                 text "Anki isn't linked yet. Your Anki reviews earn Knowledge, chests and power hours." testId="anki-unlinked" font-size=13
               if hud.anki_code == ""
-                button min-height=44 press=send("anki link") testId="link-anki" padding=10 border-radius=10 background-color="#1f7a4d"
+                button class=Press min-height=44 press=send("anki link") testId="link-anki" padding=10 border-radius=10 background-color="#1f7a4d"
                   text (hud.anki_linked ? "Link Anki again (a new computer)" : "Link Anki")
               else
                 text "Your code (works once, for 10 minutes):" font-size=13
@@ -426,7 +582,7 @@ component Village
                   text "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
               if hud.anki_error != ""
                 text hud.anki_error testId="anki-error" font-size=12 color="#ff8a80"
-              button min-height=44 press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
+              button class=Press min-height=44 press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // Placing a new building or moving one: it floats where it is
           // dragged; ✓ places it (greyed while red), ✗ cancels (bottom centre).
@@ -436,84 +592,230 @@ component Village
               if hud.place_reason != ""
                 text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
               row gap=14
-                button press=send("place") testId="place" aria-label="Place here" disabled=(hud.place_reason != "") width=64 height=64 font-size=30 border-radius=14 background-color=(hud.place_reason == "" ? "#43a047" : "#555555") box-shadow="inset 0 -4px 0 #00000044"
+                button class=Press press=send("place") testId="place" aria-label="Place here" disabled=(hud.place_reason != "") width=64 height=64 font-size=30 border-radius=14 background-color=(hud.place_reason == "" ? "#43a047" : "#555555") box-shadow="inset 0 -4px 0 #00000044"
                   text "✓"
-                button press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
+                button class=Press press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
                   text "✕"
-          // Selected building: info, upgrade, collect, speed-ups (bottom centre,
-          // between Attack and Shop).
+          // Selected building (step 5.3, the target's look): its name and
+          // level float over it (sel-tag, placed by Rust); a bottom-centre row
+          // of big square tiles: Info, Move, Upgrade (its cost, red with "Need
+          // N more" when short), its own action, and Finish while building.
+          // Tapping empty ground closes it.
           if hud.placing == "" and hud.moving == "" and hud.has_selected and not hud.raiding
-            column testId="selected" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="50%" transform="translateX(-50%)" width="min(26rem, calc(100% - 240px))" box-sizing="border-box" gap=4 align-items="center" padding=8 border-radius=16 background-color="#26324ae6" border-width=3 border-style="solid" border-color="#f3f6fa"
-              // One line of facts, then one row of big square buttons, so the
-              // card stays low on a sideways phone (the map stays tappable).
-              text (hud.selected.level == 0 ? `${hud.selected.name} (building…)` : `${hud.selected.name} · level ${hud.selected.level}`) testId="sel-name" font-size=15
+            row testId="selected" position="absolute" bottom=(portrait ? "calc(env(safe-area-inset-bottom) + 112px)" : "calc(env(safe-area-inset-bottom) + 10px)") left="50%" translate="-50% 0px" scale=k transform-origin="bottom center" max-width=(portrait ? "calc(100vw - 16px)" : "none") gap=8 flex-wrap="wrap" justify-content="center" align-items="flex-end" animation="SlideUp 160ms ease-out"
+              Tile(tid="info", label="Info", icon="info", line="", red=false, press=toggleInfo)
+              Tile(tid="move", label="Move", icon="move", line="", red=false, press=send("lift"))
+              if hud.selected.can_upgrade
+                Tile(tid="upgrade", label="Upgrade", icon=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), line=(hud.selected.upgrade_reason.startsWith("Needs Keep") ? hud.selected.upgrade_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more` : fmt(hud.selected.upgrade_cost))), red=(hud.selected.short > 0 or hud.selected.upgrade_reason.startsWith("Needs Keep")), press=askUpgrade)
+              if hud.selected.action == "collect" and hud.selected.level > 0 and hud.selected.left == 0
+                Tile(tid="collect", label="Collect", icon=(hud.selected.res == "gold" ? "gold" : "grain"), line=fmt(hud.selected.waiting), red=false, press=own("collect"))
+              if hud.selected.action == "train" and hud.selected.level > 0
+                Tile(tid="train", label="Train", icon="troops", line="", red=false, press=own("train"))
+              if hud.selected.action == "army" and hud.selected.level > 0
+                Tile(tid="army", label="Army", icon="troops", line=`${hud.housing_used}/${hud.housing_cap}`, red=false, press=own("army"))
               if hud.selected.left > 0
-                text `⏳ ${hud.selected.left_time} left` testId="sel-timer" font-variant-numeric="tabular-nums" color="#ffd54f" font-size=12
-              if hud.selected.left == 0 and hud.selected.res != "" and hud.selected.level > 0
-                text `Ready: ${hud.selected.waiting} ${hud.selected.res == "gold" ? "gold" : "grain"}` testId="sel-waiting" font-size=12
-              if hud.selected.left == 0 and hud.selected.level < hud.selected.max_level and hud.selected.upgrade_reason != ""
-                text hud.selected.upgrade_reason testId="upgrade-reason" color="#ff8a80" font-size=12
-              row gap=8 flex-wrap="wrap" justify-content="center"
-                button press=send("lift") testId="move" aria-label="Move" min-width=60 height=60 padding="0 6px" box-sizing="border-box" border-radius=14 box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 background-color="#3d7fd9"
-                  text "✥" font-size=22
-                  text "Move" font-size=12
-                if hud.selected.left == 0 and hud.selected.level < hud.selected.max_level
-                  button press=send("upgrade") testId="upgrade" aria-label=`Upgrade: ${hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}, ${hud.selected.upgrade_time}` disabled=(hud.selected.upgrade_reason != "") min-width=60 height=60 padding="0 6px" box-sizing="border-box" border-radius=14 box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 background-color=(hud.selected.upgrade_reason == "" ? "#ef6c00" : "#555555")
-                    text "⬆ Upgrade" font-size=12
-                    text `${fmt(hud.selected.upgrade_cost)} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` font-size=11
-                    text hud.selected.upgrade_time font-size=10
-                if hud.selected.res != "" and hud.selected.waiting > 0
-                  button press=send("collect") testId="collect" aria-label="Collect" min-width=60 height=60 padding="0 6px" box-sizing="border-box" border-radius=14 box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 background-color="#43a047"
-                    text "⛁" font-size=22
-                    text "Collect" font-size=12
-                if hud.selected.left > 0
-                  button press=send("skip gems") testId="skip-gems" aria-label=`Finish now for ${hud.selected.skip_gems} ${hud.selected.skip_gems == 1 ? "crown" : "crowns"}` disabled=(hud.gems < hud.selected.skip_gems) min-width=60 height=60 padding="0 6px" box-sizing="border-box" border-radius=14 box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 background-color="#1565c0"
-                    text "Finish" font-size=12
-                    text `👑 ${hud.selected.skip_gems}` font-size=12
-                  button press=send("skip knowledge") testId="skip-knowledge" aria-label=`Finish now for ${hud.selected.skip_knowledge} knowledge` disabled=(hud.knowledge < hud.selected.skip_knowledge) min-width=60 height=60 padding="0 6px" box-sizing="border-box" border-radius=14 box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 background-color="#1f7a4d"
-                    text "Finish" font-size=12
-                    text `📜 ${hud.selected.skip_knowledge}` font-size=12
-                button press=send("cancel") testId="close" aria-label="Close" min-width=60 height=60 padding="0 6px" box-sizing="border-box" border-radius=14 box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 background-color="#455a64"
-                  text "✕" font-size=22
-                  text "Close" font-size=12
+                Tile(tid="skip-gems", label="Finish", icon="crown", line=`${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
+                Tile(tid="skip-knowledge", label="Finish", icon="knowledge", line=`${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=send("skip knowledge"))
+          // Several producers ready: one button collects them all.
+          if hud.ready >= 2 and hud.placing == "" and hud.moving == "" and not hud.has_selected and not hud.raiding and not shopOpen
+            button class=Press press=send("collectall") testId="collect-all" aria-label="Collect all" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 12px)" left="50%" translate="-50% 0px" scale=k transform-origin="bottom center" min-height=48 padding="6px 14px" border-radius=14 background-color="#43a047" background-image="linear-gradient(180deg, #7bd67f 0%, #43a047 60%, #2e7d32 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #1b5e20, 0 4px 7px #1b243388" display="flex" align-items="center" gap=6 animation="SlideUp 200ms ease-out"
+              Icon(name="gold", size=28)
+              Icon(name="grain", size=28)
+              text "Collect all" font-size=18
           if armyOpen and hud.placing == "" and not hud.raiding
-            column testId="army" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
+            column testId="army" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text `Army · ${hud.housing_used} of ${hud.housing_cap} ${hud.housing_cap == 1 ? "space" : "spaces"} used` font-size=17
               for r in hud.army key=r.key
-                button min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
+                button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
                   column gap=2
                     text `${r.name} ×${r.count}` font-size=15
                     text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : r.reason) font-size=12 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               if hud.queue.length > 0
                 text `Training ${hud.training} · ${hud.training_time} · ${hud.queue.length} queued` testId="training" color="#ffd54f"
-                button min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
+                button class=Press min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
                   text "✕ Cancel first (refund)"
-              button min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
+              button class=Press min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           if campOpen and not hud.raiding
-            column testId="campaign" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
+            column testId="campaign" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text "Rival strongholds" font-size=17
               for c in hud.campaign key=c.index
-                button min-height=44 press=attack(c.index) testId=`attack-${c.index}` disabled=(c.reason != "") aria-label=(c.reason == "" ? `Raid ${c.name}, best ${c.stars} of 3 stars` : `${c.name}, ${c.reason}`) padding=10 border-radius=10 background-color=(c.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
+                button class=Press min-height=44 press=attack(c.index) testId=`attack-${c.index}` disabled=(c.reason != "") aria-label=(c.reason == "" ? `Raid ${c.name}, best ${c.stars} of 3 stars` : `${c.name}, ${c.reason}`) padding=10 border-radius=10 background-color=(c.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
                   column gap=2
                     text `${c.name} · ⭐ ${c.stars}/3` font-size=15
                     text (c.reason == "" ? `${c.defenses} ${c.defenses == 1 ? "defense" : "defenses"}` : c.reason) font-size=12 color=(c.reason == "" ? "#ffd54f" : "#ff8a80")
-              button min-height=44 press=toggleCamp testId="campaign-close" padding=8 border-radius=10 background-color="#455a64"
+              button class=Press min-height=44 press=toggleCamp testId="campaign-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
+          // The Build list (step 5.3): slides in from the right. Jobs in
+          // progress with their timers, then Suggested (more can be built
+          // now) and Other (at the limit, or waiting on the Keep). A row lifts
+          // the new building near the Keep, with ✓ and ✗.
           if shopOpen and hud.placing == "" and not hud.raiding
-            column testId="shop" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(34rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
-              row justify-content="space-between" align-items="center"
-                text "Shop" font-size=18
-                button min-height=44 press=toggleShop testId="shop-close" padding=8 border-radius=10 background-color="#455a64"
-                  text "Close"
-              row gap=8 flex-wrap="wrap"
-                for r in hud.shop key=r.key
-                  button min-height=44 press=buy(r.key) testId=`buy-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}` : `${r.name}, ${r.reason}`) width="calc(50% - 4px)" box-sizing="border-box" padding=10 border-radius=12 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
-                    row gap=8 align-items="center"
-                      Icon(name=(r.res == "gold" ? "gold" : (r.res == "crowns" ? "crown" : "grain")), size=26)
-                      column gap=2
-                        text `${r.name} (${r.owned}/${r.max})` font-size=14
-                        text (r.reason == "" ? (r.cost == 0 ? `Free${r.secs > 0 ? ` · ${r.time}` : ""}` : `${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}${r.secs > 0 ? ` · ${r.time}` : ""}`) : r.reason) font-size=12 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+            column testId="shop" position="absolute" top=0 bottom=0 right=0 width=(big ? 470 : "min(340px, 100%)") box-sizing="border-box" padding="calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 8px) 10px" gap=6 background-color="#5b3f28f5" background-image="linear-gradient(90deg, #4a321ff5 0%, #6b4a2ef5 100%)" border-left-width=4 border-left-style="solid" border-left-color="#f3e3c3" box-shadow="-6px 0 14px #00000066" z-index=5 animation="SlideIn 220ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8
+                text "Build" font-size=(big ? 28 : 22)
+                row gap=4 align-items="center"
+                  Icon(name="mason", size=30)
+                  text `${hud.builders_free}/${hud.builders} ${hud.builders == 1 ? "mason" : "masons"} free` testId="shop-masons" font-size=14
+                button class=Press press=toggleShop testId="shop-close" aria-label="Close" width=44 height=44 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              column gap=6 overflow-y="auto" flex=1 min-height=0
+                if hud.jobs.length > 0
+                  text "In progress" font-size=15 color="#ffe29a"
+                  for j in hud.jobs key=j.id
+                    row testId=`job-${j.id}` gap=8 align-items="center" padding=6 border-radius=10 background-color="#2f2216cc"
+                      image `assets/icons/b-${j.pic}.png` width=44 height=44 border-radius=8 flex-shrink=0 aria-hidden=true
+                      column gap=3 flex=1
+                        text `${j.name} → level ${j.level}` font-size=14
+                        box height=12 border-radius=6 background-color="#1b2433" overflow="hidden" border-width=1.5 border-style="solid" border-color="#ffffffaa"
+                          box height="100%" width=`${j.pct}%` background-color="#5bd14f"
+                      text j.left_time testId=`job-time-${j.id}` font-size=14 font-variant-numeric="tabular-nums"
+                text "Suggested" font-size=15 color="#ffe29a"
+                for r in hud.shop.filter(r => r.group == "suggested") key=r.key
+                  BuildRow(r=r, press=pick(r.key, r.reason))
+                if hud.shop.filter(r => r.group == "other").length > 0
+                  text "Other" font-size=15 color="#ffe29a"
+                  for r in hud.shop.filter(r => r.group == "other") key=r.key
+                    BuildRow(r=r, press=pick(r.key, r.reason))
+          // Floating labels, placed over their buildings by Rust (Placed):
+          // a building site's name, level, green timer bar and time left; the
+          // selected building's name and level; a sleeping mason's Z.
+          if not hud.raiding
+            for j in hud.jobs key=j.id
+              column testId=`site-${j.id}` width=170 align-items="center" gap=2 pointer-events="none"
+                text j.name font-size=20 text-shadow="0 2px 1px #0b1220"
+                text `Level ${j.level}` font-size=15 text-shadow="0 2px 1px #0b1220"
+                row width=150 height=20 align-items="center" gap=0
+                  box width=22 height=22 border-radius=11 background-color="#2e7d32" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center" z-index=1
+                    text "⚒" font-size=12
+                  box flex=1 margin-left=-6 height=14 border-radius=7 background-color="#1b2433dd" border-width=2 border-style="solid" border-color="#ffffff" overflow="hidden"
+                    box height="100%" width=`${j.pct}%` background-color="#5bd14f"
+                text j.left_time testId=`site-time-${j.id}` font-size=16 font-variant-numeric="tabular-nums" text-shadow="0 2px 1px #0b1220"
+            if hud.has_selected and hud.selected.left == 0
+              column testId="sel-tag" width=170 align-items="center" gap=0 pointer-events="none"
+                text hud.selected.name font-size=21 text-shadow="0 2px 1px #0b1220"
+                text `Level ${hud.selected.level}` font-size=16 text-shadow="0 2px 1px #0b1220"
+            for i in hud.idle key=i
+              text "Z" testId=`z-${i}` width=40 text-align="center" font-size=30 color="#eaf4ff" pointer-events="none" animation="Doze 2.4s ease-in-out infinite" text-shadow="0 2px 1px #0b1220"
+          // Collected coins (or grain) fly from the building to their bar,
+          // and "+N" rises off the building.
+          for f in hud.flies key=f.seq
+            box testId="fly" position="absolute" left=f.x top=f.y width=0 height=0 pointer-events="none" z-index=6
+              text `+${fmt(f.n)}` testId="fly-amount" position="absolute" left=-40 width=80 top=-30 text-align="center" font-size=20 color=(f.res == "gold" ? "#ffe066" : "#fff1b8") animation="FloatUp 1s ease-out both"
+              for i in range(5) key=i
+                box position="absolute" left=(i * 9 - 18) top=(i % 2 == 0 ? -12 : -2) opacity=(f.go ? 0.2 : 1) translate=(f.go ? `${vp.width - 8 - 25 * k - f.x - i * 9 + 18}px ${6 + (f.res == "gold" ? 17 : 55) * k - f.y + (i % 2 == 0 ? 12 : 2)}px` : "0px 0px") transition=`translate 600ms ease-in ${i * 60}ms, opacity 600ms ease-in ${i * 60}ms`
+                  Icon(name=(f.res == "gold" ? "gold" : "grain"), size=26)
+          // Clouds sweep in and part: into a raid, and coming home.
+          if hud.wipe
+            box testId="clouds" position="absolute" top=0 left=0 right=0 bottom=0 pointer-events="none" z-index=8 overflow="hidden" animation="CloudsPart 900ms ease-out both"
+              box position="absolute" top=0 left=0 right=0 bottom=0 background-color="#f4f8fb"
+              box position="absolute" left="-10%" top="-20%" width="60%" height="80%" border-radius="50%" background-color="#ffffff"
+              box position="absolute" right="-10%" top="-10%" width="55%" height="70%" border-radius="50%" background-color="#e8f1f8"
+              box position="absolute" left="15%" bottom="-25%" width="70%" height="75%" border-radius="50%" background-color="#ffffff"
+          // The upgrade confirm: before → after, what it unlocks, cost and time.
+          if upOpen and hud.has_selected and not hud.raiding
+            column testId="upgrade-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 640 : "min(36rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" color="#ffffff" z-index=7 animation="Pop 180ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
+                text `Upgrade ${hud.selected.name} to level ${hud.selected.level + 1}?` testId="up-title" font-size=(big ? 24 : 19)
+                button class=Press press=closeUpgrade testId="up-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              row gap=12 align-items="flex-start"
+                image `assets/icons/b-${hud.selected.pic}.png` width=(big ? 150 : 104) height=(big ? 150 : 104) border-radius=14 flex-shrink=0 aria-hidden=true
+                column gap=5 flex=1 min-width=0
+                  for st in hud.selected.upgrade_rows key=st.label
+                    StatLine(st=st)
+              if hud.selected.unlocks.length > 0
+                row gap=6 flex-wrap="wrap" align-items="center"
+                  text "Unlocks:" font-size=14 color="#6b4a2e" text-shadow="none"
+                  for u in hud.selected.unlocks key=u
+                    text u font-size=13 padding="3px 8px" border-radius=8 background-color="#4c8f3a"
+              row gap=10 align-items="center" justify-content="space-between" flex-wrap="wrap"
+                row gap=6 align-items="center"
+                  Icon(name="clock", size=26)
+                  text hud.selected.upgrade_time testId="up-time" font-size=17 color="#3a2a1a" text-shadow="none"
+                row gap=8
+                  button class=Press press=closeUpgrade testId="up-cancel" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                    text "Cancel" font-size=17
+                  button class=Press press=confirmUpgrade testId="up-confirm" disabled=(hud.selected.upgrade_reason != "") aria-label=`Confirm: ${hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` min-height=48 min-width=120 padding="4px 12px" border-radius=12 background-color=(hud.selected.upgrade_reason == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
+                    text "Confirm" font-size=15
+                    row gap=4 align-items="center"
+                      Icon(name=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), size=22)
+                      text fmt(hud.selected.upgrade_cost) font-size=17 color=(hud.selected.short > 0 ? "#ff8a80" : "#ffffff")
+              if hud.selected.upgrade_reason != ""
+                text (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` : hud.selected.upgrade_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
+          // The building's Info: what it does and its numbers now.
+          if infoOpen and hud.has_selected and not hud.raiding
+            column testId="info-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 560 : "min(32rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
+                text `${hud.selected.name} (Level ${hud.selected.level})` testId="info-title" font-size=(big ? 24 : 19)
+                button class=Press press=toggleInfo testId="info-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              row gap=12 align-items="flex-start"
+                image `assets/icons/b-${hud.selected.pic}.png` width=96 height=96 border-radius=14 flex-shrink=0 aria-hidden=true
+                column gap=5 flex=1 min-width=0
+                  text hud.selected.blurb testId="info-blurb" font-size=14 color="#3a2a1a" text-shadow="none"
+                  for st in hud.selected.info_rows key=st.label
+                    StatLine(st=st)
+          // "Finish now?" before Crowns are spent.
+          if finishOpen and hud.has_selected and hud.selected.left > 0 and not hud.raiding
+            column testId="finish-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" gap=10 padding=14 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" align-items="center" z-index=7 animation="Pop 180ms ease-out"
+              text "Finish now?" font-size=22 width="100%" text-align="center" padding=6 border-radius=12 background-color="#3d6fb6" box-sizing="border-box"
+              text `${hud.selected.name} finishes at once (${hud.selected.left_time} left).` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+              row gap=10
+                button class=Press press=askFinish testId="finish-cancel" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                  text "Cancel" font-size=17
+                button class=Press press=confirmFinish(hud.selected.id) testId="finish-confirm" disabled=(hud.gems < hud.selected.skip_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.selected.skip_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                  Icon(name="crown", size=24)
+                  text `${hud.selected.skip_gems}` font-size=18
+              if hud.gems < hud.selected.skip_gems
+                text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
+          // All masons busy: what each is doing, and finish the soonest now.
+          if busyOpen and not hud.raiding
+            column testId="busy-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 520 : "min(26rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
+                text "All masons are busy!" testId="busy-title" font-size=21
+                button class=Press press=closeBusy testId="busy-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              for j in hud.jobs key=j.id
+                row testId=`busy-job-${j.id}` gap=8 align-items="center" padding=6 border-radius=10 background-color="#6b4a2ecc"
+                  Icon(name="mason", size=34)
+                  image `assets/icons/b-${j.pic}.png` width=40 height=40 border-radius=8 flex-shrink=0 aria-hidden=true
+                  text `${j.name} → level ${j.level}` flex=1 font-size=15
+                  text j.left_time font-size=15 font-variant-numeric="tabular-nums"
+              if hud.soonest.id > 0
+                button class=Press press=finishSoonest(hud.soonest.id) testId="busy-finish" disabled=(hud.gems < hud.soonest.skip_gems) min-height=48 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.soonest.skip_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
+                  text `Finish ${hud.soonest.name} now:` font-size=16
+                  Icon(name="crown", size=24)
+                  text `${hud.soonest.skip_gems}` font-size=18
+              text "A Mason's Lodge (in Build) brings one more mason." font-size=13 color="#3a2a1a" text-shadow="none"
+          // The Store (Crowns, offers): tabs; mostly still to come.
+          if storeOpen and not hud.raiding
+            column testId="store" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width=(big ? 820 : "min(44rem, calc(100% - 24px))") box-sizing="border-box" gap=8 padding=12 border-radius=18 background-color="#eaf2f8" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8
+                row gap=6 flex-wrap="wrap"
+                  StoreTab(tid="store-tab-offers", label="Offers", on=(storeTab == "offers"), press=tab("offers"))
+                  StoreTab(tid="store-tab-crowns", label="Crowns", on=(storeTab == "crowns"), press=tab("crowns"))
+                  StoreTab(tid="store-tab-resources", label="Resources", on=(storeTab == "resources"), press=tab("resources"))
+                  StoreTab(tid="store-tab-shields", label="Shields", on=(storeTab == "shields"), press=tab("shields"))
+                button class=Press press=toggleStore testId="store-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              row gap=10 overflow-x="auto" flex=1 min-height=0 align-items="stretch" testId=`store-${storeTab}`
+                if storeTab == "offers"
+                  StoreCard(title="Starter chest", pic="chest", line="Gold, grain and Crowns in one chest")
+                  StoreCard(title="Mason's offer", pic="builder", line="A Mason's Lodge, ready to place")
+                if storeTab == "crowns"
+                  StoreCard(title="Pouch of Crowns", pic="crown", line="Crowns finish timers at once")
+                  StoreCard(title="Chest of Crowns", pic="crown", line="Earn them free from study chests too")
+                if storeTab == "resources"
+                  StoreCard(title="Fill the Treasury", pic="coin", line="Top up gold with Crowns")
+                  StoreCard(title="Fill the Granary", pic="wheat", line="Top up grain with Crowns")
+                if storeTab == "shields"
+                  StoreCard(title="Shield: 1 day", pic="shield", line="Comes with raids between players")
+                  StoreCard(title="Shield: 2 days", pic="shield", line="Comes with raids between players")
+              row gap=10 align-items="center" justify-content="flex-end"
+                text "You have" font-size=14 color="#26324a" text-shadow="none"
+                Icon(name="crown", size=26)
+                text fmt(hud.gems) testId="store-crowns" font-size=18 color="#26324a" text-shadow="none"
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
             column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16
@@ -528,21 +830,30 @@ component Village
               text "Tap outside the red border to drop" font-size=17
               row gap=6
                 for d in hud.deploy key=d.index
-                  button min-height=44 press=send(`troop ${d.index}`) testId=`troop-${d.index}` aria-pressed=d.selected disabled=(d.count == 0) padding=10 font-size=18 border-radius=10 background-color=(d.selected ? "#ea7a3c" : "#3e4f5c")
+                  button class=Press min-height=44 press=send(`troop ${d.index}`) testId=`troop-${d.index}` aria-pressed=d.selected disabled=(d.count == 0) padding=10 font-size=18 border-radius=10 background-color=(d.selected ? "#ea7a3c" : "#3e4f5c")
                     text `${d.name} ×${d.count}`
-            button min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
+            button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
               text "🏳 Surrender"
             // Dev only: drop one of the selected troop beside the camp's cannon (page tests, screenshots).
             if hud.dev
-              button press=send("tap 18 9") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("tap 18 9") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
           if hud.has_result
-            column testId="result" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(20rem, calc(100% - 24px))" box-sizing="border-box" gap=10 padding=18 border-radius=18 background-color="#26324af5" border-width=3 border-style="solid" border-color="#f3f6fa" align-items="center" z-index=6
+            column testId="result" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(20rem, calc(100% - 24px))" max-height="calc(100% - 16px)" overflow-y="auto" box-sizing="border-box" gap=8 animation="Pop 220ms ease-out" padding=18 border-radius=18 background-color="#26324af5" border-width=3 border-style="solid" border-color="#f3f6fa" align-items="center" z-index=6
               text (hud.result_stars > 0 ? "Victory!" : "Defeat") font-size=28 color=(hud.result_stars > 0 ? "#ffd54f" : "#ff8a80")
-              text `⭐ ${hud.result_stars} / 3 · ${hud.result_percent}% destroyed` testId="result-stars"
-              text `Loot: ${hud.result_gold} gold · ${hud.result_elixir} grain` testId="result-loot"
+              // Stars land one by one while the damage and loot count up.
+              row gap=6 testId="result-star-row"
+                for i in range(3) key=i
+                  text "★" font-size=46 color=(i < hud.result_stars ? "#ffd54f" : "#5a6478") text-shadow="0 3px 0 #0b1220" animation=(i < hud.result_stars ? `StarPop 450ms ease-out ${300 + i * 400}ms both` : "none")
+              text `⭐ ${hud.result_stars} / 3 · ${hud.result_percent_shown}% destroyed` testId="result-stars"
+              row gap=8 align-items="center" testId="result-loot-row"
+                Icon(name="gold", size=28)
+                text fmt(hud.result_gold_shown) font-size=20 font-variant-numeric="tabular-nums"
+                Icon(name="grain", size=28)
+                text fmt(hud.result_elixir_shown) font-size=20 font-variant-numeric="tabular-nums"
+              text `Loot: ${hud.result_gold} gold · ${hud.result_elixir} grain` testId="result-loot" font-size=13 color="#c9d6e3"
               text `Troops used: ${hud.result_used}` font-size=13
-              button min-height=44 press=send("home") testId="home" padding=12 border-radius=12 background-color="#43a047"
+              button class=Press min-height=44 press=send("home") testId="home" padding=12 border-radius=12 background-color="#43a047"
                 text "Return home"
           // Phones held upright: the game is landscape; say so (and allow playing on).
           if portrait and not portraitOk
@@ -552,7 +863,7 @@ component Village
                 path d="M 18 70 Q 45 88 72 70 M 64 64 L 72 70 L 64 76" fill="none" stroke="#f0a83a" stroke-width=5 stroke-linecap="round" stroke-linejoin="round"
               text "Turn your phone sideways" testId="turn-phone-text" font-size=22 text-align="center"
               text "Stonehaven is made for landscape." font-size=14 text-align="center"
-              button min-height=44 press=playUpright testId="play-upright" padding=10 border-radius=12 background-color="#455a64"
+              button class=Press min-height=44 press=playUpright testId="play-upright" padding=10 border-radius=12 background-color="#455a64"
                 text "Play upright anyway"
       else
         column width="100%" height="100%" box-sizing="border-box" padding=24 align-items="center" justify-content="center" gap=18 background-color="#b9dcf2" background-image="linear-gradient(180deg, #9fcdee 0%, #d6ecf7 100%)"
@@ -561,7 +872,7 @@ component Village
           column width="100%" max-width="26rem" align-items="center" gap=8
             text "Build your keep. Mints and Farms fill over time: tap them to collect." width="100%" text-align="center" font-size=14
             text "Masons take time to build. Studying earns Knowledge, which finishes timers early." width="100%" text-align="center" font-size=14
-          button min-height=44 press=play autofocus aria-label="Play" testId="play" padding=16 min-width=160 border-radius=16 background-color="#ea7a3c" border-width=3 border-style="solid" border-color="#fff3e0" box-shadow="inset 0 -5px 0 #b4501f, 0 3px 0 #1b243355"
+          button class=Press min-height=44 press=play autofocus aria-label="Play" testId="play" padding=16 min-width=160 border-radius=16 background-color="#ea7a3c" border-width=3 border-style="solid" border-color="#fff3e0" box-shadow="inset 0 -5px 0 #b4501f, 0 3px 0 #1b243355"
             text "Play" font-size=22
 
 // HUD icons, drawn here (no image files): chunky, soft, one outline colour.
@@ -605,6 +916,93 @@ component Icon
       image "assets/icons/troop.png" width=size height=size flex-shrink=0 aria-hidden=true
     if name == "move"
       image "assets/icons/move.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "clock"
+      image "assets/icons/clock.png" width=size height=size flex-shrink=0 aria-hidden=true
+// A big square tile in the selected building's row (Info, Move, Upgrade…):
+// stone-coloured, its icon, its name, and a line under it (a cost, red when short).
+component Tile
+  props
+    tid: string
+    label: string
+    icon: string
+    line: string
+    red: bool
+    press: action
+  view
+    button class=Press press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) width=72 height=72 box-sizing="border-box" padding=0 border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+      if icon == "info"
+        box width=30 height=30 border-radius=15 background-color="#3a8fd8" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center"
+          text "i" font-size=20 font-family="Georgia, serif" font-weight=700
+      else
+        Icon(name=icon, size=34)
+      text label font-size=14 margin-top=-2
+      if line != ""
+        text line font-size=(line.length > 9 ? 10 : 13) color=(red ? "#ff6b5e" : "#ffffff") white-space="nowrap"
+
+// A row of the Build list: picture, name, built count (or why not), cost
+// (red when short) and build time.
+component BuildRow
+  props
+    r: ShopRow
+    press: action
+  view
+    button class=Press press=press testId=`buy-${r.key}` disabled=(r.group != "suggested") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}` : `${r.name}, ${r.reason}`) width="100%" min-height=60 box-sizing="border-box" padding=6 border-radius=12 background-color=(r.group == "suggested" ? "#f3e7cf" : "#b9ab90") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #00000033" text-align="left" display="flex" align-items="center" gap=8 opacity=(r.group == "suggested" ? 1 : 0.8)
+      image `assets/icons/b-${r.pic}.png` width=48 height=48 border-radius=8 flex-shrink=0 aria-hidden=true
+      column gap=1 flex=1 min-width=0
+        text r.name font-size=16 color="#3a2a1a" text-shadow="none"
+        text r.status testId=`buy-status-${r.key}` font-size=12 color=(r.group == "suggested" ? "#4c3a26" : "#7a1f14") text-shadow="none"
+      column gap=1 align-items="flex-end" flex-shrink=0
+        row gap=3 align-items="center"
+          if r.cost == 0
+            text "FREE" font-size=15 color="#2e7d32" text-shadow="none"
+          else
+            Icon(name=(r.res == "gold" ? "gold" : (r.res == "crowns" ? "crown" : "grain")), size=20)
+            text fmt(r.cost) testId=`buy-cost-${r.key}` font-size=15 color=(r.short > 0 ? "#e53935" : "#3a2a1a") text-shadow="none"
+        if r.secs > 0
+          row gap=3 align-items="center"
+            Icon(name="clock", size=16)
+            text r.time font-size=12 color="#4c3a26" text-shadow="none"
+
+// One stat line: label, now → after, and a bar (after shown lighter beyond now).
+component StatLine
+  props
+    st: StatRow
+  view
+    column gap=2
+      row gap=6 align-items="baseline" flex-wrap="wrap"
+        text `${st.label}:` font-size=13 color="#3a2a1a" text-shadow="none"
+        text st.now font-size=15 color="#3a2a1a" text-shadow="none"
+        if st.next != ""
+          text `→ ${st.next}` font-size=15 color="#2e7d32" text-shadow="none"
+      box height=10 border-radius=5 background-color="#3b3024" overflow="hidden" position="relative"
+        if st.next != ""
+          box position="absolute" left=0 top=0 bottom=0 width=`${st.next_pct}%` background-color="#9be77f"
+        box position="absolute" left=0 top=0 bottom=0 width=`${st.now_pct}%` background-color="#4caf50"
+
+// A Store tab.
+component StoreTab
+  props
+    tid: string
+    label: string
+    on: bool
+    press: action
+  view
+    button class=Press press=press testId=tid aria-selected=on min-height=44 padding="6px 14px" border-radius=12 background-color=(on ? "#f6c343" : "#8a6a48") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #00000033"
+      text label font-size=16
+
+// A Store card: still to come, and it says so.
+component StoreCard
+  props
+    title: string
+    pic: string
+    line: string
+  view
+    column width=200 min-width=170 flex-shrink=0 gap=6 padding=10 border-radius=14 background-color="#3d6fb6" background-image="linear-gradient(180deg, #4f86d1 0%, #2f5c99 100%)" border-width=2 border-style="solid" border-color="#ffffff" align-items="center" justify-content="space-between"
+      text title font-size=16 text-align="center"
+      image `assets/icons/${pic}.png` width=72 height=72 aria-hidden=true
+      text line font-size=12 text-align="center"
+      text "Coming soon" font-size=14 padding="4px 10px" border-radius=8 background-color="#1b2433aa"
+
 component ResBar
   props
     tid: string

@@ -211,7 +211,7 @@ test "Landscape phone: the edge HUD fits without overlaps"
   expect layout "hud-res" bottom <= layout "hud-right" top
   expect layout "hud-right" bottom <= layout "shop-open" top
   expect layout "cloud" bottom <= layout "shop-open" top
-  expect layout "edit-open" bottom <= layout "cloud" top
+  expect layout "store-open" bottom <= layout "cloud" top
   expect layout "shop-open" bottom <= 390
   expect layout "shop-open" right <= 844
   expect layout "raid-open" right <= layout "shop-open" left
@@ -233,17 +233,18 @@ test "Desktop: the edge HUD fits without overlaps"
   expect layout "shop-open" bottom <= 812
   expect layout "shop-open" right <= 1440
 
-test "Edge buttons say how to move buildings or that a feature is coming, and the note closes"
+test "Edge buttons open their panel or say a feature is coming, and the note closes"
   size 844x390
   tap "play"
   clock +500
-  tap "edit-open"
-  expect text "note-text" == "Tap a building, then Move. Drag it to a green spot and tap ✓."
-  tap "note"
-  expect tree missing "note"
+  tap "store-open"
+  expect tree has "store"
+  tap "store-close"
+  expect tree missing "store"
   tap "log-open"
   expect text "note-text" == "The battle log is coming soon."
   tap "note"
+  expect tree missing "note"
   tap "army-open"
   expect text "note-text" == "Build a Barracks from the Shop to train troops."
   tap "note"
@@ -387,7 +388,7 @@ test "A sideways phone shows the building card's Move and Upgrade finger-sized a
   expect layout "move" height >= 44
   expect layout "move" bottom <= 390
   expect layout "upgrade" height >= 44
-  expect layout "close" height >= 44
+  expect layout "info" height >= 44
   expect layout "selected" bottom <= 390
   expect layout "selected" right <= layout "shop-open" left
   expect layout "selected" left >= layout "raid-open" right
@@ -396,3 +397,192 @@ test "A sideways phone shows the building card's Move and Upgrade finger-sized a
   expect layout "place" width >= 44
   expect layout "cancel" height >= 44
   expect layout "placing" bottom <= 390
+
+// ROADMAP step 5.3 (Clash screens). The Keep is at 408, 206 in a new
+// village at 844x390; the first building placed gets id 4.
+test "Tapping a building shows its name and level over it and the Info, Move, Upgrade row; empty ground closes it"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect tree has "sel-tag"
+  expect tree has "info"
+  expect tree has "move"
+  expect tree has "upgrade"
+  expect state hud.selected.short == 250
+  tap "info"
+  expect tree has "info-window"
+  expect text "info-title" == "Keep (Level 1)"
+  tap "info-close"
+  expect tree missing "info-window"
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  expect tree missing "selected"
+  expect tree missing "sel-tag"
+
+test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
+  size 844x390
+  tap "play"
+  clock +500
+  clock +60000
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect tree has "collect"
+  expect tree has "fly"
+  expect state hud.flies.0.res == "gold"
+
+test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the timer"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  expect tree has "upgrade-window"
+  expect text "up-title" == "Upgrade Keep to level 2?"
+  expect state hud.selected.upgrade_rows.0.label == "Storage (each)"
+  expect state hud.selected.unlocks.length >= 1
+  tap "up-cancel"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.gold == 1000
+  expect state hud.jobs.length == 0
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.gold == 0
+  expect state hud.jobs.0.name == "Keep"
+  expect tree has "site-1"
+  expect tree has "site-time-1"
+
+test "The Build list slides in with x/y built and red prices; a row lifts the new building with check and cross"
+  size 844x390
+  tap "play"
+  clock +500
+  expect text "hud-builders" == "1/1"
+  tap "shop-open"
+  expect tree has "shop"
+  expect text "buy-status-goldstorage" == "0/1 built"
+  expect text "buy-status-goldmine" == "Needs Keep 2"
+  expect disabled "buy-goldmine"
+  tap "buy-goldstorage"
+  clock +300
+  expect tree missing "shop"
+  expect state hud.placing == "Treasury"
+  expect tree has "place"
+  expect tree has "cancel"
+
+test "A building site shows its name, level and timer; with every mason busy, Upgrade shows the masons dialog and finishes the soonest"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  tap "place"
+  clock +500
+  expect text "hud-builders" == "0/1"
+  expect state hud.jobs.0.name == "Treasury"
+  expect tree has "site-4"
+  expect text "site-time-4" == "10s"
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  expect tree has "busy-window"
+  expect tree missing "upgrade-window"
+  expect tree has "busy-job-4"
+  tap "busy-finish"
+  clock +300
+  expect tree missing "busy-window"
+  expect state hud.jobs.length == 0
+  expect state hud.gems == 249
+
+test "Finish now asks before spending Crowns"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  tap "skip-gems"
+  expect tree has "finish-window"
+  tap "finish-cancel"
+  clock +200
+  expect tree missing "finish-window"
+  expect state hud.gems == 250
+  tap "skip-gems"
+  tap "finish-confirm"
+  clock +300
+  expect state hud.gems == 249
+  expect state hud.town_hall == 2
+
+test "The Store has tabs that switch"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "gems-plus"
+  expect tree has "store"
+  expect tree has "store-offers"
+  tap "store-tab-crowns"
+  expect tree has "store-crowns"
+  expect tree missing "store-offers"
+  tap "store-tab-shields"
+  expect tree has "store-shields"
+  tap "store-close"
+  expect tree missing "store"
+
+test "Every HUD button opens something or says what is coming"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "hud-th"
+  expect text "note-text" == "Your Keep is level 1."
+  tap "note"
+  tap "shield-info"
+  expect text "note-text" == "Shields come with raids between players: coming soon."
+  tap "note"
+  tap "bar-gold"
+  expect text "note-text" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
+  tap "note"
+  tap "bar-elixir"
+  expect tree has "note"
+  tap "note"
+  tap "bar-knowledge"
+  expect tree has "note"
+  tap "note"
+  tap "bar-gems"
+  expect tree has "store"
+  tap "store-close"
+  tap "store-open"
+  expect tree has "store"
+  tap "store-close"
+  tap "study"
+  expect tree has "study-panel"
+  tap "study-close"
+  tap "log-open"
+  expect tree has "note"
+  tap "note"
+  tap "army-open"
+  expect tree has "note"
+  tap "note"
+  tap "raid-open"
+  expect tree has "campaign"
+  tap "campaign-close"
+  tap "cloud"
+  expect tree has "account"
+  tap "account-close"
+  tap "shop-open"
+  expect tree has "shop"
+  tap "shop-close"
+  expect tree missing "shop"
