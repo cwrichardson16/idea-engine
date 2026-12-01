@@ -969,3 +969,82 @@ test "Research: build the Scholar's Hall at Keep 3, open Research, start, see th
   expect state hud.researching == ""
   expect state hud.gems <= 249
   expect text "research-level-fighter" == "Level 2 → 3"
+
+test "Quick-fix: a blocked upgrade says why and Go selects the Keep"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  tap "upgrade"
+  tap "up-confirm"
+  clock +16000
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect state hud.selected.level == 2
+  tap "upgrade"
+  expect tree has "up-blocked"
+  expect tree has "up-go"
+  tap "up-go"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.selected.name == "Keep"
+
+test "Quick-fix: the two finish tiles have different names"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  expect tree has "skip-gems"
+  expect tree has "skip-knowledge"
+  expect tree has "Crowns"
+  expect tree has "Knowledge"
+
+test "Quick-fix: after a raid the army shows ! and Train last army refills it"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-barracks"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +11000
+  tap "dev-army"
+  clock +300
+  expect tree missing "army-short"
+  tap "raid-open"
+  tap "attack-0"
+  clock +300
+  tap "dev-drop"
+  clock +200
+  tap "dev-drop"
+  clock +200
+  tap "surrender"
+  clock +300
+  tap "home"
+  clock +1200
+  expect tree has "army-short"
+  tap "army-open"
+  expect tree has "train-last"
+  tap "train-last"
+  clock +300
+  expect state hud.army_training == 2
+  expect tree missing "army-short"
+  expect text "army-training" == "(2 training)"

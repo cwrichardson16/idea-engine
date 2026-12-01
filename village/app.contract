@@ -96,6 +96,11 @@ shape ResearchRow
   running: bool
   rows: StatRow[]
 
+// A producer's collect bubble over its roof (quick-fix A).
+shape Bubble
+  id: number
+  res: string
+
 shape CampRow
   index: number
   name: string
@@ -202,6 +207,16 @@ shape Hud
   research_pct: number
   research_gems: number
   research_refund: number
+  bubbles: Bubble[]
+  army_ready: number
+  army_training: number
+  army_short: bool
+  last_army: bool
+  last_army_cost: number
+  last_army_reason: string
+  star_seq: number
+  star_word: string
+  star_go: bool
 
 shape Time
   epochAtZero: number
@@ -224,6 +239,9 @@ shape Perf
 shape View
   width: number
   height: number
+  safeAreaTop: number
+  safeAreaRight: number
+  safeAreaLeft: number
   devicePixelRatio: option<number>
   gpuTier: string
 
@@ -468,6 +486,14 @@ component Village
   action closeUpgrade
     upOpen = false
 
+  // The blocked upgrade's Go: select the Keep, or open the running research.
+  action goBlocker
+    upOpen = false
+    if hud.selected.upgrade_reason.startsWith("Researching")
+      researchOpen = true
+    else
+      postMessage("gokeep", "world")
+
   action confirmUpgrade
     upOpen = false
     if rowUp
@@ -587,7 +613,7 @@ component Village
               Icon(name="book", size=22)
               Icon(name="chevron", size=20)
               if hud.streak > 0
-                text `${hud.streak}` testId="study-streak" position="absolute" right=-8 top=-8 font-size=12 padding=3 min-width=14 text-align="center" border-radius=9 background-color="#e8475f" border-width=1.5 border-style="solid" border-color="#1b2433" text-shadow="0 1.5px 0.5px #0b1220"
+                text `${hud.streak}` testId="study-streak" position="absolute" right=-8 top=-8 font-size=13 padding=3 min-width=14 text-align="center" border-radius=9 background-color="#e8475f" border-width=1.5 border-style="solid" border-color="#1b2433" text-shadow="0 1.5px 0.5px #0b1220"
               if hud.power_secs > 0
                 text "⚡" testId="study-power" position="absolute" right=-8 bottom=-6 font-size=13
           // Left side, above Attack: battle log and troops.
@@ -595,8 +621,11 @@ component Village
             column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="bottom left"
               button class=Press press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="log", size=38)
-              button class=Press press=openTroops testId="army-open" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press press=openTroops testId="army-open" position="relative" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="troops", size=36)
+                // Red "!" until the army is full (Clash), trained or training.
+                if hud.army_short
+                  text "!" testId="army-short" position="absolute" right=-7 top=-7 width=20 height=20 line-height="20px" text-align="center" font-size=15 border-radius=10 background-color="#e53935" border-width=1.5 border-style="solid" border-color="#ffffff"
           // Bottom-left: Attack (the rival strongholds list).
           if hud.placing == "" and not hud.raiding
             button class=Press press=toggleCamp testId="raid-open" aria-label="Attack" aria-expanded=campOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
@@ -620,19 +649,19 @@ component Village
             button class=Press press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(22rem, calc(100% - 260px))" padding=14 border-radius=14 background-color="#26324af2" border-width=2.5 border-style="solid" border-color="#f3f6fa" box-shadow="0 4px 0 #1b243366" z-index=4
               column gap=6 align-items="center"
                 text note testId="note-text" font-size=16 text-align="center" text-shadow="0 1.5px 0.5px #0b1220"
-                text "Tap to close" font-size=12 color="#c9d6e3"
+                text "Tap to close" font-size=13 color="#c9d6e3"
           // Dev shortcuts (5 taps on the level ring); hidden in a raid.
           if hud.dev and not hud.raiding
             row position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 156px)" : "calc(env(safe-area-inset-top) + 56px)") left="50%" transform="translateX(-50%)" gap=6
-              button class=Press press=send("dev rich") testId="dev-rich" aria-label="Dev: fill storage" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev rich") testId="dev-rich" aria-label="Dev: fill storage" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev +5000"
-              button class=Press press=send("dev army") testId="dev-army" aria-label="Dev: fill the army" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev army") testId="dev-army" aria-label="Dev: fill the army" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev army"
-              button class=Press press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev TH+1"
-              button class=Press press=send("dev spring") testId="dev-spring" aria-label="Dev: spring every trap" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+              button class=Press press=send("dev spring") testId="dev-spring" aria-label="Dev: spring every trap" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev traps"
-              button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=12 border-radius=8 background-color="#1f7a4d"
+              button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=13 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
           if hud.toast != ""
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : "calc(env(safe-area-inset-top) + 92px)") left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding=10 border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
@@ -651,7 +680,7 @@ component Village
                 input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="claim-input" maxlength=8 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" font-size=18 letter-spacing=2 text-shadow="none"
                 button class=Press min-height=44 press=claimCode testId="claim" disabled=(claimDraft.length != 8) padding=10 border-radius=10 background-color="#1565c0"
                   text "Restore"
-              text "Restoring replaces the village on this device." font-size=12
+              text "Restoring replaces the village on this device." font-size=13
               text "Something broken or confusing? Tell us." font-size=13
               row gap=8
                 input value=bugDraft input=editBug submit=sendBug aria-label="Describe the bug" testId="bug-input" maxlength=2000 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" text-shadow="none"
@@ -672,8 +701,8 @@ component Village
                 text `Today: ${hud.anki_counted}` testId="anki-counted" font-variant-numeric="tabular-nums"
                 text hud.anki_queue testId="anki-queue" font-size=13
                 if hud.anki_gap != ""
-                  text hud.anki_gap testId="anki-gap" font-size=12 color="#ffcc80"
-                text "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue." font-size=12 color="#b7f5c0"
+                  text hud.anki_gap testId="anki-gap" font-size=13 color="#ffcc80"
+                text "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue." font-size=13 color="#b7f5c0"
               if hud.anki_fetched and not hud.anki_linked
                 text "Anki isn't linked yet. Your Anki reviews earn Knowledge, chests and power hours." testId="anki-unlinked" font-size=13
               if hud.anki_code == ""
@@ -682,14 +711,14 @@ component Village
               else
                 text "Your code (works once, for 10 minutes):" font-size=13
                 text hud.anki_code testId="anki-code" font-size=28 letter-spacing=4 text-align="center"
-                text "1. Install the Stonehaven add-on in desktop Anki and restart Anki." font-size=12
-                text "2. In Anki: Tools, Stonehaven, Link Stonehaven. Type this code." font-size=12
-                text "3. Study as usual. Phone reviews count after your desktop syncs." font-size=12
-                text "Get the add-on (on a computer):" font-size=12
-                link href="https://stonehaven-spike.vercel.app/stonehaven.ankiaddon" testId="anki-addon-link" font-size=12 color="#9cffc4"
+                text "1. Install the Stonehaven add-on in desktop Anki and restart Anki." font-size=13
+                text "2. In Anki: Tools, Stonehaven, Link Stonehaven. Type this code." font-size=13
+                text "3. Study as usual. Phone reviews count after your desktop syncs." font-size=13
+                text "Get the add-on (on a computer):" font-size=13
+                link href="https://stonehaven-spike.vercel.app/stonehaven.ankiaddon" testId="anki-addon-link" font-size=13 color="#9cffc4"
                   text "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
               if hud.anki_error != ""
-                text hud.anki_error testId="anki-error" font-size=12 color="#ff8a80"
+                text hud.anki_error testId="anki-error" font-size=13 color="#ff8a80"
               button class=Press min-height=44 press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // Placing a new building or moving one: it floats where it is
@@ -716,7 +745,7 @@ component Village
               Tile(tid="info", label="Info", icon="info", line="", red=false, press=toggleInfo)
               Tile(tid="move", label="Move", icon="move", line="", red=false, press=send("lift"))
               if hud.selected.can_upgrade
-                Tile(tid="upgrade", label="Upgrade", icon=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), line=(hud.selected.upgrade_reason.startsWith("Needs Keep") ? hud.selected.upgrade_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more` : fmt(hud.selected.upgrade_cost))), red=(hud.selected.short > 0 or hud.selected.upgrade_reason.startsWith("Needs Keep")), press=askUpgrade)
+                Tile(tid="upgrade", label="Upgrade", icon=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), line=(hud.selected.upgrade_reason.startsWith("Needs Keep") ? hud.selected.upgrade_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.upgrade_reason.startsWith("Researching") ? "Researching" : (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more` : fmt(hud.selected.upgrade_cost)))), red=(hud.selected.short > 0 or hud.selected.upgrade_reason.startsWith("Needs Keep") or hud.selected.upgrade_reason.startsWith("Researching")), press=askUpgrade)
               if hud.selected.action == "collect" and hud.selected.level > 0 and hud.selected.left == 0
                 Tile(tid="collect", label="Collect", icon=(hud.selected.res == "gold" ? "gold" : "grain"), line=fmt(hud.selected.waiting), red=false, press=own("collect"))
               if hud.selected.action == "train" and hud.selected.level > 0
@@ -725,7 +754,7 @@ component Village
               if hud.selected.action == "research" and hud.selected.level > 0
                 Tile(tid="research", label="Research", icon="book", line=(hud.researching != "" ? hud.research_time : ""), red=false, press=own("research"))
               if hud.selected.action == "army" and hud.selected.level > 0
-                Tile(tid="army", label="Army", icon="troops", line=`${hud.housing_used}/${hud.housing_cap}`, red=false, press=own("army"))
+                Tile(tid="army", label="Army", icon="troops", line=`${hud.army_ready}/${hud.housing_cap}${hud.army_short ? " !" : ""}`, red=hud.army_short, press=own("army"))
               // Walls (step 5.5): Select Row picks the straight run; then
               // Upgrade Row (one price, all at once) and Rotate Row.
               if hud.selected.action == "wall" and hud.selected.row == 0
@@ -738,8 +767,8 @@ component Village
               if hud.sprung > 0 and (hud.selected.action == "trap" or hud.selected.key == "townhall")
                 Tile(tid="rearm-all", label="Re-arm all", icon="rearm", line=`${hud.sprung} sprung`, red=false, press=send("rearm"))
               if hud.selected.left > 0
-                Tile(tid="skip-gems", label="Finish", icon="crown", line=`${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
-                Tile(tid="skip-knowledge", label="Finish", icon="knowledge", line=`${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=send("skip knowledge"))
+                Tile(tid="skip-gems", label="Crowns", icon="crown", line=`Finish ${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
+                Tile(tid="skip-knowledge", label="Knowledge", icon="knowledge", line=`Finish ${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=send("skip knowledge"))
           // Several producers ready: one button collects them all.
           if hud.ready >= 2 and hud.placing == "" and hud.moving == "" and not hud.has_selected and not hud.raiding and not shopOpen
             button class=Press press=send("collectall") testId="collect-all" aria-label="Collect all" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 12px)" left="50%" translate="-50% 0px" scale=k transform-origin="bottom center" min-height=48 padding="6px 14px" border-radius=14 background-color="#43a047" background-image="linear-gradient(180deg, #7bd67f 0%, #43a047 60%, #2e7d32 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #1b5e20, 0 4px 7px #1b243388" display="flex" align-items="center" gap=6 animation="SlideUp 200ms ease-out"
@@ -748,12 +777,23 @@ component Village
               text "Collect all" font-size=18
           if armyOpen and hud.placing == "" and not hud.raiding
             column testId="army" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
-              text `Army · ${hud.housing_used} of ${hud.housing_cap} ${hud.housing_cap == 1 ? "space" : "spaces"} used` font-size=17
+              row gap=8 align-items="center"
+                text `Army · ${hud.army_ready}/${hud.housing_cap} ready` testId="army-count" font-size=17
+                if hud.army_training > 0
+                  text `(${hud.army_training} training)` testId="army-training" font-size=15 color="#ffd54f"
+                if hud.army_short
+                  text "!" width=20 height=20 line-height="20px" text-align="center" font-size=15 border-radius=10 background-color="#e53935"
+              if hud.last_army
+                button class=Press min-height=44 press=send("trainlast") testId="train-last" disabled=(hud.last_army_reason != "") aria-label=(hud.last_army_reason == "" ? `Train last army: ${hud.last_army_cost} grain` : `Train last army: ${hud.last_army_reason}`) padding=10 border-radius=10 background-color=(hud.last_army_reason == "" ? "#43a047" : "#2a2f33") display="flex" align-items="center" justify-content="space-between" gap=8
+                  text "Train last army" font-size=16
+                  row gap=4 align-items="center"
+                    Icon(name="grain", size=20)
+                    text (hud.last_army_reason == "" ? fmt(hud.last_army_cost) : hud.last_army_reason) font-size=14 color=(hud.last_army_reason == "" ? "#ffffff" : "#ff8a80")
               for r in hud.army key=r.key
                 button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
                   column gap=2
                     text `${r.name} ×${r.count}` font-size=15
-                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : r.reason) font-size=12 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : r.reason) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               if hud.queue.length > 0
                 text `Training ${hud.training} · ${hud.training_time} · ${hud.queue.length} queued` testId="training" color="#ffd54f"
                 button class=Press min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
@@ -767,7 +807,7 @@ component Village
                 button class=Press min-height=44 press=attack(c.index) testId=`attack-${c.index}` disabled=(c.reason != "") aria-label=(c.reason == "" ? `Raid ${c.name}, best ${c.stars} of 3 stars` : `${c.name}, ${c.reason}`) padding=10 border-radius=10 background-color=(c.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
                   column gap=2
                     text `${c.name} · ⭐ ${c.stars}/3` font-size=15
-                    text (c.reason == "" ? `${c.defenses} ${c.defenses == 1 ? "defense" : "defenses"}` : c.reason) font-size=12 color=(c.reason == "" ? "#ffd54f" : "#ff8a80")
+                    text (c.reason == "" ? `${c.defenses} ${c.defenses == 1 ? "defense" : "defenses"}` : c.reason) font-size=13 color=(c.reason == "" ? "#ffd54f" : "#ff8a80")
               button class=Press min-height=44 press=toggleCamp testId="campaign-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // The Build list (step 5.3): slides in from the right. Jobs in
@@ -815,7 +855,7 @@ component Village
                 text `Level ${j.level}` font-size=15 text-shadow="0 2px 1px #0b1220"
                 row width=150 height=20 align-items="center" gap=0
                   box width=22 height=22 border-radius=11 background-color="#2e7d32" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center" z-index=1
-                    text "⚒" font-size=12
+                    text "⚒" font-size=13
                   box flex=1 margin-left=-6 height=14 border-radius=7 background-color="#1b2433dd" border-width=2 border-style="solid" border-color="#ffffff" overflow="hidden"
                     box height="100%" width=`${j.pct}%` background-color="#5bd14f"
                 text j.left_time testId=`site-time-${j.id}` font-size=16 font-variant-numeric="tabular-nums" text-shadow="0 2px 1px #0b1220"
@@ -823,6 +863,12 @@ component Village
               column testId="sel-tag" width=170 align-items="center" gap=0 pointer-events="none"
                 text hud.selected.name font-size=21 text-shadow="0 2px 1px #0b1220"
                 text `Level ${hud.selected.level}` font-size=16 text-shadow="0 2px 1px #0b1220"
+            // A full Mint or Farm: a coin or grain bubble just over its roof.
+            for b in hud.bubbles key=b.id
+              column testId=`bubble-${b.id}` width=44 align-items="center" gap=0 pointer-events="none" animation="Doze 1.6s ease-in-out infinite"
+                box width=40 height=40 box-sizing="border-box" border-radius=20 background-color="#fffdf5" border-width=2.5 border-style="solid" border-color="#5b3f28" box-shadow="0 2px 0 #00000055" display="flex" align-items="center" justify-content="center"
+                  Icon(name=(b.res == "gold" ? "gold" : "grain"), size=30)
+                box width=0 height=0 margin-top=-1 border-left-width=7 border-right-width=7 border-top-width=9 border-style="solid" border-left-color="transparent" border-right-color="transparent" border-top-color="#5b3f28" border-bottom-width=0
             for i in hud.idle key=i
               text "Z" testId=`z-${i}` width=40 text-align="center" font-size=30 color="#eaf4ff" pointer-events="none" animation="Doze 2.4s ease-in-out infinite" text-shadow="0 2px 1px #0b1220"
           // Collected coins (or grain) fly from the building to their bar,
@@ -831,7 +877,7 @@ component Village
             box testId="fly" position="absolute" left=f.x top=f.y width=0 height=0 pointer-events="none" z-index=6
               text `+${fmt(f.n)}` testId="fly-amount" position="absolute" left=-40 width=80 top=-30 text-align="center" font-size=20 color=(f.res == "gold" ? "#ffe066" : "#fff1b8") animation="FloatUp 1s ease-out both"
               for i in range(5) key=i
-                box position="absolute" left=(i * 9 - 18) top=(i % 2 == 0 ? -12 : -2) opacity=(f.go ? 0.2 : 1) translate=(f.go ? `${vp.width - 8 - 25 * k - f.x - i * 9 + 18}px ${6 + (f.res == "gold" ? 17 : 55) * k - f.y + (i % 2 == 0 ? 12 : 2)}px` : "0px 0px") transition=`translate 600ms ease-in ${i * 60}ms, opacity 600ms ease-in ${i * 60}ms`
+                box position="absolute" left=(i * 9 - 18) top=(i % 2 == 0 ? -12 : -2) opacity=(f.go ? 0.2 : 1) translate=(f.go ? `${vp.width - vp.safeAreaRight - 8 - 25 * k - f.x - i * 9 + 18}px ${vp.safeAreaTop + 6 + (f.res == "gold" ? 17 : 55) * k - f.y + (i % 2 == 0 ? 12 : 2)}px` : "0px 0px") transition=`translate 600ms ease-in ${i * 60}ms, opacity 600ms ease-in ${i * 60}ms`
                   Icon(name=(f.res == "gold" ? "gold" : "grain"), size=26)
           // Clouds sweep in and part: into a raid, and coming home.
           if hud.wipe
@@ -871,7 +917,13 @@ component Village
                       text fmt(rowUp ? hud.selected.row_cost : hud.selected.upgrade_cost) testId="up-cost" font-size=17 color=((rowUp ? hud.selected.row_short : hud.selected.short) > 0 ? "#ff8a80" : "#ffffff")
               if rowUp and hud.selected.row_reason != ""
                 text (hud.selected.row_reason == "Not enough gold" ? `Need ${fmt(hud.selected.row_short)} more gold` : hud.selected.row_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
-              if not rowUp and hud.selected.upgrade_reason != ""
+              // Blocked by something else (Clash's red Note + Go): Go takes you to it.
+              if not rowUp and (hud.selected.upgrade_reason.startsWith("Needs Keep") or hud.selected.upgrade_reason.startsWith("Researching"))
+                row testId="up-blocked" gap=10 align-items="center" justify-content="space-between" padding="6px 8px 6px 12px" border-radius=12 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
+                  text (hud.selected.upgrade_reason.startsWith("Needs Keep") ? `Note! Upgrade your Keep to level ${hud.selected.upgrade_reason.replaceAll("Needs Keep level ", "")} first.` : `Note! ${hud.selected.upgrade_reason}.`) testId="up-reason" font-size=15 color="#c62828" text-shadow="none"
+                  button class=Press press=goBlocker testId="up-go" aria-label=(hud.selected.upgrade_reason.startsWith("Needs Keep") ? "Go to the Keep" : "Go to the research") min-height=44 min-width=72 flex-shrink=0 padding="4px 14px" border-radius=12 background-color="#43a047" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                    text "Go" font-size=18
+              if not rowUp and hud.selected.upgrade_reason != "" and not hud.selected.upgrade_reason.startsWith("Needs Keep") and not hud.selected.upgrade_reason.startsWith("Researching")
                 text (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` : hud.selected.upgrade_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
           // The building's Info: what it does and its numbers now.
           if infoOpen and hud.has_selected and not hud.raiding
@@ -905,67 +957,69 @@ component Village
           // level's stats before → after, its grain cost, time and the Hall
           // level it needs. One research at a time.
           if researchOpen and not hud.raiding
-            column testId="research-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 720 : "min(40rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" color="#ffffff" z-index=7 animation="Pop 180ms ease-out"
+            column testId="research-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 720 : "min(40rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" color="#ffffff" z-index=7 animation="Pop 180ms ease-out"
               row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
                 text `Research · Scholar's Hall level ${hud.hall_level}` testId="research-title" font-size=(big ? 24 : 19)
                 button class=Press press=closeResearch testId="research-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
                   text "✕" font-size=20
-              if hud.researching != ""
-                row testId="research-running" gap=10 align-items="center" flex-wrap="wrap" padding=8 border-radius=12 background-color="#6b4a2e"
-                  column gap=4 flex=1 min-width=160
-                    text `Researching ${hud.researching} → level ${hud.research_level}` testId="research-now" font-size=16
-                    row gap=6 align-items="center"
-                      Icon(name="clock", size=22)
-                      box flex=1 height=14 border-radius=7 background-color="#1b2433" overflow="hidden" border-width=1.5 border-style="solid" border-color="#ffffffaa"
-                        box height="100%" width=`${hud.research_pct}%` background-color="#5bd14f"
-                      text hud.research_time testId="research-time" font-size=15 font-variant-numeric="tabular-nums"
-                  button class=Press press=askResearchFinish testId="research-finish" aria-label=`Finish now for ${hud.research_gems} ${hud.research_gems == 1 ? "Crown" : "Crowns"}` min-height=48 padding="4px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
-                    text "Finish" font-size=15
-                    Icon(name="crown", size=22)
-                    text `${hud.research_gems}` font-size=17
-                  button class=Press press=askResearchCancel testId="research-cancel" aria-label="Stop research" min-height=48 padding="4px 12px" border-radius=12 background-color="#8e2b2b" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
-                    text "Stop" font-size=15
-              if resFinishOpen and hud.researching != ""
-                column testId="research-finish-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#3d6fb6" align-items="center"
-                  text `Finish ${hud.researching} research now? (${hud.research_time} left)` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
-                  row gap=10
-                    button class=Press press=askResearchFinish testId="research-finish-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
-                      text "Cancel" font-size=17
-                    button class=Press press=confirmResearchFinish testId="research-finish-confirm" disabled=(hud.gems < hud.research_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
-                      Icon(name="crown", size=24)
-                      text `${hud.research_gems}` font-size=18
-                  if hud.gems < hud.research_gems
-                    text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
-              if resCancelOpen and hud.researching != ""
-                column testId="research-cancel-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#8e2b2b" align-items="center"
-                  text `Stop researching ${hud.researching}? Half the grain comes back: ${fmt(hud.research_refund)} (what fits in storage).` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
-                  row gap=10
-                    button class=Press press=askResearchCancel testId="research-cancel-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
-                      text "Keep going" font-size=17
-                    button class=Press press=confirmResearchCancel testId="research-cancel-confirm" min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color="#c0392b" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
-                      text "Stop research" font-size=17
-              row gap=8 flex-wrap="wrap" align-items="stretch"
-                for r in hud.research key=r.key
-                  column testId=`research-${r.key}` flex="1 1 200px" min-width=180 gap=5 padding=8 border-radius=12 background-color=(r.running ? "#e3f2d0" : "#fff6e3") border-width=2 border-style="solid" border-color=(r.running ? "#43a047" : "#d9c39a")
-                    row gap=8 align-items="center"
-                      Icon(name="troops", size=36)
-                      column gap=0 flex=1 min-width=0
-                        text r.name font-size=17 color="#3a2a1a" text-shadow="none"
-                        text (r.next > 0 ? `Level ${r.level} → ${r.next}` : `Level ${r.level} (max)`) testId=`research-level-${r.key}` font-size=13 color="#4c3a26" text-shadow="none"
-                    for st in r.rows key=st.label
-                      StatLine(st=st)
-                    if r.next > 0
-                      row gap=6 align-items="center" justify-content="space-between" flex-wrap="wrap"
-                        row gap=4 align-items="center"
-                          Icon(name="clock", size=18)
-                          text r.time font-size=13 color="#3a2a1a" text-shadow="none"
-                        text `Hall level ${r.need_hall}` font-size=12 color=(hud.hall_level >= r.need_hall ? "#4c3a26" : "#c62828") text-shadow="none"
-                      button class=Press press=startResearch(r.key) testId=`research-start-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Research ${r.name} level ${r.next}: ${r.cost} grain, ${r.time}` : `${r.name}: ${r.reason}`) min-height=44 padding="4px 10px" border-radius=12 background-color=(r.reason == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
-                        text (r.running ? "Researching…" : "Research") font-size=15
-                        Icon(name="grain", size=20)
-                        text fmt(r.cost) font-size=15 color=(r.short > 0 ? "#ffcdd2" : "#ffffff")
-                      if r.reason != "" and not r.running
-                        text ((r.short > 0 and r.reason.startsWith("Need ") and not r.reason.startsWith("Needs")) ? `Need ${fmt(r.short)} more grain` : r.reason) testId=`research-why-${r.key}` font-size=12 color="#c62828" text-shadow="none"
+              // The title and ✕ stay put; the rest scrolls (down to the last troop).
+              column testId="research-list" gap=8 overflow-y="auto" flex=1 min-height=0 padding-bottom=4
+                if hud.researching != ""
+                  row testId="research-running" gap=10 align-items="center" flex-wrap="wrap" padding=8 border-radius=12 background-color="#6b4a2e"
+                    column gap=4 flex=1 min-width=160
+                      text `Researching ${hud.researching} → level ${hud.research_level}` testId="research-now" font-size=16
+                      row gap=6 align-items="center"
+                        Icon(name="clock", size=22)
+                        box flex=1 height=14 border-radius=7 background-color="#1b2433" overflow="hidden" border-width=1.5 border-style="solid" border-color="#ffffffaa"
+                          box height="100%" width=`${hud.research_pct}%` background-color="#5bd14f"
+                        text hud.research_time testId="research-time" font-size=15 font-variant-numeric="tabular-nums"
+                    button class=Press press=askResearchFinish testId="research-finish" aria-label=`Finish now for ${hud.research_gems} ${hud.research_gems == 1 ? "Crown" : "Crowns"}` min-height=48 padding="4px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                      text "Finish" font-size=15
+                      Icon(name="crown", size=22)
+                      text `${hud.research_gems}` font-size=17
+                    button class=Press press=askResearchCancel testId="research-cancel" aria-label="Stop research" min-height=48 padding="4px 12px" border-radius=12 background-color="#8e2b2b" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                      text "Stop" font-size=15
+                if resFinishOpen and hud.researching != ""
+                  column testId="research-finish-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#3d6fb6" align-items="center"
+                    text `Finish ${hud.researching} research now? (${hud.research_time} left)` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                    row gap=10
+                      button class=Press press=askResearchFinish testId="research-finish-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                        text "Cancel" font-size=17
+                      button class=Press press=confirmResearchFinish testId="research-finish-confirm" disabled=(hud.gems < hud.research_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                        Icon(name="crown", size=24)
+                        text `${hud.research_gems}` font-size=18
+                    if hud.gems < hud.research_gems
+                      text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
+                if resCancelOpen and hud.researching != ""
+                  column testId="research-cancel-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#8e2b2b" align-items="center"
+                    text `Stop researching ${hud.researching}? Half the grain comes back: ${fmt(hud.research_refund)} (what fits in storage).` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                    row gap=10
+                      button class=Press press=askResearchCancel testId="research-cancel-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                        text "Keep going" font-size=17
+                      button class=Press press=confirmResearchCancel testId="research-cancel-confirm" min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color="#c0392b" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                        text "Stop research" font-size=17
+                row gap=8 flex-wrap="wrap" align-items="stretch"
+                  for r in hud.research key=r.key
+                    column testId=`research-${r.key}` flex="1 1 200px" min-width=180 gap=5 padding=8 border-radius=12 background-color=(r.running ? "#e3f2d0" : "#fff6e3") border-width=2 border-style="solid" border-color=(r.running ? "#43a047" : "#d9c39a")
+                      row gap=8 align-items="center"
+                        Icon(name="troops", size=36)
+                        column gap=0 flex=1 min-width=0
+                          text r.name font-size=17 color="#3a2a1a" text-shadow="none"
+                          text (r.next > 0 ? `Level ${r.level} → ${r.next}` : `Level ${r.level} (max)`) testId=`research-level-${r.key}` font-size=13 color="#4c3a26" text-shadow="none"
+                      for st in r.rows key=st.label
+                        StatLine(st=st)
+                      if r.next > 0
+                        row gap=6 align-items="center" justify-content="space-between" flex-wrap="wrap"
+                          row gap=4 align-items="center"
+                            Icon(name="clock", size=18)
+                            text r.time font-size=13 color="#3a2a1a" text-shadow="none"
+                          text `Hall level ${r.need_hall}` font-size=13 color=(hud.hall_level >= r.need_hall ? "#4c3a26" : "#c62828") text-shadow="none"
+                        button class=Press press=startResearch(r.key) testId=`research-start-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Research ${r.name} level ${r.next}: ${r.cost} grain, ${r.time}` : `${r.name}: ${r.reason}`) min-height=44 padding="4px 10px" border-radius=12 background-color=(r.reason == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
+                          text (r.running ? "Researching…" : "Research") font-size=15
+                          Icon(name="grain", size=20)
+                          text fmt(r.cost) font-size=15 color=(r.short > 0 ? "#ffcdd2" : "#ffffff")
+                        if r.reason != "" and not r.running
+                          text ((r.short > 0 and r.reason.startsWith("Need ") and not r.reason.startsWith("Needs")) ? `Need ${fmt(r.short)} more grain` : r.reason) testId=`research-why-${r.key}` font-size=13 color="#c62828" text-shadow="none"
           // All masons busy: what each is doing, and finish the soonest now.
           if busyOpen and not hud.raiding
             column testId="busy-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 520 : "min(26rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"
@@ -1035,6 +1089,17 @@ component Village
             if hud.dev
               button class=Press press=send("tap 18 9") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
+          // A star won: it pops big mid-screen with its word, then flies to
+          // the star count (Clash).
+          if hud.raiding and hud.star_word != ""
+            for q in [hud.star_seq] key=q
+              column testId="star-pop" position="absolute" left="50%" top="38%" width=0 height=0 align-items="center" pointer-events="none" z-index=6
+                column width=240 margin-left=-120 margin-top=-80 align-items="center" gap=0 animation="StarPop 450ms ease-out both" translate=(hud.star_go ? `${vp.safeAreaLeft + 150 * k - vp.width / 2}px ${vp.safeAreaTop + 60 * k - vp.height * 0.38 + 60}px` : "0px 0px") scale=(hud.star_go ? 0.2 : 1) opacity=(hud.star_go ? 0.4 : 1) transition="translate 550ms ease-in, scale 550ms ease-in, opacity 550ms ease-in"
+                  text "★" font-size=120 line-height=1 color="#ffd54f" text-shadow="0 4px 0 #8a5a00"
+                  text hud.star_word testId="star-word" font-size=34 color="#ffffff" text-shadow="0 3px 0 #0b1220"
+          // The result sits over the battlefield, darkened (Clash).
+          if hud.has_result
+            box testId="result-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#0b1220a6" pointer-events="none" z-index=5
           if hud.has_result
             column testId="result" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(20rem, calc(100% - 24px))" max-height="calc(100% - 16px)" overflow-y="auto" box-sizing="border-box" gap=8 animation="Pop 220ms ease-out" padding=18 border-radius=18 background-color="#26324af5" border-width=3 border-style="solid" border-color="#f3f6fa" align-items="center" z-index=6
               text (hud.result_stars > 0 ? "Victory!" : "Defeat") font-size=28 color=(hud.result_stars > 0 ? "#ffd54f" : "#ff8a80")
@@ -1135,7 +1200,7 @@ component Tile
     red: bool
     press: action
   view
-    button class=Press press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) width=72 height=72 box-sizing="border-box" padding=0 border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+    button class=Press press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) width=80 height=76 box-sizing="border-box" padding=0 border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
       if icon == "info"
         box width=30 height=30 border-radius=15 background-color="#3a8fd8" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center"
           text "i" font-size=20 font-family="Georgia, serif" font-weight=700
@@ -1143,7 +1208,7 @@ component Tile
         Icon(name=icon, size=34)
       text label font-size=14 margin-top=-2
       if line != ""
-        text line testId=`${tid}-line` font-size=(line.length > 9 ? 10 : 13) color=(red ? "#ff6b5e" : "#ffffff") white-space="nowrap"
+        text line testId=`${tid}-line` font-size=(line.length > 11 ? 12 : (line.length > 8 ? 13 : 14)) color=(red ? "#ff6b5e" : "#ffffff") white-space="nowrap"
 
 // A row of the Build list: picture, name, built count (or why not), cost
 // (red when short) and build time.
@@ -1156,7 +1221,7 @@ component BuildRow
       image `assets/icons/b-${r.pic}.png` width=48 height=48 border-radius=8 flex-shrink=0 aria-hidden=true
       column gap=1 flex=1 min-width=0
         text r.name font-size=16 color="#3a2a1a" text-shadow="none"
-        text r.status testId=`buy-status-${r.key}` font-size=12 color=(r.group == "suggested" ? "#4c3a26" : "#7a1f14") text-shadow="none"
+        text r.status testId=`buy-status-${r.key}` font-size=13 color=(r.group == "suggested" ? "#4c3a26" : "#7a1f14") text-shadow="none"
       column gap=1 align-items="flex-end" flex-shrink=0
         row gap=3 align-items="center"
           if r.cost == 0
@@ -1167,7 +1232,7 @@ component BuildRow
         if r.secs > 0
           row gap=3 align-items="center"
             Icon(name="clock", size=16)
-            text r.time font-size=12 color="#4c3a26" text-shadow="none"
+            text r.time font-size=13 color="#4c3a26" text-shadow="none"
 
 // One stat line: label, now → after, and a bar (after shown lighter beyond now).
 component StatLine
@@ -1206,7 +1271,7 @@ component StoreCard
     column width=200 min-width=170 flex-shrink=0 gap=6 padding=10 border-radius=14 background-color="#3d6fb6" background-image="linear-gradient(180deg, #4f86d1 0%, #2f5c99 100%)" border-width=2 border-style="solid" border-color="#ffffff" align-items="center" justify-content="space-between"
       text title font-size=16 text-align="center"
       image `assets/icons/${pic}.png` width=72 height=72 aria-hidden=true
-      text line font-size=12 text-align="center"
+      text line font-size=13 text-align="center"
       text "Coming soon" font-size=14 padding="4px 10px" border-radius=8 background-color="#1b2433aa"
 
 component ResBar
