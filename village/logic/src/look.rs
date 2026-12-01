@@ -1,24 +1,27 @@
-//! The village's look (ROADMAP step 4.5, target art/target/chosen-look.png):
-//! a floating square diorama island with dirt sides over a soft sky, its
-//! edges dressed with rounded trees, rocks and a river, under a warm sun with
-//! soft shadows. Fixed scenery only: nothing here is saved or read by a tick.
+//! The village's look (ROADMAP step 4.5, target art/target/chosen-look.png,
+//! with the owner's change: no floating island). The plot sits on open
+//! ground that runs off every edge of the screen: a grass apron round the
+//! walls, then a ring of dense forest that darkens and fades into haze, with
+//! a stream along one side. Fixed scenery only: nothing here is saved or
+//! read by a tick.
 
 use crate::economy::GRID;
 use exact_game::*;
 
-/// The island's half width: the 30-tile grid plus a dressed border.
-pub const ISLAND: f32 = 20.5;
-/// The river runs along the island's +x edge (the near-right side on screen).
+/// The grass apron's half width round the plot; the forest starts beyond it.
+pub const ISLAND: f32 = 21.5;
+/// How far the forest reaches (beyond it, forest-floor ground under haze).
+pub const FOREST: f32 = 52.0;
+/// The stream runs along the plot's +x side (the near-right on screen).
 pub const RIVER_X: f32 = 17.9;
 
 pub const SKY: &str = "#a9c4de";
 // Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
 // banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
-const GRASS: &str = "#93cc96";
-const GRASS_BUILD: &str = "#99d09b";
-const GRASS_EDGE: &str = "#84ba88";
-const DIRT_TOP: &str = "#8d6a4f";
-const DIRT_LOW: &str = "#765842";
+const GRASS: &str = "#8cc89a";
+const GRASS_BUILD: &str = "#8fcb9c";
+/// Ground under the forest: darker, so the distance reads as woodland.
+const FOREST_FLOOR: &str = "#5f9668";
 const BANK: &str = "#c9dfb4";
 const WATER: &str = "#4f9fe0";
 
@@ -60,10 +63,10 @@ pub fn environment(w: &mut World) {
         exposure: 0.92,
         tone_mapping: ToneMapping::None,
         fog: Some(Fog {
-            color: Some(Color::hex("#d8e2e8")),
+            color: Some(Color::hex("#b9d2c4")),
             density: 0.0,
             height_falloff: 0.0,
-            linear: Some([90.0, 200.0]),
+            linear: Some([55.0, 140.0]),
         }),
         bloom: None,
     });
@@ -93,32 +96,49 @@ pub fn environment(w: &mut World) {
 
 /// The island block, its build plot, the river and the dressed border.
 pub fn island(w: &mut World) {
-    let side = ISLAND * 2.0;
-    // Grass cap, then two dirt layers that step in underneath.
-    w.spawn((Transform::at(0.0, -0.27, 0.0), Mesh::cuboid(Vec3::new(side, 0.5, side)), Material::hex(GRASS).rough(0.9)));
-    // A slightly darker lip round the top edge reads as the cap's thickness.
-    w.spawn((Transform::at(0.0, -0.56, 0.0), Mesh::cuboid(Vec3::new(side + 0.06, 0.12, side + 0.06)), Material::hex(GRASS_EDGE).rough(0.9)));
-    w.spawn((Transform::at(0.0, -2.0, 0.0), Mesh::cuboid(Vec3::new(side - 0.1, 3.0, side - 0.1)), Material::hex(DIRT_TOP).rough(1.0)));
-    w.spawn((Transform::at(0.0, -5.2, 0.0), Mesh::cuboid(Vec3::new(side - 1.6, 3.6, side - 1.6)), Material::hex(DIRT_LOW).rough(1.0)));
-    w.spawn((Transform::at(0.0, -7.6, 0.0), Mesh::cuboid(Vec3::new(side - 5.0, 1.6, side - 5.0)), Material::hex(DIRT_LOW).rough(1.0)));
+    // Open ground far past any view: forest floor, with the grass apron on it.
+    w.spawn((Transform::at(0.0, -0.06, 0.0), Mesh::plane(1200.0, 1200.0), Material::hex(FOREST_FLOOR).rough(1.0)));
+    w.spawn((Transform::at(0.0, -0.03, 0.0), Mesh::cylinder(ISLAND + 9.0, 0.02), Material::hex(GRASS).rough(0.9)));
     // The buildable plot, ringed by the set's stone wall: straight pieces
     // (1 tile along x; turned a quarter for the z sides), corners and posts.
     wall(w);
-    // River: overlapping flat discs along a curve, sandy banks beneath.
-    let mut z = -ISLAND;
-    while z <= ISLAND {
+    // The stream: overlapping flat discs along a curve, grassy banks beneath,
+    // running on into the forest both ways.
+    let mut z = -FOREST;
+    while z <= FOREST {
         let x = river_x(z);
-        w.spawn((Transform::at(x, 0.004, z), Mesh::cylinder(1.62, 0.01), Material::hex(BANK).rough(1.0)));
-        w.spawn((Transform::at(x, 0.016, z), Mesh::cylinder(1.4, 0.01), Material::hex(WATER).rough(0.3).emissive(0.01, 0.03, 0.06)));
+        w.spawn((Transform::at(x, -0.01, z), Mesh::cylinder(1.62, 0.01), Material::hex(BANK).rough(1.0)));
+        w.spawn((Transform::at(x, 0.002, z), Mesh::cylinder(1.4, 0.01), Material::hex(WATER).rough(0.3).emissive(0.01, 0.03, 0.06)));
         z += 0.45;
     }
-    // Where it meets the island's front edge, it pours over the dirt side.
-    let fx = river_x(ISLAND);
-    w.spawn((Transform::at(fx, -1.6, ISLAND + 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.02, 0.05, 0.09)));
-    let bx = river_x(-ISLAND);
-    w.spawn((Transform::at(bx, -1.6, -ISLAND - 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.02, 0.05, 0.09)));
+    grass_patches(w);
     scenery(w);
-    clouds(w);
+}
+
+/// Soft lighter and darker patches (±6%) in the grass round the plot, so the
+/// island's top isn't one flat colour.
+fn grass_patches(w: &mut World) {
+    let mut dice = Dice(5);
+    let edge = GRID as f32 / 2.0 + 1.2;
+    let mut n = 0;
+    let mut tries = 0;
+    while n < 70 && tries < 3000 {
+        tries += 1;
+        let x = dice.range(-ISLAND - 8.0, ISLAND + 8.0);
+        let z = dice.range(-ISLAND - 8.0, ISLAND + 8.0);
+        let r = dice.range(1.2, 2.6);
+        let off_cap = math::hypot(x, z) + r > ISLAND + 8.5;
+        if off_cap || (x.abs() < edge + r && z.abs() < edge + r) || (x - river_x(z)).abs() < 2.0 + r {
+            continue;
+        }
+        let k = dice.range(0.94, 1.06);
+        let mut m = Material::hex(GRASS).rough(0.9);
+        for c in &mut m.color[..3] {
+            *c *= k;
+        }
+        w.spawn((Transform::at(x, -0.015, z), Mesh::cylinder(r, 0.004), m));
+        n += 1;
+    }
 }
 
 /// The plot's wall, one tile outside the grid on every side.
@@ -129,18 +149,18 @@ fn wall(w: &mut World) {
     for i in -half..half {
         let t = i as f32 + 0.5;
         for (x, z, yaw) in [(t, -r, 0.0), (t, r, 0.0), (-r, t, FRAC_PI_2), (r, t, FRAC_PI_2)] {
-            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.15, 1.0)), Mesh::asset("wall_straight.model")));
+            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.7, 2.0)), Mesh::asset("wall_straight.model")));
         }
     }
     // Corner arms run +x and -z unturned (README): turn each to point inward.
     for (x, z, yaw) in [(-r, -r, -FRAC_PI_2), (r, -r, std::f32::consts::PI), (r, r, FRAC_PI_2), (-r, r, 0.0)] {
-        w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.15, 1.0)), Mesh::asset("wall_corner.model")));
+        w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(2.0, 1.7, 2.0)), Mesh::asset("wall_corner.model")));
     }
     // Posts every six tiles break up the long runs.
     for k in 1..5 {
         let t = -(GRID as f32) / 2.0 + 6.0 * k as f32;
         for (x, z) in [(t, -r), (t, r), (-r, t), (r, t)] {
-            w.spawn((Transform::at(x, 0.0, z).with_scale(Vec3::new(1.0, 1.15, 1.0)), Mesh::asset("wall_post.model")));
+            w.spawn((Transform::at(x, 0.0, z).with_scale(Vec3::new(2.0, 1.6, 2.0)), Mesh::asset("wall_post.model")));
         }
     }
 }
@@ -162,67 +182,52 @@ pub fn rock(w: &mut World, x: f32, z: f32, k: f32, dice: &mut Dice) -> Entity {
     w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(k), Mesh::asset(name)))
 }
 
-/// Trees and rocks in the border round the plot (never on the river).
+/// A few trees and rocks on the grass apron, then the forest: trees on a
+/// jittered grid that fills in away from the plot, never on the stream,
+/// with rocks along its edge.
 fn scenery(w: &mut World) {
     let mut dice = Dice(7);
-    let inner = GRID as f32 / 2.0 + 1.4;
-    let outer = ISLAND - 0.9;
+    let inner = GRID as f32 / 2.0 + 1.6;
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let mut tries = 0;
-    while placed.len() < 90 && tries < 6000 {
+    while placed.len() < 26 && tries < 3000 {
         tries += 1;
-        let x = dice.range(-outer, outer);
-        let z = dice.range(-outer, outer);
-        if x.abs() < inner && z.abs() < inner {
+        let x = dice.range(-ISLAND, ISLAND);
+        let z = dice.range(-ISLAND, ISLAND);
+        if (x.abs() < inner && z.abs() < inner) || (x - river_x(z)).abs() < 2.4 {
             continue;
         }
-        if (x - river_x(z)).abs() < 2.4 {
-            continue;
-        }
-        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 1.6) {
+        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.4) {
             continue;
         }
         placed.push((x, z));
-        if dice.next() < 0.28 {
-            let k = dice.range(2.2, 3.4);
+        if dice.next() < 0.45 {
+            let k = dice.range(1.8, 3.0);
             rock(w, x, z, k, &mut dice);
         } else {
             tree(w, x, z, &mut dice);
         }
     }
-    // A few trees and rocks on the far bank.
-    for (i, z) in [-17.0f32, -9.0, 0.5, 8.5, 16.0].into_iter().enumerate() {
-        let x = (river_x(z) + 2.6).min(ISLAND - 0.6);
-        if i % 2 == 0 {
-            tree(w, x, z, &mut dice);
-        } else {
-            rock(w, x, z, 2.4, &mut dice);
-        }
-    }
-}
-
-/// Faint soft clouds in the sky round the island (below and behind it, so
-/// the island always covers them): flattened translucent puffs.
-fn clouds(w: &mut World) {
-    // (x, y, z, size): screen top-left is world -x, top-right -z,
-    // bottom-left +z, bottom-right +x.
-    let spots: [(f32, f32, f32, f32); 6] = [
-        (-46.0, -10.0, 8.0, 5.0),
-        (-30.0, -16.0, -40.0, 4.0),
-        (6.0, -12.0, -50.0, 4.5),
-        (8.0, -22.0, 44.0, 5.5),
-        (44.0, -20.0, 6.0, 5.0),
-        (34.0, -26.0, 34.0, 4.0),
-    ];
-    let puff = Material::glow([0.95, 0.97, 1.0]).alpha(0.32);
-    for (i, (x, y, z, k)) in spots.into_iter().enumerate() {
-        for (j, (dx, dz, r)) in [(0.0f32, 0.0f32, 1.0f32), (1.1, 0.3, 0.75), (-1.0, -0.2, 0.7), (0.4, -0.7, 0.6)].into_iter().enumerate() {
-            if (i + j) % 5 == 4 {
+    let step = 2.0;
+    let n = (FOREST / step) as i32;
+    for i in -n..=n {
+        for j in -n..=n {
+            let x = i as f32 * step + dice.range(-0.8, 0.8);
+            let z = j as f32 * step + dice.range(-0.8, 0.8);
+            let d = x.abs().max(z.abs());
+            if d < ISLAND || d > FOREST || (x - river_x(z)).abs() < 2.6 {
                 continue;
             }
-            let mut t = Transform::at(x + dx * k, y + 0.1 * k * j as f32, z + dz * k);
-            t.scale = Vec3::new(1.6, 0.55, 1.2);
-            w.spawn((t, Mesh::sphere(r * k), puff.clone()));
+            // Thin at the forest's edge, dense a few tiles in.
+            let fill = ((d - ISLAND) / 5.0).clamp(0.25, 0.95);
+            if dice.next() > fill {
+                if d < ISLAND + 4.0 && dice.next() < 0.3 {
+                    let k = dice.range(1.6, 2.8);
+                    rock(w, x, z, k, &mut dice);
+                }
+                continue;
+            }
+            tree(w, x, z, &mut dice);
         }
     }
 }
