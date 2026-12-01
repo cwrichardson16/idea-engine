@@ -177,6 +177,7 @@ shape Hud
   result_gold_shown: number
   result_elixir_shown: number
   result_percent_shown: number
+  sprung: number
 
 shape Time
   epochAtZero: number
@@ -568,6 +569,8 @@ component Village
                 text "Dev army"
               button class=Press press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
                 text "Dev TH+1"
+              button class=Press press=send("dev spring") testId="dev-spring" aria-label="Dev: spring every trap" padding=6 font-size=12 border-radius=8 background-color="#5d4037"
+                text "Dev traps"
               button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=12 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
           if hud.toast != ""
@@ -666,6 +669,10 @@ component Village
               if hud.selected.action == "wall" and hud.selected.row > 0
                 Tile(tid="upgrade-row", label=`Row ×${hud.selected.row}`, icon="gold", line=(hud.selected.row_reason.startsWith("Needs Keep") ? hud.selected.row_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.row_reason == "Max level" ? "Max" : (hud.selected.row_reason.startsWith("More than") ? "Over storage" : (hud.selected.row_short > 0 ? `Need ${fmt(hud.selected.row_short)} more` : fmt(hud.selected.row_cost))))), red=(hud.selected.row_reason != ""), press=askRowUpgrade)
                 Tile(tid="rotate-row", label="Rotate", icon="rotate", line=(hud.selected.rotate_reason == "" ? "" : "Blocked"), red=(hud.selected.rotate_reason != ""), press=send("rotaterow"))
+              // Traps (step 5.5): sprung in a raid, they wait to be re-armed;
+              // Clash's "Rearm all" sits on a trap or the Keep (free).
+              if hud.sprung > 0 and (hud.selected.action == "trap" or hud.selected.key == "townhall")
+                Tile(tid="rearm-all", label="Re-arm all", icon="rearm", line=`${hud.sprung} sprung`, red=false, press=send("rearm"))
               if hud.selected.left > 0
                 Tile(tid="skip-gems", label="Finish", icon="crown", line=`${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
                 Tile(tid="skip-knowledge", label="Finish", icon="knowledge", line=`${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=send("skip knowledge"))
@@ -980,6 +987,8 @@ component Icon
       row width=size height=size align-items="center" justify-content="center" gap=2 flex-shrink=0 aria-hidden=true
         for i in range(3) key=i
           box width=(size / 4) height=(size / 3) border-radius=3 background-color="#d8c3a0" border-width=2 border-style="solid" border-color="#7a6a4f"
+    if name == "rearm"
+      text "⟳" width=size height=size font-size=(size * 0.9) line-height=1 text-align="center" color="#e0a030" flex-shrink=0 aria-hidden=true
     if name == "rotate"
       text "↻" width=size height=size font-size=(size * 0.9) line-height=1 text-align="center" color="#3a8fd8" flex-shrink=0 aria-hidden=true
     if name == "clock"

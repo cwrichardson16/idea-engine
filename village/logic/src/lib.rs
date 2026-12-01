@@ -1807,7 +1807,7 @@ fn spawn_trebuchet(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
     for dx in [-0.55f32, 0.55] {
         for dz in [-0.45f32, 0.45] {
             let mut t = Transform::at(cx + dx, 1.45, cz + dz * 0.6);
-            t.rotation = Quat::from_rotation_x(dz.signum() * 0.32);
+            t.rotation = Quat::from_rotation_x(-dz.signum() * 0.32);
             parts.push(w.spawn((t, Mesh::cuboid(Vec3::new(0.16, 1.9, 0.16)), Material::hex(wood).rough(0.9))));
         }
     }

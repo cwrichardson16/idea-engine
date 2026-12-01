@@ -10,3 +10,7 @@ assets/fonts/LICENSE-LilitaOne-OFL.txt.
 
 Building pictures (assets/icons/b-*.png): cropped from our own design sheets
 (artifacts/design-sheets, painted the same way for this game), 128 px.
+
+Trebuchet and trap pictures (b-trebuchet, b-powderkeg, b-snare, b-greatkeg):
+cropped from this game's own in-game render of its shape-built models
+(step 5.5); placeholders until the art pass paints them.

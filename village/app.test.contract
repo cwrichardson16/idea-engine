@@ -828,3 +828,82 @@ test "Walls: the chain stops at the Keep's limit and says why"
   expect text "toast" == "Wall limit reached (25/25): upgrade the Keep for more"
   tap "shop-open"
   expect text "buy-status-wall" == "Needs Keep 3"
+
+// Step 5.5 chunk 2: traps and the Trebuchet.
+test "Traps: the Build list offers the Trebuchet and Powder Kegs at Keep 3; a Keg cancels with cross, places with check"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  expect state hud.town_hall == 3
+  expect state hud.gold == 10000
+  tap "shop-open"
+  expect tree has "buy-trebuchet"
+  expect text "buy-status-trebuchet" == "0/1 built"
+  expect text "buy-status-powderkeg" == "0/2 built"
+  expect text "buy-status-snare" == "Needs Keep 4"
+  tap "buy-powderkeg"
+  clock +300
+  expect state hud.placing == "Powder Keg"
+  expect tree has "place-pair"
+  tap "cancel"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 10000
+  tap "shop-open"
+  tap "buy-powderkeg"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 9600
+  expect state hud.builders_free == 1
+  tap "shop-open"
+  expect text "buy-status-powderkeg" == "1/2 built"
+  tap "buy-trebuchet"
+  clock +300
+  expect state hud.placing == "Trebuchet"
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 4600
+  expect state hud.jobs.length == 1
+
+test "Traps: sprung traps show Re-arm all on the Keep, and re-arming is free"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-powderkeg"
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.sprung == 0
+  tap "dev-spring"
+  clock +300
+  expect state hud.sprung == 1
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  expect tree has "rearm-all"
+  tap "rearm-all"
+  clock +300
+  expect state hud.sprung == 0
+  expect state hud.gold == 9600
+  expect tree missing "rearm-all"

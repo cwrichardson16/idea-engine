@@ -456,7 +456,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
             let ticks = if s.lob { s.ticks.max(1) } else { ((from.distance(to) / speed * TPS as f32) as u32).max(10) };
             let yaw = exact_game::math::atan2(to.x - from.x, to.z - from.z);
             let entity = if s.lob {
-                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::sphere(0.32), Material::hex("#6f6a62").rough(0.9)))
+                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::sphere(0.5), Material::hex("#4a4540").emissive(0.6, 0.35, 0.1)))
             } else if s.ball {
                 w.spawn((
                     Transform::at(from.x, from.y, from.z),
