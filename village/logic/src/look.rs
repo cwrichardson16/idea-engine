@@ -14,9 +14,9 @@ pub const RIVER_X: f32 = 17.9;
 pub const SKY: &str = "#a9c4de";
 // Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
 // banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
-const GRASS: &str = "#86c896";
-const GRASS_BUILD: &str = "#8ecf9d";
-const GRASS_EDGE: &str = "#7dbb8a";
+const GRASS: &str = "#93cc96";
+const GRASS_BUILD: &str = "#99d09b";
+const GRASS_EDGE: &str = "#84ba88";
 const DIRT_TOP: &str = "#8d6a4f";
 const DIRT_LOW: &str = "#765842";
 const BANK: &str = "#c9dfb4";
@@ -55,15 +55,15 @@ pub fn environment(w: &mut World) {
         zenith: [0.95, 0.9, 0.82],
         horizon: [0.07, 0.3, 0.66],
         ground: [0.6, 0.79, 0.94],
-        ambient: 0.75,
+        ambient: 0.62,
         sun_disc: 0.0,
-        exposure: 0.86,
+        exposure: 0.92,
         tone_mapping: ToneMapping::None,
         fog: Some(Fog {
-            color: Some(Color::hex("#c4d6e6")),
+            color: Some(Color::hex("#d8e2e8")),
             density: 0.0,
             height_falloff: 0.0,
-            linear: Some([62.0, 150.0]),
+            linear: Some([90.0, 200.0]),
         }),
         bloom: None,
     });
@@ -75,19 +75,19 @@ pub fn environment(w: &mut World) {
         ..Shadows::default()
     });
     w.insert_resource(AmbientOcclusion { radius: 0.7, intensity: 0.8, quality: AoQuality::Low });
-    // Key: warm, from the screen's upper left (world -x), so shadows fall
-    // toward the lower right as in the target.
+    // Key: warm, from the front left and above, so the camera-facing walls
+    // are sunlit (a sun behind them left only the cool ambient: grey stone).
     w.spawn_named(
         "sun",
         (
-            Transform::at(-30.0, 34.0, -6.0).looking_at(Vec3::ZERO, Vec3::Y),
-            DirectionalLight { color: [1.0, 0.94, 0.85], illuminance: 9000.0, shadows: true },
+            Transform::at(-12.0, 34.0, 27.0).looking_at(Vec3::ZERO, Vec3::Y),
+            DirectionalLight { color: [1.0, 0.91, 0.78], illuminance: 10500.0, shadows: true },
         ),
     );
     // A cool fill from the other side keeps shadowed faces soft, not black.
     w.spawn((
-        Transform::at(24.0, 14.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
-        DirectionalLight { color: [0.7, 0.8, 1.0], illuminance: 2400.0, shadows: false },
+        Transform::at(26.0, 16.0, -8.0).looking_at(Vec3::ZERO, Vec3::Y),
+        DirectionalLight { color: [0.85, 0.88, 1.0], illuminance: 1800.0, shadows: false },
     ));
 }
 
@@ -129,18 +129,18 @@ fn wall(w: &mut World) {
     for i in -half..half {
         let t = i as f32 + 0.5;
         for (x, z, yaw) in [(t, -r, 0.0), (t, r, 0.0), (-r, t, FRAC_PI_2), (r, t, FRAC_PI_2)] {
-            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.8, 1.6)), Mesh::asset("wall_straight.model")));
+            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.15, 1.0)), Mesh::asset("wall_straight.model")));
         }
     }
     // Corner arms run +x and -z unturned (README): turn each to point inward.
     for (x, z, yaw) in [(-r, -r, -FRAC_PI_2), (r, -r, std::f32::consts::PI), (r, r, FRAC_PI_2), (-r, r, 0.0)] {
-        w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.6, 1.8, 1.6)), Mesh::asset("wall_corner.model")));
+        w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.15, 1.0)), Mesh::asset("wall_corner.model")));
     }
     // Posts every six tiles break up the long runs.
     for k in 1..5 {
         let t = -(GRID as f32) / 2.0 + 6.0 * k as f32;
         for (x, z) in [(t, -r), (t, r), (-r, t), (r, t)] {
-            w.spawn((Transform::at(x, 0.0, z).with_scale(Vec3::new(1.5, 1.8, 1.5)), Mesh::asset("wall_post.model")));
+            w.spawn((Transform::at(x, 0.0, z).with_scale(Vec3::new(1.0, 1.15, 1.0)), Mesh::asset("wall_post.model")));
         }
     }
 }
@@ -169,7 +169,7 @@ fn scenery(w: &mut World) {
     let outer = ISLAND - 0.9;
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let mut tries = 0;
-    while placed.len() < 56 && tries < 4000 {
+    while placed.len() < 90 && tries < 6000 {
         tries += 1;
         let x = dice.range(-outer, outer);
         let z = dice.range(-outer, outer);
@@ -179,7 +179,7 @@ fn scenery(w: &mut World) {
         if (x - river_x(z)).abs() < 2.4 {
             continue;
         }
-        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.0) {
+        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 1.6) {
             continue;
         }
         placed.push((x, z));
