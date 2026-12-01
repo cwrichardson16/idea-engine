@@ -144,6 +144,15 @@ pub struct Ui {
     pub row: Vec<u32>,
     pub chain: Option<(i32, i32)>,
     pub chain_dir: (i32, i32),
+    /// The army taken into the last raid this session, per `TROOPS` index
+    /// ("Train last army" queues what is missing from it).
+    pub last_army: Vec<u32>,
+    /// Stars won in this raid so far, how many have popped, and when the
+    /// last one did (quick-fix G).
+    pub stars_seen: u8,
+    pub star_seq: u32,
+    pub star_word: String,
+    pub star_from: u64,
 }
 
 /// One tick of a rolling counter toward `to`: a third of the way, at least 1.
@@ -228,6 +237,9 @@ pub struct CamView {
     /// Something on screen moves (a finger down, a glide, a raid, a building
     /// settling): drawn at 60 a second, else 30 (`Game::max_fps`).
     pub active: bool,
+    /// In a raid at the last tick: going in or coming home the view jumps
+    /// (behind the clouds) to the new place's own framing.
+    pub raid_was: bool,
 }
 
 impl CamView {
@@ -341,6 +353,8 @@ pub struct Shown {
     /// The last save sent to the page, and when.
     pub last_save: String,
     pub last_save_ms: u64,
+    /// Masons at work on building sites, swinging their mallets.
+    pub hammers: Vec<Hammer>,
 }
 
 /// The save format's version; a save of another version is ignored.
@@ -585,6 +599,29 @@ pub struct Hud {
     pub research_pct: u32,
     pub research_gems: u32,
     pub research_refund: u32,
+    /// Producers showing a collect bubble over their roof (quick-fix A).
+    pub bubbles: Vec<Bubble>,
+    /// The army (quick-fix I/J): housing of troops ready and of troops still
+    /// training, whether there's room left to fill (the red "!"), and whether
+    /// "Train last army" has anything to queue (its grain cost).
+    pub army_ready: u32,
+    pub army_training: u32,
+    pub army_short: bool,
+    pub last_army: bool,
+    pub last_army_cost: u32,
+    pub last_army_reason: String,
+    /// A star won in a raid pops mid-screen with its word, then flies to the
+    /// star count (quick-fix G): counts stars won, so each is new.
+    pub star_seq: u32,
+    pub star_word: String,
+    pub star_go: bool,
+}
+
+/// A producer's collect bubble: which building, and gold or grain.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Bubble {
+    pub id: u32,
+    pub res: String,
 }
 
 /// A duration for people: "45s", "2m 30s" (under 10 minutes), "12m",
@@ -915,8 +952,14 @@ pub fn command(w: &mut World, cmd: &str) {
     match fight::command(w, verb, arg) {
         Err(why) => return toast(w, why),
         Ok(true) => {
-            // A raid starts with nothing placed or selected.
+            // A raid starts with nothing placed or selected; its army is the
+            // one "Train last army" brings back.
+            let army = w.resource::<Town>().army.clone();
             let mut ui = w.resource_mut::<Ui>();
+            if verb == "attack" {
+                ui.last_army = army;
+                ui.stars_seen = 0;
+            }
             ui.placing.clear();
             ui.selected = 0;
             ui.moving = 0;
@@ -1193,6 +1236,28 @@ pub fn command(w: &mut World, cmd: &str) {
                 Err(why) => toast(w, why),
             }
         }
+        "trainlast" => {
+            let last = w.resource::<Ui>().last_army.clone();
+            let plan = last_army_plan(&w.resource::<Town>(), &last);
+            if plan.is_empty() {
+                return toast(w, "Your army is already the last one");
+            }
+            for t in plan {
+                let done = w.resource_mut::<Town>().train(t, now);
+                if let Err(why) = done {
+                    return toast(w, why);
+                }
+            }
+        }
+        // A blocked upgrade's Go (quick-fix J): select the Keep it waits for.
+        "gokeep" => {
+            let keep = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::TownHall).map(|b| b.id);
+            if let Some(id) = keep {
+                let mut ui = w.resource_mut::<Ui>();
+                ui.selected = id;
+                ui.row.clear();
+            }
+        }
         "untrain" => {
             if let Ok(i) = arg.parse::<usize>() {
                 let _ = w.resource_mut::<Town>().cancel_training(i, now);
@@ -1285,9 +1350,13 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let wheel = input.wheel().y;
     let tick = w.tick();
     let dt = 1.0 / HZ as f32;
-    // A raid shows the whole camp's plot, so every side is in reach to drop troops.
+    // A raid starts close, framed on the camp (Clash: it fills the screen);
+    // home is the village's own framing.
     let raid = fight::active(w);
-    let target = if raid { ZOOM_GROWN } else { zoom_for(&w.resource::<Town>()) };
+    let target = match &w.resource::<fight::Fight>().battle {
+        Some(b) => zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))) * 0.92,
+        None => zoom_for(&w.resource::<Town>()),
+    };
     let pressed = input.pointers().iter().any(|p| p.down);
     let fingers: Vec<PointerContact> = if carrying {
         Vec::new()
@@ -1308,6 +1377,18 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         }
         if pressed {
             v.vel = Vec2::ZERO;
+        }
+        // Into a raid or back home: start at that place's framing, centred.
+        if v.raid_was != raid {
+            v.raid_was = raid;
+            v.auto = true;
+            v.pan_x = 0.0;
+            v.pan_z = 0.0;
+            v.vel = Vec2::ZERO;
+            v.grab = None;
+            v.pinch = None;
+            v.trail.clear();
+            v.zoom = target;
         }
         v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target);
         // Two fingers: zoom by how far apart they are, about their midpoint.
@@ -1951,6 +2032,10 @@ fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, armed: bool, busy: bo
 fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bool, ready: bool, ghost: Option<bool>, enemy: bool) -> Vec<Entity> {
     let s = kind.size() as f32;
     let (cx, cz) = centre(x, z, kind.size());
+    // A first build (level 0): not there yet, only its site (Clash).
+    if busy && level == 0 && kind != Kind::Wall {
+        return new_site(w, cx, cz, s);
+    }
     if kind == Kind::Mortar {
         return spawn_trebuchet(w, cx, cz, busy);
     }
@@ -2003,17 +2088,17 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
             t.rotation = Quat::from_rotation_y(yaw);
             parts.push(w.spawn((t, Mesh::asset(name))));
         }
-        let top = 0.2 + 2.0 * s.min(3.0);
+        if kind == Kind::ArcherTower {
+            // An archer on the deck, bow in hand (turns to its target in a raid).
+            for (e, ..) in archer(w, cx, cz, ARCHER_REST) {
+                parts.push(e);
+            }
+        }
         if busy {
             site(w, &mut parts, cx, cz, s);
         }
-        if ready {
-            parts.push(w.spawn((
-                Transform::at(cx, top + 0.6, cz),
-                Mesh::sphere(0.35),
-                Material::hex(colour(kind)).emissive(1.5, 1.2, 0.3),
-            )));
-        }
+        // (A full producer's collect bubble is a HUD child over its roof, `draw`.)
+        let _ = ready;
         return parts;
     }
     let h = if level == 0 { 0.35 } else { 0.5 + 0.45 * f32::from(level) };
@@ -2033,14 +2118,38 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if busy {
         site(w, &mut parts, cx, cz, s);
     }
-    if ready {
-        parts.push(w.spawn((
-            Transform::at(cx, 0.2 + h + 1.2, cz),
-            Mesh::sphere(0.35),
-            Material::hex(colour(kind)).emissive(1.5, 1.2, 0.3),
-        )));
-    }
     parts
+}
+
+/// The Watchtower's deck, where its archer stands (world height).
+const ARCHER_DECK: f32 = 1.66;
+/// The archer at rest faces the camera's side of the map.
+const ARCHER_REST: f32 = std::f32::consts::FRAC_PI_4;
+/// The Ballista model's bolt points this way at yaw 0 (tools/blender: turned
+/// -45 degrees, toward the camera's left).
+const BALLISTA_AIM: f32 = -std::f32::consts::FRAC_PI_4;
+
+/// The Watchtower's archer facing `yaw`: a green tunic, a face, a bow held
+/// out in front. Each part with its offset and turn from the deck centre
+/// when facing +z (for `fight::add_turret`).
+fn archer(w: &mut World, cx: f32, cz: f32, yaw: f32) -> Vec<(Entity, Vec3, Quat)> {
+    let pivot = Vec3::new(cx, ARCHER_DECK, cz);
+    let turn = Quat::from_rotation_y(yaw);
+    let shapes: [(Vec3, Quat, Mesh, Material); 4] = [
+        (Vec3::new(0.0, 0.24, 0.0), Quat::IDENTITY, Mesh::capsule(0.11, 0.36), Material::hex("#3f7a3a")),
+        (Vec3::new(0.0, 0.52, 0.0), Quat::IDENTITY, Mesh::sphere(0.11), Material::hex("#f2c9a0")),
+        (Vec3::new(0.0, 0.6, -0.02), Quat::IDENTITY, Mesh::cone(0.12, 0.14), Material::hex("#2e5a2a")),
+        (Vec3::new(0.0, 0.36, 0.2), Quat::IDENTITY, Mesh::cuboid(Vec3::new(0.05, 0.6, 0.05)), Material::hex("#7b5230").rough(0.8)),
+    ];
+    shapes
+        .into_iter()
+        .map(|(off, rot, mesh, look)| {
+            let at = pivot + turn * off;
+            let mut t = Transform::at(at.x, at.y, at.z);
+            t.rotation = turn * rot;
+            (w.spawn((t, mesh, look)), off, rot)
+        })
+        .collect()
 }
 
 /// Which sides of tile (x, z) touch another wall: 1 = +x, 2 = -x, 4 = +z, 8 = -z.
@@ -2072,47 +2181,155 @@ fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
     parts
 }
 
-/// A building site (step 5.3): a low wooden fence around the footprint, a
-/// scaffold pole at each corner, and a mason at work by the front corner.
-fn site(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) {
-    let wood = "#a8743f";
-    let half = s / 2.0 - 0.12;
-    // Posts every tile along each side, two rails between them.
-    let n = s.round().max(2.0) as i32;
-    for i in 0..=n {
-        let t = -half + 2.0 * half * i as f32 / n as f32;
-        for (px, pz) in [(t, -half), (t, half), (-half, t), (half, t)] {
-            if i == 0 || i == n || px.abs() < half - 0.01 || pz.abs() < half - 0.01 {
-                parts.push(w.spawn((
-                    Transform::at(cx + px, 0.28, cz + pz),
-                    Mesh::cuboid(Vec3::new(0.1, 0.56, 0.1)),
-                    Material::hex(wood).rough(0.9),
-                )));
-            }
-        }
-    }
-    for y in [0.2, 0.42] {
-        for (dx, dz, wx, wz) in [(0.0, -half, 2.0 * half, 0.06), (0.0, half, 2.0 * half, 0.06), (-half, 0.0, 0.06, 2.0 * half), (half, 0.0, 0.06, 2.0 * half)] {
-            parts.push(w.spawn((
-                Transform::at(cx + dx, y, cz + dz),
-                Mesh::cuboid(Vec3::new(wx, 0.07, wz)),
-                Material::hex(wood).rough(0.9),
-            )));
-        }
-    }
-    // Tall scaffold poles at the corners.
-    for (px, pz) in [(-half, -half), (half, -half), (-half, half), (half, half)] {
-        parts.push(w.spawn((
-            Transform::at(cx + px, 1.1, cz + pz),
-            Mesh::cuboid(Vec3::new(0.09, 2.2, 0.09)),
-            Material::hex("#8b5e34").rough(0.9),
-        )));
-    }
-    // The mason: a blue tunic, a face, an orange cap, at the near corner.
-    let (mx, mz) = (cx + half + 0.35, cz + half + 0.35);
-    parts.push(w.spawn((Transform::at(mx, 0.32, mz), Mesh::capsule(0.16, 0.6), Material::hex("#3d6fb6"))));
+/// One mason at work: his body, and the mallet he swings (handle and head),
+/// facing `yaw`. `draw` swings the mallet each tick from where the body is now
+/// (so it follows a building being moved).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Hammer {
+    pub body: Entity,
+    pub handle: Entity,
+    pub head: Entity,
+    pub yaw: f32,
+}
+
+/// A mason (blue tunic, face, orange cap) standing at (mx, mz), facing the
+/// point (fx, fz), mallet in hand.
+fn mason(w: &mut World, parts: &mut Vec<Entity>, mx: f32, mz: f32, fx: f32, fz: f32) {
+    let body = w.spawn((Transform::at(mx, 0.32, mz), Mesh::capsule(0.16, 0.6), Material::hex("#3d6fb6")));
+    parts.push(body);
     parts.push(w.spawn((Transform::at(mx, 0.74, mz), Mesh::sphere(0.14), Material::hex("#f2c9a0"))));
     parts.push(w.spawn((Transform::at(mx, 0.86, mz), Mesh::cone(0.16, 0.16), Material::hex("#f08a2c"))));
+    let handle = w.spawn((Transform::at(mx, 0.6, mz), Mesh::cuboid(Vec3::new(0.05, 0.05, 0.36)), Material::hex("#7b5230").rough(0.9)));
+    let head = w.spawn((Transform::at(mx, 0.6, mz), Mesh::cuboid(Vec3::new(0.1, 0.2, 0.1)), Material::hex("#5f5b55").rough(0.6)));
+    parts.push(handle);
+    parts.push(head);
+    let yaw = exact_game::math::atan2(fx - mx, fz - mz);
+    w.resource_mut::<Shown>().hammers.push(Hammer { body, handle, head, yaw });
+    swing(w, &Hammer { body, handle, head, yaw }, 0);
+}
+
+/// Puts a mason's mallet where it is at tick `tick`: raised slowly, brought
+/// down fast (about two blows a second).
+fn swing(w: &mut World, h: &Hammer, tick: u64) {
+    let Some(at) = w.get::<Transform>(h.body).map(|t| t.position) else { return };
+    let t = (tick % 18) as f32 / 18.0;
+    // 0.55 rad: the head down in front of him; -1.1: raised over his shoulder.
+    let a = if t < 0.7 { 0.55 - 1.65 * (t / 0.7) } else { -1.1 + 1.65 * ((t - 0.7) / 0.3) };
+    let turn = Quat::from_rotation_y(h.yaw);
+    let rot = turn * Quat::from_rotation_x(a);
+    let pivot = at + turn * Vec3::new(0.0, 0.24, 0.18);
+    let d = rot * Vec3::Z;
+    if let Some(mut t) = w.get_mut::<Transform>(h.handle) {
+        t.position = pivot + d * 0.16;
+        t.rotation = rot;
+    }
+    if let Some(mut t) = w.get_mut::<Transform>(h.head) {
+        t.position = pivot + d * 0.36;
+        t.rotation = rot;
+    }
+}
+
+/// Swings every mason's mallet (drawing only), forgetting masons whose
+/// building site is gone.
+fn swing_hammers(w: &mut World) {
+    let tick = w.tick();
+    let mut hammers = std::mem::take(&mut w.resource_mut::<Shown>().hammers);
+    hammers.retain(|h| w.get::<Transform>(h.body).is_some() && w.get::<Transform>(h.head).is_some());
+    for h in &hammers {
+        swing(w, h, tick);
+    }
+    w.resource_mut::<Shown>().hammers = hammers;
+}
+
+/// Clash's building-site fence: a short wooden stake at each corner and
+/// mid-side, knee-high to the mason, with a golden rope sagging between
+/// them, hugging the footprint.
+fn rope_fence(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) {
+    let half = s / 2.0 + 0.02;
+    let (top, sag) = (0.42f32, 0.12f32);
+    // Stakes around the edge, in order: corners, plus one mid-side on 2+ tiles
+    // (two on big plots), so the rope never spans more than about 1.5 tiles.
+    let per = (s / 1.5).ceil().max(1.0) as i32;
+    let mut ring: Vec<(f32, f32)> = Vec::new();
+    for side in 0..4 {
+        for i in 0..per {
+            let t = -half + 2.0 * half * i as f32 / per as f32;
+            ring.push(match side {
+                0 => (t, -half),
+                1 => (half, t),
+                2 => (-t, half),
+                _ => (-half, -t),
+            });
+        }
+    }
+    for &(px, pz) in &ring {
+        parts.push(w.spawn((
+            Transform::at(cx + px, top / 2.0 + 0.02, cz + pz),
+            Mesh::cylinder(0.07, top + 0.06),
+            Material::hex("#6d4a2a").rough(0.9),
+        )));
+    }
+    let rope = |k: f32| top - 4.0 * sag * k * (1.0 - k);
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let n = 4;
+        for j in 0..n {
+            let (k0, k1) = (j as f32 / n as f32, (j + 1) as f32 / n as f32);
+            let p0 = Vec3::new(a.0 + (b.0 - a.0) * k0, rope(k0), a.1 + (b.1 - a.1) * k0);
+            let p1 = Vec3::new(a.0 + (b.0 - a.0) * k1, rope(k1), a.1 + (b.1 - a.1) * k1);
+            let mid = (p0 + p1) / 2.0;
+            let mut t = Transform::at(cx + mid.x, mid.y, cz + mid.z);
+            t.rotation = Quat::from_rotation_arc(Vec3::Z, (p1 - p0).normalize_or_zero());
+            parts.push(w.spawn((t, Mesh::cuboid(Vec3::new(0.07, 0.07, p0.distance(p1) + 0.03)), Material::hex("#f0bd45").emissive(0.25, 0.18, 0.04))));
+        }
+    }
+}
+
+/// An upgrade's site (Clash): the building stays as it is, inside the
+/// knee-high rope fence, with the mason hammering just outside it.
+fn site(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) {
+    rope_fence(w, parts, cx, cz, s);
+    let half = s / 2.0;
+    mason(w, parts, cx + half + 0.32, cz + half * 0.35, cx, cz);
+}
+
+/// A new building's site (Clash): the building isn't there yet. A small
+/// timber frame stands at the back of the bare plot, the rope fence goes
+/// round it, and the mason works inside.
+fn new_site(w: &mut World, cx: f32, cz: f32, s: f32) -> Vec<Entity> {
+    let mut parts = vec![w.spawn((
+        Transform::at(cx, 0.01, cz),
+        Mesh::cuboid(Vec3::new(s - 0.12, 0.02, s - 0.12)),
+        Material::hex("#c9a66b").rough(1.0),
+    ))];
+    let wood = "#5a3b22";
+    let half = s / 2.0;
+    let span = (half * 0.55).min(0.9);
+    let tall = (0.45 + 0.22 * s).min(1.35);
+    let back = cz - half * 0.45;
+    for dx in [-span, span] {
+        parts.push(w.spawn((Transform::at(cx + dx, tall / 2.0, back), Mesh::cuboid(Vec3::new(0.1, tall, 0.1)), Material::hex(wood).rough(0.9))));
+    }
+    parts.push(w.spawn((Transform::at(cx, tall - 0.04, back), Mesh::cuboid(Vec3::new(2.0 * span + 0.24, 0.09, 0.09)), Material::hex(wood).rough(0.9))));
+    parts.push(w.spawn((Transform::at(cx, tall * 0.45, back), Mesh::cuboid(Vec3::new(2.0 * span, 0.06, 0.06)), Material::hex(wood).rough(0.9))));
+    // Two braces, corner to corner.
+    for k in [-1.0f32, 1.0] {
+        let (a, b) = (Vec3::new(cx - span * k, 0.05, back), Vec3::new(cx + span * k, tall * 0.45, back));
+        let mut t = Transform::at((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, back);
+        t.rotation = Quat::from_rotation_arc(Vec3::X, (b - a).normalize_or_zero());
+        parts.push(w.spawn((t, Mesh::cuboid(Vec3::new(a.distance(b), 0.05, 0.05)), Material::hex("#7b5230").rough(0.9))));
+    }
+    // A short stack of planks waiting by the frame.
+    if s >= 2.0 {
+        for (i, y) in [0.04f32, 0.1].into_iter().enumerate() {
+            let mut t = Transform::at(cx + half * 0.35, y, cz + half * 0.05 - i as f32 * 0.04);
+            t.rotation = Quat::from_rotation_y(0.4);
+            parts.push(w.spawn((t, Mesh::cuboid(Vec3::new(0.7, 0.06, 0.18)), Material::hex("#b07a43").rough(0.9))));
+        }
+    }
+    rope_fence(w, &mut parts, cx, cz, s);
+    mason(w, &mut parts, cx - half * 0.1, cz + half * 0.25, cx - span * 0.5, back);
+    parts
 }
 
 /// The top band the HUD covers (CSS pixels from the top) at screen x: the
@@ -2164,6 +2381,9 @@ fn place_labels(w: &mut World) {
                 CanvasChild::Name(n) => n.clone(),
                 _ => continue,
             };
+            if name.starts_with("bubble-") {
+                continue;
+            }
             if name.starts_with("z-") {
                 let at = centre + Vec3::new(0.6, label_height(kind) - 0.4, -0.6);
                 if let Some((p, wpx)) = px(at, placed.width) {
@@ -2172,19 +2392,34 @@ fn place_labels(w: &mut World) {
                 continue;
             }
             let tall = if name.starts_with("site-") { 0.62 } else { 0.34 };
-            let above = centre + Vec3::new(0.0, label_height(kind), 0.0);
             let below = centre + Vec3::new(s / 2.0 + 0.2, 0.05, s / 2.0 + 0.2);
-            let Some((p, wpx)) = px(above, placed.width) else { continue };
-            let hpx = wpx * tall;
-            let flip = p.y - hpx < hud_band(view, p.x);
-            let (at, anchor) = if flip { (below, [0.5, 1.0]) } else { (above, [0.5, 0.0]) };
-            if let Some((q, _)) = px(at, placed.width) {
-                labels.push(if flip {
+            // Over the building; a label that would cover one already placed
+            // rises clear of it (two sites side by side), within reason.
+            let mut lift = 0.0;
+            let (mut at, mut anchor, mut rect) = (below, [0.5, 1.0], [0.0; 4]);
+            let mut found = false;
+            while lift < 4.0 {
+                let above = centre + Vec3::new(0.0, label_height(kind) + lift, 0.0);
+                let Some((p, wpx)) = px(above, placed.width) else { break };
+                let hpx = wpx * tall;
+                let flip = p.y - hpx < hud_band(view, p.x);
+                (at, anchor) = if flip { (below + Vec3::Y * lift, [0.5, 1.0]) } else { (above, [0.5, 0.0]) };
+                let Some((q, _)) = px(at, placed.width) else { break };
+                rect = if flip {
                     [q.x - wpx / 2.0, q.y, q.x + wpx / 2.0, q.y + hpx]
                 } else {
                     [q.x - wpx / 2.0, q.y - hpx, q.x + wpx / 2.0, q.y]
-                });
+                };
+                found = true;
+                if flip || !labels.iter().any(|l| overlaps(*l, rect)) {
+                    break;
+                }
+                lift += 0.6;
             }
+            if !found {
+                continue;
+            }
+            labels.push(rect);
             if w.get::<Transform>(e).is_some_and(|t| t.position.distance(at) > 1e-3) {
                 if let Some(mut t) = w.get_mut::<Transform>(e) {
                     t.position = at;
@@ -2223,6 +2458,15 @@ fn place_labels(w: &mut World) {
         ui.place_y = p.y.clamp(0.0, view.y) as u32;
     }
     w.resource_mut::<Shown>().buildings = shown;
+}
+
+/// How high a building's roof is (its model's top), for the collect bubble.
+fn roof(kind: Kind) -> f32 {
+    match kind {
+        Kind::GoldMine => 1.15,
+        Kind::ElixirCollector => 0.8,
+        _ => label_height(kind) - 0.8,
+    }
 }
 
 /// How high above the ground a building's floating label sits.
@@ -2355,6 +2599,24 @@ fn draw(w: &mut World) {
                 if ready { Vec::new() } else { spawn_trap(w, kind, cx, cz, false, false) }
             } else if ready && kind == Kind::Wall {
                 spawn_wall(w, x, z, joins(&wall_tiles, x, z))
+            } else if ready && kind == Kind::Cannon {
+                // The Ballista turns to its target (the whole model: one mesh).
+                let parts = spawn_building(w, kind, x, z, level, false, false, None, true);
+                if let Some(&model) = parts.get(1) {
+                    let pivot = Vec3::new(cx, 0.012, cz);
+                    fight::add_turret(w, id - 1000, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
+                }
+                parts
+            } else if ready && kind == Kind::ArcherTower {
+                // The Watchtower's archer turns to its target.
+                let mut parts = spawn_building(w, kind, x, z, level, false, false, None, true);
+                for e in parts.split_off(parts.len().saturating_sub(4)) {
+                    w.despawn(e);
+                }
+                let bow = archer(w, cx, cz, ARCHER_REST);
+                parts.extend(bow.iter().map(|p| p.0));
+                fight::add_turret(w, id - 1000, Vec3::new(cx, ARCHER_DECK, cz), 0.0, ARCHER_REST, bow, 0.25, 0.42);
+                parts
             } else if ready {
                 spawn_building(w, kind, x, z, level, false, false, None, true)
             } else if kind == Kind::Wall {
@@ -2410,6 +2672,11 @@ fn draw(w: &mut World) {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
             } else if id == selected && id != moving {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child("sel-tag").width(7.0))));
+            }
+            // A producer with plenty to collect: a coin or grain bubble just
+            // over its roof (Clash), not while its name tag shows.
+            if ready && !busy && id != selected && kind.production(level.max(1)).is_some() {
+                parts.push(w.spawn((Transform::at(cx, roof(kind) + 0.12, cz), Placed::child(format!("bubble-{id}")).width(1.5))));
             }
             if !busy && id != selected && idle.contains(&id) {
                 parts.push(w.spawn((Transform::at(cx + 0.6, up - 0.4, cz - 0.6), Placed::child(format!("z-{id}")).width(1.6))));
@@ -2584,6 +2851,7 @@ fn draw(w: &mut World) {
     if raid.is_none() {
         place_labels(w);
     }
+    swing_hammers(w);
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
@@ -2607,6 +2875,20 @@ fn draw(w: &mut World) {
         ui.last_sel = sel;
         ui.last_sel_busy = sel_busy;
     }
+    // A star won in the raid pops with its word (quick-fix G).
+    let stars = w.resource::<fight::Fight>().battle.as_ref().map_or(0, |b| b.stars());
+    if raiding && stars > w.resource::<Ui>().stars_seen {
+        let mut ui = w.resource_mut::<Ui>();
+        ui.stars_seen = stars;
+        ui.star_seq += 1;
+        ui.star_from = now;
+        ui.star_word = match stars {
+            1 => "Good!",
+            2 => "Great!",
+            _ => "Excellent!",
+        }
+        .into();
+    }
     // Going into a raid or coming home: the cloud wipe starts.
     if raiding != w.resource::<Ui>().was_raiding {
         let mut ui = w.resource_mut::<Ui>();
@@ -2627,6 +2909,29 @@ pub fn ready_to_collect(waiting: u64, holds: u64) -> bool {
     waiting > 0 && waiting * 50 >= holds
 }
 
+/// "Train last army" (quick-fix I): the troops to queue so the army is back
+/// to `last` (the one taken into the last raid), in `TROOPS` order, as many
+/// as fit the Muster Ground and the Barracks can train.
+pub fn last_army_plan(town: &Town, last: &[u32]) -> Vec<Troop> {
+    let mut plan = Vec::new();
+    let mut room = town.housing_cap().saturating_sub(town.housing_used());
+    for t in TROOPS {
+        let have = town.trained(t) + town.queue.iter().filter(|&&q| q == t).count() as u32;
+        let want = last.get(t.index()).copied().unwrap_or(0);
+        if want <= have || town.barracks_level() < t.barracks_level() {
+            continue;
+        }
+        for _ in have..want {
+            if t.housing() > room {
+                break;
+            }
+            room -= t.housing();
+            plan.push(t);
+        }
+    }
+    plan
+}
+
 fn res_name(r: Res) -> String {
     match r {
         Res::Gold => "gold".into(),
@@ -2643,6 +2948,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
     let ui = w.resource::<Ui>();
     let (gold_cap, elixir_cap) = town.caps();
     let th = town.town_hall_level();
+    let last_plan = last_army_plan(&town, &ui.last_army);
     let shop = KINDS
         .iter()
         .filter(|k| **k != Kind::TownHall)
@@ -2854,6 +3160,31 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         },
         research_gems: town.research_skip_cost(now).unwrap_or(0),
         research_refund: town.research.and_then(|t| t.research(town.troop_level(t) + 1)).map_or(0, |(c, ..)| c / 2),
+        bubbles: town
+            .buildings
+            .iter()
+            .filter(|b| b.id != ui.selected && !b.busy())
+            .filter_map(|b| {
+                let (r, _, holds) = b.kind.production(b.level)?;
+                ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds).then(|| Bubble { id: b.id, res: res_name(r) })
+            })
+            .collect(),
+        army_ready: TROOPS.iter().map(|t| town.trained(*t) * t.housing()).sum(),
+        army_training: town.queue.iter().map(|t| t.housing()).sum(),
+        army_short: town.barracks_level() > 0 && town.housing_used() < town.housing_cap(),
+        last_army: !last_plan.is_empty(),
+        last_army_cost: last_plan.iter().map(|t| t.cost()).sum(),
+        last_army_reason: {
+            let cost: u32 = last_plan.iter().map(|t| t.cost()).sum();
+            if !last_plan.is_empty() && town.elixir < cost {
+                format!("Need {} more grain", screens::num(u64::from(cost - town.elixir)))
+            } else {
+                String::new()
+            }
+        },
+        star_seq: ui.star_seq,
+        star_word: if ui.star_seq > 0 && now < ui.star_from + 1500 { ui.star_word.clone() } else { String::new() },
+        star_go: now >= ui.star_from + 700,
         ..raid_hud(w)
     }
 }

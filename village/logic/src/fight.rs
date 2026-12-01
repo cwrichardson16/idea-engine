@@ -30,6 +30,111 @@ pub struct Fight {
     pub booms: Vec<(Entity, u32, f32)>,
     /// Blasts drawn this raid (page tests read it).
     pub booms_drawn: u32,
+    /// Defences that turn to face their target (quick-fix C).
+    pub turrets: Vec<Turret>,
+    /// Short-lived effects: muzzle flashes, smoke, hit dust, drop rings and
+    /// target crosshairs (drawing only).
+    pub puffs: Vec<Puff>,
+    /// Each troop's target last tick (index + 1; 0 none), so a new target
+    /// shows its crosshair once.
+    pub aims: Vec<u32>,
+}
+
+/// A defence that turns to its target: the parts that turn (the whole
+/// Ballista model; the Watchtower's archer), each with its offset and turn
+/// from the pivot when aiming along the model's rest direction `base`.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Turret {
+    /// The camp building (battle target index).
+    pub index: u32,
+    pub pivot: Vec3,
+    pub base: f32,
+    pub yaw: f32,
+    pub parts: Vec<Entity>,
+    pub offsets: Vec<Vec3>,
+    pub turns: Vec<Quat>,
+    /// The battle tick it last fired (recoil), 0 never.
+    pub fired: u32,
+    /// Its muzzle: how far out along the aim, and how high.
+    pub reach: f32,
+    pub height: f32,
+}
+
+/// A short effect: it grows from `from` to `to` scale over `life` ticks,
+/// rising `rise`, then is gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Puff {
+    pub entity: Entity,
+    pub born: u32,
+    pub life: u32,
+    pub at: Vec3,
+    pub from: f32,
+    pub to: f32,
+    pub rise: f32,
+}
+
+const PI: f32 = std::f32::consts::PI;
+
+/// The turn from `a` to `b` the short way round, in (-pi, pi].
+fn turn_between(a: f32, b: f32) -> f32 {
+    let mut d = b - a;
+    while d > PI {
+        d -= 2.0 * PI;
+    }
+    while d <= -PI {
+        d += 2.0 * PI;
+    }
+    d
+}
+
+/// Registers a defence that turns: `parts` with their offsets and turns from
+/// `pivot`, the model aiming along yaw `base` at rest; it rests at `rest`.
+pub fn add_turret(w: &mut World, index: u32, pivot: Vec3, base: f32, rest: f32, parts: Vec<(Entity, Vec3, Quat)>, reach: f32, height: f32) {
+    let t = Turret {
+        index,
+        pivot,
+        base,
+        yaw: rest,
+        parts: parts.iter().map(|p| p.0).collect(),
+        offsets: parts.iter().map(|p| p.1).collect(),
+        turns: parts.iter().map(|p| p.2).collect(),
+        fired: 0,
+        reach,
+        height,
+    };
+    pose_turret(w, &t, 0);
+    let mut f = w.resource_mut::<Fight>();
+    f.turrets.retain(|o| o.index != index);
+    f.turrets.push(t);
+}
+
+/// How far a defence is kicked back `age` ticks after a shot: at once, then
+/// eased home over a fifth of a second.
+fn recoil(age: u32) -> f32 {
+    match age {
+        0..=1 => 0.2,
+        2..=7 => 0.2 * (1.0 - (age - 1) as f32 / 7.0),
+        _ => 0.0,
+    }
+}
+
+fn pose_turret(w: &mut World, t: &Turret, tick: u32) {
+    let turn = Quat::from_rotation_y(t.yaw - t.base);
+    let aim = Quat::from_rotation_y(t.yaw) * Vec3::Z;
+    let back = if t.fired > 0 { recoil(tick.saturating_sub(t.fired)) } else { 0.0 };
+    for i in 0..t.parts.len() {
+        if let Some(mut tr) = w.get_mut::<Transform>(t.parts[i]) {
+            tr.position = t.pivot + turn * t.offsets[i] - aim * back;
+            tr.rotation = turn * t.turns[i];
+        }
+    }
+}
+
+fn spawn_puff(w: &mut World, puffs: &mut Vec<Puff>, tick: u32, at: Vec3, mesh: Mesh, look: Material, rot: Quat, (from, to, life, rise): (f32, f32, u32, f32)) {
+    let mut t = Transform::at(at.x, at.y, at.z).with_scale(from);
+    t.rotation = rot;
+    let entity = w.spawn((t, mesh, look));
+    puffs.push(Puff { entity, born: tick, life, at, from, to, rise });
 }
 
 /// One HP bar: a dark back and a coloured fill, over troop `index` (`unit`)
@@ -132,6 +237,7 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             f.shots_drawn = 0;
             f.shots_tick = 0;
             f.booms_drawn = 0;
+            f.aims.clear();
             Ok(true)
         }
         "troop" => {
@@ -438,55 +544,157 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
         t.scale = Vec3::new(frac, 1.0, 1.0);
     }
 
-    // Shots: each ranged hit of a new battle tick takes off now.
+    // Defences turn toward the troop they aim at (smoothly), and kick back
+    // when they fire (quick-fix C). Drawing only: the battle aims and hits
+    // exactly as without it.
     let fresh = !over && tick != w.resource::<Fight>().shots_tick;
+    let mut puffs = std::mem::take(&mut w.resource_mut::<Fight>().puffs);
+    let mut turrets = std::mem::take(&mut w.resource_mut::<Fight>().turrets);
+    let battle = w.resource::<Fight>().battle.clone();
+    if let Some(b) = &battle {
+        turrets.retain(|t| b.targets.get(t.index as usize).is_some_and(|x| x.alive()) && t.parts.iter().all(|&e| w.get::<Transform>(e).is_some()));
+        for t in turrets.iter_mut() {
+            let target = &b.targets[t.index as usize];
+            let aimed = (target.aim as usize).checked_sub(1).and_then(|i| b.units.get(i).map(|u| (i, u)));
+            if let Some((i, u)) = aimed.filter(|(_, u)| u.alive()) {
+                let (ux, uz) = unit_spot(i, u.x, u.z);
+                let want = exact_game::math::atan2(ux - t.pivot.x, uz - t.pivot.z);
+                let d = turn_between(t.yaw, want);
+                // About a quarter second to swing round; never overshoots.
+                t.yaw += if d.abs() < 0.02 { d } else { d * 0.35 };
+            }
+            let (cx, cz) = target.centre();
+            if fresh && !over && b.shots.iter().any(|s| !s.lob && (s.from_x, s.from_z) == (cx, cz)) {
+                t.fired = tick.max(1);
+                let aim = Quat::from_rotation_y(t.yaw) * Vec3::Z;
+                let muzzle = t.pivot + aim * t.reach + Vec3::Y * t.height;
+                spawn_puff(w, &mut puffs, tick, muzzle, Mesh::sphere(0.3), Material::hex("#fff6c2").emissive(2.0, 1.8, 0.9), Quat::IDENTITY, (0.7, 1.4, 5, 0.0));
+                spawn_puff(w, &mut puffs, tick, muzzle + aim * 0.15, Mesh::sphere(0.3), matte("#c9c4bb"), Quat::IDENTITY, (0.6, 1.9, 16, 0.6));
+            }
+        }
+        for t in &turrets {
+            pose_turret(w, t, tick);
+        }
+    } else {
+        turrets.clear();
+    }
+
+    // Shots: each ranged hit of a new battle tick takes off now: a wooden
+    // bolt from the Ballista, thin arrows from the Watchtower and archers, a
+    // stone from the Trebuchet.
     let mut drawn = 0;
     if fresh {
         for s in &new_shots {
             let (fx, fz) = world_xz(s.from_x, s.from_z);
             let (tx, tz) = world_xz(s.to_x, s.to_z);
-            // Leaves the cannon's mouth, the Trebuchet's sling or the bow
-            // above the model, lands on the target (a stone on the ground).
-            let from = Vec3::new(fx, if s.lob { 2.6 } else if s.ball { 1.6 } else { 1.3 }, fz);
-            let to = Vec3::new(tx, if s.lob { 0.2 } else if s.ball { 0.8 } else { 1.0 }, tz);
-            // Arrows fly 14 tiles a second, cannonballs 9; a stone lands
-            // when battle.rs says it does.
-            let speed = if s.ball { 9.0 } else { 14.0 };
-            // At least a third of a second in the air, so even a point-blank
-            // shot is seen.
-            let ticks = if s.lob { s.ticks.max(1) } else { ((from.distance(to) / speed * TPS as f32) as u32).max(10) };
-            let yaw = exact_game::math::atan2(to.x - from.x, to.z - from.z);
+            let tower = turrets.iter().find(|t| battle.as_ref().is_some_and(|b| b.targets[t.index as usize].centre() == (s.from_x, s.from_z)));
+            // A turning defence shoots from its muzzle; the Trebuchet from its
+            // sling; a troop's arrow from its bow.
+            let from = match tower {
+                Some(t) => {
+                    let dir = Vec3::new(tx - t.pivot.x, 0.0, tz - t.pivot.z).normalize_or_zero();
+                    t.pivot + dir * t.reach + Vec3::Y * t.height
+                }
+                None => Vec3::new(fx, if s.lob { 2.6 } else { 1.3 }, fz),
+            };
+            let to = Vec3::new(tx, if s.lob { 0.2 } else { 0.9 }, tz);
+            // Bolts fly 16 tiles a second, arrows 14; a stone lands when
+            // battle.rs says it does. At least a tenth of a second in the air,
+            // so a point-blank shot is seen but never hangs on a troop.
+            let speed = if s.ball { 16.0 } else { 14.0 };
+            let ticks = if s.lob { s.ticks.max(1) } else { ((from.distance(to) / speed * TPS as f32) as u32).clamp(3, 40) };
             let entity = if s.lob {
                 w.spawn((Transform::at(from.x, from.y, from.z), Mesh::sphere(0.5), Material::hex("#4a4540").emissive(0.6, 0.35, 0.1)))
             } else if s.ball {
-                w.spawn((
-                    Transform::at(from.x, from.y, from.z),
-                    Mesh::sphere(0.34),
-                    Material::hex("#1a1a1a").emissive(1.0, 0.45, 0.05),
-                ))
+                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::cuboid(Vec3::new(0.09, 0.09, 1.1)), matte("#7a4a22")))
             } else {
-                let mut t = Transform::at(from.x, from.y, from.z);
-                t.rotation = Quat::from_rotation_y(yaw);
-                w.spawn((t, Mesh::cuboid(Vec3::new(0.14, 0.14, 0.8)), Material::hex("#fff59d").emissive(0.9, 0.85, 0.35)))
+                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::cuboid(Vec3::new(0.05, 0.05, 0.7)), matte("#e8d6a8")))
             };
             flying.push(Flying { entity, from, to, born: tick, ticks, ball: s.ball, lob: s.lob });
             drawn += 1;
         }
     }
+    let arc = |fly: &Flying, k: f32| {
+        // A Trebuchet stone climbs high over walls before it drops; bolts fly flat.
+        let lift = if fly.lob { 6.0 } else if fly.ball { 0.35 } else { 0.5 } * 4.0 * k * (1.0 - k);
+        fly.from.lerp(fly.to, k) + Vec3::Y * lift
+    };
+    let mut landed = Vec::new();
     flying.retain(|fly| {
         let age = tick.saturating_sub(fly.born);
-        let keep = !over && age <= fly.ticks;
+        let keep = !over && age < fly.ticks;
         if !keep {
+            if !over && !fly.lob {
+                landed.push(fly.to);
+            }
             w.despawn(fly.entity);
         }
         keep
     });
     for fly in &flying {
         let k = (tick.saturating_sub(fly.born) as f32 / fly.ticks as f32).clamp(0.0, 1.0);
-        // A Trebuchet stone climbs high over walls before it drops.
-        let lift = if fly.lob { 6.0 } else if fly.ball { 1.8 } else { 0.5 } * 4.0 * k * (1.0 - k);
-        let at = fly.from.lerp(fly.to, k) + Vec3::Y * lift;
-        w.get_mut::<Transform>(fly.entity).unwrap().position = at;
+        let at = arc(fly, k);
+        let ahead = arc(fly, (k + 0.05).min(1.05));
+        let mut t = w.get_mut::<Transform>(fly.entity).unwrap();
+        t.position = at;
+        if !fly.lob {
+            // A bolt or arrow points along its flight.
+            t.rotation = Quat::from_rotation_arc(Vec3::Z, (ahead - at).normalize_or_zero());
+        }
+    }
+    // A small puff of dust where each bolt or arrow hits.
+    for at in landed {
+        spawn_puff(w, &mut puffs, tick, at, Mesh::sphere(0.25), matte("#d8cbb3"), Quat::IDENTITY, (0.4, 1.1, 8, 0.3));
+    }
+
+    // Each troop dropped: a white ring flashes on the ground where it lands;
+    // each new target a troop picks: an orange crosshair pops on it (Clash).
+    let mut aims = std::mem::take(&mut w.resource_mut::<Fight>().aims);
+    if let Some(b) = battle.as_ref().filter(|_| !over) {
+        for (i, u) in b.units.iter().enumerate() {
+            if i >= aims.len() {
+                let (x, z) = unit_spot(i, u.x, u.z);
+                spawn_puff(w, &mut puffs, tick, Vec3::new(x, 0.06, z), Mesh::ring(0.4, 0.58), Material::hex("#ffffff").emissive(1.5, 1.5, 1.5), Quat::IDENTITY, (0.8, 2.0, 14, 0.0));
+                aims.push(0);
+            }
+            let now = u.target.map_or(0, |t| t + 1);
+            if now != aims[i] && now > 0 && u.alive() {
+                let target = &b.targets[(now - 1) as usize];
+                let (cx, cz) = target.centre();
+                let (x, z) = world_xz(cx, cz);
+                let at = Vec3::new(x, 1.0 + target.kind.size() as f32 * 0.35, z);
+                // One crosshair on a building at a time.
+                let shown = puffs.iter().any(|p| p.life == 15 && p.at == at);
+                if !shown {
+                    let look = || Material::hex("#ff5a00").emissive(1.0, 0.3, 0.0);
+                    spawn_puff(w, &mut puffs, tick, at, Mesh::ring(0.5, 0.62), look(), facing * Quat::from_rotation_x(PI / 2.0), (1.4, 0.7, 15, 0.0));
+                    for bar in [Vec3::new(1.5, 0.1, 0.05), Vec3::new(0.1, 1.5, 0.05)] {
+                        spawn_puff(w, &mut puffs, tick, at, Mesh::cuboid(bar), look(), facing, (1.4, 0.7, 15, 0.0));
+                    }
+                }
+            }
+            aims[i] = now;
+        }
+    }
+    puffs.retain(|p| {
+        let keep = battle.is_some() && tick.saturating_sub(p.born) < p.life && tick >= p.born;
+        if !keep {
+            w.despawn(p.entity);
+        }
+        keep
+    });
+    for p in &puffs {
+        let k = tick.saturating_sub(p.born) as f32 / p.life as f32;
+        if let Some(mut t) = w.get_mut::<Transform>(p.entity) {
+            t.scale = Vec3::splat(p.from + (p.to - p.from) * k);
+            t.position = p.at + Vec3::Y * p.rise * k;
+        }
+    }
+    {
+        let mut f = w.resource_mut::<Fight>();
+        f.puffs = puffs;
+        f.turrets = turrets;
+        f.aims = aims;
     }
 
     // Blasts: a flash that swells over a third of a second and is gone.
