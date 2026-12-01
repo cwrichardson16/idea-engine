@@ -1377,7 +1377,9 @@ impl Town {
         if n > room {
             let store = if r == Res::Gold { "Treasury" } else { "Granary" };
             return Err(format!(
-                "Storage can't hold {n} more {word} (room for {room}): build or upgrade a {store}"
+                "Storage can't hold {} more {word} (room for {}): build or upgrade a {store}",
+                crate::screens::num(u64::from(n)),
+                crate::screens::num(u64::from(room))
             ));
         }
         Ok(gems_for_resources(u64::from(n)))

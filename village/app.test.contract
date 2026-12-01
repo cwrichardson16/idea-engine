@@ -508,6 +508,7 @@ test "A building site shows its name, level and timer; with every mason busy, Up
   expect tree has "busy-window"
   expect tree has "busy-job-5"
   expect tree has "busy-ask"
+  expect state busyName == "Keep upgrade"
   tap "busy-gems"
   clock +300
   expect tree missing "busy-window"
