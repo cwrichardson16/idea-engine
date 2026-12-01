@@ -32,7 +32,9 @@ fn town_with(gold: u32, elixir: u32) -> Town {
 #[test]
 fn starts_with_a_town_hall_in_the_middle_and_resources() {
     let t = Town::bare();
-    assert_eq!(t.buildings.len(), 1);
+    // The Keep and one Mason's Lodge (its mason, step 5.6).
+    assert_eq!(t.buildings.len(), 2);
+    assert_eq!((t.buildings[1].kind, t.buildings[1].level), (Kind::BuilderHut, 1));
     let th = &t.buildings[0];
     assert_eq!((th.kind, th.level), (Kind::TownHall, 1));
     assert_eq!((th.x, th.z), (20, 20));
@@ -279,7 +281,7 @@ fn the_world_counts_time_away() {
     sim.run(100.0);
     sim.post("place");
     sim.run(100.0);
-    let id = 2; // the first building after the Town Hall
+    let id = 3; // the first building after the Keep and the Lodge
     assert_eq!(sim.world().resource::<Town>().get(id).unwrap().level, 0);
     sim.post("away 3600");
     sim.run(100.0);
@@ -333,8 +335,7 @@ fn gem_skip_rounds_up() {
     t.upgrade(th, 0).unwrap(); // 10 s
     assert_eq!(t.skip_cost(th, 0, Pay::Gems), Some(1));
     assert_eq!(t.skip_cost(th, 9_001, Pay::Gems), Some(1));
-    assert_eq!(t.skip_cost(th, 0, Pay::Knowledge), Some(1), "1 Knowledge = 5 minutes");
-    assert_eq!(KNOWLEDGE_SECONDS, 300);
+    assert_eq!(t.skip_cost(th, 0, Pay::Knowledge), Some(1), "1 Knowledge = 1 Crown, on the same curve");
     t.skip(th, 1000, Pay::Gems).unwrap();
     assert_eq!((t.gems, t.town_hall_level()), (249, 2));
 }
@@ -398,7 +399,7 @@ fn tapping_while_placing_moves_the_ghost_and_tapping_a_building_selects_it() {
     let w = sim.world();
     let th = w.resource::<Town>().buildings[0].id;
     assert_eq!(w.resource::<Ui>().selected, th);
-    assert_eq!(w.resource::<Town>().get(2).map(|b| (b.x, b.z)), Some((2, 2)));
+    assert_eq!(w.resource::<Town>().get(3).map(|b| (b.x, b.z)), Some((2, 2)));
 }
 
 #[test]
@@ -431,7 +432,7 @@ fn the_world_saves_after_loading_and_a_reload_counts_time_away() {
     sim.run(500.0);
     let saved = sim.world().resource::<Shown>().last_save.clone();
     assert!(saved.starts_with("save v2|"), "{saved}");
-    let id = 2; // the mine
+    let id = 3; // the mine
     // The page keeps it stamped with the real time; come back 11 hours later.
     let kept = format!("{}@5000000", &saved["save ".len()..]);
     let mut again = new_sim();
@@ -471,7 +472,7 @@ fn a_reload_after_no_time_adds_nothing_and_bad_saves_start_fresh() {
         let mut s = new_sim();
         s.post(bad);
         s.run(100.0);
-        assert_eq!(s.world().resource::<Town>().buildings.len(), 1, "{bad}");
+        assert_eq!(s.world().resource::<Town>().buildings.len(), 2, "{bad}");
         assert!(s.world().resource::<Ui>().loaded);
     }
     // Unreadable kept text plays fresh but never saves over it (failed_load_never_uploads).
@@ -520,7 +521,7 @@ fn a_double_click_on_place_spends_no_gems() {
     assert_eq!(w.resource::<Ui>().selected, 0);
     let town = w.resource::<Town>();
     assert_eq!(town.gems, START_GEMS);
-    assert!(town.get(2).unwrap().busy());
+    assert!(town.get(3).unwrap().busy());
 }
 
 #[test]
@@ -638,8 +639,10 @@ fn a_slice_one_save_still_loads_with_an_empty_army() {
     sim.post(format!("load 9000 {V1_SAVE}@9000"));
     sim.run(100.0);
     let town = sim.world().resource::<Town>();
-    assert_eq!(town.buildings.len(), 2);
+    // Migration v11 adds a Lodge for the Keep's old mason.
+    assert_eq!(town.buildings.len(), 3);
     assert_eq!(town.buildings[1].kind, Kind::GoldMine);
+    assert_eq!(town.buildings[2].kind, Kind::BuilderHut);
     assert_eq!(town.army, vec![0, 0, 0]);
     assert!(town.queue.is_empty());
 }

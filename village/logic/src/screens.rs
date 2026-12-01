@@ -32,6 +32,39 @@ pub struct Job {
     /// How far along, 0 to 100 (the green timer bar).
     pub pct: u32,
     pub skip_gems: u32,
+    /// The same finish in Knowledge (1 Knowledge = 1 Crown, step 5.6).
+    pub skip_knowledge: u32,
+}
+
+/// The "Get N gold" popup (step 5.6, buy what you're missing): what is
+/// short, its price in Crowns and in Knowledge (the same number), and why
+/// it can't be bought (empty when it can). `n` is 0 when it is closed.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Offer {
+    /// What it is for: "upgrade", "row" or a kind's key (the Build list).
+    pub what: String,
+    /// "gold" or "grain".
+    pub res: String,
+    pub n: u32,
+    pub gems: u32,
+    pub knowledge: u32,
+    pub reason: String,
+}
+
+/// One of the Store's Resources offers (step 5.6): fill gold or grain by
+/// 10%, half, or to the top, for Crowns or Knowledge (the same price).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct FillRow {
+    /// "gold-10", "grain-50", "gold-100"...: its test id and command.
+    pub id: String,
+    /// "gold" or "grain"; and 10, 50 or 100.
+    pub res: String,
+    pub pct: u32,
+    pub title: String,
+    pub n: u32,
+    pub price: u32,
+    /// Why not (storage full, not that much room); empty when it can.
+    pub reason: String,
 }
 
 /// Coins or grain flying from a collected building to the HUD bar.
@@ -107,7 +140,7 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::ElixirCollector => "Grows grain over time. Tap it to collect the harvest.",
         Kind::GoldStorage => "Keeps your gold safe. More Treasuries hold more.",
         Kind::ElixirStorage => "Keeps your grain dry. More Granaries hold more.",
-        Kind::BuilderHut => "Home of one more mason, so two jobs can run at once.",
+        Kind::BuilderHut => "Home of one mason. Each Lodge lets one more job run at once; an idle mason sleeps inside (Z).",
         Kind::Barracks => "Trains your troops. Higher levels train new kinds.",
         Kind::ArmyCamp => "Where trained troops wait for a raid. Bigger grounds fit more.",
         Kind::Cannon => "A heavy bolt-thrower that guards the ground around it.",
@@ -300,6 +333,7 @@ pub fn jobs(town: &Town, now: u64) -> Vec<Job> {
                 left_time: crate::duration(left),
                 pct: (done * 100 / span) as u32,
                 skip_gems: town.skip_cost(b.id, now, crate::economy::Pay::Gems).unwrap_or(0),
+                skip_knowledge: town.skip_cost(b.id, now, crate::economy::Pay::Knowledge).unwrap_or(0),
             }
         })
         .collect();
@@ -307,13 +341,23 @@ pub fn jobs(town: &Town, now: u64) -> Vec<Job> {
     out
 }
 
-/// The buildings whose mason sleeps ("Z"): the Keep's mason first, then
-/// each Lodge's, in order; busy masons are counted off the front.
+/// Which Lodge each job's mason lives in (step 5.6, drawing only): jobs in
+/// the order they started, Lodges in id order, paired off. (job, lodge).
+pub fn mason_homes(town: &Town) -> Vec<(u32, u32)> {
+    let mut jobs: Vec<&crate::economy::Building> = town.buildings.iter().filter(|b| b.busy()).collect();
+    jobs.sort_by_key(|b| (b.started_at, b.id));
+    lodges(town).into_iter().zip(jobs).map(|(home, job)| (job.id, home)).collect()
+}
+
+/// The Mason's Lodges, in id order (each houses one mason).
+pub fn lodges(town: &Town) -> Vec<u32> {
+    town.buildings.iter().filter(|b| b.kind == Kind::BuilderHut && b.level >= 1).map(|b| b.id).collect()
+}
+
+/// The Lodges whose mason is home asleep ("Z" over the hut, step 5.6):
+/// busy masons are counted off the front.
 pub fn idle_masons(town: &Town) -> Vec<u32> {
-    let mut homes: Vec<u32> = town.buildings.iter().filter(|b| b.kind == Kind::TownHall).map(|b| b.id).take(1).collect();
-    homes.extend(town.buildings.iter().filter(|b| b.kind == Kind::BuilderHut && b.level >= 1).map(|b| b.id));
-    let busy = |id: &u32| town.get(*id).is_some_and(|b| b.busy());
-    homes.into_iter().skip(town.builders_busy()).filter(|id| !busy(id)).collect()
+    lodges(town).into_iter().skip(town.builders_busy()).collect()
 }
 
 /// A word for a price ("250 gold").

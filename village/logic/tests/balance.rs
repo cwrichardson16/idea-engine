@@ -343,6 +343,26 @@ fn build(t: &mut Town, now: u64, study: bool) {
         if !study {
             return;
         }
+        // Step 5.6: with a mason free, Knowledge buys what the cheapest
+        // blocked upgrade is missing (Clash's resource curve, 1 Knowledge =
+        // 1 Crown), so the mason gets to work.
+        if t.builders_free() > 0 {
+            let blocked = t
+                .buildings
+                .iter()
+                .filter(|b| b.kind != Kind::Wall && !b.busy() && matches!(t.can_upgrade(b.id), Err(ref e) if e.starts_with("Need ") && !e.starts_with("Needs")))
+                .filter_map(|b| {
+                    let (r, n) = b.kind.cost(b.level + 1);
+                    let short = n.saturating_sub(t.amount(r));
+                    t.resource_offer(r, short).ok().filter(|&p| p <= t.knowledge).map(|p| (n, p, b.id, r, short))
+                })
+                .min_by_key(|&(n, p, id, ..)| (n, p, id));
+            if let Some((_, _, id, r, short)) = blocked {
+                t.buy_resource(r, short, Pay::Knowledge).unwrap();
+                t.upgrade(id, now).unwrap();
+                continue;
+            }
+        }
         // Knowledge finishes the biggest timer it can pay for whole.
         let best = t
             .buildings

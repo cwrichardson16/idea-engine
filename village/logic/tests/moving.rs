@@ -100,8 +100,8 @@ fn a_move_to_a_free_tile_succeeds() {
 fn a_move_onto_a_building_or_off_the_edge_is_refused_and_changes_nothing() {
     let mut t = town_with_mine();
     let before = t.clone();
-    let (keep, mine) = (t.buildings[0].id, t.buildings[1].id);
-    let (mx, mz) = (t.buildings[1].x, t.buildings[1].z);
+    let (keep, mine) = (t.buildings[0].id, t.buildings[2].id);
+    let (mx, mz) = (t.buildings[2].x, t.buildings[2].z);
     assert_eq!(t.move_to(keep, mx, mz), Err("Something is in the way".into()));
     assert_eq!(t.move_to(mine, -1, 0), Err("Off the edge".into()));
     assert_eq!(t.move_to(mine, GRID - 1, 0), Err("Off the edge".into()));
@@ -118,7 +118,7 @@ fn town_with_mine() -> Town {
 #[test]
 fn a_moved_building_keeps_its_place_through_the_save() {
     let mut t = town_with_mine();
-    let mine = t.buildings[1].id;
+    let mine = t.buildings[2].id;
     t.move_to(mine, 20, 4).unwrap();
     let back = Town::decode(&t.encode()).expect("decodes");
     assert_eq!(back.get(mine).map(|b| (b.x, b.z)), Some((20, 4)));
@@ -246,7 +246,7 @@ fn on_a_blocked_tile_it_floats_red_check_is_refused_and_nothing_changes() {
     sim.world_mut().insert_resource(t);
     sim.run(200.0);
     let before = sim.world().resource::<Town>().clone();
-    let (k, mine) = (before.buildings[0].clone(), before.buildings[1].clone());
+    let (k, mine) = (before.buildings[0].clone(), before.buildings[2].clone());
     start_moving(&mut sim, k.x + 1, k.z + 1);
     let from = screen_of(&sim, k.x + 1, k.z + 1);
     let to = screen_of(&sim, mine.x + 1, mine.z + 1);

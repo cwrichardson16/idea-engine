@@ -88,7 +88,7 @@ fn never_stuck() {
 fn a_new_village_has_a_working_mint_and_farm() {
     let t = Town::new();
     let kinds: Vec<(Kind, u8)> = t.buildings.iter().map(|b| (b.kind, b.level)).collect();
-    assert_eq!(kinds, vec![(Kind::TownHall, 1), (Kind::GoldMine, 1), (Kind::ElixirCollector, 1)]);
+    assert_eq!(kinds, vec![(Kind::TownHall, 1), (Kind::GoldMine, 1), (Kind::ElixirCollector, 1), (Kind::BuilderHut, 1)]);
     assert!(t.valid());
     assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
     let mut t = t;
@@ -126,7 +126,7 @@ fn the_keep_trickles_gold_and_grain_forever_up_to_the_caps() {
 fn the_first_mint_or_farm_is_free_when_the_village_owns_none() {
     // Conner's soft-lock (11-30): no Farm, no grain, Mint costs grain.
     let mut t = Town::new();
-    t.buildings.retain(|b| b.kind == Kind::TownHall);
+    t.buildings.retain(|b| matches!(b.kind, Kind::TownHall | Kind::BuilderHut));
     t.gold = 0;
     t.elixir = 0;
     assert_eq!(t.price(Kind::ElixirCollector), (Res::Gold, 0));

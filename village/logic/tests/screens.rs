@@ -42,7 +42,7 @@ fn jobs_list_the_site_and_finish_pays_crowns() {
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].name, "Treasury");
     assert!(jobs[0].left > 0 && jobs[0].skip_gems >= 1);
-    // The Keep's mason is busy now: nobody sleeps.
+    // The Lodge's mason is busy now: nobody sleeps.
     assert!(idle_masons(&w.resource::<Town>()).is_empty());
     let gems = w.resource::<Town>().gems;
     let id = jobs[0].id;

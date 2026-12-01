@@ -139,7 +139,32 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v11: step 5.6, masons live in Mason's Lodges (kind 5; up to 5, the Keep houses none)",
+        "1900,1500,40,52,16;1,0,4,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;\
+         5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;\
+         15,5,1,34,30,0,0,0,0#4,3,1,61000#0,0#3,2,0,0#31,7,0,0#20000,260,3,2,0,1,20000,72000000,79200000,5#11,20001#9.10.30.1,10.11.30.2#12\
+         #2,1,1;1,60000,3660000",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
+
+/// The frozen strings written before contract 11: migration v11 adds one
+/// Mason's Lodge (the Keep's old mason) after their own buildings.
+const BEFORE_V11: usize = 11;
 
 /// The frozen strings written before contract 7 (the 30-tile map): migration
 /// v7 moves their buildings `V7_SHIFT` tiles in, onto the 44-tile map.
@@ -149,9 +174,16 @@ const BEFORE_V7: usize = 7;
 fn old_saves_decode() {
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let town = Town::decode(text).unwrap_or_else(|| panic!("{name} no longer decodes"));
-        let got: Vec<(Kind, i32, i32)> = town.buildings.iter().map(|b| (b.kind, b.x, b.z)).collect();
+        let mut got: Vec<(Kind, i32, i32)> = town.buildings.iter().map(|b| (b.kind, b.x, b.z)).collect();
         let shift = if i < BEFORE_V7 { V7_SHIFT } else { 0 };
         let want: Vec<(Kind, i32, i32)> = want.iter().map(|&(k, x, z)| (k, x + shift, z + shift)).collect();
+        if i < BEFORE_V11 {
+            // One Lodge more, after the buildings it had (walls come last):
+            // its one mason (the Keep's) is kept.
+            let at = got.iter().position(|g| g.0 == Kind::Wall).unwrap_or(got.len()) - 1;
+            assert_eq!(got.remove(at).0, Kind::BuilderHut, "{name}");
+            assert_eq!(town.builders(), 1, "{name}: the Keep's one mason, now in a Lodge");
+        }
         assert_eq!(got, want, "{name}");
         // What decodes re-encodes in today's format and reads back the same.
         assert!(town.encode().contains(&format!("#{SAVE_CONTRACT},{}#", town.camp_day)), "{name}");
@@ -169,11 +201,17 @@ fn old_saves_decode() {
     assert_eq!(Town::decode(FROZEN[6].1).unwrap().camp_day, 20001);
     // The v6 village migrates to exactly the v7 one (moved in, nothing else changed).
     assert_eq!(Town::decode(FROZEN[6].1), Town::decode(FROZEN[7].1));
-    // The v7 village reads as the v8 one less its walls (older villages have none).
+    // The v7 village reads as the v8 one less its walls (older villages have
+    // none), each with the Lodge migration v11 adds (ids differ: set aside).
+    let no_lodge = |t: Town| {
+        let mut t = t;
+        t.buildings.retain(|b| b.kind != Kind::BuilderHut);
+        t.next_id = 0;
+        t
+    };
     let mut v8 = Town::decode(FROZEN[8].1).unwrap();
     v8.buildings.retain(|b| b.kind != Kind::Wall);
-    v8.next_id = 6;
-    assert_eq!(Town::decode(FROZEN[7].1), Some(v8));
+    assert_eq!(Town::decode(FROZEN[7].1).map(no_lodge), Some(no_lodge(v8)));
     assert_eq!(Town::decode(FROZEN[8].1).unwrap().get(10).map(|b| b.level), Some(2));
     // The v8 village reads with no traps and nothing sprung; the v9 one keeps
     // its Trebuchet, traps and the sprung Powder Keg (the Snare still armed).
@@ -196,7 +234,8 @@ fn old_saves_decode() {
         sim.run(100.0);
         let w = sim.world();
         assert!(!w.resource::<Ui>().load_failed, "{name}");
-        assert_eq!(w.resource::<Town>().buildings.len(), want.len(), "{name}");
+        let added = usize::from(name.as_bytes() != FROZEN.last().unwrap().0.as_bytes());
+        assert_eq!(w.resource::<Town>().buildings.len(), want.len() + added, "{name}");
     }
 }
 

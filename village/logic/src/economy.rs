@@ -25,8 +25,6 @@ pub const KEEP_TRICKLE_PER_HOUR: u64 = 60;
 /// `Town::bare`'s Keep clock: a trickle that never comes (tests only).
 pub const TRICKLE_PAUSED: u64 = 1 << 50;
 pub const START_GEMS: u32 = 250;
-/// Speed-ups: one Knowledge finishes this many seconds (5 minutes: study pays better than gems).
-pub const KNOWLEDGE_SECONDS: u64 = 300;
 /// Study rewards come from the server (ROADMAP step 4, ANTICHEAT.md v3): it
 /// sends `knowledge`, `chest`, `power`, `streak` and `week_chest` events and the
 /// game only pays them (`Town::apply_study`). Chest n = 1 to 4 is the 10 / 30 /
@@ -57,8 +55,12 @@ const HOUR_MS: u64 = 3_600_000;
 /// v10 = step 5.5 research (Kind::Lab, the Scholar's Hall, one from Keep 3;
 /// a `#levels;troop,start,done` section of researched troop levels and the
 /// research running. Older villages have no Hall, and every troop fought at
-/// level 1 in v9, so they read as level 1 with nothing running).
-pub const SAVE_CONTRACT: u32 = 10;
+/// level 1 in v9, so they read as level 1 with nothing running);
+/// v11 = step 5.6 masons live in Lodges (Clash's Builder's Huts): the Keep
+/// no longer houses a mason, a village may have 5 Lodges (was 4), and new
+/// villages start with 1 (the 2nd is free). An older village gets one Lodge for the Keep's
+/// mason, on a free tile, so it keeps every mason it had.
+pub const SAVE_CONTRACT: u32 = 11;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -170,9 +172,11 @@ const CANNON_TOP: [u8; 8] = [2, 3, 4, 5, 6, 7, 8, 10];
 const TOWER_COST: [u32; 10] = [1000, 2000, 5000, 20000, 70000, 80000, 150000, 200000, 400000, 460000];
 const TOWER_SECS: [u64; 10] = [15, 120, 1200, 3600, 5400, 7200, 10800, 14400, 18000, 21600];
 const TOWER_TOP: [u8; 8] = [0, 2, 3, 4, 6, 7, 8, 10];
-/// Builder's Huts past the first (ours: the Keep's own mason is the first
-/// builder, so Lodges are Clash's 2nd to 5th huts): free, then Crowns.
-const LODGE_CROWNS: [u32; 4] = [0, 500, 1000, 2000];
+/// Mason's Lodges (Clash's Builder's Huts, one mason each, step 5.6): a
+/// new village starts with one, the second is free, then 500, 1,000 and
+/// 2,000 Crowns; five at most. (Indexed by Lodges owned; an old village
+/// with none gets its first free too.)
+const LODGE_CROWNS: [u32; 5] = [0, 0, 500, 1000, 2000];
 /// Walls (Clash's Wall page, CLASH-NUMBERS-ECONOMY.md section 11): pieces a
 /// Keep allows, Gold to reach each level (level 1 is placing it: free), and
 /// the highest level a Keep allows (level 1 at Keep 1 has no walls anyway).
@@ -667,8 +671,9 @@ pub enum Pay {
 
 impl Town {
     /// A new village: a level-1 Keep in the middle with a working Mint and
-    /// Farm beside it (never stuck: both resources flow from the start), and
-    /// the starting resources.
+    /// Farm beside it (never stuck: both resources flow from the start), one
+    /// Mason's Lodge (Clash's first hut; the second is free in the Build
+    /// list), and the starting resources.
     pub fn new() -> Town {
         let s = Kind::TownHall.size();
         let mid = (GRID - s) / 2;
@@ -682,8 +687,9 @@ impl Town {
                 b(1, Kind::TownHall, mid, mid),
                 b(2, Kind::GoldMine, mid - 5, mid),
                 b(3, Kind::ElixirCollector, mid, mid + 6),
+                b(4, Kind::BuilderHut, mid + 5, mid),
             ],
-            next_id: 4,
+            next_id: 5,
             army: vec![0; TROOPS.len()],
             queue: Vec::new(),
             queue_start: 0,
@@ -699,14 +705,18 @@ impl Town {
         }
     }
 
-    /// A village with only its Keep, its trickle paused (its clock far
-    /// ahead), and the old 500/500 start: the rules' tests build from this to
-    /// count exactly what they add. Never a player's village.
+    /// A village with only its Keep and one Mason's Lodge (one mason, out in
+    /// the far corner), its trickle paused (its clock far ahead), and the old
+    /// 500/500 start: the rules' tests build from this to count exactly what
+    /// they add. Never a player's village.
     pub fn bare() -> Town {
         let mut t = Town::new();
         t.buildings.truncate(1);
         t.buildings[0].mark = TRICKLE_PAUSED;
-        t.next_id = 2;
+        // (Clear of the tiles tests build on, and still on the map if a test
+        // cuts its save down to a pre-v7 shape, which moves it V7_SHIFT in.)
+        t.buildings.push(Building { id: 2, kind: Kind::BuilderHut, level: 1, x: 32, z: 2, ..Building::default() });
+        t.next_id = 3;
         t.gold = 500;
         t.elixir = 500;
         t
@@ -714,7 +724,7 @@ impl Town {
 
     /// What buying a new `kind` costs now: the first Mint or Farm is free
     /// when the village owns none (an old village that never built one), and
-    /// Lodges go free, 500, 1,000, 2,000 Crowns (Clash's 2nd to 5th huts).
+    /// Lodges go free, free, 500, 1,000, 2,000 Crowns (Clash's huts).
     pub fn price(&self, kind: Kind) -> (Res, u32) {
         if kind == Kind::BuilderHut {
             let n = LODGE_CROWNS[self.count(kind).min(LODGE_CROWNS.len() - 1)];
@@ -921,12 +931,13 @@ impl Town {
     }
     /// Finishes the research now for Crowns.
     pub fn finish_research(&mut self, now: u64) -> Result<(), String> {
+        self.finish_research_with(now, Pay::Gems)
+    }
+    /// Finishes the research now for Crowns or Knowledge (the same price).
+    pub fn finish_research_with(&mut self, now: u64, pay: Pay) -> Result<(), String> {
         self.settle(now);
         let cost = self.research_skip_cost(now).ok_or("Nothing to finish")?;
-        if self.gems < cost {
-            return Err(format!("Need {cost} Crowns"));
-        }
-        self.gems -= cost;
+        self.charge(pay, cost)?;
         self.end_research();
         Ok(())
     }
@@ -1005,9 +1016,9 @@ impl Town {
             (g + bg, e + be)
         })
     }
+    /// Masons: one in each Mason's Lodge (step 5.6; the Keep houses none).
     pub fn builders(&self) -> usize {
-        1 + self
-            .buildings
+        self.buildings
             .iter()
             .filter(|b| b.kind == Kind::BuilderHut && b.level >= 1)
             .count()
@@ -1261,7 +1272,8 @@ impl Town {
         let left_s = (b.done_at - now).div_ceil(1000);
         Some(match pay {
             Pay::Gems => gems_for(left_s).max(1),
-            Pay::Knowledge => left_s.div_ceil(KNOWLEDGE_SECONDS).max(1) as u32,
+            // 1 Knowledge = 1 Crown (KNOWLEDGE-DESIGN.md): the same curve.
+            Pay::Knowledge => gems_for(left_s).max(1),
         })
     }
 
@@ -1269,6 +1281,20 @@ impl Town {
     pub fn skip(&mut self, id: u32, now: u64, pay: Pay) -> Result<(), String> {
         self.settle(now);
         let cost = self.skip_cost(id, now, pay).ok_or("Nothing to finish")?;
+        self.charge(pay, cost)?;
+        let i = self.index(id).ok_or("No such building")?;
+        self.finish(i, now);
+        Ok(())
+    }
+
+    /// What a payment comes out of: Crowns or Knowledge.
+    pub fn wallet(&self, pay: Pay) -> u32 {
+        match pay {
+            Pay::Gems => self.gems,
+            Pay::Knowledge => self.knowledge,
+        }
+    }
+    fn charge(&mut self, pay: Pay, cost: u32) -> Result<(), String> {
         let have = match pay {
             Pay::Gems => &mut self.gems,
             Pay::Knowledge => &mut self.knowledge,
@@ -1280,9 +1306,91 @@ impl Town {
             });
         }
         *have -= cost;
-        let i = self.index(id).ok_or("No such building")?;
-        self.finish(i, now);
         Ok(())
+    }
+
+    /// Room left in storage for Gold or Grain (Crowns have no cap).
+    pub fn room(&self, r: Res) -> u32 {
+        let (gc, ec) = self.caps();
+        match r {
+            Res::Gold => gc.saturating_sub(self.gold),
+            Res::Elixir => ec.saturating_sub(self.elixir),
+            Res::Gems => u32::MAX,
+        }
+    }
+
+    /// The price, in Crowns or Knowledge alike (1 Knowledge = 1 Crown), of
+    /// `n` Gold or Grain (Clash's resource curve, step 5.6), or why it can't
+    /// be bought: nothing to buy, Crowns themselves, or more than storage holds.
+    pub fn resource_offer(&self, r: Res, n: u32) -> Result<u32, String> {
+        let word = match r {
+            Res::Gold => "gold",
+            Res::Elixir => "grain",
+            Res::Gems => return Err("Crowns can't be bought with Crowns".into()),
+        };
+        if n == 0 {
+            return Err(format!("You have enough {word}"));
+        }
+        let room = self.room(r);
+        if n > room {
+            let store = if r == Res::Gold { "Treasury" } else { "Granary" };
+            return Err(format!(
+                "Storage can't hold {n} more {word} (room for {room}): build or upgrade a {store}"
+            ));
+        }
+        Ok(gems_for_resources(u64::from(n)))
+    }
+
+    /// Buys `n` Gold or Grain with Crowns or Knowledge; returns the price
+    /// paid. Refused, with nothing spent, when storage can't hold it all.
+    pub fn buy_resource(&mut self, r: Res, n: u32, pay: Pay) -> Result<u32, String> {
+        let price = self.resource_offer(r, n)?;
+        self.charge(pay, price)?;
+        let got = self.earn(r, n);
+        debug_assert_eq!(got, n);
+        Ok(price)
+    }
+
+    /// The Store's fill offers (Clash): 10% or half of storage's size, or
+    /// whatever fills it. The amount, or why not (full, or not that much room).
+    pub fn fill_amount(&self, r: Res, pct: u32) -> Result<u32, String> {
+        let (gc, ec) = self.caps();
+        let cap = if r == Res::Gold { gc } else { ec };
+        let room = self.room(r);
+        if room == 0 {
+            return Err("Storage full".into());
+        }
+        if pct >= 100 {
+            return Ok(room);
+        }
+        let n = (u64::from(cap) * u64::from(pct) / 100) as u32;
+        if n == 0 || n > room {
+            return Err("Not that much room".into());
+        }
+        Ok(n)
+    }
+
+    /// The job that ends first (the masons-busy prompt's), by building id.
+    pub fn soonest_job(&self) -> Option<u32> {
+        self.buildings.iter().filter(|b| b.busy()).min_by_key(|b| (b.done_at, b.id)).map(|b| b.id)
+    }
+
+    /// Clash's "All builders are busy" prompt: when no mason is free,
+    /// finish the job that ends soonest (paid with Crowns or Knowledge) and
+    /// run `then` (start the new job) in one go. Both happen or neither:
+    /// if `then` would fail, nothing is charged. With a mason free it is
+    /// just `then`, for free.
+    pub fn finish_soonest_then<T>(&mut self, now: u64, pay: Pay, then: impl FnOnce(&mut Town) -> Result<T, String>) -> Result<T, String> {
+        self.settle(now);
+        if self.builders_free() > 0 {
+            return then(self);
+        }
+        let id = self.soonest_job().ok_or("No job to finish")?;
+        let mut t = self.clone();
+        t.skip(id, now, pay)?;
+        let out = then(&mut t)?;
+        *self = t;
+        Ok(out)
     }
 
     /// The village as one line of text, for the page to keep between visits.
@@ -1355,7 +1463,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [v @ (5..=10), day] => (v as u32, small(day)?),
+                [v @ (5..=11), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1541,6 +1649,40 @@ impl Town {
             self.research = None;
             self.research_start = 0;
             self.research_done = 0;
+        }
+        if from < 11 {
+            self.migrate_v11();
+        }
+    }
+
+    /// v10 → v11 (step 5.6): masons live in Mason's Lodges. Through v10 the
+    /// Keep housed one mason besides one per Lodge, so the village gets one
+    /// more Lodge, on a free tile near the middle: it keeps every mason (and
+    /// every job running). Lodges are instant, so it stands at once.
+    fn migrate_v11(&mut self) {
+        let kind = Kind::BuilderHut;
+        // A building off the map isn't a village (`valid` refuses it): no Lodge to add.
+        if self.buildings.iter().any(|b| !(0..GRID).contains(&b.x) || !(0..GRID).contains(&b.z)) {
+            return;
+        }
+        let spot = self.free_spot(kind).or_else(|| {
+            // Packed solid (no tile with a path round it): any gap that fits.
+            let s = kind.size();
+            (0..=GRID - s).flat_map(|z| (0..=GRID - s).map(move |x| (x, z))).find(|&(x, z)| self.fits(kind, x, z, 0).is_ok())
+        });
+        match spot {
+            Some((x, z)) => {
+                // (An id space already used up isn't a village: `valid` refuses it.)
+                let Some(next) = self.next_id.checked_add(1) else { return };
+                let id = self.next_id;
+                self.next_id = next;
+                // Before the walls, the order a save keeps them in.
+                let at = self.buildings.iter().position(|b| b.kind == Kind::Wall).unwrap_or(self.buildings.len());
+                self.buildings.insert(at, Building { id, kind, level: 1, x, z, ..Building::default() });
+            }
+            // No 2×2 gap anywhere (never seen): the Lodge's next price comes
+            // back as Crowns instead, so the mason can be bought back.
+            None => self.gems = self.gems.saturating_add(LODGE_CROWNS[self.count(kind).min(LODGE_CROWNS.len() - 1)].max(500)),
         }
     }
 

@@ -153,6 +153,9 @@ pub struct Ui {
     pub star_seq: u32,
     pub star_word: String,
     pub star_from: u64,
+    /// The "Get N gold" popup (step 5.6): what the missing resources are
+    /// for ("upgrade", "row" or a kind's key); empty when it is closed.
+    pub get_for: String,
 }
 
 /// One tick of a rolling counter toward `to`: a third of the way, at least 1.
@@ -353,8 +356,8 @@ pub struct Shown {
     /// The last save sent to the page, and when.
     pub last_save: String,
     pub last_save_ms: u64,
-    /// Masons at work on building sites, swinging their mallets.
-    pub hammers: Vec<Hammer>,
+    /// The masons out of their Lodges: at work, or walking (step 5.6).
+    pub masons: Vec<Walker>,
 }
 
 /// The save format's version; a save of another version is ignored.
@@ -615,6 +618,10 @@ pub struct Hud {
     pub star_seq: u32,
     pub star_word: String,
     pub star_go: bool,
+    /// Step 5.6: the "Get N gold" popup (`n` 0 while closed) and the
+    /// Store's Resources offers.
+    pub offer: screens::Offer,
+    pub fills: Vec<screens::FillRow>,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -774,6 +781,9 @@ impl Game for Village {
         cloud::step(w, &args.net);
         if w.resource::<Town>().builders_busy() > 0 {
             w.busy("builders at work");
+        }
+        if !w.resource::<Shown>().masons.is_empty() {
+            w.busy("masons walking");
         }
         if w.resource::<Town>().research.is_some() {
             w.busy("research running");
@@ -965,6 +975,7 @@ pub fn command(w: &mut World, cmd: &str) {
             ui.moving = 0;
             ui.row.clear();
             ui.chain = None;
+            ui.get_for.clear();
             drop(ui);
             *w.resource_mut::<Lift>() = Lift::default();
             return;
@@ -985,28 +996,63 @@ pub fn command(w: &mut World, cmd: &str) {
         Ok(false) => {}
     }
     let selected = w.resource::<Ui>().selected;
+    let pay_of = |word: &str| if word == "knowledge" { Pay::Knowledge } else { Pay::Gems };
     match verb {
         "buy" => {
             let Some(kind) = Kind::from_key(arg) else { return };
-            let can = w.resource::<Town>().can_buy(kind);
-            if let Err(why) = can {
+            lift_new(w, kind);
+        }
+        // Step 5.6, buy what you're missing: `getfor upgrade|row|<kind>`
+        // opens the "Get N gold" popup; `getpay gems|knowledge` buys exactly
+        // what is short and carries on (the upgrade starts, the new building
+        // lifts); `getclose` closes it.
+        "getfor" => {
+            let offer = offer_for(&w.resource::<Town>(), selected, &w.resource::<Ui>().row, arg);
+            match offer {
+                Some(o) if o.n > 0 => w.resource_mut::<Ui>().get_for = arg.into(),
+                Some(o) if !o.reason.is_empty() => toast(w, o.reason),
+                _ => {}
+            }
+        }
+        "getclose" => w.resource_mut::<Ui>().get_for.clear(),
+        "getpay" => {
+            let what = std::mem::take(&mut w.resource_mut::<Ui>().get_for);
+            let Some((r, n)) = missing(&w.resource::<Town>(), selected, &w.resource::<Ui>().row, &what) else { return };
+            let bought = w.resource_mut::<Town>().buy_resource(r, n, pay_of(arg));
+            if let Err(why) = bought {
+                w.resource_mut::<Ui>().get_for = what;
                 return toast(w, why);
             }
-            let (x, z) = w
-                .resource::<Town>()
-                .free_spot(kind)
-                .unwrap_or(((GRID - kind.size()) / 2, 0));
-            let mut ui = w.resource_mut::<Ui>();
-            ui.placing = kind.key().into();
-            ui.ghost_x = x;
-            ui.ghost_z = z;
-            ui.selected = 0;
-            ui.moving = 0;
-            ui.row.clear();
-            ui.chain = None;
-            ui.chain_dir = (1, 0);
-            drop(ui);
-            *w.resource_mut::<Lift>() = Lift::default();
+            carry_on(w, &what, now);
+        }
+        // The Store's Resources tab: `fill gold|grain gems|knowledge 10|50|100`.
+        "fill" => {
+            let r = if arg == "gold" { Res::Gold } else { Res::Elixir };
+            let pay = pay_of(words.next().unwrap_or(""));
+            let pct = words.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+            let n = w.resource::<Town>().fill_amount(r, pct);
+            let done = n.and_then(|n| w.resource_mut::<Town>().buy_resource(r, n, pay).map(|_| n));
+            match done {
+                Ok(n) => toast(w, format!("+{} {}", screens::num(u64::from(n)), if r == Res::Gold { "gold" } else { "grain" })),
+                Err(why) => toast(w, why),
+            }
+        }
+        // All masons busy (Clash): `busystart upgrade|<kind> gems|knowledge`
+        // finishes the job that ends soonest and starts this one, one charge.
+        "busystart" => {
+            let pay = pay_of(words.next().unwrap_or(""));
+            if arg == "upgrade" {
+                let done = w.resource_mut::<Town>().finish_soonest_then(now, pay, |t| t.upgrade(selected, now));
+                if let Err(why) = done {
+                    toast(w, why);
+                }
+            } else if let Some(kind) = Kind::from_key(arg) {
+                let done = w.resource_mut::<Town>().finish_soonest_then(now, pay, |t| t.can_buy(kind));
+                match done {
+                    Ok(()) => lift_new(w, kind),
+                    Err(why) => toast(w, why),
+                }
+            }
         }
         // The Move button: the selected building lifts where it stands.
         "lift" => {
@@ -1182,11 +1228,12 @@ pub fn command(w: &mut World, cmd: &str) {
             }
             fly(w, best.0, best.1);
         }
-        // `finish <id>`: the masons-busy dialog's and the "Finish now?"
-        // window's Crowns finish, for that building.
+        // `finish <id> [knowledge]`: the "Finish now?" window's finish, for
+        // that building (Crowns unless Knowledge is named).
         "finish" => {
             let Ok(id) = arg.parse::<u32>() else { return };
-            let done = w.resource_mut::<Town>().skip(id, now, Pay::Gems);
+            let pay = pay_of(words.next().unwrap_or(""));
+            let done = w.resource_mut::<Town>().skip(id, now, pay);
             if let Err(why) = done {
                 toast(w, why);
             }
@@ -1224,7 +1271,7 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "researchfinish" => {
-            let done = w.resource_mut::<Town>().finish_research(now);
+            let done = w.resource_mut::<Town>().finish_research_with(now, pay_of(arg));
             if let Err(why) = done {
                 toast(w, why);
             }
@@ -1283,6 +1330,106 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// A new building from the Build list: it lifts near the Keep, waiting for
+/// ✓ (or ✗), unless it can't be bought now.
+fn lift_new(w: &mut World, kind: Kind) {
+    let can = w.resource::<Town>().can_buy(kind);
+    if let Err(why) = can {
+        return toast(w, why);
+    }
+    let (x, z) = w
+        .resource::<Town>()
+        .free_spot(kind)
+        .unwrap_or(((GRID - kind.size()) / 2, 0));
+    let mut ui = w.resource_mut::<Ui>();
+    ui.placing = kind.key().into();
+    ui.ghost_x = x;
+    ui.ghost_z = z;
+    ui.selected = 0;
+    ui.moving = 0;
+    ui.row.clear();
+    ui.chain = None;
+    ui.chain_dir = (1, 0);
+    ui.get_for.clear();
+    drop(ui);
+    *w.resource_mut::<Lift>() = Lift::default();
+}
+
+/// What is short for `what` ("upgrade": the selected building's next level;
+/// "row": the selected wall row; else a kind's key: buying one): the
+/// resource and how much more is needed (0 when there's enough). None when
+/// there is nothing to buy for (no selection, at the top, not a kind).
+pub fn missing(town: &Town, selected: u32, row: &[u32], what: &str) -> Option<(Res, u32)> {
+    let (r, cost) = match what {
+        "upgrade" => {
+            let b = town.get(selected)?;
+            if b.level >= b.kind.max_level() {
+                return None;
+            }
+            b.kind.cost(b.level + 1)
+        }
+        "row" => town.row_cost(row).ok()?,
+        key => town.price(Kind::from_key(key)?),
+    };
+    Some((r, screens::short(town, r, cost)))
+}
+
+/// The popup's offer for `what`: what is short, its price, or why not.
+pub fn offer_for(town: &Town, selected: u32, row: &[u32], what: &str) -> Option<screens::Offer> {
+    let (r, n) = missing(town, selected, row, what)?;
+    let res = match r {
+        Res::Gold => "gold",
+        Res::Elixir => "grain",
+        Res::Gems => {
+            return Some(screens::Offer { what: what.into(), reason: format!("Need {} more Crowns", screens::num(u64::from(n))), ..Default::default() });
+        }
+    };
+    let (price, reason) = match town.resource_offer(r, n) {
+        Ok(p) => (p, String::new()),
+        Err(why) => (0, why),
+    };
+    Some(screens::Offer { what: what.into(), res: res.into(), n, gems: price, knowledge: price, reason })
+}
+
+/// After buying what was missing, the action it was for goes on (Clash):
+/// the upgrade starts, the wall row goes up, the new building lifts. With
+/// every mason busy the page opens the masons-busy prompt for it instead.
+fn carry_on(w: &mut World, what: &str, now: u64) {
+    let selected = w.resource::<Ui>().selected;
+    let needs_mason = |t: &Town| match what {
+        "upgrade" => t.get(selected).is_some_and(|b| b.kind.build_secs(b.level + 1) > 0),
+        "row" => false,
+        key => Kind::from_key(key).is_some_and(|k| k.build_secs(1) > 0),
+    };
+    let busy = {
+        let t = w.resource::<Town>();
+        needs_mason(&t) && t.builders_free() == 0
+    };
+    if busy {
+        w.emit(format!("open busy {what}"));
+        return;
+    }
+    let done = match what {
+        "upgrade" => w.resource_mut::<Town>().upgrade(selected, now),
+        "row" => {
+            let row = w.resource::<Ui>().row.clone();
+            w.resource_mut::<Town>().upgrade_row(&row)
+        }
+        key => {
+            if let Some(kind) = Kind::from_key(key) {
+                lift_new(w, kind);
+            }
+            Ok(())
+        }
+    };
+    match done {
+        // The confirm window under the popup has done its job.
+        Ok(()) if what == "upgrade" || what == "row" => w.emit("close windows".to_string()),
+        Ok(()) => {}
+        Err(why) => toast(w, why),
     }
 }
 
@@ -2181,64 +2328,225 @@ fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
     parts
 }
 
-/// One mason at work: his body, and the mallet he swings (handle and head),
-/// facing `yaw`. `draw` swings the mallet each tick from where the body is now
-/// (so it follows a building being moved).
+/// A mason (step 5.6, Clash's builders; drawing only): he lives in his
+/// Mason's Lodge, walks out to his job when it starts, hammers just outside
+/// its rope fence, and walks home when it ends. His parts are his own (not
+/// the building's), placed each tick from village time, so a redraw, a
+/// reload or time away puts him where he belongs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
-pub struct Hammer {
+pub struct Walker {
+    /// The building he works on; 0 once he is walking home.
+    pub job: u32,
+    /// His Lodge.
+    pub home: u32,
     pub body: Entity,
+    pub face: Entity,
+    pub cap: Entity,
     pub handle: Entity,
     pub head: Entity,
-    pub yaw: f32,
+    /// Where he stands now (ground level).
+    pub at: Vec3,
+    /// Walking home: from where, and since when (village ms).
+    pub from: Vec3,
+    pub since: u64,
 }
 
-/// A mason (blue tunic, face, orange cap) standing at (mx, mz), facing the
-/// point (fx, fz), mallet in hand.
-fn mason(w: &mut World, parts: &mut Vec<Entity>, mx: f32, mz: f32, fx: f32, fz: f32) {
-    let body = w.spawn((Transform::at(mx, 0.32, mz), Mesh::capsule(0.16, 0.6), Material::hex("#3d6fb6")));
-    parts.push(body);
-    parts.push(w.spawn((Transform::at(mx, 0.74, mz), Mesh::sphere(0.14), Material::hex("#f2c9a0"))));
-    parts.push(w.spawn((Transform::at(mx, 0.86, mz), Mesh::cone(0.16, 0.16), Material::hex("#f08a2c"))));
-    let handle = w.spawn((Transform::at(mx, 0.6, mz), Mesh::cuboid(Vec3::new(0.05, 0.05, 0.36)), Material::hex("#7b5230").rough(0.9)));
-    let head = w.spawn((Transform::at(mx, 0.6, mz), Mesh::cuboid(Vec3::new(0.1, 0.2, 0.1)), Material::hex("#5f5b55").rough(0.6)));
-    parts.push(handle);
-    parts.push(head);
-    let yaw = exact_game::math::atan2(fx - mx, fz - mz);
-    w.resource_mut::<Shown>().hammers.push(Hammer { body, handle, head, yaw });
-    swing(w, &Hammer { body, handle, head, yaw }, 0);
+/// Tiles a mason walks a second.
+const MASON_SPEED: f32 = 3.0;
+
+/// How long a walk from `a` to `b` takes (village ms).
+fn walk_ms(a: Vec3, b: Vec3) -> u64 {
+    ((a.distance(b) / MASON_SPEED * 1000.0) as u64).clamp(400, 9000)
 }
 
-/// Puts a mason's mallet where it is at tick `tick`: raised slowly, brought
-/// down fast (about two blows a second).
-fn swing(w: &mut World, h: &Hammer, tick: u64) {
-    let Some(at) = w.get::<Transform>(h.body).map(|t| t.position) else { return };
+/// Where a mason hammers at a building on tile (x, z): just outside its
+/// rope fence, on the side facing the camera; and the point he faces.
+fn work_spot(kind: Kind, x: i32, z: i32) -> (Vec3, Vec3) {
+    let (cx, cz) = centre(x, z, kind.size());
+    let half = kind.size() as f32 / 2.0;
+    (Vec3::new(cx + half + 0.32, 0.0, cz + half * 0.35), Vec3::new(cx, 0.0, cz))
+}
+
+/// How long a mason hammers at each stop round a site (village ms).
+const HAMMER_MS: u64 = 2600;
+
+/// Where a mason is `t` ms after reaching a site (Clash: he goes round the
+/// building, stopping on each side to hammer, then moves on): the ring of
+/// eight points just outside its rope fence, mid-sides (where he hammers)
+/// and corners (which he walks round), starting at `work_spot`'s side.
+/// (position, yaw, hammering).
+fn round_site(kind: Kind, x: i32, z: i32, t: u64) -> (Vec3, f32, bool) {
+    let (cx, cz) = centre(x, z, kind.size());
+    let r = kind.size() as f32 / 2.0 + 0.32;
+    let c = Vec3::new(cx, 0.0, cz);
+    // Mid +x, corner, mid +z, corner, mid -x, corner, mid -z, corner.
+    let ring: [Vec3; 8] = [
+        work_spot(kind, x, z).0 - c,
+        Vec3::new(r, 0.0, r),
+        Vec3::new(0.2, 0.0, r),
+        Vec3::new(-r, 0.0, r),
+        Vec3::new(-r, 0.0, 0.0),
+        Vec3::new(-r, 0.0, -r),
+        Vec3::new(0.0, 0.0, -r),
+        Vec3::new(r, 0.0, -r),
+    ]
+    .map(|p| c + p);
+    let legs: Vec<u64> = (0..8).map(|i| walk_ms(ring[i], ring[(i + 1) % 8])).collect();
+    let cycle: u64 = legs.iter().sum::<u64>() + 4 * HAMMER_MS;
+    let mut left = t % cycle.max(1);
+    for i in 0..8 {
+        if i % 2 == 0 {
+            if left < HAMMER_MS {
+                let p = ring[i];
+                return (p, exact_game::math::atan2(c.x - p.x, c.z - p.z), true);
+            }
+            left -= HAMMER_MS;
+        }
+        let (a, b) = (ring[i], ring[(i + 1) % 8]);
+        if left < legs[i] {
+            let k = left as f32 / legs[i] as f32;
+            return (a.lerp(b, k), exact_game::math::atan2(b.x - a.x, b.z - a.z), false);
+        }
+        left -= legs[i];
+    }
+    (ring[0], 0.0, true)
+}
+
+/// A Lodge's door, where its mason comes and goes.
+fn lodge_door(x: i32, z: i32) -> Vec3 {
+    let (cx, cz) = centre(x, z, Kind::BuilderHut.size());
+    Vec3::new(cx + 0.35, 0.0, cz + 1.25)
+}
+
+/// A mason's parts (blue tunic, face, orange cap, mallet), placed by `pose`.
+fn spawn_mason(w: &mut World, job: u32, home: u32, at: Vec3) -> Walker {
+    let body = w.spawn((Transform::at(at.x, 0.32, at.z), Mesh::capsule(0.16, 0.6), Material::hex("#3d6fb6")));
+    let face = w.spawn((Transform::at(at.x, 0.74, at.z), Mesh::sphere(0.14), Material::hex("#f2c9a0")));
+    let cap = w.spawn((Transform::at(at.x, 0.86, at.z), Mesh::cone(0.16, 0.16), Material::hex("#f08a2c")));
+    let handle = w.spawn((Transform::at(at.x, 0.6, at.z), Mesh::cuboid(Vec3::new(0.05, 0.05, 0.36)), Material::hex("#7b5230").rough(0.9)));
+    let head = w.spawn((Transform::at(at.x, 0.6, at.z), Mesh::cuboid(Vec3::new(0.1, 0.2, 0.1)), Material::hex("#5f5b55").rough(0.6)));
+    Walker { job, home, body, face, cap, handle, head, at, from: at, since: 0 }
+}
+
+/// Puts a mason at `at` facing `yaw`: hammering (the mallet raised slowly,
+/// brought down fast, about two blows a second, from `tick`) or walking
+/// (a little bob each step, the mallet over his shoulder).
+fn pose(w: &mut World, m: &Walker, at: Vec3, yaw: f32, hammering: bool, tick: u64) {
+    let bob = if hammering { 0.0 } else { 0.05 * exact_game::math::sin(tick as f32 * 0.7).abs() };
+    for (e, y) in [(m.body, 0.32), (m.face, 0.74), (m.cap, 0.86)] {
+        if let Some(mut t) = w.get_mut::<Transform>(e) {
+            t.position = Vec3::new(at.x, y + bob, at.z);
+        }
+    }
     let t = (tick % 18) as f32 / 18.0;
     // 0.55 rad: the head down in front of him; -1.1: raised over his shoulder.
-    let a = if t < 0.7 { 0.55 - 1.65 * (t / 0.7) } else { -1.1 + 1.65 * ((t - 0.7) / 0.3) };
-    let turn = Quat::from_rotation_y(h.yaw);
+    let a = if !hammering {
+        -1.0
+    } else if t < 0.7 {
+        0.55 - 1.65 * (t / 0.7)
+    } else {
+        -1.1 + 1.65 * ((t - 0.7) / 0.3)
+    };
+    let turn = Quat::from_rotation_y(yaw);
     let rot = turn * Quat::from_rotation_x(a);
-    let pivot = at + turn * Vec3::new(0.0, 0.24, 0.18);
+    let pivot = Vec3::new(at.x, 0.32 + bob, at.z) + turn * Vec3::new(0.0, 0.24, 0.18);
     let d = rot * Vec3::Z;
-    if let Some(mut t) = w.get_mut::<Transform>(h.handle) {
+    if let Some(mut t) = w.get_mut::<Transform>(m.handle) {
         t.position = pivot + d * 0.16;
         t.rotation = rot;
     }
-    if let Some(mut t) = w.get_mut::<Transform>(h.head) {
+    if let Some(mut t) = w.get_mut::<Transform>(m.head) {
         t.position = pivot + d * 0.36;
         t.rotation = rot;
     }
+    if let Some(mut tr) = w.get_mut::<Transform>(m.body) {
+        tr.rotation = turn;
+    }
 }
 
-/// Swings every mason's mallet (drawing only), forgetting masons whose
-/// building site is gone.
-fn swing_hammers(w: &mut World) {
-    let tick = w.tick();
-    let mut hammers = std::mem::take(&mut w.resource_mut::<Shown>().hammers);
-    hammers.retain(|h| w.get::<Transform>(h.body).is_some() && w.get::<Transform>(h.head).is_some());
-    for h in &hammers {
-        swing(w, h, tick);
+fn despawn_mason(w: &mut World, m: &Walker) {
+    for e in [m.body, m.face, m.cap, m.handle, m.head] {
+        w.despawn(e);
     }
-    w.resource_mut::<Shown>().hammers = hammers;
+}
+
+/// Each tick (drawing only): a mason for every job, out from his Lodge and
+/// hammering; one whose job ended walks home and goes in. None in a raid.
+fn draw_masons(w: &mut World, now: u64, raiding: bool) {
+    let mut ms = std::mem::take(&mut w.resource_mut::<Shown>().masons);
+    if raiding {
+        for m in &ms {
+            despawn_mason(w, m);
+        }
+        return;
+    }
+    let homes = screens::mason_homes(&w.resource::<Town>());
+    for m in ms.iter_mut().filter(|m| m.job != 0) {
+        match homes.iter().find(|(job, _)| *job == m.job) {
+            Some(&(_, home)) => m.home = home,
+            None => {
+                m.job = 0;
+                m.from = m.at;
+                m.since = now;
+            }
+        }
+    }
+    for &(job, home) in &homes {
+        if !ms.iter().any(|m| m.job == job) {
+            let door = w.resource::<Town>().get(home).map_or(Vec3::ZERO, |h| lodge_door(h.x, h.z));
+            ms.push(spawn_mason(w, job, home, door));
+        }
+    }
+    let tick = w.tick();
+    let mut keep = Vec::new();
+    for mut m in ms {
+        let door = w.resource::<Town>().get(m.home).map(|h| lodge_door(h.x, h.z));
+        let job = w.resource::<Town>().get(m.job).map(|b| (work_spot(b.kind, b.x, b.z), b.started_at));
+        let (at, yaw, hammering) = match (job, door) {
+            (Some(((spot, face), started)), door) => {
+                let door = door.unwrap_or(spot);
+                let dur = walk_ms(door, spot);
+                let gone = now.saturating_sub(started);
+                if gone < dur && door.distance(spot) > 0.01 {
+                    let k = gone as f32 / dur as f32;
+                    (door.lerp(spot, k), exact_game::math::atan2(spot.x - door.x, spot.z - door.z), false)
+                } else {
+                    // At work: round the site, hammering at each side.
+                    let _ = face;
+                    let b = w.resource::<Town>().get(m.job).map(|b| (b.kind, b.x, b.z));
+                    match b {
+                        Some((kind, bx, bz)) => round_site(kind, bx, bz, gone - dur.min(gone)),
+                        None => (spot, 0.0, true),
+                    }
+                }
+            }
+            (None, Some(door)) => {
+                let dur = walk_ms(m.from, door);
+                let gone = now.saturating_sub(m.since);
+                if gone >= dur || m.from.distance(door) < 0.01 {
+                    despawn_mason(w, &m);
+                    continue;
+                }
+                let k = gone as f32 / dur as f32;
+                (m.from.lerp(door, k), exact_game::math::atan2(door.x - m.from.x, door.z - m.from.z), false)
+            }
+            (None, None) => {
+                despawn_mason(w, &m);
+                continue;
+            }
+        };
+        m.at = at;
+        pose(w, &m, at, yaw, hammering, tick);
+        keep.push(m);
+    }
+    w.resource_mut::<Shown>().masons = keep;
+}
+
+/// The Lodges with a mason home asleep ("Z"): idle ones, less any whose
+/// mason is still on his way home.
+pub fn idle_lodges(w: &World) -> Vec<u32> {
+    let walking: Vec<u32> = w.resource::<Shown>().masons.iter().filter(|m| m.job == 0).map(|m| m.home).collect();
+    screens::idle_masons(&w.resource::<Town>()).into_iter().filter(|id| !walking.contains(id)).collect()
 }
 
 /// Clash's building-site fence: a short wooden stake at each corner and
@@ -2288,9 +2596,8 @@ fn rope_fence(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) 
 /// An upgrade's site (Clash): the building stays as it is, inside the
 /// knee-high rope fence, with the mason hammering just outside it.
 fn site(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) {
+    // (Its mason hammers just outside: `draw_masons`.)
     rope_fence(w, parts, cx, cz, s);
-    let half = s / 2.0;
-    mason(w, parts, cx + half + 0.32, cz + half * 0.35, cx, cz);
 }
 
 /// A new building's site (Clash): the building isn't there yet. A small
@@ -2327,8 +2634,8 @@ fn new_site(w: &mut World, cx: f32, cz: f32, s: f32) -> Vec<Entity> {
             parts.push(w.spawn((t, Mesh::cuboid(Vec3::new(0.7, 0.06, 0.18)), Material::hex("#b07a43").rough(0.9))));
         }
     }
+    // (Its mason hammers just outside the fence: `draw_masons`.)
     rope_fence(w, &mut parts, cx, cz, s);
-    mason(w, &mut parts, cx - half * 0.1, cz + half * 0.25, cx - span * 0.5, back);
     parts
 }
 
@@ -2549,7 +2856,7 @@ fn draw(w: &mut World) {
         .battle
         .as_ref()
         .map(|b| b.targets.iter().map(|t| (t.kind, t.level, t.x, t.z, t.alive())).collect());
-    let idle = screens::idle_masons(&w.resource::<Town>());
+    let idle = idle_lodges(w);
     // Where the walls stand (a raid's standing ones; the village's, less the
     // one being moved), so each piece joins its neighbours.
     let wall_tiles: Vec<(i32, i32)> = match &raid {
@@ -2863,7 +3170,7 @@ fn draw(w: &mut World) {
     if raid.is_none() {
         place_labels(w);
     }
-    swing_hammers(w);
+    draw_masons(w, now, raid.is_some());
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
@@ -2881,6 +3188,10 @@ fn draw(w: &mut World) {
     };
     if close {
         w.emit("close windows".to_string());
+        let mut ui = w.resource_mut::<Ui>();
+        if ui.get_for == "upgrade" || ui.get_for == "row" {
+            ui.get_for.clear();
+        }
     }
     {
         let mut ui = w.resource_mut::<Ui>();
@@ -3137,7 +3448,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             go: now >= ui.fly_from + 100,
         },
         // (Not over the selected building: its name tag is there.)
-        idle: screens::idle_masons(&town).into_iter().filter(|&id| id != ui.selected).collect(),
+        idle: idle_lodges(w).into_iter().filter(|&id| id != ui.selected).collect(),
         flies: if ui.fly_seq > 0 && now < ui.fly_from + 1100 {
             vec![screens::Fly {
                 seq: ui.fly_seq,
@@ -3197,6 +3508,24 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         star_seq: ui.star_seq,
         star_word: if ui.star_seq > 0 && now < ui.star_from + 1500 { ui.star_word.clone() } else { String::new() },
         star_go: now >= ui.star_from + 700,
+        offer: if ui.get_for.is_empty() {
+            screens::Offer::default()
+        } else {
+            offer_for(&town, ui.selected, &ui.row, &ui.get_for).unwrap_or_default()
+        },
+        fills: [(Res::Gold, "gold"), (Res::Elixir, "grain")]
+            .into_iter()
+            .flat_map(|(r, word)| {
+                let town = &town;
+                [(10, "Fill 10%"), (50, "Fill half"), (100, "Fill storage")].into_iter().map(move |(pct, title)| {
+                    let (n, price, reason) = match town.fill_amount(r, pct) {
+                        Ok(n) => (n, economy::gems_for_resources(u64::from(n)), String::new()),
+                        Err(why) => (0, 0, why),
+                    };
+                    screens::FillRow { id: format!("{word}-{pct}"), res: word.into(), pct, title: title.into(), n, price, reason }
+                })
+            })
+            .collect(),
         ..raid_hud(w)
     }
 }
