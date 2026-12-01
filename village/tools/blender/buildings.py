@@ -205,7 +205,7 @@ def treasury():
 
 
 def granary():
-    """Grain storage: a round stone-and-timber silo under a tiered thatch cone, with a
+    """Grain storage, after design sheet 07: a round stone-and-timber silo under a tiered tile cone, with a
     lean-to door, sacks and a hay bale."""
     random.seed(52)
     ground(2.4, 2.4, "grass")
@@ -228,13 +228,15 @@ def granary():
     z = 1.06
     r = R + 0.22
     for i, (h, k) in enumerate(((0.32, 0.66), (0.3, 0.55), (0.32, 0.0))):
-        sh.cyl(r, h, (cx, cy, z), "thatch", segments=seg, bevel=0.03 if k else 0.0, bsegs=1, radius2=max(0.0, r * k))
+        # tiled cone like design sheet 07, in the set's terracottas
+        sh.cyl(r, h, (cx, cy, z), "roof" if i % 2 == 0 else "roof_dark", segments=seg, bevel=0.03 if k else 0.0,
+               bsegs=1, radius2=max(0.0, r * k))
         z += h * 0.8
         r = r * k + 0.08
     sh.cyl(0.05, 0.12, (cx, cy, z + 0.02), "wood_dark", segments=6, bevel=0.0)
     # door
     door(cx, cy - R + 0.03, 0, w=0.3, h=0.42, frame="wood", leaf="wood_dark", arched=False)
-    sh.box((0.48, 0.18, 0.05), (cx, cy - R - 0.08, 0.5), "thatch", bevel=0.02, rot=(15, 0, 0))
+    sh.box((0.48, 0.18, 0.05), (cx, cy - R - 0.08, 0.5), "roof", bevel=0.02, rot=(15, 0, 0))
     # hatch on the side
     window(cx + R - 0.02, cy, 0.72, 90, w=0.18, h=0.18)
     # sacks and a bale
@@ -423,7 +425,10 @@ def ballista():
     for ob in set(bpy.data.objects) - before:
         # turn the weapon about the turntable centre
         from mathutils import Matrix
-        ob.matrix_world = Matrix.Rotation(math.radians(yaw), 4, "Z") @ ob.matrix_world
+        # turn toward the village and enlarge the weapon so it reads from the game camera
+        pivot = Matrix.Translation((0, 0, top + 0.1))
+        ob.matrix_world = (pivot @ Matrix.Rotation(math.radians(yaw), 4, "Z") @ Matrix.Scale(1.45, 4)
+                           @ pivot.inverted() @ ob.matrix_world)
     # spare bolts
     for k in range(3):
         sh.cyl(0.02, 0.6, (-0.55 + k * 0.05, 0.45, top + 0.02 + k * 0.0), "wood", segments=5, bevel=0.0, rot=(90, 0, 10))
