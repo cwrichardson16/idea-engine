@@ -1108,7 +1108,7 @@ component Village
                   image `assets/icons/b-${j.pic}.png` width=40 height=40 border-radius=8 flex-shrink=0 aria-hidden=true
                   text `${j.name} → level ${j.level}` flex=1 font-size=15
                   text j.left_time font-size=15 font-variant-numeric="tabular-nums"
-              if hud.soonest.id > 0
+              if hud.soonest.id > 0 and hud.builders_free == 0
                 text `Finish ${hud.soonest.name} (${hud.soonest.left_time} left, ends soonest) and start this one?` testId="busy-ask" font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
                 row gap=10 justify-content="center" flex-wrap="wrap"
                   button class=Press press=busyStart("gems") testId="busy-gems" aria-label=`Finish and start: ${hud.soonest.skip_gems} ${hud.soonest.skip_gems == 1 ? "Crown" : "Crowns"}` disabled=(hud.gems < hud.soonest.skip_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.soonest.skip_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
@@ -1117,6 +1117,12 @@ component Village
                   button class=Press press=busyStart("knowledge") testId="busy-knowledge" aria-label=`Finish and start: ${hud.soonest.skip_knowledge} Knowledge` disabled=(hud.knowledge < hud.soonest.skip_knowledge) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.knowledge >= hud.soonest.skip_knowledge ? "#3d6fb6" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
                     Icon(name="knowledge", size=24)
                     text `${hud.soonest.skip_knowledge}` font-size=18
+              // A job ended while this was open: a mason is free, start for nothing.
+              if hud.builders_free > 0 and busyWhat != ""
+                text "A mason just came free." testId="busy-free" font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                row justify-content="center"
+                  button class=Press press=busyStart("gems") testId="busy-start" aria-label="Start it now" min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color="#43a047" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                    text "Start" font-size=18
               text "A Mason's Lodge (in Build) brings one more mason." font-size=13 color="#3a2a1a" text-shadow="none"
           // Buy what you're missing (step 5.6): "Get N gold" for Crowns or
           // Knowledge (the same price); paying carries on with what it was for.
