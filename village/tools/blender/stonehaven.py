@@ -43,6 +43,9 @@ PALETTE = {
     "wood_dark": "#9c5a33",   # doors, dark frames
     "soil": "#a8693d",
     "wheat": "#f3cf55",
+    "field_wheat": "#f0c44a",  # the Farm's wheat (review: #f0c44a)
+    "field_frame": "#c9a26a",  # the Farm's board frame
+    "wall_top": "#cbbd9f",     # the darker line along a wall's cap
     "wheat_tip": "#fbe27a",
     "wheat_dark": "#e9b93e",
     "gold": "#f8cf45",

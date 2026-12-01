@@ -60,7 +60,7 @@ def blades(cx, cy, L, B, n_long, n_across, h=(0.44, 0.56), r=0.055, name="wheat"
     bm.free()
     ob = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(ob)
-    ob.data.materials.append(sh.mat("wheat"))
+    ob.data.materials.append(sh.mat("field_wheat"))
     for p in me.polygons:
         p.use_smooth = True
     return ob
@@ -76,7 +76,7 @@ def plot(cy):
     sh.box((W, D, 0.06), (0, cy, 0), "soil", bevel=0.02)
     for (x, y, w, d) in ((0, cy - D / 2 + RIM / 2, W, RIM), (0, cy + D / 2 - RIM / 2, W, RIM),
                          (-W / 2 + RIM / 2, cy, RIM, D - 2 * RIM), (W / 2 - RIM / 2, cy, RIM, D - 2 * RIM)):
-        ob = sh.box((w, d, TRAY_H), (x, y, 0), "wood", bevel=0.035)
+        ob = sh.box((w, d, TRAY_H), (x, y, 0), "field_frame", bevel=0.035)
         sh.tint(ob, (0.92, 0.9, 0.9))
         # plank seam along the board
         sh.box((w + 0.004 if w > d else 0.02, d + 0.004 if d > w else 0.02, 0.018), (x, y, TRAY_H * 0.45), "wood_dark",
@@ -87,7 +87,7 @@ def plot(cy):
                    "wood_dark", bevel=0.03)
     L = W - 2 * RIM - 0.06
     B = D - 2 * RIM - 0.06
-    core = sh.box((L - 0.08, B - 0.08, 0.36), (0, cy, TRAY_H - 0.04), "wheat", bevel=0.06)
+    core = sh.box((L - 0.08, B - 0.08, 0.36), (0, cy, TRAY_H - 0.04), "field_wheat", bevel=0.06)
     sh.tint(core, (0.96, 0.92, 0.86))
     blades(0, cy, L, B, 28, 11)
 

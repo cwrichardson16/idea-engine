@@ -127,14 +127,14 @@ def wall_piece(x0=-0.5, x1=0.5, seed=21):
     _slab(x0, x1, 0.0, FOOT_H, WALL_T + 0.05, "stone_dark", 0.02)
     _slab(x0, x1, FOOT_H, BODY_H, WALL_T, "mortar", 0.0)
     wall_blocks(x0, x1, FOOT_H, 3, BODY_H / 3, "stone", seed=seed, tints=WALL_TINTS, depth=0.014)
-    _slab(x0, x1, FOOT_H + BODY_H, CAP_H, WALL_T + 0.04, "stone", 0.025, tint=COOL)
+    _slab(x0, x1, FOOT_H + BODY_H, CAP_H, WALL_T + 0.04, "wall_top", 0.025)
 
 
 def post(x, y):
     """Square sand-cream pillar, wider and taller than the wall, with an overhanging cap."""
     sh.box((POST_W + 0.08, POST_W + 0.08, 0.1), (x, y, 0), "stone_dark", bevel=0.03)
     sh.tint(sh.box((POST_W, POST_W, POST_H - 0.12), (x, y, 0.08), "stone", bevel=0.035), COOL)
-    sh.tint(sh.box((POST_W + 0.08, POST_W + 0.08, 0.08), (x, y, POST_H - 0.06), "stone", bevel=0.03), COOL)
+    sh.box((POST_W + 0.08, POST_W + 0.08, 0.08), (x, y, POST_H - 0.06), "wall_top", bevel=0.03)
 
 
 def wall_straight():
