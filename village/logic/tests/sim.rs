@@ -581,9 +581,10 @@ fn a_drag_keeps_the_ground_under_the_finger() {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
     sim.viewport(view.x, view.y);
     sim.run(100.0);
-    let start = Vec2::new(500.0, 300.0);
+    // Empty ground (a press on a building carries the building instead).
+    let start = Vec2::new(300.0, 300.0);
     // Short enough to stay inside the pan limit.
-    let end = Vec2::new(650.0, 380.0);
+    let end = Vec2::new(450.0, 380.0);
     let before = ground_at(view, start, &sim.world().resource::<CamView>()).unwrap();
     let mut t = 100.0;
     let send = |sim: &mut Sim<Village>, phase, at: Vec2, d: Vec2, t: f64| {

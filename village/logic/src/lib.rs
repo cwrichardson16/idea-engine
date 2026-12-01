@@ -120,6 +120,34 @@ impl CamView {
     }
 }
 
+/// A press closer than this to where it went down (CSS pixels) is a tap.
+pub const TAP: f32 = 12.0;
+/// How high a carried building floats, in tiles; a blocked one floats higher
+/// so it never hides inside what is in the way.
+pub const CARRY_LIFT: f32 = 0.7;
+pub const BLOCKED_LIFT: f32 = 2.2;
+
+/// A building pressed on by a finger (or the mouse). Once the pointer moves
+/// past the tap distance it lifts and follows the pointer between tiles; let
+/// go, it lands on the tile under it if it fits there, else it goes back.
+/// A press on empty ground pans the camera instead; a raid carries nothing.
+#[derive(Default, Resource)]
+pub struct Lift {
+    /// The pointer that pressed on it; None when nothing is pressed on.
+    pub pointer: Option<u64>,
+    /// The building carried; 0 for the ghost of a new one from the Shop.
+    pub id: u32,
+    /// From the footprint's top-left corner to the ground point pressed, in tiles.
+    pub grip: Vec2,
+    /// True once the pointer moved past the tap distance.
+    pub lifted: bool,
+    /// The footprint's top-left now, in tiles: between tiles while carried.
+    pub at: Vec2,
+    /// The tile it would land on, and whether it fits there.
+    pub tile: (i32, i32),
+    pub fits: bool,
+}
+
 /// The closest a village's own zoom gets (a new village), and the furthest
 /// (buildings out to the plot's edge).
 pub const ZOOM_SMALL: f32 = 0.55;
@@ -170,12 +198,22 @@ pub struct Drawn {
     pub id: u32,
     pub sig: String,
     pub parts: Vec<Entity>,
+    /// The footprint centre its parts were spawned around (world x, z).
+    pub home: Vec2,
+    /// How far its parts are shifted from there now (carried, settling or lifted).
+    pub shift: Vec3,
 }
 #[derive(Default, Resource)]
 pub struct Shown {
     pub buildings: Vec<Drawn>,
-    pub ghost: Vec<Entity>,
+    /// The new building's ghost, drawn like a building that moves.
+    pub ghost: Drawn,
     pub ghost_sig: String,
+    /// The green (fits) or red (blocked) footprint under a ghost or a carried
+    /// building, on the tile it would drop on.
+    pub pad: Vec<Entity>,
+    pub pad_sig: String,
+    pub pad_at: Vec3,
     /// Whether the grid shows its tile lines (only while placing).
     pub grid_lines: bool,
     pub hud: Hud,
@@ -441,6 +479,7 @@ impl Game for Village {
         w.insert_resource(Ui::default());
         w.insert_resource(start);
         w.insert_resource(Shown::default());
+        w.insert_resource(Lift::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
         w.insert_resource(Tz::default());
@@ -465,8 +504,9 @@ impl Game for Village {
             }
         }
         refill_camps(w);
-        steer(w, input);
-        taps(w, input);
+        let (owned, dropped) = carry(w, input);
+        steer(w, input, &owned);
+        taps(w, input, &dropped);
         fight::step(w);
         save(w);
         cloud::step(w, &args.net);
@@ -646,6 +686,8 @@ pub fn command(w: &mut World, cmd: &str) {
             let mut ui = w.resource_mut::<Ui>();
             ui.placing.clear();
             ui.selected = 0;
+            drop(ui);
+            *w.resource_mut::<Lift>() = Lift::default();
             return;
         }
         // During a raid, village commands (buy, upgrade, skip…) do nothing;
@@ -698,6 +740,17 @@ pub fn command(w: &mut World, cmd: &str) {
                     ui.selected = 0;
                 }
                 Err(why) => toast(w, why),
+            }
+        }
+        // `move <id> <x> <z>`: what a drag does on release, for checks and agents.
+        "move" => {
+            let mut rest = words.map(|s| s.parse::<i32>().ok());
+            let id = arg.parse::<u32>().ok();
+            if let (Some(id), Some(Some(x)), Some(Some(z))) = (id, rest.next(), rest.next()) {
+                let moved = w.resource_mut::<Town>().move_to(id, x, z);
+                if let Err(why) = moved {
+                    toast(w, why);
+                }
             }
         }
         "cancel" => {
@@ -800,7 +853,10 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
 }
 
 /// Drag pans the camera; the wheel (or a trackpad pinch) zooms. Both stay in bounds.
-fn steer(w: &mut World, input: &Input) {
+/// Pointers carrying a building (`owned`) never pan, and while one is carrying
+/// no other finger pans either, so a carry and the camera never fight.
+fn steer(w: &mut World, input: &Input, owned: &[u64]) {
+    let carrying = !owned.is_empty();
     let view = input.viewport();
     let wheel = input.wheel().y;
     // A raid shows the whole camp's plot, so every side is in reach to drop troops.
@@ -821,12 +877,15 @@ fn steer(w: &mut World, input: &Input) {
                 continue;
             }
             ended.push(e.id);
+            if carrying {
+                continue;
+            }
             let origin = input
                 .pointers()
                 .iter()
                 .find(|p| p.id == e.id)
                 .map_or(e.position, |p| p.press_origin);
-            if origin.distance(e.position) <= 12.0 {
+            if origin.distance(e.position) <= TAP {
                 continue;
             }
             let grabbed = match v.grab {
@@ -843,7 +902,7 @@ fn steer(w: &mut World, input: &Input) {
         let drag = input
             .pointers()
             .iter()
-            .find(|p| p.down && !ended.contains(&p.id) && p.press_origin.distance(p.position) > 12.0)
+            .find(|p| !carrying && p.down && !ended.contains(&p.id) && p.press_origin.distance(p.position) > TAP)
             .cloned();
         match drag {
             Some(p) => {
@@ -875,12 +934,158 @@ fn steer(w: &mut World, input: &Input) {
     *w.require_mut::<Transform>("camera") = pose;
 }
 
+/// Presses on buildings: lifts, carries and drops them (see `Lift`). Returns
+/// the pointers a carry owns this tick (the camera leaves them alone) and
+/// those that dropped a carried building (they are not taps either).
+fn carry(w: &mut World, input: &Input) -> (Vec<u64>, Vec<u64>) {
+    let view = input.viewport();
+    if fight::active(w) {
+        *w.resource_mut::<Lift>() = Lift::default();
+        return (Vec::new(), Vec::new());
+    }
+    let (mut owned, mut dropped) = (Vec::new(), Vec::new());
+    let origin_of = |id: u64, or: Vec2| input.pointers().iter().find(|p| p.id == id).map_or(or, |p| p.press_origin);
+    for e in input.pointer_events() {
+        match e.phase {
+            PointerPhase::Down => {
+                // One finger carries. A finger that joins another (a pinch)
+                // never starts a carry, and a carry ignores a second finger.
+                let others = input.pointers().iter().any(|p| p.down && p.id != e.id);
+                if w.resource::<Lift>().pointer.is_none() && !others {
+                    press(w, view, e.id, e.position);
+                }
+            }
+            PointerPhase::Up | PointerPhase::Cancel => {
+                if w.resource::<Lift>().pointer != Some(e.id) {
+                    continue;
+                }
+                owned.push(e.id);
+                let moved = w.resource::<Lift>().lifted || origin_of(e.id, e.position).distance(e.position) > TAP;
+                if moved && e.phase == PointerPhase::Up {
+                    follow(w, view, e.position);
+                    land(w);
+                }
+                if moved {
+                    dropped.push(e.id);
+                }
+                *w.resource_mut::<Lift>() = Lift::default();
+            }
+            PointerPhase::Move => {}
+        }
+    }
+    let held = w.resource::<Lift>().pointer;
+    if let Some(id) = held {
+        match input.pointers().iter().find(|p| p.id == id && p.down) {
+            Some(p) => {
+                owned.push(id);
+                let lifted = w.resource::<Lift>().lifted;
+                if lifted || p.press_origin.distance(p.position) > TAP {
+                    follow(w, view, p.position);
+                }
+            }
+            // The contact went away without an edge (focus lost): put it back.
+            None => *w.resource_mut::<Lift>() = Lift::default(),
+        }
+    }
+    (owned, dropped)
+}
+
+/// A press at `at`: on a building (or, while placing, on the new building's
+/// ghost) it may become a carry; anywhere else it is the camera's.
+fn press(w: &mut World, view: Vec2, pointer: u64, at: Vec2) {
+    let (ground, tile) = {
+        let v = w.resource::<CamView>();
+        match (ground_at(view, at, &v), tile_at(view, at, &v)) {
+            (Some(g), Some(t)) => (g, t),
+            _ => return,
+        }
+    };
+    let held = {
+        let ui = w.resource::<Ui>();
+        match Kind::from_key(&ui.placing) {
+            // While placing, only the ghost can be carried.
+            Some(kind) => {
+                let s = kind.size();
+                let on = (ui.ghost_x..ui.ghost_x + s).contains(&tile.0) && (ui.ghost_z..ui.ghost_z + s).contains(&tile.1);
+                on.then_some((0, ui.ghost_x, ui.ghost_z))
+            }
+            None => w.resource::<Town>().at(tile.0, tile.1).map(|b| (b.id, b.x, b.z)),
+        }
+    };
+    let Some((id, x, z)) = held else { return };
+    let half = GRID as f32 / 2.0;
+    *w.resource_mut::<Lift>() = Lift {
+        pointer: Some(pointer),
+        id,
+        grip: Vec2::new(ground.x + half - x as f32, ground.z + half - z as f32),
+        lifted: false,
+        at: Vec2::new(x as f32, z as f32),
+        tile: (x, z),
+        fits: true,
+    };
+}
+
+/// Moves the carried building under the pointer at `at`: smoothly between
+/// tiles, kept over the plot, with the tile it would land on and whether it fits.
+fn follow(w: &mut World, view: Vec2, at: Vec2) {
+    let (id, grip) = {
+        let l = w.resource::<Lift>();
+        (l.id, l.grip)
+    };
+    let kind = if id == 0 {
+        Kind::from_key(&w.resource::<Ui>().placing)
+    } else {
+        w.resource::<Town>().get(id).map(|b| b.kind)
+    };
+    let Some(kind) = kind else { return };
+    let Some(g) = ground_at(view, at, &w.resource::<CamView>()) else { return };
+    let half = GRID as f32 / 2.0;
+    let edge = (GRID - kind.size()) as f32;
+    let spot = Vec2::new(g.x + half - grip.x, g.z + half - grip.y).clamp(Vec2::ZERO, Vec2::splat(edge));
+    let tile = (spot.x.round() as i32, spot.y.round() as i32);
+    let fits = {
+        let town = w.resource::<Town>();
+        if id == 0 { town.can_place(kind, tile.0, tile.1) } else { town.can_move(id, tile.0, tile.1) }.is_ok()
+    };
+    if id == 0 {
+        let mut ui = w.resource_mut::<Ui>();
+        ui.ghost_x = tile.0;
+        ui.ghost_z = tile.1;
+    }
+    let mut l = w.resource_mut::<Lift>();
+    l.lifted = true;
+    l.at = spot;
+    l.tile = tile;
+    l.fits = fits;
+}
+
+/// Lets go of the carried building: it lands on its tile if it fits there;
+/// if not it goes back and nothing changes. A new building's ghost stays
+/// where it was let go (red if blocked) until Place or Cancel.
+fn land(w: &mut World) {
+    let (id, (x, z)) = {
+        let l = w.resource::<Lift>();
+        (l.id, l.tile)
+    };
+    if id == 0 {
+        return;
+    }
+    let moved = w.resource_mut::<Town>().move_to(id, x, z);
+    match moved {
+        // The view stays put under the player's hand: a village rearranged
+        // by hand no longer eases its zoom to fit (the building just let go
+        // would slide away from the finger).
+        Ok(()) => w.resource_mut::<CamView>().auto = false,
+        Err(why) => toast(w, format!("Can't go there: {}", why.to_lowercase())),
+    }
+}
+
 /// Turns pointer taps on the world into tile taps. A press that moved more
 /// than a few pixels is a drag, not a tap.
-fn taps(w: &mut World, input: &Input) {
+fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
     let view = input.viewport();
     for e in input.pointer_events() {
-        if e.phase != PointerPhase::Up {
+        if e.phase != PointerPhase::Up || dropped.contains(&e.id) {
             continue;
         }
         let origin = input
@@ -888,7 +1093,7 @@ fn taps(w: &mut World, input: &Input) {
             .iter()
             .find(|p| p.id == e.id)
             .map_or(e.position, |p| p.press_origin);
-        if origin.distance(e.position) > 12.0 {
+        if origin.distance(e.position) > TAP {
             continue;
         }
         let hit = tile_at(view, e.position, &w.resource::<CamView>());
@@ -1036,8 +1241,8 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
         Some(false) => "#ff6b6b".to_string(),
         None => hex.to_string(),
     };
-    // A blocked ghost floats above whatever is in the way, so it can't hide inside it.
-    let lift = if ghost == Some(false) { 2.8 } else { 0.0 };
+    // A blocked ghost floats above what's in the way (draw lifts it), so it can't hide inside it.
+    let lift = 0.0;
     // Finished buildings draw their models on a thin dirt yard; ghosts and
     // first builds keep plain shapes on a packed-earth plot.
     let models = if ghost.is_none() && level > 0 { pieces(kind, level, enemy) } else { Vec::new() };
@@ -1116,6 +1321,26 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     parts
 }
 
+/// One tick of settling `from` toward `to` (about a fifth of a second to land).
+fn ease(from: f32, to: f32) -> f32 {
+    let d = to - from;
+    if d.abs() < 0.01 { to } else { from + d * 0.4 }
+}
+
+/// Shifts a drawn building's parts so they sit `want` from where they were spawned.
+fn shift_to(w: &mut World, d: &mut Drawn, want: Vec3) {
+    let by = want - d.shift;
+    if by == Vec3::ZERO {
+        return;
+    }
+    for &e in &d.parts {
+        if let Some(mut t) = w.get_mut::<Transform>(e) {
+            t.position += by;
+        }
+    }
+    d.shift = want;
+}
+
 /// Redraws what changed and publishes the HUD when it changed.
 fn draw(w: &mut World) {
     let now = now_ms(w);
@@ -1123,8 +1348,12 @@ fn draw(w: &mut World) {
         let ui = w.resource::<Ui>();
         (ui.selected, ui.placing.clone(), ui.ghost_x, ui.ghost_z)
     };
-    // Visibility is saved state: write it only when placing starts or stops.
-    let lines = !placing.is_empty();
+    let (carried, lift_at, lift_tile, lift_fits) = {
+        let l = w.resource::<Lift>();
+        (if l.pointer.is_some() && l.lifted { Some(l.id) } else { None }, l.at, l.tile, l.fits)
+    };
+    // Visibility is saved state: write it only when placing or carrying starts or stops.
+    let lines = !placing.is_empty() || carried.is_some();
     if w.resource::<Shown>().grid_lines != lines {
         w.resource_mut::<Shown>().grid_lines = lines;
         *w.require_mut::<Visible>("grid") = Visible(lines);
@@ -1159,9 +1388,12 @@ fn draw(w: &mut World) {
             .collect(),
     };
     let mut shown = std::mem::take(&mut w.resource_mut::<Shown>().buildings);
+    // Where each redrawn building was on screen, so its new parts start there.
+    let mut was: Vec<(u32, Vec3)> = Vec::new();
     shown.retain(|d| {
         let keep = wanted.iter().any(|(id, sig, ..)| *id == d.id && *sig == d.sig);
         if !keep {
+            was.push((d.id, Vec3::new(d.home.x, 0.0, d.home.y) + d.shift));
             for &e in &d.parts {
                 w.despawn(e);
             }
@@ -1203,44 +1435,127 @@ fn draw(w: &mut World) {
                 Material::hex("#fff59d").emissive(0.8, 0.8, 0.3),
             )));
         }
-        shown.push(Drawn { id, sig, parts });
+        let (hx, hz) = centre(x, z, kind.size());
+        let mut d = Drawn { id, sig, parts, home: Vec2::new(hx, hz), shift: Vec3::ZERO };
+        if let Some(&(_, at)) = was.iter().find(|(i, _)| *i == id) {
+            shift_to(w, &mut d, at - Vec3::new(hx, 0.0, hz));
+        }
+        shown.push(d);
+    }
+    // Each building slides to where it belongs: under the pointer while
+    // carried (the renderer interpolates between ticks, so it glides), and
+    // eases onto its tile after a drop or a refused one.
+    if raid.is_none() {
+        let half = GRID as f32 / 2.0;
+        for d in shown.iter_mut() {
+            let Some((kind, bx, bz)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.x, b.z)) else { continue };
+            let s = kind.size() as f32;
+            let home = Vec3::new(d.home.x, 0.0, d.home.y);
+            let want = if carried == Some(d.id) {
+                let lift = if lift_fits { CARRY_LIFT } else { BLOCKED_LIFT };
+                let to = Vec3::new(lift_at.x + s / 2.0 - half, 0.0, lift_at.y + s / 2.0 - half) - home;
+                Vec3::new(to.x, ease(d.shift.y, lift), to.z)
+            } else {
+                let (cx, cz) = centre(bx, bz, kind.size());
+                let to = Vec3::new(cx, 0.0, cz) - home;
+                Vec3::new(ease(d.shift.x, to.x), ease(d.shift.y, 0.0), ease(d.shift.z, to.z))
+            };
+            shift_to(w, d, want);
+        }
     }
     w.resource_mut::<Shown>().buildings = shown;
 
-    // The ghost of what's being placed: green where it fits, red where it doesn't.
+    // The ghost of what's being placed: green where it fits, red (floating
+    // above what's in the way) where it doesn't. Redrawn only when that
+    // changes; otherwise it slides like a carried building.
     let place_reason = match Kind::from_key(&placing) {
         Some(kind) => w.resource::<Town>().can_place(kind, gx, gz).err().unwrap_or_default(),
         None => String::new(),
     };
-    let ghost_sig = format!("{placing}{gx},{gz}{}", place_reason.is_empty());
+    let fits = place_reason.is_empty();
+    let ghost_sig = format!("{placing}{fits}");
+    let mut ghost = std::mem::take(&mut w.resource_mut::<Shown>().ghost);
     if w.resource::<Shown>().ghost_sig != ghost_sig {
-        let old = std::mem::take(&mut w.resource_mut::<Shown>().ghost);
+        let at = Vec3::new(ghost.home.x, 0.0, ghost.home.y) + ghost.shift;
+        let had = !ghost.parts.is_empty();
+        for e in std::mem::take(&mut ghost.parts) {
+            w.despawn(e);
+        }
+        ghost = Drawn::default();
+        if let Some(kind) = Kind::from_key(&placing) {
+            let (hx, hz) = centre(gx, gz, kind.size());
+            ghost.parts = spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false);
+            ghost.home = Vec2::new(hx, hz);
+            if had {
+                shift_to(w, &mut ghost, at - Vec3::new(hx, 0.0, hz));
+            }
+        }
+        w.resource_mut::<Shown>().ghost_sig = ghost_sig;
+    }
+    if let Some(kind) = Kind::from_key(&placing) {
+        let home = Vec3::new(ghost.home.x, 0.0, ghost.home.y);
+        let s = kind.size() as f32;
+        let half = GRID as f32 / 2.0;
+        let lift = if fits { 0.0 } else { BLOCKED_LIFT };
+        let want = if carried == Some(0) {
+            let to = Vec3::new(lift_at.x + s / 2.0 - half, 0.0, lift_at.y + s / 2.0 - half) - home;
+            Vec3::new(to.x, ease(ghost.shift.y, lift.max(CARRY_LIFT)), to.z)
+        } else {
+            let (cx, cz) = centre(gx, gz, kind.size());
+            let to = Vec3::new(cx, 0.0, cz) - home;
+            Vec3::new(ease(ghost.shift.x, to.x), ease(ghost.shift.y, lift), ease(ghost.shift.z, to.z))
+        };
+        shift_to(w, &mut ghost, want);
+    }
+    w.resource_mut::<Shown>().ghost = ghost;
+
+    // The footprint on the tile it would land on: under the ghost, or under
+    // a carried building. Green fits, red doesn't.
+    let pad = match (Kind::from_key(&placing), carried) {
+        (Some(kind), _) => Some((kind, (gx, gz), fits)),
+        (None, Some(id)) => w.resource::<Town>().get(id).map(|b| (b.kind, lift_tile, lift_fits)),
+        (None, None) => None,
+    };
+    let pad_sig = pad.map(|(k, _, f)| format!("{}{f}", k.size())).unwrap_or_default();
+    let pad_at = pad.map(|(k, (x, z), _)| {
+        let (cx, cz) = centre(x, z, k.size());
+        Vec3::new(cx, 0.04, cz)
+    });
+    let redraw = w.resource::<Shown>().pad_sig != pad_sig;
+    if redraw {
+        let old = std::mem::take(&mut w.resource_mut::<Shown>().pad);
         for e in old {
             w.despawn(e);
         }
-        let ghost = match Kind::from_key(&placing) {
-            Some(kind) => {
-                let fits = place_reason.is_empty();
-                let mut parts = spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false);
-                // Its footprint on the ground, always visible.
-                let (cx, cz) = centre(gx, gz, kind.size());
+        let parts = match (pad, pad_at) {
+            (Some((kind, _, fits)), Some(at)) => {
                 let s = kind.size() as f32;
-                parts.push(w.spawn((
-                    Transform::at(cx, 0.04, cz),
+                vec![w.spawn((
+                    Transform::at(at.x, at.y, at.z),
                     Mesh::plane(s, s),
                     if fits {
                         Material::hex("#7ee787").emissive(0.2, 0.6, 0.2)
                     } else {
                         Material::hex("#ff6b6b").emissive(0.8, 0.15, 0.15)
                     },
-                )));
-                parts
+                ))]
             }
-            None => Vec::new(),
+            _ => Vec::new(),
         };
-        let mut s = w.resource_mut::<Shown>();
-        s.ghost = ghost;
-        s.ghost_sig = ghost_sig;
+        let mut sh = w.resource_mut::<Shown>();
+        sh.pad = parts;
+        sh.pad_sig = pad_sig;
+        sh.pad_at = pad_at.unwrap_or_default();
+    } else if let Some(at) = pad_at {
+        if w.resource::<Shown>().pad_at != at {
+            let parts = w.resource::<Shown>().pad.clone();
+            for e in parts {
+                if let Some(mut t) = w.get_mut::<Transform>(e) {
+                    t.position = at;
+                }
+            }
+            w.resource_mut::<Shown>().pad_at = at;
+        }
     }
 
     fight::draw_units(w);

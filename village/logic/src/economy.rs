@@ -743,17 +743,39 @@ impl Town {
     /// Why `kind` can't go with its top-left at tile (x, z).
     pub fn can_place(&self, kind: Kind, x: i32, z: i32) -> Result<(), String> {
         self.can_buy(kind)?;
+        self.fits(kind, x, z, 0)
+    }
+
+    /// Why a `kind` footprint can't sit with its top-left at tile (x, z),
+    /// ignoring building `skip` (the one being moved; 0 for none).
+    pub fn fits(&self, kind: Kind, x: i32, z: i32, skip: u32) -> Result<(), String> {
         let s = kind.size();
         if x < 0 || z < 0 || x + s > GRID || z + s > GRID {
             return Err("Off the edge".into());
         }
         let overlaps = self.buildings.iter().any(|b| {
             let bs = b.kind.size();
-            x < b.x + bs && b.x < x + s && z < b.z + bs && b.z < z + s
+            b.id != skip && x < b.x + bs && b.x < x + s && z < b.z + bs && b.z < z + s
         });
         if overlaps {
             return Err("Something is in the way".into());
         }
+        Ok(())
+    }
+
+    /// Why building `id` can't move its top-left to tile (x, z).
+    pub fn can_move(&self, id: u32, x: i32, z: i32) -> Result<(), String> {
+        let b = self.get(id).ok_or("No such building")?;
+        self.fits(b.kind, x, z, id)
+    }
+
+    /// Moves building `id` to tile (x, z). Only its place changes: level,
+    /// timers and what it has banked go with it. A refused move changes nothing.
+    pub fn move_to(&mut self, id: u32, x: i32, z: i32) -> Result<(), String> {
+        self.can_move(id, x, z)?;
+        let i = self.index(id).ok_or("No such building")?;
+        self.buildings[i].x = x;
+        self.buildings[i].z = z;
         Ok(())
     }
 
