@@ -46,3 +46,12 @@ i. Checks to update: GOAL-LOOP item 4 wording, engine.ts DAY_CAP_MIN/WINDOW/ramp
 
 ## v2.4 (round 4) — FINAL
 - Old kind name is "knowledge" (economy.rs:1817). New kind "study2". Rollout rule: ship the game that understands "study2" first; the server sends "study2" only to clients whose sync request says they support it (version flag), else keeps sending "knowledge". Never drop an event an old client can't read.
+
+## Owner decision (2026-12-01)
+ACCEPTED both risks (bot floor at 3 h free / 8 h Pro; faster ramp) for the playtest: "if we're getting that issue, that's great, 'cause that means people are playing it". Keep 3 h free / 8 h Pro. Knowledge stays helpful late but never speeds anyone through high Keeps (costs grow far faster than the Keep multiplier).
+Cheap mitigations to add (add-on + server, before public launch; first two in the playtest if small):
+1. Answer pattern: real study has misses (Again ~5–20%); flag days/accounts with near-100% Good over many cards and days.
+2. Fresh giant decks: credit from cards created in the last few days counts less; flag huge new decks.
+3. Add-on sees installed add-ons: flag known auto-answer add-ons.
+4. Server outlier list for the owner: top earners vs their own baseline, for manual review.
+Not doing: a self-reported "student type" selector (cheaters pick the max; the personal-baseline checks already adapt to each person).
