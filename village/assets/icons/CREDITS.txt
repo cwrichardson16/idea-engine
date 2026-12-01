@@ -1,0 +1,9 @@
+HUD icons (assets/icons/*.png)
+
+Painted with Google Gemini image generation, on the Stonehaven owner's own
+Gemini account, for this game; downscaled to 128 px. Not taken from any
+other game or icon set. Owned by the Stonehaven owner; use under Google's
+generative AI terms for that account.
+
+The HUD font is separate: Lilita One, SIL Open Font License, see
+assets/fonts/LICENSE-LilitaOne-OFL.txt.
