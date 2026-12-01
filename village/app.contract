@@ -30,6 +30,26 @@ shape Job
   left_time: string
   pct: number
   skip_gems: number
+  skip_knowledge: number
+
+// Step 5.6: the "Get N gold" popup (n is 0 while closed).
+shape Offer
+  what: string
+  res: string
+  n: number
+  gems: number
+  knowledge: number
+  reason: string
+
+// Step 5.6: a Store Resources offer (fill 10%, half, to the top).
+shape FillRow
+  id: string
+  res: string
+  pct: number
+  title: string
+  n: number
+  price: number
+  reason: string
 
 shape Fly
   seq: number
@@ -217,6 +237,8 @@ shape Hud
   star_seq: number
   star_word: string
   star_go: bool
+  offer: Offer
+  fills: FillRow[]
 
 shape Time
   epochAtZero: number
@@ -305,6 +327,9 @@ component Village
   state rowUp = false
   state finishOpen = false
   state busyOpen = false
+  // What the masons-busy prompt starts once the soonest job is finished:
+  // "upgrade" (the selected building) or a Build list key.
+  state busyWhat = ""
   // Step 5.5: the Scholar's Hall's Research window, and its "Finish now?"
   // and "Stop research?" confirms.
   state researchOpen = false
@@ -365,6 +390,11 @@ component Village
       cred = t.slice(5)
     if t.startsWith("kept ")
       village = t.slice(5)
+    // Bought what was missing, but every mason is busy: the masons prompt.
+    if t.startsWith("open busy ")
+      busyWhat = t.slice(10)
+      upOpen = false
+      busyOpen = true
     // The world says the selection changed, a raid started or a timer ended.
     if t == "close windows"
       upOpen = false
@@ -445,10 +475,15 @@ component Village
     shopOpen = false
     postMessage(`buy ${key}`, "world")
 
-  // A Build list row: with every mason busy, the masons dialog says so.
+  // A Build list row: short of gold or grain, the "Get N" popup; with
+  // every mason busy, the masons prompt (finish the soonest, start this).
   action pick(key: string, reason: string)
-    if reason == "No free mason"
+    if reason.startsWith("Need ") and not reason.startsWith("Needs")
       shopOpen = false
+      postMessage(`getfor ${key}`, "world")
+    else if reason == "No free mason"
+      shopOpen = false
+      busyWhat = key
       busyOpen = true
     else
       shopOpen = false
@@ -468,20 +503,36 @@ component Village
     note = ""
     infoOpen = not infoOpen
 
-  // Upgrade on the card: the confirm window, or the masons dialog if none is free.
+  // Upgrade on the card: blocked by the Keep or research, the confirm
+  // window (with Go); short of gold or grain, the "Get N" popup; every
+  // mason busy, the masons prompt; else the confirm window.
   action askUpgrade
     note = ""
     rowUp = false
-    if hud.builders_free == 0 and hud.selected.upgrade_secs > 0
+    if hud.selected.upgrade_reason.startsWith("Needs Keep") or hud.selected.upgrade_reason.startsWith("Researching")
+      upOpen = true
+    else if hud.selected.short > 0
+      // The confirm window, with the "Get N" popup over it (Clash).
+      upOpen = true
+      postMessage("getfor upgrade", "world")
+    else if hud.builders_free == 0 and hud.selected.upgrade_secs > 0
+      busyWhat = "upgrade"
       busyOpen = true
     else
       upOpen = true
 
-  // Upgrade Row: the same confirm window, for the whole row and its one price.
+  // Upgrade Row: the same confirm window, for the whole row and its one
+  // price (short of gold: the "Get N" popup).
   action askRowUpgrade
     note = ""
     rowUp = true
     upOpen = true
+    if hud.selected.row_reason == "Not enough gold"
+      postMessage("getfor row", "world")
+
+  // The red "Need N more" in the confirm window: the "Get N" popup over it.
+  action getMissing
+    postMessage(rowUp ? "getfor row" : "getfor upgrade", "world")
 
   action closeUpgrade
     upOpen = false
@@ -495,12 +546,21 @@ component Village
       postMessage("gokeep", "world")
 
   action confirmUpgrade
-    upOpen = false
-    if rowUp
+    if rowUp and hud.selected.row_reason == "Not enough gold"
+      postMessage("getfor row", "world")
+    else if not rowUp and hud.selected.short > 0
+      postMessage("getfor upgrade", "world")
+    else if rowUp
+      upOpen = false
+      rowUp = false
       postMessage("upgraderow", "world")
+    else if hud.builders_free == 0 and hud.selected.upgrade_secs > 0
+      upOpen = false
+      busyWhat = "upgrade"
+      busyOpen = true
     else
+      upOpen = false
       postMessage("upgrade", "world")
-    rowUp = false
 
   action askFinish
     note = ""
@@ -513,9 +573,10 @@ component Village
   action closeBusy
     busyOpen = false
 
-  action finishSoonest(id: number)
+  // Finish the soonest job and start this one, in one go (Clash).
+  action busyStart(pay: string)
     busyOpen = false
-    postMessage(`finish ${id}`, "world")
+    postMessage(`busystart ${busyWhat} ${pay}`, "world")
 
   // The building's own button: Collect, Research, or the army panel (Train / Army).
   action own(a: string)
@@ -544,9 +605,9 @@ component Village
     resCancelOpen = false
     resFinishOpen = not resFinishOpen
 
-  action confirmResearchFinish
+  action confirmResearchFinish(pay: string)
     resFinishOpen = false
-    postMessage("researchfinish", "world")
+    postMessage(`researchfinish ${pay}`, "world")
 
   action askResearchCancel
     resFinishOpen = false
@@ -605,7 +666,7 @@ component Village
                 text "+" font-size=20 margin-top=-2
               button class=Press press=toggleStore testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
                 ResBar(tid="hud-gems", label=fmt(hud.gems), fill=0, color="#f6a043", icon="crown", wide=120)
-            button class=Press press=showNote("Knowledge comes from studying in Anki (the book tab). Spend it to finish timers.") testId="bar-knowledge" aria-label="Knowledge details" padding=0 border-width=0 background-color="transparent"
+            button class=Press press=showNote("Knowledge comes from studying in Anki (the book tab). Spend it like Crowns: finish timers, buy what you're missing, fill storage.") testId="bar-knowledge" aria-label="Knowledge details" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-knowledge", label=fmt(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=120)
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == ""
@@ -915,21 +976,27 @@ component Village
                 row gap=8
                   button class=Press press=closeUpgrade testId="up-cancel" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
                     text "Cancel" font-size=17
-                  button class=Press press=confirmUpgrade testId="up-confirm" disabled=((rowUp ? hud.selected.row_reason : hud.selected.upgrade_reason) != "") aria-label=`Confirm: ${rowUp ? hud.selected.row_cost : hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` min-height=48 min-width=120 padding="4px 12px" border-radius=12 background-color=((rowUp ? hud.selected.row_reason : hud.selected.upgrade_reason) == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
+                  button class=Press press=confirmUpgrade testId="up-confirm" disabled=(rowUp ? (hud.selected.row_reason != "" and hud.selected.row_reason != "Not enough gold") : (hud.selected.upgrade_reason != "" and hud.selected.short == 0 and hud.selected.upgrade_reason != "No free mason")) aria-label=`Confirm: ${rowUp ? hud.selected.row_cost : hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` min-height=48 min-width=120 padding="4px 12px" border-radius=12 background-color=((rowUp ? hud.selected.row_reason : hud.selected.upgrade_reason) == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
                     text "Confirm" font-size=15
                     row gap=4 align-items="center"
                       Icon(name=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), size=22)
                       text fmt(rowUp ? hud.selected.row_cost : hud.selected.upgrade_cost) testId="up-cost" font-size=17 color=((rowUp ? hud.selected.row_short : hud.selected.short) > 0 ? "#ff8a80" : "#ffffff")
-              if rowUp and hud.selected.row_reason != ""
-                text (hud.selected.row_reason == "Not enough gold" ? `Need ${fmt(hud.selected.row_short)} more gold` : hud.selected.row_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
+              if rowUp and hud.selected.row_reason == "Not enough gold"
+                button class=Press press=getMissing testId="up-need" aria-label=`Need ${fmt(hud.selected.row_short)} more gold: get it` align-self="flex-end" min-height=36 padding="2px 10px" border-radius=10 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
+                  text `Need ${fmt(hud.selected.row_short)} more gold ›` testId="up-reason" font-size=14 color="#c62828" text-shadow="none"
+              if rowUp and hud.selected.row_reason != "" and hud.selected.row_reason != "Not enough gold"
+                text hud.selected.row_reason testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
               // Blocked by something else (Clash's red Note + Go): Go takes you to it.
               if not rowUp and (hud.selected.upgrade_reason.startsWith("Needs Keep") or hud.selected.upgrade_reason.startsWith("Researching"))
                 row testId="up-blocked" gap=10 align-items="center" justify-content="space-between" padding="6px 8px 6px 12px" border-radius=12 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
                   text (hud.selected.upgrade_reason.startsWith("Needs Keep") ? `Note! Upgrade your Keep to level ${hud.selected.upgrade_reason.replaceAll("Needs Keep level ", "")} first.` : `Note! ${hud.selected.upgrade_reason}.`) testId="up-reason" font-size=15 color="#c62828" text-shadow="none"
                   button class=Press press=goBlocker testId="up-go" aria-label=(hud.selected.upgrade_reason.startsWith("Needs Keep") ? "Go to the Keep" : "Go to the research") min-height=44 min-width=72 flex-shrink=0 padding="4px 14px" border-radius=12 background-color="#43a047" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
                     text "Go" font-size=18
-              if not rowUp and hud.selected.upgrade_reason != "" and not hud.selected.upgrade_reason.startsWith("Needs Keep") and not hud.selected.upgrade_reason.startsWith("Researching")
-                text (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` : hud.selected.upgrade_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
+              if not rowUp and hud.selected.short > 0 and not hud.selected.upgrade_reason.startsWith("Needs Keep") and not hud.selected.upgrade_reason.startsWith("Researching")
+                button class=Press press=getMissing testId="up-need" aria-label=`Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}: get it` align-self="flex-end" min-height=36 padding="2px 10px" border-radius=10 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
+                  text `Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"} ›` testId="up-reason" font-size=14 color="#c62828" text-shadow="none"
+              if not rowUp and hud.selected.short == 0 and hud.selected.upgrade_reason != "" and not hud.selected.upgrade_reason.startsWith("Needs Keep") and not hud.selected.upgrade_reason.startsWith("Researching")
+                text hud.selected.upgrade_reason testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
           // The building's Info: what it does and its numbers now.
           if infoOpen and hud.has_selected and not hud.raiding
             column testId="info-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 560 : "min(32rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"
@@ -990,11 +1057,14 @@ component Village
                     row gap=10
                       button class=Press press=askResearchFinish testId="research-finish-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
                         text "Cancel" font-size=17
-                      button class=Press press=confirmResearchFinish testId="research-finish-confirm" disabled=(hud.gems < hud.research_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                      button class=Press press=confirmResearchFinish("gems") testId="research-finish-confirm" disabled=(hud.gems < hud.research_gems) min-height=48 min-width=100 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
                         Icon(name="crown", size=24)
                         text `${hud.research_gems}` font-size=18
-                    if hud.gems < hud.research_gems
-                      text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
+                      button class=Press press=confirmResearchFinish("knowledge") testId="research-finish-knowledge" aria-label=`Finish for ${hud.research_gems} Knowledge` disabled=(hud.knowledge < hud.research_gems) min-height=48 min-width=100 padding="6px 12px" border-radius=12 background-color=(hud.knowledge >= hud.research_gems ? "#3d6fb6" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                        Icon(name="knowledge", size=24)
+                        text `${hud.research_gems}` font-size=18
+                    if hud.gems < hud.research_gems and hud.knowledge < hud.research_gems
+                      text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"} and ${hud.knowledge} Knowledge.` font-size=13 color="#c62828" text-shadow="none"
                 if resCancelOpen and hud.researching != ""
                   column testId="research-cancel-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#8e2b2b" align-items="center"
                     text `Stop researching ${hud.researching}? Half the grain comes back: ${fmt(hud.research_refund)} (what fits in storage).` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
@@ -1039,12 +1109,42 @@ component Village
                   text `${j.name} → level ${j.level}` flex=1 font-size=15
                   text j.left_time font-size=15 font-variant-numeric="tabular-nums"
               if hud.soonest.id > 0
-                button class=Press press=finishSoonest(hud.soonest.id) testId="busy-finish" disabled=(hud.gems < hud.soonest.skip_gems) min-height=48 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.soonest.skip_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
-                  text `Finish ${hud.soonest.name} now:` font-size=16
-                  Icon(name="crown", size=24)
-                  text `${hud.soonest.skip_gems}` font-size=18
+                text `Finish ${hud.soonest.name} (${hud.soonest.left_time} left, ends soonest) and start this one?` testId="busy-ask" font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                row gap=10 justify-content="center" flex-wrap="wrap"
+                  button class=Press press=busyStart("gems") testId="busy-gems" aria-label=`Finish and start: ${hud.soonest.skip_gems} ${hud.soonest.skip_gems == 1 ? "Crown" : "Crowns"}` disabled=(hud.gems < hud.soonest.skip_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.soonest.skip_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
+                    Icon(name="crown", size=24)
+                    text `${hud.soonest.skip_gems}` font-size=18
+                  button class=Press press=busyStart("knowledge") testId="busy-knowledge" aria-label=`Finish and start: ${hud.soonest.skip_knowledge} Knowledge` disabled=(hud.knowledge < hud.soonest.skip_knowledge) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.knowledge >= hud.soonest.skip_knowledge ? "#3d6fb6" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
+                    Icon(name="knowledge", size=24)
+                    text `${hud.soonest.skip_knowledge}` font-size=18
               text "A Mason's Lodge (in Build) brings one more mason." font-size=13 color="#3a2a1a" text-shadow="none"
-          // The Store (Crowns, offers): tabs; mostly still to come.
+          // Buy what you're missing (step 5.6): "Get N gold" for Crowns or
+          // Knowledge (the same price); paying carries on with what it was for.
+          if hud.offer.n > 0 and not hud.raiding
+            column testId="get-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 480 : "min(24rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=10 padding=14 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" align-items="center" z-index=8 animation="Pop 180ms ease-out"
+              row width="100%" justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6" box-sizing="border-box"
+                text `Get ${fmt(hud.offer.n)} ${hud.offer.res}` testId="get-title" font-size=21
+                button class=Press press=send("getclose") testId="get-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              row gap=8 align-items="center"
+                Icon(name=(hud.offer.res == "gold" ? "gold" : "grain"), size=48)
+                text `+${fmt(hud.offer.n)}` font-size=26 color="#3a2a1a" text-shadow="none"
+              text "Buy the missing amount and carry on." font-size=14 color="#3a2a1a" text-shadow="none" text-align="center"
+              if hud.offer.reason != ""
+                text hud.offer.reason testId="get-reason" font-size=14 color="#c62828" text-shadow="none" text-align="center"
+              row gap=10 justify-content="center" flex-wrap="wrap"
+                button class=Press press=send("getpay gems") testId="get-gems" aria-label=`Crowns ${hud.offer.gems}` disabled=(hud.offer.reason != "" or hud.gems < hud.offer.gems) min-height=52 min-width=130 padding="4px 12px" border-radius=12 background-color=(hud.offer.reason == "" and hud.gems >= hud.offer.gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
+                  text "Crowns" font-size=13
+                  row gap=4 align-items="center"
+                    Icon(name="crown", size=24)
+                    text `${hud.offer.gems}` testId="get-gems-price" font-size=19
+                button class=Press press=send("getpay knowledge") testId="get-knowledge" aria-label=`Knowledge ${hud.offer.knowledge}` disabled=(hud.offer.reason != "" or hud.knowledge < hud.offer.knowledge) min-height=52 min-width=130 padding="4px 12px" border-radius=12 background-color=(hud.offer.reason == "" and hud.knowledge >= hud.offer.knowledge ? "#3d6fb6" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
+                  text "Knowledge" font-size=13
+                  row gap=4 align-items="center"
+                    Icon(name="knowledge", size=24)
+                    text `${hud.offer.knowledge}` testId="get-knowledge-price" font-size=19
+              text `You have ${fmt(hud.gems)} Crowns and ${fmt(hud.knowledge)} Knowledge.` font-size=13 color="#4c3a26" text-shadow="none"
+          // The Store (Crowns, offers): tabs; Resources works (step 5.6).
           if storeOpen and not hud.raiding
             column testId="store" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width=(big ? 820 : "min(44rem, calc(100% - 24px))") box-sizing="border-box" gap=8 padding=12 border-radius=18 background-color="#eaf2f8" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"
               row justify-content="space-between" align-items="center" gap=8
@@ -1063,8 +1163,11 @@ component Village
                   StoreCard(title="Pouch of Crowns", pic="crown", line="Crowns finish timers at once")
                   StoreCard(title="Chest of Crowns", pic="crown", line="Earn them free from study chests too")
                 if storeTab == "resources"
-                  StoreCard(title="Fill the Treasury", pic="coin", line="Top up gold with Crowns")
-                  StoreCard(title="Fill the Granary", pic="wheat", line="Top up grain with Crowns")
+                  column gap=8 flex=1 min-width=0
+                    for res in ["gold", "grain"] key=res
+                      row gap=8 flex-wrap="wrap"
+                        for f in hud.fills.filter(x => x.res == res) key=f.id
+                          FillCard(f=f, gems=hud.gems, knowledge=hud.knowledge, buyGems=send(`fill ${f.res} gems ${f.pct}`), buyKnowledge=send(`fill ${f.res} knowledge ${f.pct}`))
                 if storeTab == "shields"
                   StoreCard(title="Shield: 1 day", pic="shield", line="Comes with raids between players")
                   StoreCard(title="Shield: 2 days", pic="shield", line="Comes with raids between players")
@@ -1072,6 +1175,8 @@ component Village
                 text "You have" font-size=14 color="#26324a" text-shadow="none"
                 Icon(name="crown", size=26)
                 text fmt(hud.gems) testId="store-crowns" font-size=18 color="#26324a" text-shadow="none"
+                Icon(name="knowledge", size=26)
+                text fmt(hud.knowledge) testId="store-knowledge" font-size=18 color="#26324a" text-shadow="none"
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
             column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16
@@ -1265,6 +1370,30 @@ component StoreTab
   view
     button class=Press press=press testId=tid aria-selected=on min-height=44 padding="6px 14px" border-radius=12 background-color=(on ? "#f6c343" : "#8a6a48") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #00000033"
       text label font-size=16
+
+// A Store Resources card (step 5.6): fill gold or grain, for Crowns or
+// Knowledge (the same price); greyed with the reason when it can't.
+component FillCard
+  props
+    f: FillRow
+    gems: number
+    knowledge: number
+    buyGems: action
+    buyKnowledge: action
+  view
+    column testId=`fill-${f.id}` flex="1 1 150px" min-width=140 gap=4 padding=8 border-radius=14 background-color=(f.reason == "" ? "#3d6fb6" : "#7d8a99") background-image=(f.reason == "" ? "linear-gradient(180deg, #4f86d1 0%, #2f5c99 100%)" : "none") border-width=2 border-style="solid" border-color="#ffffff" align-items="center"
+      text f.title font-size=16 text-align="center"
+      row gap=4 align-items="center"
+        Icon(name=(f.res == "gold" ? "gold" : "grain"), size=34)
+        text (f.reason == "" ? `+${fmt(f.n)}` : f.reason) testId=`fill-line-${f.id}` font-size=(f.reason == "" ? 17 : 13)
+      if f.reason == ""
+        row gap=6
+          button class=Press press=buyGems testId=`fill-${f.id}-gems` aria-label=`${f.title} ${f.res}: ${f.price} ${f.price == 1 ? "Crown" : "Crowns"}` disabled=(gems < f.price) min-height=40 padding="2px 8px" border-radius=10 background-color=(gems >= f.price ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" gap=3
+            Icon(name="crown", size=20)
+            text `${f.price}` font-size=15
+          button class=Press press=buyKnowledge testId=`fill-${f.id}-knowledge` aria-label=`${f.title} ${f.res}: ${f.price} Knowledge` disabled=(knowledge < f.price) min-height=40 padding="2px 8px" border-radius=10 background-color=(knowledge >= f.price ? "#2f5c99" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" gap=3
+            Icon(name="knowledge", size=20)
+            text `${f.price}` font-size=15
 
 // A Store card: still to come, and it says so.
 component StoreCard

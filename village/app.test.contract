@@ -478,7 +478,7 @@ test "The Build list slides in with x/y built and red prices; a row lifts the ne
   expect tree has "place"
   expect tree has "cancel"
 
-test "A building site shows its name, level and timer; with every mason busy, Upgrade shows the masons dialog and finishes the soonest"
+test "A building site shows its name, level and timer; with every mason busy, Upgrade gets the missing gold, then finishes the soonest and starts it"
   size 844x390
   tap "play"
   clock +500
@@ -489,19 +489,83 @@ test "A building site shows its name, level and timer; with every mason busy, Up
   clock +500
   expect text "hud-builders" == "0/1"
   expect state hud.jobs.0.name == "Treasury"
-  expect tree has "site-4"
-  expect text "site-time-4" == "10s"
+  expect tree has "site-5"
+  expect text "site-time-5" == "10s"
   tap "world" drag 2 0 from 408 206
   clock +300
+  expect state hud.selected.name == "Keep"
+  expect text "upgrade-line" == "Need 250 more"
   tap "upgrade"
+  clock +300
+  expect tree has "get-window"
+  expect text "get-title" == "Get 250 gold"
+  expect text "get-gems-price" == "2"
+  expect text "get-knowledge-price" == "2"
+  tap "get-gems"
+  clock +300
+  expect tree missing "get-window"
+  expect state hud.gold == 1000
   expect tree has "busy-window"
-  expect tree missing "upgrade-window"
-  expect tree has "busy-job-4"
-  tap "busy-finish"
+  expect tree has "busy-job-5"
+  expect tree has "busy-ask"
+  tap "busy-gems"
   clock +300
   expect tree missing "busy-window"
-  expect state hud.jobs.length == 0
+  expect state hud.jobs.length == 1
+  expect state hud.jobs.0.name == "Keep"
+  expect state hud.gold == 0
+  expect state hud.gems == 247
+
+test "Confirm while short opens Get missing; paying starts the upgrade"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  tap "upgrade"
+  clock +300
+  expect tree has "upgrade-window"
+  expect tree has "get-window"
+  tap "get-close"
+  clock +300
+  expect tree missing "get-window"
+  expect tree has "upgrade-window"
+  expect text "up-reason" == "Need 250 more gold ›"
+  tap "up-need"
+  clock +300
+  expect tree has "get-window"
+  tap "get-close"
+  clock +300
+  tap "up-confirm"
+  clock +300
+  expect tree has "get-window"
+  expect disabled "get-knowledge"
+  tap "get-gems"
+  clock +300
+  expect tree missing "get-window"
+  expect tree missing "upgrade-window"
+  expect state hud.jobs.0.name == "Keep"
+  expect state hud.gold == 0
+  expect state hud.gems == 248
+
+test "The Store's Resources tab fills 10% for Crowns, and full storage greys Fill storage"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "store-open"
+  tap "store-tab-resources"
+  expect tree has "fill-gold-10"
+  expect state hud.fills.0.n == 100
+  tap "fill-gold-10-gems"
+  clock +300
+  expect state hud.gold == 850
   expect state hud.gems == 249
+  tap "fill-gold-100-gems"
+  clock +300
+  expect state hud.gold == 1000
+  expect text "fill-line-gold-100" == "Storage full"
+  expect tree missing "fill-gold-100-knowledge"
 
 test "Finish now asks before spending Crowns"
   stored devHarness true
@@ -662,10 +726,10 @@ test "The Build list keeps its rows while open when a timer ends"
   tap "place"
   clock +500
   tap "shop-open"
-  expect tree has "job-4"
+  expect tree has "job-5"
   clock +11000
   expect state hud.jobs.length == 0
-  expect tree has "job-done-4"
+  expect tree has "job-done-5"
   expect tree has "buy-goldstorage"
 
 test "Walls: check places one and offers the next, cross stops; Select row then Upgrade row charges once"

@@ -687,7 +687,8 @@ impl Town {
                 b(1, Kind::TownHall, mid, mid),
                 b(2, Kind::GoldMine, mid - 5, mid),
                 b(3, Kind::ElixirCollector, mid, mid + 6),
-                b(4, Kind::BuilderHut, mid + 5, mid),
+                // Inside the frame the other three make, so the opening view is unchanged.
+                b(4, Kind::BuilderHut, mid - 5, mid + 6),
             ],
             next_id: 5,
             army: vec![0; TROOPS.len()],
