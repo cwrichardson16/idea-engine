@@ -11,13 +11,17 @@ pub const ISLAND: f32 = 20.5;
 /// The river runs along the island's +x edge (the near-right side on screen).
 pub const RIVER_X: f32 = 17.9;
 
-pub const SKY: &str = "#86c1ec";
-const GRASS: &str = "#6fbf4f";
-const GRASS_BUILD: &str = "#86cc5e";
-const DIRT_TOP: &str = "#a8683c";
-const DIRT_LOW: &str = "#7d4a2c";
-const BANK: &str = "#e2d29c";
-const WATER: &str = "#2fa3ea";
+pub const SKY: &str = "#a9c4de";
+// Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
+// banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
+const GRASS: &str = "#7fc08e";
+const GRASS_BUILD: &str = "#86c795";
+const GRASS_EDGE: &str = "#7dbb8a";
+const DIRT_TOP: &str = "#8d6a4f";
+const DIRT_LOW: &str = "#765842";
+const BANK: &str = "#c9dfb4";
+const WATER: &str = "#4f9fe0";
+const STONE: &str = "#e7dcc4";
 
 fn turned(t: Transform, yaw: f32) -> Transform {
     let mut t = t;
@@ -42,38 +46,49 @@ pub fn river_x(z: f32) -> f32 {
     RIVER_X + 0.7 * math::sin(z * 0.21) + 0.35 * math::sin(z * 0.47 + 1.0)
 }
 
-/// Sky, light and shadows: warm low sun, soft light shadows, bright ambient.
+/// Sky, light and shadows, after the target: a soft blue sky that is
+/// lighter low down (the sky dome below the horizon: horizon colour at the
+/// screen's top, ground colour at its bottom), a warm key light from the
+/// upper left, a cool fill, gentle contact shadows and haze toward the back.
 pub fn environment(w: &mut World) {
-    let sky = Color::hex(SKY);
     w.insert_resource(Environment {
-        background: Some(sky),
-        zenith: [0.55, 0.72, 0.9],
-        horizon: [0.85, 0.88, 0.85],
-        ground: [0.35, 0.3, 0.22],
-        ambient: 0.62,
-        exposure: 1.0,
-        fog: None,
+        background: None,
+        zenith: [0.95, 0.9, 0.82],
+        horizon: [0.1, 0.26, 0.5],
+        ground: [0.68, 0.8, 0.88],
+        ambient: 0.75,
+        sun_disc: 0.0,
+        exposure: 0.86,
+        tone_mapping: ToneMapping::None,
+        fog: Some(Fog {
+            color: Some(Color::hex("#c4d6e6")),
+            density: 0.0,
+            height_falloff: 0.0,
+            linear: Some([62.0, 150.0]),
+        }),
         bloom: None,
-        ..Environment::default()
     });
     w.insert_resource(Shadows {
-        softness: 2.5,
-        strength: 0.45,
-        distance: 140.0,
+        softness: 3.0,
+        strength: 0.5,
+        distance: 120.0,
         cascades: 2,
         ..Shadows::default()
     });
+    w.insert_resource(AmbientOcclusion { radius: 0.7, intensity: 0.8, quality: AoQuality::Low });
+    // Key: warm, from the screen's upper left (world -x), so shadows fall
+    // toward the lower right as in the target.
     w.spawn_named(
         "sun",
         (
-            Transform::at(-14.0, 30.0, 22.0).looking_at(Vec3::ZERO, Vec3::Y),
-            DirectionalLight { color: [1.0, 0.9, 0.76], illuminance: 11000.0, shadows: true },
+            Transform::at(-30.0, 34.0, -6.0).looking_at(Vec3::ZERO, Vec3::Y),
+            DirectionalLight { color: [1.0, 0.94, 0.85], illuminance: 9000.0, shadows: true },
         ),
     );
     // A cool fill from the other side keeps shadowed faces soft, not black.
     w.spawn((
-        Transform::at(18.0, 20.0, -16.0).looking_at(Vec3::ZERO, Vec3::Y),
-        DirectionalLight { color: [0.72, 0.8, 1.0], illuminance: 2600.0, shadows: false },
+        Transform::at(24.0, 14.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
+        DirectionalLight { color: [0.7, 0.8, 1.0], illuminance: 2400.0, shadows: false },
     ));
 }
 
@@ -82,24 +97,34 @@ pub fn island(w: &mut World) {
     let side = ISLAND * 2.0;
     // Grass cap, then two dirt layers that step in underneath.
     w.spawn((Transform::at(0.0, -0.27, 0.0), Mesh::cuboid(Vec3::new(side, 0.5, side)), Material::hex(GRASS).rough(0.9)));
+    // A slightly darker lip round the top edge reads as the cap's thickness.
+    w.spawn((Transform::at(0.0, -0.56, 0.0), Mesh::cuboid(Vec3::new(side + 0.06, 0.12, side + 0.06)), Material::hex(GRASS_EDGE).rough(0.9)));
     w.spawn((Transform::at(0.0, -2.0, 0.0), Mesh::cuboid(Vec3::new(side - 0.1, 3.0, side - 0.1)), Material::hex(DIRT_TOP).rough(1.0)));
     w.spawn((Transform::at(0.0, -5.2, 0.0), Mesh::cuboid(Vec3::new(side - 1.6, 3.6, side - 1.6)), Material::hex(DIRT_LOW).rough(1.0)));
     w.spawn((Transform::at(0.0, -7.6, 0.0), Mesh::cuboid(Vec3::new(side - 5.0, 1.6, side - 5.0)), Material::hex(DIRT_LOW).rough(1.0)));
-    // The buildable plot, a shade lighter, with a pale path round it.
-    w.spawn((Transform::at(0.0, -0.01, 0.0), Mesh::plane(GRID as f32 + 1.4, GRID as f32 + 1.4), Material::hex("#d9c79a").rough(1.0)));
+    // The buildable plot, ringed by a low cream stone wall with corner posts
+    // (the target's walls, at the plot's edge; real wall pieces are step 10).
+    let r = GRID as f32 / 2.0 + 0.35;
+    let stone = Material::hex(STONE).rough(0.95);
+    for (x, z, sx, sz) in [(0.0, -r, 2.0 * r + 0.5, 0.5), (0.0, r, 2.0 * r + 0.5, 0.5), (-r, 0.0, 0.5, 2.0 * r + 0.5), (r, 0.0, 0.5, 2.0 * r + 0.5)] {
+        w.spawn((Transform::at(x, 0.2, z), Mesh::cuboid(Vec3::new(sx, 0.4, sz)), stone.clone()));
+    }
+    for (x, z) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
+        w.spawn((Transform::at(x, 0.35, z), Mesh::cuboid(Vec3::new(0.9, 0.7, 0.9)), stone.clone()));
+    }
     // River: overlapping flat discs along a curve, sandy banks beneath.
     let mut z = -ISLAND;
     while z <= ISLAND {
         let x = river_x(z);
-        w.spawn((Transform::at(x, 0.004, z), Mesh::cylinder(2.05, 0.01), Material::hex(BANK).rough(1.0)));
-        w.spawn((Transform::at(x, 0.016, z), Mesh::cylinder(1.35, 0.01), Material::hex(WATER).rough(0.15).emissive(0.02, 0.06, 0.1)));
+        w.spawn((Transform::at(x, 0.004, z), Mesh::cylinder(1.62, 0.01), Material::hex(BANK).rough(1.0)));
+        w.spawn((Transform::at(x, 0.016, z), Mesh::cylinder(1.4, 0.01), Material::hex(WATER).rough(0.3).emissive(0.01, 0.03, 0.06)));
         z += 0.45;
     }
     // Where it meets the island's front edge, it pours over the dirt side.
     let fx = river_x(ISLAND);
-    w.spawn((Transform::at(fx, -1.6, ISLAND + 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.04, 0.1, 0.16)));
+    w.spawn((Transform::at(fx, -1.6, ISLAND + 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.02, 0.05, 0.09)));
     let bx = river_x(-ISLAND);
-    w.spawn((Transform::at(bx, -1.6, -ISLAND - 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.04, 0.1, 0.16)));
+    w.spawn((Transform::at(bx, -1.6, -ISLAND - 0.06), Mesh::cuboid(Vec3::new(2.3, 3.2, 0.14)), Material::hex(WATER).emissive(0.02, 0.05, 0.09)));
     for (i, z) in [-14.0f32, -6.5, 3.0, 11.5].into_iter().enumerate() {
         let x = river_x(z) + if i % 2 == 0 { 0.5 } else { -0.5 };
         w.spawn((turned(Transform::at(x, 0.02, z), i as f32).with_scale(1.4), Mesh::asset("waterlily_A.model")));
@@ -160,10 +185,11 @@ fn scenery(w: &mut World) {
 
 /// A soft round toy tree: a short trunk under one to three leafy balls.
 fn round_tree(w: &mut World, x: f32, z: f32, k: f32, shade: usize, puffs: usize, dice: &mut Dice) {
-    const LEAVES: [&str; 3] = ["#4fa83e", "#5fb84a", "#46993a"];
-    w.spawn((Transform::at(x, 0.45 * k, z), Mesh::cylinder(0.17 * k, 0.9 * k), Material::hex("#8a5a34").rough(1.0)));
+    const LEAVES: [&str; 3] = ["#7dbd88", "#88c592", "#73b47f"];
+    w.spawn((Transform::at(x, 0.45 * k, z), Mesh::cylinder(0.17 * k, 0.9 * k), Material::hex("#8a6a4f").rough(1.0)));
     let leaf = Material::hex(LEAVES[shade % 3]).rough(0.85);
-    w.spawn((Transform::at(x, 1.45 * k, z), Mesh::sphere(0.95 * k), leaf.clone()));
+    // A slightly tall, soft crown like the target's toy trees.
+    w.spawn((Transform::at(x, 1.55 * k, z).with_scale(Vec3::new(1.0, 1.2, 1.0)), Mesh::sphere(0.95 * k), leaf.clone()));
     for _ in 1..puffs {
         let a = dice.range(0.0, std::f32::consts::TAU);
         let (sa, ca) = math::sin_cos(a);
@@ -171,27 +197,36 @@ fn round_tree(w: &mut World, x: f32, z: f32, k: f32, shade: usize, puffs: usize,
     }
 }
 
-/// Soft clouds drifting below and around the island, for depth.
+/// Faint soft clouds in the sky round the island (below and behind it, so
+/// the island always covers them): flattened translucent puffs.
 fn clouds(w: &mut World) {
-    let spots: [(f32, f32, f32, f32, &str); 8] = [
-        (-40.0, -4.0, 4.0, 5.0, "cloud_big.model"),
-        (-30.0, -2.0, 34.0, 4.0, "cloud_small.model"),
-        (14.0, -6.0, 46.0, 5.5, "cloud_big.model"),
-        (44.0, -3.0, 6.0, 4.5, "cloud_small.model"),
-        (36.0, -8.0, -34.0, 6.0, "cloud_big.model"),
-        (-16.0, -6.0, -44.0, 5.0, "cloud_big.model"),
-        (-48.0, 2.0, -30.0, 4.0, "cloud_small.model"),
-        (48.0, -2.0, 40.0, 5.0, "cloud_big.model"),
+    // (x, y, z, size): screen top-left is world -x, top-right -z,
+    // bottom-left +z, bottom-right +x.
+    let spots: [(f32, f32, f32, f32); 6] = [
+        (-46.0, -10.0, 8.0, 5.0),
+        (-30.0, -16.0, -40.0, 4.0),
+        (6.0, -12.0, -50.0, 4.5),
+        (8.0, -22.0, 44.0, 5.5),
+        (44.0, -20.0, 6.0, 5.0),
+        (34.0, -26.0, 34.0, 4.0),
     ];
-    for (i, (x, y, z, k, name)) in spots.into_iter().enumerate() {
-        w.spawn((turned(Transform::at(x, y, z), i as f32 * 0.8).with_scale(k), Mesh::asset(name)));
+    let puff = Material::glow([0.95, 0.97, 1.0]).alpha(0.32);
+    for (i, (x, y, z, k)) in spots.into_iter().enumerate() {
+        for (j, (dx, dz, r)) in [(0.0f32, 0.0f32, 1.0f32), (1.1, 0.3, 0.75), (-1.0, -0.2, 0.7), (0.4, -0.7, 0.6)].into_iter().enumerate() {
+            if (i + j) % 5 == 4 {
+                continue;
+            }
+            let mut t = Transform::at(x + dx * k, y + 0.1 * k * j as f32, z + dz * k);
+            t.scale = Vec3::new(1.6, 0.55, 1.2);
+            w.spawn((t, Mesh::sphere(r * k), puff.clone()));
+        }
     }
 }
 
 /// The build plot's grass: plain, with tile lines only while placing.
 pub fn grid_look(lines: bool) -> Material {
     if lines {
-        Material::grid(Color::hex("#b4e597"), 1.0)
+        Material::grid(Color::hex("#b2dcb9"), 1.0)
     } else {
         Material::hex(GRASS_BUILD).rough(0.9)
     }
