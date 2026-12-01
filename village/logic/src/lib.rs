@@ -2369,6 +2369,7 @@ fn place_labels(w: &mut World) {
         Some((a, a.distance(b)))
     };
     let shown = std::mem::take(&mut w.resource_mut::<Shown>().buildings);
+    let selected = w.resource::<Ui>().selected;
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
     for d in &shown {
@@ -2382,6 +2383,10 @@ fn place_labels(w: &mut World) {
                 _ => continue,
             };
             if name.starts_with("bubble-") {
+                let at = w.get::<Transform>(e).map(|t| t.position).unwrap_or(centre);
+                if let Some((p, wpx)) = px(at, placed.width) {
+                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15, p.x + wpx / 2.0, p.y]));
+                }
                 continue;
             }
             if name.starts_with("z-") {
@@ -2391,8 +2396,15 @@ fn place_labels(w: &mut World) {
                 }
                 continue;
             }
-            let tall = if name.starts_with("site-") { 0.62 } else { 0.34 };
-            let below = centre + Vec3::new(s / 2.0 + 0.2, 0.05, s / 2.0 + 0.2);
+            // A site's full stack (name, level, bar, time) shows only while it
+            // is selected; otherwise just its bar and time (Clash).
+            let tall = if name.starts_with("site-") {
+                if d.id == selected { 0.62 } else { 0.28 }
+            } else {
+                0.34
+            };
+            // Too near the top HUD: the stack sits on the building itself.
+            let below = centre + Vec3::new(0.0, 0.6, 0.0);
             // Over the building; a label that would cover one already placed
             // rises clear of it (two sites side by side), within reason.
             let mut lift = 0.0;
@@ -2403,10 +2415,10 @@ fn place_labels(w: &mut World) {
                 let Some((p, wpx)) = px(above, placed.width) else { break };
                 let hpx = wpx * tall;
                 let flip = p.y - hpx < hud_band(view, p.x);
-                (at, anchor) = if flip { (below + Vec3::Y * lift, [0.5, 1.0]) } else { (above, [0.5, 0.0]) };
+                (at, anchor) = if flip { (below + Vec3::Y * lift, [0.5, 0.5]) } else { (above, [0.5, 0.0]) };
                 let Some((q, _)) = px(at, placed.width) else { break };
                 rect = if flip {
-                    [q.x - wpx / 2.0, q.y, q.x + wpx / 2.0, q.y + hpx]
+                    [q.x - wpx / 2.0, q.y - hpx / 2.0, q.x + wpx / 2.0, q.y + hpx / 2.0]
                 } else {
                     [q.x - wpx / 2.0, q.y - hpx, q.x + wpx / 2.0, q.y]
                 };

@@ -71,6 +71,8 @@ pub struct Puff {
     pub from: f32,
     pub to: f32,
     pub rise: f32,
+    /// Its opacity at birth; it fades to nothing over its life (1: stays solid).
+    pub alpha: f32,
 }
 
 const PI: f32 = std::f32::consts::PI;
@@ -133,8 +135,19 @@ fn pose_turret(w: &mut World, t: &Turret, tick: u32) {
 fn spawn_puff(w: &mut World, puffs: &mut Vec<Puff>, tick: u32, at: Vec3, mesh: Mesh, look: Material, rot: Quat, (from, to, life, rise): (f32, f32, u32, f32)) {
     let mut t = Transform::at(at.x, at.y, at.z).with_scale(from);
     t.rotation = rot;
+    let alpha = look.color[3];
     let entity = w.spawn((t, mesh, look));
-    puffs.push(Puff { entity, born: tick, life, at, from, to, rise });
+    puffs.push(Puff { entity, born: tick, life, at, from, to, rise, alpha });
+}
+
+/// A soft little cloud: a few small see-through puffs that drift apart,
+/// swell a little and fade (smoke after a shot, dust where it hits).
+fn soft_cloud(w: &mut World, puffs: &mut Vec<Puff>, tick: u32, at: Vec3, css: &str, size: f32, life: u32, rise: f32) {
+    let spots = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.12, 0.05, -0.06), Vec3::new(-0.1, 0.08, 0.07)];
+    for (i, d) in spots.into_iter().enumerate() {
+        let look = Material { roughness: 1.0, ..Material::hex(css) }.alpha(0.55 - 0.1 * i as f32);
+        spawn_puff(w, puffs, tick, at + d * size * 4.0, Mesh::sphere(size), look, Quat::IDENTITY, (0.6, 1.5, life - i as u32, rise));
+    }
 }
 
 /// One HP bar: a dark back and a coloured fill, over troop `index` (`unit`)
@@ -568,8 +581,8 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
                 t.fired = tick.max(1);
                 let aim = Quat::from_rotation_y(t.yaw) * Vec3::Z;
                 let muzzle = t.pivot + aim * t.reach + Vec3::Y * t.height;
-                spawn_puff(w, &mut puffs, tick, muzzle, Mesh::sphere(0.3), Material::hex("#fff6c2").emissive(2.0, 1.8, 0.9), Quat::IDENTITY, (0.7, 1.4, 5, 0.0));
-                spawn_puff(w, &mut puffs, tick, muzzle + aim * 0.15, Mesh::sphere(0.3), matte("#c9c4bb"), Quat::IDENTITY, (0.6, 1.9, 16, 0.6));
+                spawn_puff(w, &mut puffs, tick, muzzle, Mesh::sphere(0.16), Material::hex("#fff6c2").emissive(2.0, 1.8, 0.9), Quat::IDENTITY, (0.7, 1.3, 4, 0.0));
+                soft_cloud(w, &mut puffs, tick, muzzle + aim * 0.15, "#e4e0d8", 0.09, 12, 0.35);
             }
         }
         for t in &turrets {
@@ -644,7 +657,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
     }
     // A small puff of dust where each bolt or arrow hits.
     for at in landed {
-        spawn_puff(w, &mut puffs, tick, at, Mesh::sphere(0.25), matte("#d8cbb3"), Quat::IDENTITY, (0.4, 1.1, 8, 0.3));
+        soft_cloud(w, &mut puffs, tick, at, "#e8dcc4", 0.06, 8, 0.2);
     }
 
     // Each troop dropped: a white ring flashes on the ground where it lands;
@@ -688,6 +701,11 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
         if let Some(mut t) = w.get_mut::<Transform>(p.entity) {
             t.scale = Vec3::splat(p.from + (p.to - p.from) * k);
             t.position = p.at + Vec3::Y * p.rise * k;
+        }
+        if p.alpha < 1.0 {
+            if let Some(mut m) = w.get_mut::<Material>(p.entity) {
+                m.color[3] = p.alpha * (1.0 - k);
+            }
         }
     }
     {

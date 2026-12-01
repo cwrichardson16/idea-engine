@@ -664,7 +664,7 @@ component Village
               button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=13 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
           if hud.toast != ""
-            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : "calc(env(safe-area-inset-top) + 92px)") left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding=10 border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
+            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=4 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
           if hud.cloud != "" and accountOpen and not hud.raiding
             column testId="account" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text hud.cloud testId="cloud-status" font-size=13
@@ -851,8 +851,11 @@ component Village
           if not hud.raiding
             for j in hud.jobs key=j.id
               column testId=`site-${j.id}` width=170 align-items="center" gap=2 pointer-events="none"
-                text j.name font-size=20 text-shadow="0 2px 1px #0b1220"
-                text `Level ${j.level}` font-size=15 text-shadow="0 2px 1px #0b1220"
+                // Name and level only while it is selected (Clash): a bare bar
+                // and time keep side-by-side sites from crowding each other.
+                if hud.has_selected and hud.selected.id == j.id
+                  text j.name font-size=20 text-shadow="0 2px 1px #0b1220"
+                  text `Level ${j.level}` font-size=15 text-shadow="0 2px 1px #0b1220"
                 row width=150 height=20 align-items="center" gap=0
                   box width=22 height=22 border-radius=11 background-color="#2e7d32" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center" z-index=1
                     text "⚒" font-size=13
