@@ -292,3 +292,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-01 17:55 OWNER: troops should idle/walk around the Muster Ground (shows army full) — art 8 (or small drawing-only chunk sooner); doesn't love current soldier design → art 8 troop redesign, owner picks from concepts.
 - 12-01 18:00 OWNER bug: Select row → Move moves only one wall; must move the whole row (sent to 5.6a writer, own commit + tests).
 - 12-01 18:10 OWNER: in-game buildings don't match the Build-list pictures; likes the pictures more → art 8 target = icons; propose moving art 8 (buildings) right after 5.6.
+- 12-01 18:25 OWNER: 8 looks per building as a story (coins → well → factory), Gemini sheets, painted style; in art step 8.
