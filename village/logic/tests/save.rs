@@ -102,6 +102,24 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v9: step 5.5, Trebuchet and traps (kinds 11-14) and a #sprung-trap-ids section",
+        "1900,1500,40,52,14;1,0,4,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;\
+         5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000#4,3,1,61000#0,0#3,2,0,0#31,7,0,0\
+         #20000,260,3,2,0,1,20000,72000000,79200000,5#9,20001#9.10.30.1,10.11.30.2#12",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 7 (the 30-tile map): migration
@@ -138,6 +156,14 @@ fn old_saves_decode() {
     v8.next_id = 6;
     assert_eq!(Town::decode(FROZEN[7].1), Some(v8));
     assert_eq!(Town::decode(FROZEN[8].1).unwrap().get(10).map(|b| b.level), Some(2));
+    // The v8 village reads with no traps and nothing sprung; the v9 one keeps
+    // its Trebuchet, traps and the sprung Powder Keg (the Snare still armed).
+    assert!(Town::decode(FROZEN[8].1).unwrap().sprung.is_empty());
+    let v9 = Town::decode(FROZEN[9].1).unwrap();
+    assert_eq!(v9.sprung, vec![12]);
+    assert!(!v9.armed(12) && v9.armed(13));
+    assert_eq!((v9.count(Kind::Mortar), v9.count(Kind::Bomb), v9.count(Kind::SpringTrap)), (1, 1, 1));
+    assert_eq!(v9.get(12).map(|b| b.level), Some(2));
     // And through the page's load path, every one loads into the world.
     for (name, text, want) in FROZEN {
         let mut sim = new_sim();

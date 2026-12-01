@@ -37,7 +37,8 @@ fn every_mine_and_collector_holds_5_to_48_hours() {
 fn building_hp_grows_every_level_as_in_clash() {
     // Clash's own hit points (step 5.4; the old bar "level 8 at least 3x
     // level 1" doesn't hold for Clash: an Archer Tower goes 380 → 690).
-    for kind in KINDS {
+    // Traps have no hit points (they fire once, then wait to be re-armed).
+    for kind in KINDS.into_iter().filter(|k| !k.is_trap()) {
         for level in 2..=kind.max_level() {
             assert!(building_hp(kind, level) > building_hp(kind, level - 1), "{kind:?} L{level}");
         }
@@ -108,8 +109,10 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 }
 
 /// The frozen result of `a_fixed_seed_battle_gives_the_same_result_values`
-/// (re-pinned at step 5.5: Rebel Fort is walled now, 712 → 940 ticks).
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 940, 3, 100, 3000, 3000, 29);
+/// (re-pinned at step 5.5: Rebel Fort is walled now, 712 → 940 ticks; and
+/// at 5.5 chunk 2: its Keep 3 has a Trebuchet and 2 Powder Kegs, 940 → 899
+/// ticks, one more troop lost).
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 899, 3, 100, 3000, 3000, 28);
 
 // ---- The fixed strategy ----
 
@@ -375,7 +378,7 @@ fn raid(t: &mut Town, now: u64, seed: u64, log: &mut Log) {
         camp_plan(c, keep)
             .iter()
             .enumerate()
-            .filter(|(i, p)| p.kind != Kind::Wall && t.looted[c] & (1 << i) == 0)
+            .filter(|(i, p)| p.kind.scores() && (*i >= 32 || t.looted[c] & (1 << i) == 0))
             .map(|(_, p)| p.gold + p.elixir)
             .sum()
     };
@@ -445,6 +448,30 @@ fn seven_day_sim() {
             three * 100.0
         );
         raid_stats.push((name, avg, three));
+        if std::env::var("SIMDBG").is_ok() {
+            let kinds: Vec<String> = base.buildings.iter().filter(|b| b.kind != Kind::Wall).map(|b| format!("{}{}", b.kind.key(), b.level)).collect();
+            println!("{name} base: {}", kinds.join(" "));
+            // The same base with the Keep's walls in a ring round it (the pace bot never builds walls).
+            let mut walled = base.clone();
+            let th = walled.town_hall_level();
+            let x0 = walled.buildings.iter().map(|b| b.x).min().unwrap() - 1;
+            let z0 = walled.buildings.iter().map(|b| b.z).min().unwrap() - 1;
+            let x1 = walled.buildings.iter().map(|b| b.x + b.kind.size()).max().unwrap();
+            let z1 = walled.buildings.iter().map(|b| b.z + b.kind.size()).max().unwrap();
+            for lvl in [1u8, Kind::Wall.max_level_at(th)] {
+                let mut w = walled.clone();
+                for (x, z) in ring(x0, z0, x1, z1).into_iter().take(Kind::Wall.max_count(th)) {
+                    let id = w.next_id;
+                    w.next_id += 1;
+                    w.buildings.push(Building { id, kind: Kind::Wall, level: lvl, x, z, ..Building::default() });
+                }
+                let (a, t, p) = level_matched(&w);
+                println!("{name} base + {} walls L{lvl} (ring {}x{}): avg {a:.2} stars, 3-star {:.0}%, avg {p:.0}%", Kind::Wall.max_count(th), x1 - x0 + 1, z1 - z0 + 1, t * 100.0);
+            }
+            walled.buildings.retain(|b| b.kind.scores() || b.kind == Kind::Wall);
+            let (a, t, p) = level_matched(&walled);
+            println!("{name} base without traps/Trebuchet: avg {a:.2} stars, 3-star {:.0}%, avg {p:.0}%", t * 100.0);
+        }
     }
     for (name, log) in [("0 min", &plain_log), ("30 min", &study_log)] {
         let k = &log.keep_by_day;
@@ -457,10 +484,15 @@ fn seven_day_sim() {
         assert!(log.dead_end.is_none(), "{name}: dead end at {:?}", log.dead_end);
     }
     assert!(gain >= 0.15, "30 credited minutes a day give only +{:.1}% upgrade levels", gain * 100.0);
-    // With Clash's troop and defence numbers and no walls, traps or Mortar
-    // yet (step 5.5), a full army always 3-stars a level-matched base, so
-    // the old upper bars (average at most 2.0 stars, 3-star rate at most
-    // 20%) are suspended until 5.5 brings those defences; raids must still win.
+    // The old upper bars (average at most 2.0 stars, 3-star rate at most
+    // 20%) stay suspended after step 5.5 chunk 2 brought Clash's traps and
+    // Trebuchet: measured with Clash's numbers, the 30-minute day-7 base
+    // (Keep 4, Trebuchet L2, Kegs L2, Snares L1) is 3-starred 22% of the time
+    // (72% without its traps and Trebuchet), but the 0-minute base (Trebuchet
+    // L1, Kegs L2, Snares L1, no walls: the pace bot builds none) is still
+    // 3-starred every time. Reported to the owner rather than weakening
+    // anything else; raids must still win. SIMDBG=1 prints both bases, with
+    // and without traps, and with a ring of the Keep's walls.
     for (name, avg, _three) in raid_stats {
         assert!(avg >= 1.0, "{name}: level-matched average {avg:.2} stars");
     }

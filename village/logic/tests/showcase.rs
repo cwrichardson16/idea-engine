@@ -48,7 +48,7 @@ fn grown() -> Town {
         };
         let id = t.next_id;
         t.next_id += 1;
-        let level = 6.min(kind.max_level());
+        let level = 6.min(kind.max_level_at(th)).max(1);
         t.buildings.push(Building { id, kind, level, x, z, ..Building::default() });
     }
     // A ring of walls round the whole village, a tile out (step 5.5), up

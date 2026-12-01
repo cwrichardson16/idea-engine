@@ -89,12 +89,14 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
 /// Captured from the code at 98d011d (before step 3), never edited to match
 /// a drawing change; re-captured once at step 5.4, when the rules themselves
 /// became Clash's (troop and defence stats, goblin loot, 44-tile map), and
-/// for fort and citadel at step 5.5, when their Keeps got a ring of walls.
+/// for fort and citadel at step 5.5, when their Keeps got a ring of walls,
+/// and for the citadel again at step 5.5 chunk 2, when its Keep 5 got a
+/// Trebuchet and traps (this wave now loses: 40%, no stars).
 const BEFORE: [(&str, &str); 5] = [
     ("bandit", "Destroyed trace=0x3d3544d5d196905f stars=3 pct=100 gold=500 elixir=500 looted=0b11111 tick=390"),
     ("outpost", "Destroyed trace=0x8de3b58c85b6b381 stars=3 pct=100 gold=500 elixir=500 looted=0b111111 tick=618"),
     ("fort", "Destroyed trace=0x6969a14eff95b2cb stars=3 pct=100 gold=1500 elixir=1500 looted=0b11111111 tick=1979"),
-    ("citadel", "Destroyed trace=0xee3c704dbaeae8b9 stars=3 pct=100 gold=5000 elixir=5000 looted=0b111111111 tick=5307"),
+    ("citadel", "Wiped trace=0x3139ad508289c7a5 stars=0 pct=40 gold=0 elixir=1072 looted=0b1100001010 tick=1804"),
     ("outpost-big", "Destroyed trace=0xaf3501b0fa864109 stars=3 pct=100 gold=500 elixir=500 looted=0b111111 tick=239"),
 ];
 

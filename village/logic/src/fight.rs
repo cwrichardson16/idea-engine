@@ -25,6 +25,11 @@ pub struct Fight {
     /// Shots drawn this raid, and the battle tick whose shots were last drawn.
     pub shots_drawn: u32,
     pub shots_tick: u32,
+    /// Blasts on screen (a Trebuchet stone landing, a trap firing): the
+    /// flash, the battle tick it began and how wide it grows.
+    pub booms: Vec<(Entity, u32, f32)>,
+    /// Blasts drawn this raid (page tests read it).
+    pub booms_drawn: u32,
 }
 
 /// One HP bar: a dark back and a coloured fill, over troop `index` (`unit`)
@@ -47,6 +52,8 @@ pub struct Flying {
     pub born: u32,
     pub ticks: u32,
     pub ball: bool,
+    /// A Trebuchet stone: a high arc.
+    pub lob: bool,
 }
 
 /// A Spearman's clip: walking to its target, swinging at it, or fallen.
@@ -123,6 +130,7 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             f.result = None;
             f.shots_drawn = 0;
             f.shots_tick = 0;
+            f.booms_drawn = 0;
             Ok(true)
         }
         "troop" => {
@@ -210,7 +218,8 @@ fn troop_colour(t: Troop) -> &'static str {
 /// sink when they fall. Call `animation::step` after this.
 pub fn draw_units(w: &mut World) {
     let half = GRID as f32 / 2.0;
-    let units: Vec<(Troop, i64, i64, bool, Option<(f32, f32)>)> = match &w.resource::<Fight>().battle {
+    let tick = w.resource::<Fight>().battle.as_ref().map_or(0, |b| b.tick);
+    let units: Vec<(Troop, i64, i64, bool, Option<(f32, f32)>, u32)> = match &w.resource::<Fight>().battle {
         Some(b) => b
             .units
             .iter()
@@ -219,10 +228,18 @@ pub fn draw_units(w: &mut World) {
                     let (cx, cz) = b.targets[t as usize].centre();
                     (cx as f32 / MILLI as f32 - half, cz as f32 / MILLI as f32 - half)
                 });
-                (u.troop, u.x, u.z, u.alive(), aim)
+                (u.troop, u.x, u.z, u.alive(), aim, u.flung)
             })
             .collect(),
         None => Vec::new(),
+    };
+    // A troop a Snare flung rises and spins off for a second, then is gone.
+    let fling = |flung: u32| -> Option<f32> {
+        if flung == 0 {
+            return None;
+        }
+        let k = tick.saturating_sub(flung) as f32 / TPS as f32;
+        Some(if k > 1.0 { -30.0 } else { 0.2 + 9.0 * k + 4.0 * k * k })
     };
     let mut drawn = std::mem::take(&mut w.resource_mut::<Fight>().units);
     let mut acts = std::mem::take(&mut w.resource_mut::<Fight>().acts);
@@ -231,7 +248,8 @@ pub fn draw_units(w: &mut World) {
         w.despawn(e);
     }
     acts.truncate(units.len());
-    for (i, (troop, x, z, alive, aim)) in units.into_iter().enumerate() {
+    for (i, (troop, x, z, alive, aim, flung)) in units.into_iter().enumerate() {
+        let up = fling(flung);
         let (ox, oz) = ((i * 7 % 5) as f32 * 0.12 - 0.24, (i * 3 % 7) as f32 * 0.08 - 0.24);
         let (px, pz) = (x as f32 / MILLI as f32 - half + ox, z as f32 / MILLI as f32 - half + oz);
         if troop == Troop::Fighter {
@@ -252,8 +270,9 @@ pub fn draw_units(w: &mut World) {
                 Some((ax, az)) if alive => Some(exact_game::math::atan2(ax - px, az - pz)),
                 _ => None,
             };
+            let y = up.unwrap_or(0.2);
             if i >= drawn.len() {
-                let mut t = Transform::at(px, 0.2, pz).with_scale(SPEARMAN_SCALE);
+                let mut t = Transform::at(px, y, pz).with_scale(SPEARMAN_SCALE);
                 if let Some(yaw) = yaw {
                     t.rotation = Quat::from_rotation_y(yaw);
                 }
@@ -261,7 +280,7 @@ pub fn draw_units(w: &mut World) {
             } else {
                 let e = drawn[i];
                 let mut t = w.get_mut::<Transform>(e).unwrap();
-                t.position = Vec3::new(px, 0.2, pz);
+                t.position = Vec3::new(px, y, pz);
                 if let Some(yaw) = yaw {
                     t.rotation = Quat::from_rotation_y(yaw);
                 }
@@ -279,7 +298,7 @@ pub fn draw_units(w: &mut World) {
             continue;
         }
         let size = if troop == Troop::Brute { 0.95 } else { 0.6 };
-        let pos = Vec3::new(px, if alive { size + 0.05 } else { -3.0 }, pz);
+        let pos = Vec3::new(px, up.unwrap_or(if alive { size + 0.05 } else { -3.0 }), pz);
         if i >= drawn.len() {
             let e = w.spawn((
                 Transform::at(pos.x, pos.y, pos.z),
@@ -367,10 +386,11 @@ fn bar_fill_look(unit: bool) -> Material {
 /// HP bars and shots, drawn from the battle as it stands; nothing here feeds
 /// back into the battle. Bars face the camera (they take its rotation).
 pub fn draw_fx(w: &mut World, facing: Quat) {
-    let (wanted, new_shots, tick, over) = match &w.resource::<Fight>().battle {
-        Some(b) => (wanted_bars(b), b.shots.clone(), b.tick, b.over || w.resource::<Fight>().result.is_some()),
-        None => (Vec::new(), Vec::new(), 0, true),
+    let (wanted, new_shots, new_blasts, tick, over) = match &w.resource::<Fight>().battle {
+        Some(b) => (wanted_bars(b), b.shots.clone(), b.blasts.clone(), b.tick, b.over || w.resource::<Fight>().result.is_some()),
+        None => (Vec::new(), Vec::new(), Vec::new(), 0, true),
     };
+    let mut booms = std::mem::take(&mut w.resource_mut::<Fight>().booms);
     let wanted = if over { Vec::new() } else { wanted };
     let mut bars = std::mem::take(&mut w.resource_mut::<Fight>().bars);
     let mut flying = std::mem::take(&mut w.resource_mut::<Fight>().flying);
@@ -424,16 +444,20 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
         for s in &new_shots {
             let (fx, fz) = world_xz(s.from_x, s.from_z);
             let (tx, tz) = world_xz(s.to_x, s.to_z);
-            // Leaves the cannon's mouth or the bow above the model, lands on the target.
-            let from = Vec3::new(fx, if s.ball { 1.6 } else { 1.3 }, fz);
-            let to = Vec3::new(tx, if s.ball { 0.8 } else { 1.0 }, tz);
-            // Arrows fly 14 tiles a second, cannonballs 9.
+            // Leaves the cannon's mouth, the Trebuchet's sling or the bow
+            // above the model, lands on the target (a stone on the ground).
+            let from = Vec3::new(fx, if s.lob { 2.6 } else if s.ball { 1.6 } else { 1.3 }, fz);
+            let to = Vec3::new(tx, if s.lob { 0.2 } else if s.ball { 0.8 } else { 1.0 }, tz);
+            // Arrows fly 14 tiles a second, cannonballs 9; a stone lands
+            // when battle.rs says it does.
             let speed = if s.ball { 9.0 } else { 14.0 };
             // At least a third of a second in the air, so even a point-blank
             // shot is seen.
-            let ticks = ((from.distance(to) / speed * TPS as f32) as u32).max(10);
+            let ticks = if s.lob { s.ticks.max(1) } else { ((from.distance(to) / speed * TPS as f32) as u32).max(10) };
             let yaw = exact_game::math::atan2(to.x - from.x, to.z - from.z);
-            let entity = if s.ball {
+            let entity = if s.lob {
+                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::sphere(0.32), Material::hex("#6f6a62").rough(0.9)))
+            } else if s.ball {
                 w.spawn((
                     Transform::at(from.x, from.y, from.z),
                     Mesh::sphere(0.34),
@@ -444,7 +468,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
                 t.rotation = Quat::from_rotation_y(yaw);
                 w.spawn((t, Mesh::cuboid(Vec3::new(0.14, 0.14, 0.8)), Material::hex("#fff59d").emissive(0.9, 0.85, 0.35)))
             };
-            flying.push(Flying { entity, from, to, born: tick, ticks, ball: s.ball });
+            flying.push(Flying { entity, from, to, born: tick, ticks, ball: s.ball, lob: s.lob });
             drawn += 1;
         }
     }
@@ -458,14 +482,42 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
     });
     for fly in &flying {
         let k = (tick.saturating_sub(fly.born) as f32 / fly.ticks as f32).clamp(0.0, 1.0);
-        let lift = if fly.ball { 1.8 } else { 0.5 } * 4.0 * k * (1.0 - k);
+        // A Trebuchet stone climbs high over walls before it drops.
+        let lift = if fly.lob { 6.0 } else if fly.ball { 1.8 } else { 0.5 } * 4.0 * k * (1.0 - k);
         let at = fly.from.lerp(fly.to, k) + Vec3::Y * lift;
         w.get_mut::<Transform>(fly.entity).unwrap().position = at;
     }
 
+    // Blasts: a flash that swells over a third of a second and is gone.
+    let mut new_booms = 0;
+    if fresh {
+        for b in &new_blasts {
+            let (x, z) = world_xz(b.x, b.z);
+            let colour = if b.kind == Kind::SpringTrap { "#d7ccc8" } else { "#ff9100" };
+            let e = w.spawn((Transform::at(x, 0.3, z).with_scale(0.2), Mesh::sphere(1.0), Material::hex(colour).emissive(1.6, 0.7, 0.1)));
+            booms.push((e, tick, (b.radius as f32 / MILLI as f32).max(0.6)));
+            new_booms += 1;
+        }
+    }
+    booms.retain(|&(e, born, _)| {
+        let keep = !over && tick.saturating_sub(born) <= TPS / 3;
+        if !keep {
+            w.despawn(e);
+        }
+        keep
+    });
+    for &(e, born, r) in &booms {
+        let k = (tick.saturating_sub(born) as f32 / (TPS / 3) as f32).clamp(0.0, 1.0);
+        if let Some(mut t) = w.get_mut::<Transform>(e) {
+            t.scale = Vec3::splat(r * (0.3 + 0.7 * k));
+            t.position.y = 0.3 * (1.0 - k);
+        }
+    }
     let mut f = w.resource_mut::<Fight>();
     f.bars = bars;
     f.flying = flying;
+    f.booms = booms;
+    f.booms_drawn += new_booms;
     if fresh {
         f.shots_tick = tick;
         f.shots_drawn += drawn;

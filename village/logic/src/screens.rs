@@ -2,7 +2,7 @@
 //! Build list, the construction labels and the collect flight show. Pure
 //! reads of the village; nothing here changes it.
 
-use crate::battle::{building_hp, defense, TPS};
+use crate::battle::{building_hp, defense, reach, trap, TPS};
 use crate::economy::{Kind, Res, Town, Troop, KINDS, MAX_LEVEL, TROOPS};
 use exact_game::*;
 
@@ -78,6 +78,10 @@ pub fn pic(kind: Kind) -> &'static str {
         Kind::Cannon => "ballista",
         Kind::ArcherTower => "watchtower",
         Kind::Wall => "wall",
+        Kind::Mortar => "trebuchet",
+        Kind::Bomb => "powderkeg",
+        Kind::SpringTrap => "snare",
+        Kind::GiantBomb => "greatkeg",
     }
 }
 
@@ -88,6 +92,7 @@ pub fn action(kind: Kind) -> &'static str {
         Kind::Barracks => "train",
         Kind::ArmyCamp => "army",
         Kind::Wall => "wall",
+        Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => "trap",
         _ => "",
     }
 }
@@ -106,6 +111,10 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::Cannon => "A heavy bolt-thrower that guards the ground around it.",
         Kind::ArcherTower => "A tall tower whose archers shoot far.",
         Kind::Wall => "Stone walls keep raiders out: they must go round or break through. Placing is free; upgrades are instant.",
+        Kind::Mortar => "Lobs heavy stones far over walls; each one hurts every raider near where it lands. It can't hit anyone right beside it.",
+        Kind::Bomb => "A hidden keg of black powder. It blasts raiders who walk near, then must be re-armed (free).",
+        Kind::SpringTrap => "A hidden snare that flings raiders clean off the map, the biggest first. Re-arm it after a raid (free).",
+        Kind::GiantBomb => "A huge hidden keg that blasts a wide circle of raiders. Re-arm it after a raid (free).",
     }
 }
 
@@ -146,10 +155,42 @@ pub fn stats(kind: Kind, level: u8) -> Vec<(&'static str, u64, u64)> {
         let dps = |shot: i32, every: u32| (shot.max(0) as u64 * u64::from(TPS)).div_ceil(10 * u64::from(every.max(1)));
         out.push(("Damage per second", dps(shot, every), dps(tshot, tevery)));
         out.push(("Range (tiles)", (range / 1000) as u64, (range / 1000) as u64));
+        let (min, splash) = reach(kind);
+        if min > 0 {
+            out.push(("Blind inside (tiles)", (min / 1000) as u64, (min / 1000) as u64));
+        }
+        if splash > 0 {
+            out.push(("Splash radius", (splash / 100) as u64, (splash / 100) as u64));
+        }
+    }
+    if let (Some((trigger, radius, damage, cap)), Some((_, tradius, tdamage, tcap))) = (trap(kind, level), trap(kind, top)) {
+        if cap > 0 {
+            out.push(("Flings troop space", u64::from(cap), u64::from(tcap)));
+        }
+        if damage > 0 || tdamage > 0 {
+            out.push(("Damage", (damage / 10) as u64, (tdamage / 10) as u64));
+        }
+        if radius > 0 {
+            out.push(("Blast radius", (radius / 100) as u64, (tradius / 100) as u64));
+        }
+        out.push(("Trigger radius", (trigger / 100) as u64, (trigger / 100) as u64));
+        return out;
     }
     let hp = |l: u8| (building_hp(kind, l).max(0) / 10) as u64;
     out.push(("Hit points", hp(level), hp(top)));
     out
+}
+
+/// Radii are kept in tenths of a tile and read "1.5 tiles".
+const TENTHS: [&str; 3] = ["Splash radius", "Blast radius", "Trigger radius"];
+
+/// A stat's value for people.
+fn shown(label: &str, v: u64) -> String {
+    if TENTHS.contains(&label) {
+        if v % 10 == 0 { format!("{} tiles", v / 10) } else { format!("{}.{} tiles", v / 10, v % 10) }
+    } else {
+        num(v)
+    }
 }
 
 fn pct(v: u64, top: u64) -> u32 {
@@ -160,7 +201,7 @@ fn pct(v: u64, top: u64) -> u32 {
 pub fn info_rows(kind: Kind, level: u8) -> Vec<StatRow> {
     stats(kind, level)
         .into_iter()
-        .map(|(label, v, top)| StatRow { label: label.into(), now: num(v), next: String::new(), now_pct: pct(v, top), next_pct: 0 })
+        .map(|(label, v, top)| StatRow { label: label.into(), now: shown(label, v), next: String::new(), now_pct: pct(v, top), next_pct: 0 })
         .collect()
 }
 
@@ -172,8 +213,8 @@ pub fn upgrade_rows(kind: Kind, level: u8) -> Vec<StatRow> {
         .zip(after)
         .map(|((label, v, top), (_, n, _))| StatRow {
             label: label.into(),
-            now: num(v),
-            next: if n == v { String::new() } else { num(n) },
+            now: shown(label, v),
+            next: if n == v { String::new() } else { shown(label, n) },
             now_pct: pct(v, top),
             next_pct: pct(n, top),
         })

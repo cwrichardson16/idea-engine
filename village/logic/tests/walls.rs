@@ -271,7 +271,7 @@ fn walls_save_compactly_and_old_saves_have_none() {
     let id = t.wall_row(t.buildings.last().unwrap().id)[0];
     t.upgrade(id, 0).unwrap();
     let text = t.encode();
-    let walls = text.rsplit('#').next().unwrap();
+    let walls = text.split('#').nth(7).unwrap();
     assert_eq!(walls.split(',').count(), 10);
     assert!(walls.len() < 10 * 14, "a few characters a wall: {walls}");
     let back = Town::decode(&text).expect("reads back");
@@ -282,7 +282,7 @@ fn walls_save_compactly_and_old_saves_have_none() {
     let v7 = "1900,1500,40,52,6;1,0,2,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000#4,3,1,61000#0,0#3,2,0,0#31,7,0,0#20000,260,3,2,0,1,20000,72000000,79200000,5#7,20001";
     let old = Town::decode(v7).unwrap();
     assert_eq!(old.count(Kind::Wall), 0);
-    assert!(old.encode().ends_with(&format!("#{SAVE_CONTRACT},20001#")));
+    assert!(old.encode().ends_with(&format!("#{SAVE_CONTRACT},20001##")));
     // A walls section in a pre-8 save isn't a village.
     assert!(Town::decode(&format!("{v7}#5.1.1.1")).is_none());
     // More walls than the Keep allows (Keep 2: 25): the newest go, never refused.

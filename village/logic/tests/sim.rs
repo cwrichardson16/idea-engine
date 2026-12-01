@@ -1026,7 +1026,7 @@ fn cloud_joins_signs_in_counts_anki_reviews_once_and_uploads_with_its_version() 
     // The same event again (say after a reload before the server heard) counts nothing.
     sim.run(6000.0);
     let up = ask(&sim);
-    assert!(up.starts_with("4\tsave\tTOKEN\t0\t8\t5\tv2|") && up.ends_with("\t0"), "{up:?}");
+    assert!(up.starts_with(&format!("4\tsave\tTOKEN\t0\t{SAVE_CONTRACT}\t5\tv2|")) && up.ends_with("\t0"), "{up:?}");
     net(&mut sim, "4\tok\t1");
     {
         let c = sim.world().resource::<village_logic::cloud::Cloud>();
@@ -1103,7 +1103,7 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     net(&mut sim, "2\tok\t3\t5:knowledge:10:20000\t");
     assert_eq!(sim.world().resource::<Town>().knowledge, k + 10);
     sim.run(6000.0);
-    assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t3\t8\t5\t"), "{:?}", ask(&sim));
+    assert!(ask(&sim).starts_with(&format!("3\tsave\tTOKEN\t3\t{SAVE_CONTRACT}\t5\t")), "{:?}", ask(&sim));
     // Another device won with a save that never counted event 5.
     let other = Town::bare();
     let text = format!("v2|5000|{}@1795850001000", other.encode());
@@ -1111,7 +1111,7 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     net(&mut sim, &format!("4\tok\t4\t5:knowledge:10:20000\t{text}"));
     assert_eq!(sim.world().resource::<Town>().knowledge, 10, "event 5 counted into the adopted save");
     sim.run(6000.0);
-    assert!(ask(&sim).starts_with("5\tsave\tTOKEN\t4\t8\t5\t"), "{:?}", ask(&sim));
+    assert!(ask(&sim).starts_with(&format!("5\tsave\tTOKEN\t4\t{SAVE_CONTRACT}\t5\t")), "{:?}", ask(&sim));
 }
 
 fn signed_in(sim: &mut Sim<Village>) {

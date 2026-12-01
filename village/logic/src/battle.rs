@@ -140,6 +140,19 @@ const BARRACKS_HP: [i32; 10] = [100, 200, 250, 300, 360, 420, 500, 575, 650, 730
 const CAMP_HP: [i32; 6] = [100, 150, 200, 250, 300, 330];
 const CANNON_HP: [i32; 10] = [300, 360, 420, 500, 600, 660, 730, 800, 880, 960];
 const TOWER_HP: [i32; 10] = [380, 420, 460, 500, 540, 580, 630, 690, 750, 810];
+/// Mortar = Trebuchet: hit points and damage per hit (tenths), by level.
+const MORTAR_HP: [i32; 6] = [400, 450, 500, 550, 600, 650];
+const MORTAR_HIT: [i32; 6] = [200, 250, 300, 350, 450, 550];
+/// The Trebuchet can't hit inside 4 tiles, reaches 11, fires every 5 s,
+/// and its stone hurts every ground troop within 1.5 tiles of where it lands.
+pub const MORTAR_MIN: i64 = 4 * MILLI;
+pub const MORTAR_SPLASH: i64 = 1500;
+/// Traps (COMBAT section 4), damage in whole units by level; radii in milli-tiles.
+const BOMB_HIT: [i32; 5] = [20, 24, 29, 35, 42];
+const GIANT_HIT: [i32; 3] = [175, 200, 225];
+const GIANT_RADIUS: [i64; 3] = [3000, 3500, 3500];
+const SPRING_CAPACITY: [u32; 3] = [10, 12, 14];
+const SPRING_HIT: [i32; 3] = [0, 250, 300];
 /// Clash's Wall hit points by level (CLASH-NUMBERS-COMBAT.md section 5).
 pub const WALL_HP: [i32; 8] = [100, 200, 400, 800, 1200, 1800, 2400, 3000];
 /// A ground troop goes round walls when the way round is at most this many
@@ -173,6 +186,36 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::Cannon => at_level(&CANNON_HP, level),
         Kind::ArcherTower => at_level(&TOWER_HP, level),
         Kind::Wall => at_level(&WALL_HP, level),
+        Kind::Mortar => at_level(&MORTAR_HP, level),
+        // A trap has no hit points: "alive" means armed and still hidden.
+        Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => 1,
+    }
+}
+
+/// A trap's (trigger radius, damage radius, damage in tenths, spring
+/// capacity in housing) at `level`, from its centre, in milli-tiles. A
+/// Snare's damage radius is 0: it flings rather than blasts (its damage,
+/// from level 2, hits the troops too big to fling).
+pub fn trap(kind: Kind, level: u8) -> Option<(i64, i64, i32, u32)> {
+    match kind {
+        Kind::Bomb => Some((1500, 3000, HP * at_level(&BOMB_HIT, level), 0)),
+        Kind::GiantBomb => {
+            let r = GIANT_RADIUS[usize::from(level.clamp(1, 3)) - 1];
+            Some((2000, r, HP * at_level(&GIANT_HIT, level), 0))
+        }
+        Kind::SpringTrap => {
+            let cap = SPRING_CAPACITY[usize::from(level.clamp(1, 3)) - 1];
+            Some((1000, 0, HP * at_level(&SPRING_HIT, level), cap))
+        }
+        _ => None,
+    }
+}
+
+/// A defence's minimum range and splash radius (milli-tiles; 0 for none).
+pub fn reach(kind: Kind) -> (i64, i64) {
+    match kind {
+        Kind::Mortar => (MORTAR_MIN, MORTAR_SPLASH),
+        _ => (0, 0),
     }
 }
 
@@ -214,18 +257,81 @@ pub fn camp_plan(camp: usize, keep: u8) -> Vec<Plan> {
             out.push(p(Kind::Wall, wall_level, x, z, 0, 0));
         }
     }
+    // Trebuchets and traps as many as the camp's own Keep allows (step
+    // 5.5), at levels like its other buildings', placed by `defend_camp`.
+    let camp_keep = out.iter().find(|p| p.kind == Kind::TownHall).map_or(1, |p| p.level);
+    defend_camp(&mut out, camp_keep, up);
+    // Buildings (the looted mask's), then walls, then traps.
+    out.sort_by_key(|p| if p.kind.scores() { 0 } else if p.kind == Kind::Wall { 1 } else { 2 });
     out
 }
 
+/// Adds the Trebuchets, then the traps, a Keep at level `keep` allows to a
+/// camp's layout: each Trebuchet on the free spot nearest the Keep (a tile
+/// clear of other buildings, walls aside); traps around the Keep about 5
+/// tiles out, at least 4 tiles apart. Deterministic: a fixed scan order.
+pub fn defend_camp(plan: &mut Vec<Plan>, keep: u8, up: u8) {
+    let Some(k) = plan.iter().find(|p| p.kind == Kind::TownHall).copied() else { return };
+    let ks = k.kind.size();
+    // Twice the Keep's centre, in tiles (so a 4-tile Keep's centre is whole).
+    let (kx2, kz2) = (2 * k.x + ks, 2 * k.z + ks);
+    let level_for = |kind: Kind| (1 + up).min(kind.max_level_at(keep)).max(1);
+    let clear = |plan: &[Plan], x: i32, z: i32, s: i32, gap: i32| -> bool {
+        x >= 0 && z >= 0 && x + s <= GRID && z + s <= GRID
+            && !plan.iter().any(|b| {
+                let bs = b.kind.size();
+                // Walls and traps only can't share a tile; buildings keep `gap` clear.
+                let g = if b.kind.scores() { gap } else { 0 };
+                x < b.x + bs + g && b.x < x + s + g && z < b.z + bs + g && b.z < z + s + g
+            })
+    };
+    // Chebyshev distance (doubled) from the Keep's centre to a footprint's centre.
+    let dist2 = |x: i32, z: i32, s: i32| (2 * x + s - kx2).abs().max((2 * z + s - kz2).abs());
+    for _ in 0..Kind::Mortar.max_count(keep) {
+        let s = Kind::Mortar.size();
+        let spot = (0..=GRID - s)
+            .flat_map(|z| (0..=GRID - s).map(move |x| (x, z)))
+            .filter(|&(x, z)| clear(plan, x, z, s, 1))
+            .min_by_key(|&(x, z)| (dist2(x, z, s), z, x));
+        if let Some((x, z)) = spot {
+            plan.push(Plan { kind: Kind::Mortar, level: level_for(Kind::Mortar), x, z, gold: 0, elixir: 0 });
+        }
+    }
+    let mut traps: Vec<(i32, i32)> = Vec::new();
+    for kind in [Kind::GiantBomb, Kind::SpringTrap, Kind::Bomb] {
+        for _ in 0..kind.max_count(keep) {
+            let s = kind.size();
+            let spot = (0..=GRID - s)
+                .flat_map(|z| (0..=GRID - s).map(move |x| (x, z)))
+                .filter(|&(x, z)| clear(plan, x, z, s, 0))
+                .filter(|&(x, z)| traps.iter().all(|&(tx, tz)| (tx - x).abs().max((tz - z).abs()) >= 4))
+                .min_by_key(|&(x, z)| ((dist2(x, z, s) - 10).abs(), z, x));
+            if let Some((x, z)) = spot {
+                traps.push((x, z));
+                plan.push(Plan { kind, level: level_for(kind), x, z, gold: 0, elixir: 0 });
+            }
+        }
+    }
+}
+
 /// A defense's (range from its centre in milli-tiles, damage per shot in
-/// tenths, ticks between shots): Clash's Cannon 9 tiles every 0.8 s and
-/// Archer Tower 10 tiles every 0.5 s, both ground (we have no fliers yet).
+/// tenths, ticks between shots): Clash's Cannon 9 tiles every 0.8 s,
+/// Archer Tower 10 tiles every 0.5 s and Mortar 11 tiles every 5 s (blind
+/// inside 4, splash: `reach`), all ground (we have no fliers yet).
 pub fn defense(kind: Kind, level: u8) -> Option<(i64, i32, u32)> {
     match kind {
         Kind::Cannon => Some((9 * MILLI, at_level(&CANNON_SHOT, level), TPS * 8 / 10)),
         Kind::ArcherTower => Some((10 * MILLI, at_level(&TOWER_SHOT, level), TPS / 2)),
+        Kind::Mortar => Some((11 * MILLI, at_level(&MORTAR_HIT, level), 5 * TPS)),
         _ => None,
     }
+}
+
+/// How many ticks a Trebuchet's stone flies over `dist` milli-tiles: half a
+/// second plus a tenth of a second a tile (ours; Clash's flight time isn't in
+/// the numbers file). Troops that walk on in that time can be missed.
+pub fn lob_ticks(dist: i64) -> u32 {
+    TPS / 2 + (dist * i64::from(TPS) / (10 * MILLI)) as u32
 }
 
 /// A troop's (hit points, damage per hit, ticks between hits, milli-tiles per tick, reach in milli-tiles) at level 1.
@@ -267,6 +373,10 @@ impl Target {
     pub fn alive(&self) -> bool {
         self.hp > 0
     }
+    /// An armed trap: the attacker can't see it until it fires.
+    pub fn hidden(&self) -> bool {
+        self.kind.is_trap() && self.alive()
+    }
     /// The footprint's centre in milli-tiles.
     pub fn centre(&self) -> (i64, i64) {
         let half = i64::from(self.kind.size()) * MILLI / 2;
@@ -290,6 +400,8 @@ pub struct Unit {
     /// The wall (target index) it is breaking through: it keeps at it until
     /// the wall falls (Clash), then goes on to `target`.
     pub wall: Option<u32>,
+    /// The battle tick a Snare flung it off the map (0: never); drawing only.
+    pub flung: u32,
 }
 
 impl Unit {
@@ -309,6 +421,31 @@ pub struct Shot {
     pub to_z: i64,
     /// A cannonball (heavy, slow) rather than an arrow.
     pub ball: bool,
+    /// A Trebuchet's stone: lobbed high, landing `ticks` later (its damage
+    /// lands then, `Battle::shells`).
+    pub lob: bool,
+    pub ticks: u32,
+}
+
+/// A Trebuchet stone in the air: it lands on (x, z) at battle tick `land`
+/// and hurts every troop within `splash` of there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Shell {
+    pub x: i64,
+    pub z: i64,
+    pub land: u32,
+    pub damage: i32,
+    pub splash: i64,
+}
+
+/// A blast this tick, for drawing only: a stone landing or a trap firing,
+/// at (x, z) milli-tiles with its radius.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Blast {
+    pub kind: Kind,
+    pub x: i64,
+    pub z: i64,
+    pub radius: i64,
 }
 
 /// Reach beyond which a troop's hit is a shot, not a swing (milli-tiles).
@@ -340,6 +477,10 @@ pub struct Battle {
     pub shots: Vec<Shot>,
     /// Ticks spent scouting before the first drop (up to `SCOUT_TICKS`).
     pub scout: u32,
+    /// Trebuchet stones still in the air.
+    pub shells: Vec<Shell>,
+    /// Stones landing and traps firing this tick, for drawing (cleared every step).
+    pub blasts: Vec<Blast>,
 }
 
 /// Distance squared, in milli-tiles squared.
@@ -400,11 +541,15 @@ impl Battle {
     }
     /// Buildings destroyed (walls never count, as in Clash).
     pub fn destroyed(&self) -> usize {
-        self.targets.iter().filter(|t| t.kind != Kind::Wall && !t.alive()).count()
+        self.targets.iter().filter(|t| t.kind.scores() && !t.alive()).count()
     }
-    /// Buildings to destroy (walls aside).
+    /// Buildings to destroy (walls and traps aside).
     pub fn buildings(&self) -> usize {
-        self.targets.iter().filter(|t| t.kind != Kind::Wall).count()
+        self.targets.iter().filter(|t| t.kind.scores()).count()
+    }
+    /// Plan indexes of the traps that fired (for the defender's re-arm).
+    pub fn sprung(&self) -> Vec<usize> {
+        self.targets.iter().enumerate().filter(|(_, t)| t.kind.is_trap() && !t.alive()).map(|(i, _)| i).collect()
     }
     /// Destruction, 0 to 100, by buildings destroyed (the Town Hall counts,
     /// walls don't), rounded up like Clash.
@@ -424,7 +569,7 @@ impl Battle {
         self.targets
             .iter()
             .enumerate()
-            .filter(|(i, t)| *i < 32 && t.kind != Kind::Wall && !t.alive() && !t.spent)
+            .filter(|(i, t)| *i < 32 && t.kind.scores() && !t.alive() && !t.spent)
             .fold(0, |m, (i, _)| m | (1 << i))
     }
 
@@ -444,6 +589,10 @@ impl Battle {
         // one-tile border round them.
         let blocked = self.targets.iter().any(|b| {
             let s = b.kind.size();
+            // A trap is hidden: it never blocks a drop (it may fire on it).
+            if b.kind.is_trap() {
+                return false;
+            }
             if b.kind == Kind::Wall {
                 return b.alive() && x == b.x && z == b.z;
             }
@@ -471,6 +620,7 @@ impl Battle {
             target: None,
             cooldown: 0,
             wall: None,
+            flung: 0,
         });
         self.deployed += 1;
         Ok(())
@@ -483,7 +633,7 @@ impl Battle {
         self.targets
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.alive() && t.kind != Kind::Wall && (!wants_defense || t.kind.is_defense()))
+            .filter(|(_, t)| t.alive() && t.kind.scores() && (!wants_defense || t.kind.is_defense()))
             .min_by_key(|(i, t)| {
                 let (cx, cz) = t.centre();
                 (d2(u.x, u.z, cx, cz), *i)
@@ -497,6 +647,7 @@ impl Battle {
             return None;
         }
         self.shots.clear();
+        self.blasts.clear();
         if self.scouting() {
             self.scout += 1;
             return None;
@@ -583,7 +734,7 @@ impl Battle {
             }
             u.cooldown = every;
             if ranged {
-                self.shots.push(Shot { from_x: u.x, from_z: u.z, to_x: cx, to_z: cz, ball: false });
+                self.shots.push(Shot { from_x: u.x, from_z: u.z, to_x: cx, to_z: cz, ..Shot::default() });
             }
             let b = &mut self.targets[ti];
             b.hp = (b.hp - damage).max(0);
@@ -591,6 +742,17 @@ impl Battle {
                 self.gold += b.gold;
                 self.elixir += b.elixir;
             }
+        }
+        self.traps();
+        // Trebuchet stones landing now.
+        let tick = self.tick;
+        let (landing, flying): (Vec<Shell>, Vec<Shell>) = self.shells.iter().partition(|s| s.land <= tick);
+        self.shells = flying;
+        for s in landing {
+            for u in self.units.iter_mut().filter(|u| u.alive() && d2(u.x, u.z, s.x, s.z) <= s.splash * s.splash) {
+                u.hp = (u.hp - s.damage).max(0);
+            }
+            self.blasts.push(Blast { kind: Kind::Mortar, x: s.x, z: s.z, radius: s.splash });
         }
         // Defenses.
         for bi in 0..self.targets.len() {
@@ -604,7 +766,11 @@ impl Battle {
                 continue;
             }
             let (cx, cz, aimed, ball) = (b.centre().0, b.centre().1, b.aim, b.kind == Kind::Cannon);
-            let in_range = |u: &Unit| u.alive() && d2(u.x, u.z, cx, cz) <= range * range;
+            let (min, splash) = reach(b.kind);
+            let in_range = |u: &Unit| {
+                let d = d2(u.x, u.z, cx, cz);
+                u.alive() && d <= range * range && d >= min * min
+            };
             // Keep shooting the same troop while it lives and stays in range.
             let locked = (aimed as usize).checked_sub(1).filter(|&i| self.units.get(i).is_some_and(in_range));
             let aim = locked.or_else(|| {
@@ -617,14 +783,76 @@ impl Battle {
             });
             self.targets[bi].aim = aim.map_or(0, |i| i as u32 + 1);
             if let Some(ui) = aim {
-                let u = &mut self.units[ui];
-                u.hp = (u.hp - damage).max(0);
-                let shot = Shot { from_x: cx, from_z: cz, to_x: u.x, to_z: u.z, ball };
-                self.shots.push(shot);
+                let (ux, uz) = (self.units[ui].x, self.units[ui].z);
+                if splash > 0 {
+                    // A lobbed stone: it lands where the troop stood, later.
+                    let ticks = lob_ticks(d2(ux, uz, cx, cz).isqrt());
+                    self.shells.push(Shell { x: ux, z: uz, land: self.tick + ticks, damage, splash });
+                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball: true, lob: true, ticks });
+                } else {
+                    let u = &mut self.units[ui];
+                    u.hp = (u.hp - damage).max(0);
+                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball, ..Shot::default() });
+                }
                 self.targets[bi].cooldown = every;
             }
         }
         self.check_end()
+    }
+
+    /// Armed traps fire on the first troop to come within their trigger
+    /// radius (Clash: hidden, once a battle). A Powder Keg or Great Keg hurts
+    /// every troop within its blast; a Snare flings troops off the map, the
+    /// biggest first, as many as fit its capacity (none fits: it waits), and
+    /// from level 2 hurts the ones too big to fling.
+    fn traps(&mut self) {
+        for ti in 0..self.targets.len() {
+            let t = &self.targets[ti];
+            if !t.hidden() {
+                continue;
+            }
+            let Some((trigger, radius, damage, capacity)) = trap(t.kind, t.level) else { continue };
+            let (cx, cz) = t.centre();
+            let near = |u: &Unit, r: i64| u.alive() && d2(u.x, u.z, cx, cz) <= r * r;
+            if !self.units.iter().any(|u| near(u, trigger)) {
+                continue;
+            }
+            if t.kind == Kind::SpringTrap {
+                let mut on: Vec<usize> = (0..self.units.len()).filter(|&i| near(&self.units[i], trigger)).collect();
+                on.sort_by_key(|&i| {
+                    let u = &self.units[i];
+                    (std::cmp::Reverse(u.troop.housing()), d2(u.x, u.z, cx, cz), i)
+                });
+                let mut room = capacity;
+                let mut flung = Vec::new();
+                for &i in &on {
+                    let h = self.units[i].troop.housing();
+                    if h <= room {
+                        room -= h;
+                        flung.push(i);
+                    }
+                }
+                if flung.is_empty() {
+                    continue;
+                }
+                for &i in &on {
+                    let u = &mut self.units[i];
+                    if flung.contains(&i) {
+                        u.hp = 0;
+                        u.flung = self.tick;
+                    } else {
+                        u.hp = (u.hp - damage).max(0);
+                    }
+                }
+            } else {
+                for u in self.units.iter_mut().filter(|u| near(u, radius)) {
+                    u.hp = (u.hp - damage).max(0);
+                }
+            }
+            let kind = self.targets[ti].kind;
+            self.targets[ti].hp = 0;
+            self.blasts.push(Blast { kind, x: cx, z: cz, radius: radius.max(trigger) });
+        }
     }
 
     fn check_end(&mut self) -> Option<End> {
@@ -784,15 +1012,20 @@ pub fn next_tile(walls: &[u32], cost: &[u32], x: i64, z: i64) -> Option<Step> {
 }
 
 /// A player's village as a camp to raid: every finished building where it
-/// stands. A fifth of what sits in storage (shared across its storages) and
-/// what waits in each mine or collector is up for grabs.
+/// stands (traps only while armed). A fifth of what sits in storage (shared
+/// across its storages) and what waits in each mine or collector is up for grabs.
 pub fn plans_from_town(town: &Town) -> Vec<Plan> {
     let gold_stores = town.buildings.iter().filter(|b| b.kind == Kind::GoldStorage && b.level > 0).count() as u32;
     let elixir_stores = town.buildings.iter().filter(|b| b.kind == Kind::ElixirStorage && b.level > 0).count() as u32;
-    // Buildings first, then walls: the looted mask counts buildings by index.
-    let walls_last = town.buildings.iter().filter(|b| b.kind != Kind::Wall).chain(town.buildings.iter().filter(|b| b.kind == Kind::Wall));
+    // Buildings first, then walls, then traps: the looted mask counts buildings by index.
+    let walls_last = town
+        .buildings
+        .iter()
+        .filter(|b| b.kind.scores())
+        .chain(town.buildings.iter().filter(|b| b.kind == Kind::Wall))
+        .chain(town.buildings.iter().filter(|b| b.kind.is_trap()));
     walls_last
-        .filter(|b| b.level > 0)
+        .filter(|b| b.level > 0 && (!b.kind.is_trap() || town.armed(b.id)))
         .map(|b| {
             let (gold, elixir) = match b.kind {
                 Kind::GoldStorage => (town.gold / 5 / gold_stores.max(1), 0),

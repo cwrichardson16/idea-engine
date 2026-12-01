@@ -49,8 +49,12 @@ const HOUR_MS: u64 = 3_600_000;
 /// v7 = step 5.4 (Clash's numbers: map 44, holds, caps, counts, per-Keep
 /// levels, Lancer housing 5, start gold 750, Lodges 4 + the Keep's mason);
 /// v8 = step 5.5 walls (Kind::Wall, 0/25/50/.../225 a Keep, a compact
-/// `#id.x.z.level,...` section of their own; older villages have none).
-pub const SAVE_CONTRACT: u32 = 8;
+/// `#id.x.z.level,...` section of their own; older villages have none);
+/// v9 = step 5.5 traps + Trebuchet (Kind::Mortar, Bomb, SpringTrap,
+/// GiantBomb with Clash's counts per Keep; a `#id,id,...` section of
+/// traps sprung in a raid and waiting to be re-armed; older villages have
+/// no traps, so nothing is sprung).
+pub const SAVE_CONTRACT: u32 = 9;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -171,6 +175,26 @@ const LODGE_CROWNS: [u32; 4] = [0, 500, 1000, 2000];
 pub const WALL_COUNT: [usize; 8] = [0, 25, 50, 75, 100, 125, 175, 225];
 pub const WALL_COST: [u32; 8] = [0, 1000, 5000, 10000, 20000, 30000, 50000, 75000];
 const WALL_TOP: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+/// Mortar = Trebuchet (CLASH-NUMBERS-COMBAT.md 3.2, 3.3).
+const MORTAR_COUNT: [usize; 8] = [0, 0, 1, 1, 1, 2, 3, 4];
+const MORTAR_COST: [u32; 6] = [5000, 25000, 90000, 180000, 300000, 500000];
+const MORTAR_SECS: [u64; 6] = [1800, 3600, 7200, 10800, 21600, 28800];
+const MORTAR_TOP: [u8; 8] = [0, 0, 1, 2, 3, 4, 5, 6];
+/// Traps (COMBAT section 4): Bomb = Powder Keg, Spring Trap = Snare, Giant
+/// Bomb = Great Keg. Level 1 is placed at once ("N/A" build time); later
+/// levels take a mason, like buildings.
+const BOMB_COUNT: [usize; 8] = [0, 0, 2, 2, 4, 4, 6, 6];
+const BOMB_COST: [u32; 5] = [400, 1000, 10000, 40000, 100000];
+const BOMB_SECS: [u64; 5] = [0, 60, 300, 2400, 3600];
+const BOMB_TOP: [u8; 8] = [0, 0, 2, 2, 3, 3, 4, 5];
+const SPRING_COUNT: [usize; 8] = [0, 0, 0, 2, 2, 4, 4, 6];
+const SPRING_COST: [u32; 3] = [2000, 130000, 240000];
+const SPRING_SECS: [u64; 3] = [0, 3600, 7200];
+const SPRING_TOP: [u8; 8] = [0, 0, 0, 1, 1, 1, 2, 3];
+const GIANT_COUNT: [usize; 8] = [0, 0, 0, 0, 0, 1, 2, 3];
+const GIANT_COST: [u32; 3] = [12500, 75000, 220000];
+const GIANT_SECS: [u64; 3] = [0, 3600, 10800];
+const GIANT_TOP: [u8; 8] = [0, 0, 0, 0, 0, 2, 2, 3];
 
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
 fn lv<T: Copy, const N: usize>(table: &[T; N], level: u8) -> T {
@@ -193,6 +217,11 @@ pub enum Kind {
     ArcherTower,
     // Step 5.5.
     Wall,
+    // Step 5.5 chunk 2: the Trebuchet (Clash's Mortar) and the ground traps.
+    Mortar,
+    Bomb,
+    SpringTrap,
+    GiantBomb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,7 +232,7 @@ pub enum Res {
     Gems,
 }
 
-pub const KINDS: [Kind; 11] = [
+pub const KINDS: [Kind; 15] = [
     Kind::TownHall,
     Kind::GoldMine,
     Kind::ElixirCollector,
@@ -215,6 +244,10 @@ pub const KINDS: [Kind; 11] = [
     Kind::Cannon,
     Kind::ArcherTower,
     Kind::Wall,
+    Kind::Mortar,
+    Kind::Bomb,
+    Kind::SpringTrap,
+    Kind::GiantBomb,
 ];
 
 impl Kind {
@@ -231,6 +264,10 @@ impl Kind {
             Kind::Cannon => "cannon",
             Kind::ArcherTower => "archertower",
             Kind::Wall => "wall",
+            Kind::Mortar => "trebuchet",
+            Kind::Bomb => "powderkeg",
+            Kind::SpringTrap => "snare",
+            Kind::GiantBomb => "greatkeg",
         }
     }
     pub fn from_key(key: &str) -> Option<Kind> {
@@ -249,14 +286,18 @@ impl Kind {
             Kind::Cannon => "Ballista",
             Kind::ArcherTower => "Watchtower",
             Kind::Wall => "Wall",
+            Kind::Mortar => "Trebuchet",
+            Kind::Bomb => "Powder Keg",
+            Kind::SpringTrap => "Snare",
+            Kind::GiantBomb => "Great Keg",
         }
     }
     /// Footprint, in tiles per side.
     pub fn size(self) -> i32 {
         match self {
             Kind::TownHall | Kind::ArmyCamp => 4,
-            Kind::BuilderHut => 2,
-            Kind::Wall => 1,
+            Kind::BuilderHut | Kind::GiantBomb => 2,
+            Kind::Wall | Kind::Bomb | Kind::SpringTrap => 1,
             _ => 3,
         }
     }
@@ -277,6 +318,10 @@ impl Kind {
             Kind::Cannon => lv(&CANNON_TOP, th),
             Kind::ArcherTower => lv(&TOWER_TOP, th),
             Kind::Wall => lv(&WALL_TOP, th),
+            Kind::Mortar => lv(&MORTAR_TOP, th),
+            Kind::Bomb => lv(&BOMB_TOP, th),
+            Kind::SpringTrap => lv(&SPRING_TOP, th),
+            Kind::GiantBomb => lv(&GIANT_TOP, th),
         }
     }
     /// The Keep level that first allows `level`.
@@ -297,6 +342,10 @@ impl Kind {
             Kind::Cannon => (Res::Gold, lv(&CANNON_COST, level)),
             Kind::ArcherTower => (Res::Gold, lv(&TOWER_COST, level)),
             Kind::Wall => (Res::Gold, lv(&WALL_COST, level)),
+            Kind::Mortar => (Res::Gold, lv(&MORTAR_COST, level)),
+            Kind::Bomb => (Res::Gold, lv(&BOMB_COST, level)),
+            Kind::SpringTrap => (Res::Gold, lv(&SPRING_COST, level)),
+            Kind::GiantBomb => (Res::Gold, lv(&GIANT_COST, level)),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
@@ -311,6 +360,10 @@ impl Kind {
             Kind::ArmyCamp => lv(&CAMP_SECS, level),
             Kind::Cannon => lv(&CANNON_SECS, level),
             Kind::ArcherTower => lv(&TOWER_SECS, level),
+            Kind::Mortar => lv(&MORTAR_SECS, level),
+            Kind::Bomb => lv(&BOMB_SECS, level),
+            Kind::SpringTrap => lv(&SPRING_SECS, level),
+            Kind::GiantBomb => lv(&GIANT_SECS, level),
         }
     }
     /// What a mine or collector makes: (resource, per HOUR, holds).
@@ -353,6 +406,10 @@ impl Kind {
             Kind::Cannon => [1, 2, 2, 2, 3, 3, 5, 5][i],
             Kind::ArcherTower => [0, 1, 1, 2, 3, 3, 4, 5][i],
             Kind::Wall => WALL_COUNT[i],
+            Kind::Mortar => MORTAR_COUNT[i],
+            Kind::Bomb => BOMB_COUNT[i],
+            Kind::SpringTrap => SPRING_COUNT[i],
+            Kind::GiantBomb => GIANT_COUNT[i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -367,7 +424,21 @@ impl Kind {
         }
     }
     pub fn is_defense(self) -> bool {
-        matches!(self, Kind::Cannon | Kind::ArcherTower)
+        matches!(self, Kind::Cannon | Kind::ArcherTower | Kind::Mortar)
+    }
+    /// A hidden trap: fires once when a troop comes near, then waits to be re-armed.
+    pub fn is_trap(self) -> bool {
+        matches!(self, Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb)
+    }
+    /// Counts toward destruction % and stars, and troops go for it (walls
+    /// and traps don't, as in Clash).
+    pub fn scores(self) -> bool {
+        self != Kind::Wall && !self.is_trap()
+    }
+    /// Kinds whose count the Keep limits at every level (a save over the
+    /// limit loses the newest extras, refunded; walls were free).
+    pub fn keep_limited(self) -> bool {
+        matches!(self, Kind::Wall | Kind::Mortar) || self.is_trap()
     }
 }
 
@@ -534,6 +605,9 @@ pub struct Town {
     pub study: Study,
     /// The review day (4 am rollover) the campaign camps last refilled their loot.
     pub camp_day: u32,
+    /// Traps (by building id) that fired in a raid on this village and wait
+    /// to be re-armed (free, Clash's "Rearm all"); they don't fire till then.
+    pub sprung: Vec<u32>,
 }
 
 /// How many campaign camps there are (battle::CAMPS).
@@ -572,6 +646,7 @@ impl Town {
             looted: vec![0; CAMP_COUNT],
             study: Study::default(),
             camp_day: 0,
+            sprung: Vec::new(),
         }
     }
 
@@ -1104,6 +1179,9 @@ impl Town {
             .map(|b| format!("{}.{}.{}.{}", b.id, b.x, b.z, b.level))
             .collect();
         out += &format!("#{}", walls.join(","));
+        // Since SAVE_CONTRACT 9: "#id,id,..." traps sprung and not re-armed.
+        let sprung: Vec<String> = self.sprung.iter().map(|id| id.to_string()).collect();
+        out += &format!("#{}", sprung.join(","));
         out
     }
 
@@ -1118,8 +1196,8 @@ impl Town {
         // Sections by format: 1 = v1; 3 = + army; 5 = + campaign; 6 = + study;
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
-        // 8 = + walls (v8 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8) {
+        // 8 = + walls (v8 on); 9 = + sprung traps (v9 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -1127,7 +1205,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [v @ (5..=8), day] => (v as u32, small(day)?),
+                [v @ (5..=9), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1225,6 +1303,14 @@ impl Town {
         } else if version >= 8 {
             return None;
         }
+        // Sprung traps: only in their own section, and only from contract 9.
+        let sprung = match sections.get(8) {
+            Some(_) if version < 9 => return None,
+            Some(sp) if sp.is_empty() => Vec::new(),
+            Some(sp) => nums(sp)?.into_iter().map(small).collect::<Option<Vec<u32>>>()?,
+            None if version >= 9 => return None,
+            None => Vec::new(),
+        };
         let mut town = Town {
             gold,
             elixir,
@@ -1239,6 +1325,7 @@ impl Town {
             looted,
             study,
             camp_day,
+            sprung,
         };
         town.migrate(version);
         town.clamp();
@@ -1260,6 +1347,8 @@ impl Town {
             self.migrate_v7();
         }
         // v7 → v8: walls arrived; an older village has none (nothing to change).
+        // v8 → v9: the Trebuchet and traps arrived; an older village has
+        // none, so nothing is sprung (nothing to change).
     }
 
     /// v6 → v7 (step 5.4, Clash's numbers): the map grew from 30 to 44 tiles,
@@ -1353,14 +1442,27 @@ impl Town {
             }
         }
         let th = self.town_hall_level();
-        // More walls than this Keep allows: the newest go (they were free).
-        let allowed = Kind::Wall.max_count(th);
-        while self.count(Kind::Wall) > allowed {
-            let Some(i) = (0..self.buildings.len()).filter(|&i| self.buildings[i].kind == Kind::Wall).max_by_key(|&i| self.buildings[i].id) else {
-                break;
-            };
-            self.buildings.remove(i);
+        // More walls, traps or Trebuchets than this Keep allows: the newest
+        // go, and what they cost comes back (walls were free).
+        for kind in KINDS.into_iter().filter(|k| k.keep_limited()) {
+            let allowed = kind.max_count(th);
+            while self.count(kind) > allowed {
+                let Some(i) = (0..self.buildings.len()).filter(|&i| self.buildings[i].kind == kind).max_by_key(|&i| self.buildings[i].id) else {
+                    break;
+                };
+                let b = self.buildings.remove(i);
+                let top = if b.busy() { b.level + 1 } else { b.level };
+                for level in 1..=top.min(kind.max_level()) {
+                    self.refund(kind.cost(level));
+                }
+            }
         }
+        // Only standing traps can be sprung, each once.
+        let mut sprung = std::mem::take(&mut self.sprung);
+        sprung.sort_unstable();
+        sprung.dedup();
+        sprung.retain(|&id| self.get(id).is_some_and(|b| b.kind.is_trap()));
+        self.sprung = sprung;
         for b in &mut self.buildings {
             // A wall never has a timer.
             if b.kind == Kind::Wall {
@@ -1423,7 +1525,10 @@ impl Town {
         let th = self.town_hall_level();
         let counts_ok = self.count(Kind::TownHall) == 1
             && KINDS.iter().all(|&k| self.count(k) <= k.max_count(MAX_LEVEL))
-            && self.count(Kind::Wall) <= Kind::Wall.max_count(th);
+            && KINDS.iter().filter(|k| k.keep_limited()).all(|&k| self.count(k) <= k.max_count(th));
+        let sprung_ok = self.sprung.iter().enumerate().all(|(i, &id)| {
+            self.get(id).is_some_and(|b| b.kind.is_trap()) && !self.sprung[..i].contains(&id)
+        });
         let levels_ok = bs.iter().all(|b| {
             let top = if b.busy() { b.level + 1 } else { b.level.max(1) };
             top <= b.kind.max_level_at(th).max(1)
@@ -1444,6 +1549,7 @@ impl Town {
         let (gc, ec) = self.caps();
         ids_ok
             && counts_ok
+            && sprung_ok
             && levels_ok
             && grid_ok
             && banked_ok
@@ -1536,6 +1642,35 @@ impl Town {
         } else {
             self.study.power_until += add;
         }
+    }
+
+    /// Whether trap `id` is armed (not sprung in a raid and waiting).
+    pub fn armed(&self, id: u32) -> bool {
+        self.get(id).is_some_and(|b| b.kind.is_trap()) && !self.sprung.contains(&id)
+    }
+
+    /// Traps that fired defending this village (a raid's end, step 6 PvP):
+    /// they stay sprung until re-armed.
+    pub fn spring_traps(&mut self, ids: &[u32]) {
+        for &id in ids {
+            if self.armed(id) {
+                self.sprung.push(id);
+            }
+        }
+    }
+
+    /// Clash's "Rearm all": every sprung trap is armed again, free (Clash
+    /// dropped re-arm costs; CLASH-NUMBERS-COMBAT.md section 4). Returns how many.
+    pub fn rearm_all(&mut self) -> usize {
+        let n = self.sprung.len();
+        self.sprung.clear();
+        n
+    }
+
+    /// Dev only: every trap fires (to see and test re-arming before raids between players).
+    pub fn dev_spring(&mut self) {
+        let ids: Vec<u32> = self.buildings.iter().filter(|b| b.kind.is_trap()).map(|b| b.id).collect();
+        self.spring_traps(&ids);
     }
 
     /// Each tile's wall id (0 for none), by `z * GRID + x`.
@@ -1698,6 +1833,6 @@ fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
         Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
         Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
         Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
-        Kind::Wall => (Res::Gold, 0),
+        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => (Res::Gold, 0),
     }
 }

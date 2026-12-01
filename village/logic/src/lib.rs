@@ -569,6 +569,8 @@ pub struct Hud {
     pub result_gold_shown: u32,
     pub result_elixir_shown: u32,
     pub result_percent_shown: u32,
+    /// Traps sprung in a raid and waiting to be re-armed ("Re-arm all").
+    pub sprung: u32,
 }
 
 /// A duration for people: "45s", "2m 30s" (under 10 minutes), "12m",
@@ -1097,6 +1099,13 @@ pub fn command(w: &mut World, cmd: &str) {
                 Err(why) => toast(w, format!("Can't turn it: {}", why.to_lowercase())),
             }
         }
+        // Clash's "Rearm all" (on a trap or the Keep): free.
+        "rearm" => {
+            let n = w.resource_mut::<Town>().rearm_all();
+            if n > 0 {
+                toast(w, format!("{n} {} re-armed", if n == 1 { "trap" } else { "traps" }));
+            }
+        }
         "collect" => {
             let got = w.resource_mut::<Town>().collect(selected, now);
             fly(w, selected, got);
@@ -1154,6 +1163,7 @@ pub fn command(w: &mut World, cmd: &str) {
             "rich" => w.resource_mut::<Town>().dev_rich(),
             "th" => w.resource_mut::<Town>().dev_town_hall(now),
             "army" => w.resource_mut::<Town>().dev_army(now),
+            "spring" => w.resource_mut::<Town>().dev_spring(),
             _ => {}
         },
         "away" => {
@@ -1758,6 +1768,8 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::Cannon => ("ballista.model", 1.2),
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
+        // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -1775,7 +1787,83 @@ fn colour(kind: Kind) -> &'static str {
         Kind::Cannon => "#555b63",
         Kind::ArcherTower => "#8a7f72",
         Kind::Wall => "#d8c3a0",
+        Kind::Mortar => "#8d8a84",
+        Kind::Bomb | Kind::GiantBomb => "#6d4325",
+        Kind::SpringTrap => "#9e9e9e",
     }
+}
+
+/// The Trebuchet from shapes until it has a model (art pass): a stone
+/// footing, a timber A-frame, the throwing arm cocked back with its
+/// counterweight, and a stone in the sling.
+fn spawn_trebuchet(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
+    let wood = "#7b5230";
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.25, cz), Mesh::cuboid(Vec3::new(2.4, 0.5, 2.4)), Material::hex("#8d8a84").rough(0.95))),
+        w.spawn((Transform::at(cx, 0.56, cz), Mesh::cuboid(Vec3::new(2.0, 0.12, 2.0)), Material::hex("#a39f97").rough(0.95))),
+    ];
+    // Two A-frames, one each side of the arm.
+    for dx in [-0.55f32, 0.55] {
+        for dz in [-0.45f32, 0.45] {
+            let mut t = Transform::at(cx + dx, 1.45, cz + dz * 0.6);
+            t.rotation = Quat::from_rotation_x(dz.signum() * 0.32);
+            parts.push(w.spawn((t, Mesh::cuboid(Vec3::new(0.16, 1.9, 0.16)), Material::hex(wood).rough(0.9))));
+        }
+    }
+    parts.push(w.spawn((Transform::at(cx, 2.3, cz), Mesh::cuboid(Vec3::new(1.4, 0.14, 0.14)), Material::hex("#4e3420"))));
+    // The arm, cocked: the sling end low toward +z, the counterweight up.
+    let tilt = 0.75f32;
+    let mut arm = Transform::at(cx, 2.3, cz);
+    arm.rotation = Quat::from_rotation_x(tilt);
+    parts.push(w.spawn((arm, Mesh::cuboid(Vec3::new(0.15, 0.15, 3.2)), Material::hex(wood).rough(0.9))));
+    // sin and cos of the tilt (0.75 rad; the determinism lint bars f32::sin).
+    let (s, c) = (0.6816f32, 0.7317f32);
+    // Along the arm's local +z: (0, -sin, cos) after the turn about x.
+    let at = |d: f32| Vec3::new(cx, 2.3 - s * d, cz + c * d);
+    let cw = at(-1.25);
+    parts.push(w.spawn((Transform::at(cw.x, cw.y, cw.z), Mesh::cuboid(Vec3::new(0.62, 0.62, 0.62)), Material::hex("#5f5b55").rough(0.9))));
+    let st = at(1.45);
+    parts.push(w.spawn((Transform::at(st.x, st.y.max(0.75), st.z), Mesh::sphere(0.22), Material::hex("#6f6a62").rough(0.9))));
+    if busy {
+        site(w, &mut parts, cx, cz, 3.0);
+    }
+    parts
+}
+
+/// A trap from shapes. Armed (the owner's small marker): a Powder Keg is a
+/// little banded barrel with a fuse, a Great Keg a big one, a Snare a steel
+/// plate with its coiled spring. Sprung: a scorch mark, or the spring loose.
+fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, armed: bool, busy: bool) -> Vec<Entity> {
+    let mut parts = Vec::new();
+    match (kind, armed) {
+        (Kind::SpringTrap, _) => {
+            parts.push(w.spawn((Transform::at(cx, 0.03, cz), Mesh::cylinder(0.38, 0.06), Material::hex("#8f8f8f").rough(0.5))));
+            let y = if armed { 0.1 } else { 0.32 };
+            for k in 0..3 {
+                parts.push(w.spawn((Transform::at(cx, y + k as f32 * if armed { 0.04 } else { 0.12 }, cz), Mesh::torus(0.2, 0.04), Material::hex("#cfcfcf").rough(0.3))));
+            }
+            if armed {
+                parts.push(w.spawn((Transform::at(cx, 0.2, cz), Mesh::cylinder(0.16, 0.03), Material::hex("#7b5230"))));
+            }
+        }
+        (_, true) => {
+            let (r, h) = if kind == Kind::GiantBomb { (0.55, 0.75) } else { (0.24, 0.4) };
+            parts.push(w.spawn((Transform::at(cx, h / 2.0, cz), Mesh::cylinder(r, h), Material::hex("#6d4325").rough(0.85))));
+            for y in [h * 0.25, h * 0.75] {
+                parts.push(w.spawn((Transform::at(cx, y, cz), Mesh::torus(r, 0.035), Material::hex("#3b3b3b"))));
+            }
+            parts.push(w.spawn((Transform::at(cx, h + 0.1, cz), Mesh::cylinder(0.03, 0.2), Material::hex("#e8d9b0"))));
+        }
+        (_, false) => {
+            let r = if kind == Kind::GiantBomb { 0.9 } else { 0.45 };
+            parts.push(w.spawn((Transform::at(cx, 0.012, cz), Mesh::cylinder(r, 0.02), Material::hex("#3a2e26").rough(1.0))));
+        }
+    }
+    if busy {
+        site(w, &mut parts, cx, cz, kind.size() as f32);
+    }
+    parts
 }
 
 /// Spawns one building's parts: a stone base, a body that grows with level,
@@ -1784,6 +1872,14 @@ fn colour(kind: Kind) -> &'static str {
 fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bool, ready: bool, ghost: Option<bool>, enemy: bool) -> Vec<Entity> {
     let s = kind.size() as f32;
     let (cx, cz) = centre(x, z, kind.size());
+    if kind == Kind::Mortar {
+        return spawn_trebuchet(w, cx, cz, busy);
+    }
+    if kind.is_trap() {
+        // The owner's village and ghosts show the trap armed (`spawn_trap`
+        // is called directly for sprung ones).
+        return spawn_trap(w, kind, cx, cz, true, busy);
+    }
     let mut parts = Vec::new();
     let tint = |hex: &str| match ghost {
         Some(true) => "#7ee787".to_string(),
@@ -2053,7 +2149,9 @@ fn label_height(kind: Kind) -> f32 {
         Kind::BuilderHut => 1.9,
         Kind::ArcherTower => 3.4,
         Kind::ArmyCamp => 1.4,
-        Kind::Wall => 1.3,
+        Kind::Wall | Kind::Bomb | Kind::SpringTrap => 1.3,
+        Kind::GiantBomb => 1.6,
+        Kind::Mortar => 3.2,
         _ => 2.6,
     }
 }
@@ -2140,6 +2238,8 @@ fn draw(w: &mut World) {
                     .is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, w.resource::<Town>().power())), holds));
                 let mark = if b.id == moving { 2 } else if row.contains(&b.id) { 3 } else { u8::from(b.id == selected) };
                 let j = if b.kind == Kind::Wall && b.id != moving { joins(&wall_tiles, b.x, b.z) } else { 0 };
+                // A sprung trap draws differently (`ready` carries "sprung" for traps).
+                let ready = ready || (b.kind.is_trap() && w.resource::<Town>().sprung.contains(&b.id));
                 let sig = format!("{:?}{}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z, j);
                 (b.id, sig, b.kind, b.x, b.z, b.level, b.busy(), ready)
             })
@@ -2166,7 +2266,10 @@ fn draw(w: &mut World) {
             // A camp building: `ready` carries whether it still stands.
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
-            let mut parts = if ready && kind == Kind::Wall {
+            let mut parts = if kind.is_trap() {
+                // Hidden from the attacker until it fires; then what is left.
+                if ready { Vec::new() } else { spawn_trap(w, kind, cx, cz, false, false) }
+            } else if ready && kind == Kind::Wall {
                 spawn_wall(w, x, z, joins(&wall_tiles, x, z))
             } else if ready {
                 spawn_building(w, kind, x, z, level, false, false, None, true)
@@ -2183,8 +2286,9 @@ fn draw(w: &mut World) {
                     Material::hex("#5d4037"),
                 ))]
             };
-            // Walls have no red border: troops may drop right beside them.
-            if kind != Kind::Wall {
+            // Walls have no red border (troops may drop right beside them),
+            // and a trap gives itself away by none.
+            if kind.scores() {
                 parts.push(w.spawn((
                     Transform::at(cx, 0.008, cz),
                     Mesh::plane(s + 2.0, s + 2.0),
@@ -2195,6 +2299,10 @@ fn draw(w: &mut World) {
         } else if kind == Kind::Wall {
             let j = if id == moving { 0 } else { joins(&wall_tiles, x, z) };
             spawn_wall(w, x, z, j)
+        } else if kind.is_trap() {
+            // `ready` carries "sprung" for a village trap.
+            let (cx, cz) = centre(x, z, kind.size());
+            spawn_trap(w, kind, cx, cz, !ready, busy)
         } else {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
@@ -2297,9 +2405,15 @@ fn draw(w: &mut World) {
             } else {
                 spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false)
             };
-            // A defence shows how far it reaches while it is placed.
-            if let Some((range, ..)) = battle::defense(kind, 1) {
-                let r = range as f32 / 1000.0;
+            // A defence shows how far it reaches while it is placed (the
+            // Trebuchet also where it is blind), a trap where it fires.
+            let rings = match (battle::defense(kind, 1), battle::trap(kind, 1)) {
+                (Some((range, ..)), _) => vec![range, battle::reach(kind).0],
+                (None, Some((trigger, ..))) => vec![trigger],
+                _ => Vec::new(),
+            };
+            for r in rings.into_iter().filter(|&r| r > 0) {
+                let r = r as f32 / 1000.0;
                 ghost.parts.push(w.spawn((
                     Transform::at(hx, 0.05, hz),
                     Mesh::ring(r - 0.08, r),
@@ -2641,6 +2755,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         result_gold_shown: ui.result_gold,
         result_elixir_shown: ui.result_elixir,
         result_percent_shown: ui.result_percent,
+        sprung: town.sprung.len() as u32,
         ..raid_hud(w)
     }
 }
