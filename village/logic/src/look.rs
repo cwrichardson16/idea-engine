@@ -18,10 +18,13 @@ pub const RIVER_X: f32 = 17.9;
 pub const SKY: &str = "#a9c4de";
 // Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
 // banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
-const GRASS: &str = "#8cc89a";
-const GRASS_BUILD: &str = "#8fcb9c";
+const GRASS: &str = "#a0d2ad";
+/// The buildable square, its alternate tiles, and its soft edge.
+const GRASS_BUILD: &str = "#a9d8b4";
+const PLOT_CHECK: &str = "#afdbb9";
+const PLOT_EDGE: &str = "#a5d5b0";
 /// Ground under the forest: darker, so the distance reads as woodland.
-const FOREST_FLOOR: &str = "#5f9668";
+const FOREST_FLOOR: &str = "#7fb08e";
 const BANK: &str = "#c9dfb4";
 const WATER: &str = "#4f9fe0";
 
@@ -63,16 +66,16 @@ pub fn environment(w: &mut World) {
         exposure: 0.92,
         tone_mapping: ToneMapping::None,
         fog: Some(Fog {
-            color: Some(Color::hex("#b9d2c4")),
+            color: Some(Color::hex("#a7c9e3")),
             density: 0.0,
             height_falloff: 0.0,
-            linear: Some([55.0, 140.0]),
+            linear: Some([68.0, 150.0]),
         }),
         bloom: None,
     });
     w.insert_resource(Shadows {
-        softness: 3.0,
-        strength: 0.5,
+        softness: 4.0,
+        strength: 0.35,
         distance: 120.0,
         cascades: 2,
         ..Shadows::default()
@@ -84,7 +87,7 @@ pub fn environment(w: &mut World) {
         "sun",
         (
             Transform::at(-12.0, 34.0, 27.0).looking_at(Vec3::ZERO, Vec3::Y),
-            DirectionalLight { color: [1.0, 0.91, 0.78], illuminance: 10500.0, shadows: true },
+            DirectionalLight { color: [1.0, 0.953, 0.875], illuminance: 10000.0, shadows: true },
         ),
     );
     // A cool fill from the other side keeps shadowed faces soft, not black.
@@ -99,9 +102,9 @@ pub fn island(w: &mut World) {
     // Open ground far past any view: forest floor, with the grass apron on it.
     w.spawn((Transform::at(0.0, -0.06, 0.0), Mesh::plane(1200.0, 1200.0), Material::hex(FOREST_FLOOR).rough(1.0)));
     w.spawn((Transform::at(0.0, -0.03, 0.0), Mesh::cylinder(ISLAND + 9.0, 0.02), Material::hex(GRASS).rough(0.9)));
-    // The buildable plot, ringed by the set's stone wall: straight pieces
-    // (1 tile along x; turned a quarter for the z sides), corners and posts.
-    wall(w);
+    // The buildable plot: no wall round it (players build their own walls),
+    // just a lighter, faintly checkered square of grass with a soft edge.
+    plot(w);
     // The stream: overlapping flat discs along a curve, grassy banks beneath,
     // running on into the forest both ways.
     let mut z = -FOREST;
@@ -119,14 +122,14 @@ pub fn island(w: &mut World) {
 /// island's top isn't one flat colour.
 fn grass_patches(w: &mut World) {
     let mut dice = Dice(5);
-    let edge = GRID as f32 / 2.0 + 1.2;
+    let edge = GRID as f32 / 2.0 + 1.0;
     let mut n = 0;
     let mut tries = 0;
-    while n < 70 && tries < 3000 {
+    while n < 40 && tries < 3000 {
         tries += 1;
         let x = dice.range(-ISLAND - 8.0, ISLAND + 8.0);
         let z = dice.range(-ISLAND - 8.0, ISLAND + 8.0);
-        let r = dice.range(1.2, 2.6);
+        let r = dice.range(3.0, 6.0);
         let off_cap = math::hypot(x, z) + r > ISLAND + 8.5;
         if off_cap || (x.abs() < edge + r && z.abs() < edge + r) || (x - river_x(z)).abs() < 2.0 + r {
             continue;
@@ -141,26 +144,19 @@ fn grass_patches(w: &mut World) {
     }
 }
 
-/// The plot's wall, one tile outside the grid on every side.
-fn wall(w: &mut World) {
-    use std::f32::consts::FRAC_PI_2;
-    let r = GRID as f32 / 2.0 + 0.5;
+/// The buildable square: a lighter grass, every other tile a shade lighter
+/// still, on a slightly wider band halfway to the apron's colour for a soft
+/// edge. Below the placing grid (which shows only while placing).
+fn plot(w: &mut World) {
+    let n = GRID as f32;
+    w.spawn((Transform::at(0.0, -0.012, 0.0), Mesh::plane(n + 1.6, n + 1.6), Material::hex(PLOT_EDGE).rough(0.9)));
+    w.spawn((Transform::at(0.0, -0.009, 0.0), Mesh::plane(n + 0.4, n + 0.4), Material::hex(GRASS_BUILD).rough(0.9)));
     let half = GRID / 2;
     for i in -half..half {
-        let t = i as f32 + 0.5;
-        for (x, z, yaw) in [(t, -r, 0.0), (t, r, 0.0), (-r, t, FRAC_PI_2), (r, t, FRAC_PI_2)] {
-            w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(1.0, 1.7, 2.0)), Mesh::asset("wall_straight.model")));
-        }
-    }
-    // Corner arms run +x and -z unturned (README): turn each to point inward.
-    for (x, z, yaw) in [(-r, -r, -FRAC_PI_2), (r, -r, std::f32::consts::PI), (r, r, FRAC_PI_2), (-r, r, 0.0)] {
-        w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(Vec3::new(2.0, 1.7, 2.0)), Mesh::asset("wall_corner.model")));
-    }
-    // Posts every six tiles break up the long runs.
-    for k in 1..5 {
-        let t = -(GRID as f32) / 2.0 + 6.0 * k as f32;
-        for (x, z) in [(t, -r), (t, r), (-r, t), (r, t)] {
-            w.spawn((Transform::at(x, 0.0, z).with_scale(Vec3::new(2.0, 1.6, 2.0)), Mesh::asset("wall_post.model")));
+        for j in -half..half {
+            if (i + j).rem_euclid(2) == 0 {
+                w.spawn((Transform::at(i as f32 + 0.5, -0.006, j as f32 + 0.5), Mesh::plane(1.0, 1.0), Material::hex(PLOT_CHECK).rough(0.9)));
+            }
         }
     }
 }
@@ -218,8 +214,8 @@ fn scenery(w: &mut World) {
             if d < ISLAND || d > FOREST || (x - river_x(z)).abs() < 2.6 {
                 continue;
             }
-            // Thin at the forest's edge, dense a few tiles in.
-            let fill = ((d - ISLAND) / 5.0).clamp(0.25, 0.95);
+            // Thin at the forest's edge, dense several tiles in.
+            let fill = ((d - ISLAND) / 9.0).clamp(0.15, 0.9);
             if dice.next() > fill {
                 if d < ISLAND + 4.0 && dice.next() < 0.3 {
                     let k = dice.range(1.6, 2.8);
@@ -233,10 +229,60 @@ fn scenery(w: &mut World) {
 }
 
 /// The build plot's grass: plain, with tile lines only while placing.
-pub fn grid_look(lines: bool) -> Material {
-    if lines {
-        Material::grid(Color::hex("#b2dcb9"), 1.0)
-    } else {
-        Material::hex(GRASS_BUILD).rough(0.9)
+pub fn grid_look() -> Material {
+    Material::grid(Color::hex("#b2dcb9"), 1.0)
+}
+
+/// Roofs and gold, 15% less saturated than the Blender palette (the art
+/// review's grade), by material name. The colours are the palette's
+/// (tools/blender/stonehaven.py) with HSV saturation × 0.85.
+pub const MUTED: &[(&str, &str)] = &[
+    ("roof", "#f2a77e"),
+    ("roof_dark", "#dc8965"),
+    ("roof_blue", "#8dbcdc"),
+    ("gold", "#f8d560"),
+    ("gold_dark", "#e2b549"),
+];
+
+/// Each set model's roof and gold materials, as (glTF material index,
+/// material name). `tests/paint.rs` checks these against art/custom/*.glb,
+/// so a re-export that reorders materials fails a test, not the look.
+pub const PAINTED: &[(&str, &[(u32, &str)])] = &[
+    ("ballista", &[(3, "roof_dark")]),
+    ("barracks", &[(5, "roof"), (6, "roof_dark"), (11, "gold")]),
+    ("keep_1", &[(4, "roof_dark"), (8, "roof"), (10, "gold")]),
+    ("keep_2", &[(4, "roof_dark"), (8, "roof"), (10, "gold")]),
+    ("keep_3", &[(4, "roof_dark"), (8, "gold"), (11, "roof")]),
+    ("lodge", &[(6, "roof_blue"), (12, "gold")]),
+    ("mint", &[(5, "gold"), (6, "gold_dark")]),
+    ("muster", &[(4, "gold")]),
+    ("treasury", &[(5, "roof"), (6, "roof_dark"), (9, "gold"), (10, "gold_dark")]),
+    ("watchtower", &[(5, "roof"), (6, "roof_dark")]),
+];
+
+/// The muted overrides for one model, empty for models without roof or gold.
+pub fn muted(model: &str) -> Vec<MaterialOverride> {
+    let Some((_, mats)) = PAINTED.iter().find(|(m, _)| *m == model) else { return Vec::new() };
+    mats.iter()
+        .filter_map(|&(i, name)| {
+            let (_, hex) = MUTED.iter().find(|(n, _)| *n == name)?;
+            Some(MaterialOverride { material: i, color: Some(Color::hex(hex).0), ..Default::default() })
+        })
+        .collect()
+}
+
+/// `Game::present`: mutes every roof and gold on the set's models.
+pub fn present(p: &mut Present<'_>) {
+    let mut models = Vec::new();
+    p.for_each::<Mesh>(|e, m| {
+        if let Mesh::Asset(name) = m {
+            let o = muted(name);
+            if !o.is_empty() {
+                models.push((e, o));
+            }
+        }
+    });
+    for (e, o) in models {
+        p.insert(e, MaterialOverrides(o));
     }
 }

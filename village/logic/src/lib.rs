@@ -8,8 +8,9 @@ pub mod fight;
 pub mod cloud;
 pub mod look;
 
-/// Dev shortcuts (`dev …`, the test `review`) only work after the HUD's hidden
-/// 5-tap switch sends `devmode on`. Not saved: off on every fresh start.
+/// Dev shortcuts (`dev …`, the test `review`) only work after a `devmode on`
+/// message, which only page tests and local agents send (the page has no
+/// switch for players). Not saved: off on every fresh start.
 #[derive(Default, Resource)]
 pub struct DevMode(pub bool);
 
@@ -264,6 +265,9 @@ pub struct DeployRow {
 pub struct Hud {
     /// The network request out now (village/data reads it); "" when none.
     pub ask: String,
+    /// Dev shortcuts are on (only a `devmode on` message from a test or a
+    /// local agent turns them on; the page never sends one).
+    pub dev: bool,
     /// Cloud save status for the player.
     pub cloud: String,
     /// This account's one-time restore code, once asked for.
@@ -393,6 +397,10 @@ impl Game for Village {
     const ASSETS: &'static [&'static str] = ANIMATED;
     type Args = Options;
 
+    fn present(p: &mut Present<'_>, _: &Options) {
+        look::present(p);
+    }
+
     fn restorable(saved: &World) -> Result<(), String> {
         match saved.try_resource::<SaveContract>().map(|c| c.version) {
             Some(SAVE_CONTRACT) => Ok(()),
@@ -415,7 +423,8 @@ impl Game for Village {
             (
                 Transform::default(),
                 Mesh::plane(GRID as f32, GRID as f32),
-                look::grid_look(false),
+                look::grid_look(),
+                Visible(false),
             ),
         );
         let town = Town::new();
@@ -1114,11 +1123,11 @@ fn draw(w: &mut World) {
         let ui = w.resource::<Ui>();
         (ui.selected, ui.placing.clone(), ui.ghost_x, ui.ghost_z)
     };
-    // Material is saved state: write it only when placing starts or stops.
+    // Visibility is saved state: write it only when placing starts or stops.
     let lines = !placing.is_empty();
     if w.resource::<Shown>().grid_lines != lines {
         w.resource_mut::<Shown>().grid_lines = lines;
-        *w.require_mut::<Material>("grid") = look::grid_look(lines);
+        *w.require_mut::<Visible>("grid") = Visible(lines);
     }
     // Buildings: the village's, or during a raid the camp's (ids from 1000;
     // a destroyed one is rubble, and each sits on its red no-drop border).
@@ -1313,6 +1322,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         .unwrap_or_default();
     let pct = |n: u32, cap: u32| if cap == 0 { 0 } else { (u64::from(n) * 100 / u64::from(cap)).min(100) as u32 };
     Hud {
+        dev: w.resource::<DevMode>().0,
         gold_pct: pct(town.gold, gold_cap),
         elixir_pct: pct(town.elixir, elixir_cap),
         trophies: town.stars.iter().map(|&s| u32::from(s)).sum(),
