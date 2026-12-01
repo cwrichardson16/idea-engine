@@ -793,7 +793,7 @@ component Village
                 button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
                   column gap=2
                     text `${r.name} ×${r.count}` font-size=15
-                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : r.reason) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               if hud.queue.length > 0
                 text `Training ${hud.training} · ${hud.training_time} · ${hud.queue.length} queued` testId="training" color="#ffd54f"
                 button class=Press min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
@@ -876,8 +876,10 @@ component Village
           for f in hud.flies key=f.seq
             box testId="fly" position="absolute" left=f.x top=f.y width=0 height=0 pointer-events="none" z-index=6
               text `+${fmt(f.n)}` testId="fly-amount" position="absolute" left=-40 width=80 top=-30 text-align="center" font-size=20 color=(f.res == "gold" ? "#ffe066" : "#fff1b8") animation="FloatUp 1s ease-out both"
+              // To the bar's real spot: the viewport's right and top safe areas
+              // (an iPhone's notch side) are counted.
               for i in range(5) key=i
-                box position="absolute" left=(i * 9 - 18) top=(i % 2 == 0 ? -12 : -2) opacity=(f.go ? 0.2 : 1) translate=(f.go ? `${vp.width - vp.safeAreaRight - 8 - 25 * k - f.x - i * 9 + 18}px ${vp.safeAreaTop + 6 + (f.res == "gold" ? 17 : 55) * k - f.y + (i % 2 == 0 ? 12 : 2)}px` : "0px 0px") transition=`translate 600ms ease-in ${i * 60}ms, opacity 600ms ease-in ${i * 60}ms`
+                box testId="fly-coin" position="absolute" left=(i * 9 - 18) top=(i % 2 == 0 ? -12 : -2) opacity=(f.go ? 0.2 : 1) translate=(f.go ? `${vp.width - vp.safeAreaRight - 8 - 25 * k - f.x - i * 9 + 18}px ${vp.safeAreaTop + 6 + (f.res == "gold" ? 17 : 55) * k - f.y + (i % 2 == 0 ? 12 : 2)}px` : "0px 0px") transition=`translate 600ms ease-in ${i * 60}ms, opacity 600ms ease-in ${i * 60}ms`
                   Icon(name=(f.res == "gold" ? "gold" : "grain"), size=26)
           // Clouds sweep in and part: into a raid, and coming home.
           if hud.wipe
