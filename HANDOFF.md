@@ -1,7 +1,6 @@
 session: 2450836a-499e-482d-919d-4a3f50256f74
-Stamped 12-01 12:15. LIVE = v=2ea7ef9ff55a1a5a (steps 5–5.4 + walls, SAVE 8), deployed 10:10 with owner OK.
-Built since (not deployed): traps+Trebuchet (SAVE 9, done: skeptic SHIP + verifier), research (SAVE 10, 6b2d9cd+a34e1e4).
-Mid-flight: skeptic (high) on research; helper studying owner's video of our game (→ village/artifacts/research/our-game-video-2026-12-01.md).
-Open owner question: troop training — keep "grain + takes time" or switch to Clash's newer always-ready armies? Wait for his answer before touching training.
-Next: research fixes → verifier → restage release build (ask owner before deploy) → step 5.6 (lodge huts + walking masons, rope fence on upgrades / scaffold for new builds, buy-missing for Crowns or Knowledge, Store fill 10%/full, one-tap masons-busy, obstacles, longer campaign; then grant owner 10,000 Knowledge via server credit path and add it to the wipe list). Owner deferred: decorations, achievements, events, timed items. Defense turning/firing action → art step 8 (turning maybe sooner).
-Owner is sending single-player, battle and research videos of Clash: study them like video 2.
+Stamped 12-01 17:10. LIVE = v=2ea7ef9ff55a1a5a (morning build, SAVE 8).
+STAGED in deploy dir, NOT deployed: v=024c6a87c3695ba9 = traps+Trebuchet (SAVE 9) + research (SAVE 10) + quick-fix (5db680c); all reviewed (skeptic SHIP + verifier each). Owner must say "deploy it" → run `vercel deploy --prod --yes` in the deploy dir, then check live in Chrome (don't press Play in owner tabs) + ask owner iPhone check (coins land in gold bar).
+Owner decided: keep troop training (grain + time). Knowledge design pressure-tested → KNOWLEDGE-DESIGN.md (v2.4); owner must accept 2 risks (bot floor, faster ramp) before the SERVER earning changes (engine.ts) are built.
+Mid-flight: step 5.6 chunk A writer (Mason's Lodge huts + walking masons, buy-missing popup for Crowns/Knowledge at 1:1 on the Clash curves, finish-now with Knowledge on Clash curve, Store Resources fill 10%/half/full, one-tap masons-busy). Next: skeptic (high: SAVE + money paths) + verifier, then chunk B (obstacles with Clash gem cycles + parchment single-player map with many camps, loot once, stars), then grant owner 10,000 Knowledge via server credit path + add to wipe list.
+Owner deferred: decorations, achievements, events, timed items. Art step 8 list: rubble, red camp plates, turret models, card troop bar, villagers, Trebuchet turn.
