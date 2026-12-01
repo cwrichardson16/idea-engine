@@ -33,40 +33,44 @@ RENDER_DIR = os.path.join(VILLAGE, "artifacts", "blender")
 
 # Base colours (sRGB hex). Tuned so that the lit render matches samples of the target.
 PALETTE = {
-    "stone": "#e8dccb",       # cream plaster / cut stone
-    "stone_dark": "#d6c8b2",  # alternate blocks, plinths
-    "stone_cool": "#b9b4ab",  # door recesses, shadowed trims
-    "roof": "#e0a387",        # warm orange-terracotta
-    "roof_dark": "#d98d70",   # roof ridges / trims
-    "wood": "#d7a96e",        # beams, frames
-    "wood_dark": "#a8835f",   # soil-side frames, doors
-    "soil": "#b98a5e",
-    "wheat": "#ffe680",
-    "wheat_tip": "#fbe796",
-    "wheat_dark": "#f7d56c",
-    "gold": "#f6d568",
-    "gold_dark": "#e3bf5c",
-    "silver": "#e6e6e2",
-    "teal": "#8fd0c4",
+    # warm sand-cream stone like the target (#e6d5b8 lit, #d8c3a0 shade), light grey block shading
+    "stone": "#ead9bb",       # cut stone
+    "stone_dark": "#d8c3a0",  # alternate blocks, plinths
+    "stone_cool": "#c2b29a",  # door recesses, shadowed trims, paving
+    "roof": "#f29a6a",        # warm orange terracotta
+    "roof_dark": "#dc7a50",   # alternate tile courses, ridges, trim bands
+    "wood": "#cf8247",        # warm orange-brown beams
+    "wood_dark": "#9c5a33",   # doors, dark frames
+    "soil": "#a8693d",
+    "wheat": "#f3cf55",
+    "wheat_tip": "#fbe27a",
+    "wheat_dark": "#e9b93e",
+    "gold": "#f8cf45",
+    "gold_dark": "#e2ad2e",
+    "silver": "#e4e6e8",
+    "teal": "#7fd0c0",
     "grass": "#97cfb6",
     "grass_dark": "#86c393",
     "earth": "#7a5f55",
-    "window": "#5f6670",
-    "mortar": "#cfc6b8",      # wall cores between blocks
-    "plaster": "#f0e6d6",     # timber-frame infill
+    "window": "#4f4640",
+    "mortar": "#cdb995",      # wall cores between blocks
+    "plaster": "#f6ead3",     # timber-frame infill
     "leaf": "#93c98c",
     "leaf_dark": "#7fb87e",
     "trunk": "#a0674a",
     "rock": "#c9c4c9",
     "rock_dark": "#b3adb6",
-    "roof_blue": "#8fb8d4",
-    "banner": "#e07a5f",
-    "banner_blue": "#7aa6d6",
+    "roof_blue": "#7fb6dc",
+    "banner": "#e0563f",
+    "banner_blue": "#5f95d8",
     "fire": "#f7a541",
     "flame": "#fde27a",
-    "iron": "#7d8088",
-    "sand": "#e3c590",
-    "thatch": "#f0cf7c",
+    "iron": "#6f7278",
+    "sand": "#e9cf98",
+    "thatch": "#f6cc5a",
+    "awning_y": "#f9d65e",
+    "awning_b": "#79b4e2",
+    "dirt": "#d2a86c",
 }
 
 
@@ -334,8 +338,8 @@ def crenellate_line(x0, y0, x1, y1, z, mw=0.16, mh=0.16, gap=0.11, depth=0.16, m
 
 # block tints: mostly cream, some cooler grey, a few warm; the target's walls read as
 # cut blocks with grey shading, never as clean plaster
-BLOCK_TINTS = [((1.0, 1.0, 1.0), 6), ((0.96, 0.96, 0.97), 3), ((0.91, 0.91, 0.93), 3),
-               ((1.0, 0.985, 0.965), 2), ((0.86, 0.86, 0.89), 1)]
+BLOCK_TINTS = [((1.0, 1.0, 1.0), 6), ((0.97, 0.96, 0.95), 3), ((0.93, 0.92, 0.92), 3),
+               ((1.02, 1.0, 0.96), 2), ((0.88, 0.875, 0.87), 1)]
 
 
 def _pick_tint(tints=None):
@@ -465,7 +469,7 @@ def stats(ob):
 TO_CAMERA = Vector((0.707, -0.707, 0.84)).normalized()
 
 # baked ground occlusion: vertex colour fades from AO_LOW at z=0 to white at AO_H (model units)
-AO_LOW = (0.74, 0.76, 0.86)
+AO_LOW = (0.8, 0.77, 0.74)
 AO_H = 0.55
 
 
@@ -502,6 +506,13 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
     for o in obs:
         apply_all(o)
         paint(o, ao_h)
+    if os.environ.get("SH_DEBUG"):
+        agg = {}
+        for o in obs:
+            k = (o.name.split(".")[0], o.data.materials[0].name if o.data.materials else "-")
+            agg[k] = agg.get(k, 0) + len(o.data.loops)
+        for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:12]:
+            print("DEBUG loops", k, v)
     ob = join(obs, name)
     if cull_down:
         # the game camera always looks down: faces pointing down are never seen
@@ -516,14 +527,20 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
         ob.data.transform(Matrix.Scale(scale, 4))
     os.makedirs(GLB_DIR, exist_ok=True)
     path = os.path.join(GLB_DIR, f"{name}.glb")
+    # written outside art/ (same disk) so the bake never sees the temp file
+    tmp_dir = os.path.join(RENDER_DIR, ".tmp")
+    os.makedirs(tmp_dir, exist_ok=True)
+    tmp = os.path.join(tmp_dir, f"{name}.glb")
     bpy.ops.object.select_all(action="DESELECT")
     ob.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True,
+    bpy.ops.export_scene.gltf(filepath=tmp, export_format="GLB", use_selection=True,
                               export_apply=True, export_yup=True, export_texcoords=False,
                               export_normals=True, export_materials="EXPORT",
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False,
                               export_extras=False, export_cameras=False, export_lights=False)
-    quantize_glb(path)
+    quantize_glb(tmp)
+    # atomic swap, so a concurrent bake never reads a half-written file
+    os.replace(tmp, path)
     size = os.path.getsize(path)
     ext = max(max(abs(v.co.x), abs(v.co.y)) for v in ob.data.vertices)
     print(f"STAT {name} tris={stats(ob)} bytes={size} half_extent={ext:.3f} path={path}")
@@ -699,13 +716,23 @@ def render_scene(path, focus=None, ortho_scale=None, res=(1000, 1000), ground=No
     sun_d.angle = math.radians(22)
     sun = bpy.data.objects.new("sun", sun_d)
     scn.collection.objects.link(sun)
-    sun_from = Vector(SUN_FROM).normalized()
+    game = os.environ.get("SH_GAMELIGHT")
+    # SH_GAMELIGHT=1 previews the game's current lights (logic/src/look.rs): key sun at glTF
+    # (-30, 34, -6), i.e. behind the camera-facing walls, plus a cool fill from glTF (24, 14, 10)
+    sun_from = Vector((-30, 6, 34) if game else SUN_FROM).normalized()
     sun.rotation_euler = (-sun_from).to_track_quat("-Z", "Y").to_euler()
+    if game:
+        fd = bpy.data.lights.new("fill", "SUN")
+        fd.energy = LIGHT['sun'] * 0.17
+        fd.color = (0.85, 0.88, 1.0)
+        fill = bpy.data.objects.new("fill", fd)
+        scn.collection.objects.link(fill)
+        fill.rotation_euler = (-Vector((24, -10, 14)).normalized()).to_track_quat("-Z", "Y").to_euler()
 
     world = bpy.data.worlds.new("w")
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs["Color"].default_value = hex_rgba(LIGHT['sky'])
+    bg.inputs["Color"].default_value = hex_rgba("#b8cde6" if os.environ.get("SH_GAMELIGHT") else LIGHT['sky'])
     bg.inputs["Strength"].default_value = LIGHT['sky_strength']
     # the camera sees a pale blue sky; the lighting uses the neutral fill above
     nt = world.node_tree

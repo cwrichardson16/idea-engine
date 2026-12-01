@@ -12,23 +12,24 @@ blender -b -P tools/blender/props.py         # walls, trees, rocks (--only=a,b)
 blender -b -P tools/blender/cottages.py      # cottage_1..4, decorative houses (--only=a,b)
 blender -b -P tools/blender/combined.py      # combined.png (village) + lineup.png (every asset)
 blender -b -P tools/blender/compare.py       # compare.png: target board | combined.png
+SH_GAMELIGHT=1 blender -b -P tools/blender/combined.py -- --village-only   # combined-gamelight.png: the game's current sun
 ```
 
 ## Kind -> glb (names from `logic/src/economy.rs`)
 
 | Kind (display name) | footprint | glb |
 |---|---|---|
-| TownHall (Keep) | 4 | `keep_1` levels 1-3, `keep_2` levels 4-6, `keep_3` levels 7-8 |
-| GoldMine (Mint) | 3 | `mint` |
-| ElixirCollector (Farm) | 3 | `farm` |
-| GoldStorage (Treasury) | 3 | `treasury` |
-| ElixirStorage (Granary) | 3 | `granary` |
+| TownHall (Keep) | 4 | `keep_1` levels 1-3, `keep_2` levels 4-6, `keep_3` levels 7-8: one squat sand-stone castle (square crenellated corner towers, terracotta trim, arched gates, central tower under a pointed tiled roof), wider and a storey taller per tier |
+| GoldMine (Mint) | 3 | `mint` (gold, silver and teal coin stacks on packed earth in a low cream pen; no water) |
+| ElixirCollector (Farm) | 3 | `farm` (two plots, chunky board frames, tall bright wheat) |
+| GoldStorage (Treasury) | 3 | `treasury` (stone vault storey + timber-framed upper, gold chests and coins at the door) |
+| ElixirStorage (Granary) | 3 | `granary` (plank barn, golden thatch, open hay loft, sacks and bales) |
 | BuilderHut (Mason's Lodge) | 2 | `lodge` (a mason's yard: workshop, crane, cut blocks; sheet 12) |
-| Barracks | 3 | `barracks` |
+| Barracks | 3 | `barracks` (long timber-framed hall, shields, banner, weapon rack) |
 | ArmyCamp (Muster Ground) | 4 | `muster` |
 | Cannon (Ballista) | 3 | `ballista` |
-| ArcherTower (Watchtower) | 3 | `watchtower` (sheet 11) |
-| walls | 1 | `wall_straight` (1 tile along x), `wall_corner` (arms to +x and glTF -z), `wall_post` (plain, like the target) |
+| ArcherTower (Watchtower) | 3 | `watchtower` (wide stone base, chunky timber scaffold, plank deck, tiled roof) |
+| walls | 1 | `wall_straight` (1 tile along x), `wall_corner` (arms to +x and glTF -z), `wall_post` (square pillar, like the target); walls are thick sand-cream, 3 block courses |
 | scenery | - | `tree_1..3`, `rock_1..3` (sheet 14) |
 | decorative houses (no kind) | 1 | `cottage_1` (plaster + timber, gable), `cottage_2` (stone, hip roof, lean-to) |
 | decorative houses (no kind) | 2 | `cottage_3` (two storeys, shed), `cottage_4` (straw roof, stone shed, woodpile) |
@@ -46,6 +47,9 @@ and add it to `MODELS`).
   rocks and cottages keep every face, so they may be rotated freely.
 - Walls (plain and low like the target, no merlons) tile seamlessly: un-bevelled ends, a block
   pattern that wraps at the tile ends, and the +y face is the -y face turned 180 degrees (yaw 0/90/180/270 all join).
+- Palette (`stonehaven.PALETTE`): warm sand-cream stone (#ead9bb / #d8c3a0, light grey block shading), orange
+  terracotta roofs in stepped tile courses, warm orange-brown wood. No earth pads under buildings.
+- Export is atomic: each glb is written under `artifacts/blender/.tmp/` and renamed into `art/custom/`.
 - Colour: one flat material per palette entry (`stonehaven.PALETTE`) times vertex colour `COLOR_0`,
   which carries per-block stone tints and a baked ground occlusion (cooler/darker near the ground).
   No textures.

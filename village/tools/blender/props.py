@@ -12,12 +12,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stonehaven as sh  # noqa: E402
 
-WALL_T = 0.3
-FOOT_H, BODY_H, CAP_H = 0.07, 0.26, 0.06
-POST_W, POST_H = 0.4, 0.5
-# the reference's compound walls are paler and cooler than the castle stone
-COOL = (1.0, 1.01, 1.05)
-WALL_TINTS = [((0.99, 1.0, 1.03), 4), ((0.95, 0.96, 1.0), 2), ((1.0, 0.99, 0.97), 2), ((0.91, 0.92, 0.96), 1)]
+WALL_T = 0.4
+FOOT_H, BODY_H, CAP_H = 0.08, 0.42, 0.08
+POST_W, POST_H = 0.54, 0.76
+# the target's compound walls: warm sand-cream blocks, a touch paler on the cap, light grey shading
+COOL = (1.03, 1.02, 1.0)
+WALL_TINTS = [((1.02, 1.01, 1.0), 4), ((0.97, 0.96, 0.95), 2), ((1.03, 1.01, 0.98), 2), ((0.92, 0.915, 0.91), 1)]
 
 
 def _slab(x0, x1, z0, h, t, material, chamfer=0.02, tint=None):
@@ -122,16 +122,16 @@ def wall_blocks(x0, x1, z0, rows, row_h, material="stone", seed=0, depth=0.018, 
 
 
 def wall_piece(x0=-0.5, x1=0.5, seed=21):
-    """One tile of compound wall like the target (which wins over design sheet 13): a low plain
-    cream wall on a grey-violet foot course, faint block courses and a pale cap. No merlons."""
+    """One tile of compound wall like the target (which wins over design sheet 13): a thick
+    sand-cream wall of three block courses on a darker foot course, with a pale cap. No merlons."""
     _slab(x0, x1, 0.0, FOOT_H, WALL_T + 0.05, "stone_dark", 0.02)
     _slab(x0, x1, FOOT_H, BODY_H, WALL_T, "mortar", 0.0)
-    wall_blocks(x0, x1, FOOT_H, 2, BODY_H / 2, "stone", seed=seed, tints=WALL_TINTS, depth=0.012)
+    wall_blocks(x0, x1, FOOT_H, 3, BODY_H / 3, "stone", seed=seed, tints=WALL_TINTS, depth=0.014)
     _slab(x0, x1, FOOT_H + BODY_H, CAP_H, WALL_T + 0.04, "stone", 0.025, tint=COOL)
 
 
 def post(x, y):
-    """Plain cream pillar a little taller than the wall, with an overhanging cap."""
+    """Square sand-cream pillar, wider and taller than the wall, with an overhanging cap."""
     sh.box((POST_W + 0.08, POST_W + 0.08, 0.1), (x, y, 0), "stone_dark", bevel=0.03)
     sh.tint(sh.box((POST_W, POST_W, POST_H - 0.12), (x, y, 0.08), "stone", bevel=0.035), COOL)
     sh.tint(sh.box((POST_W + 0.08, POST_W + 0.08, 0.08), (x, y, POST_H - 0.06), "stone", bevel=0.03), COOL)

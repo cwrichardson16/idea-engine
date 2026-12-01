@@ -149,7 +149,7 @@ def village():
         sh.tint(r, (0.62, 0.95, 1.2))
         return [t, e, r]
 
-    sh.render_scene(os.path.join(sh.RENDER_DIR, "combined.png"), ground=board, ortho_scale=20.5,
+    sh.render_scene(os.path.join(sh.RENDER_DIR, "combined-gamelight.png" if os.environ.get("SH_GAMELIGHT") else "combined.png"), ground=board, ortho_scale=20.5,
                     res=(1600, 900), look_at=(0.3, -0.3, 0.0))
 
 
