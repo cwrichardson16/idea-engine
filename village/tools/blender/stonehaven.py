@@ -24,7 +24,7 @@ from mathutils import Matrix, Vector
 # light direction: where the sun comes FROM (world space, z up). Camera sits at +x,-y.
 SUN_FROM = (-0.45, -1.0, 1.25)
 
-LIGHT = {"sun": 1.5, "sky": "#e6e6e4", "sky_strength": 1.0}
+LIGHT = {"sun": 1.8, "sky": "#e6e6e4", "sky_strength": 0.88}
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VILLAGE = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -352,7 +352,7 @@ def _pick_tint(tints=None):
 
 
 def blocks(origin, u, width, height, normal, row_h=0.15, bw=(0.2, 0.34), gap=0.016, depth=0.02,
-           material="stone", holes=(), tints=None, name="blocks", v=(0, 0, 1)):
+           material="stone", holes=(), tints=None, name="blocks", v=(0, 0, 1), density=1.0):
     """Skin a wall face with slightly proud, chamfered stone blocks in running bond.
     origin: bottom-left corner on the face (world), u: unit vector along the face, normal: outward.
     holes: (u0, u1, v0, v1) rectangles left bare (windows, doors). One object, smooth-shaded
@@ -376,6 +376,9 @@ def blocks(origin, u, width, height, normal, row_h=0.15, bw=(0.2, 0.34), gap=0.0
             if any(h[0] - 0.01 < cx < h[1] + 0.01 and h[2] - 0.01 < cy < h[3] + 0.01 for h in holes):
                 continue
             if x1 - x0 < 0.05:
+                continue
+            # sparse faces keep their corner blocks (quoins), like the reference sheets
+            if density < 1.0 and x0 > 1e-4 and x1 < width - 1e-4 and random.random() > density:
                 continue
             g = gap / 2
             c = min(depth * 0.9, (x1 - x0) * 0.2, rh * 0.25)

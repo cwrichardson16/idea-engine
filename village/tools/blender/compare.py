@@ -1,4 +1,4 @@
-"""Side-by-side: a crop of the target (Keep, Farms, Mints) next to combined.png.
+"""Side-by-side: the target's board (HUD trimmed) next to combined.png, at the same height.
 blender -b -P tools/blender/compare.py"""
 import os
 
@@ -18,7 +18,7 @@ def arr(img):
 
 r = arr(ref)
 H = r.shape[0]
-x0, x1, y0, y1 = 400, 800, 200, 660  # target crop, top-left origin
+x0, x1, y0, y1 = 190, 1250, 70, 720  # target crop, top-left origin (inside the HUD)
 crop = r[H - y1:H - y0, x0:x1]
 oh = ours.size[1]
 scale = oh / crop.shape[0]
