@@ -542,7 +542,7 @@ fn the_whole_village_fits_the_screen_at_home_zoom() {
 fn the_camera_starts_close_and_eases_out_as_the_village_grows() {
     // A new village (Keep, Mint, Farm near the middle) starts close.
     let start = zoom_for(&Town::new());
-    assert!(start < 0.85, "a new village starts close: {start}");
+    assert!(start < 0.7, "a new village starts close: {start}");
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
     sim.viewport(1440.0, 810.0);
     sim.run(100.0);
@@ -1482,35 +1482,4 @@ fn melee_draws_no_shots() {
     let f = sim.world().resource::<fight::Fight>();
     assert_eq!(f.shots_drawn, 0);
     assert!(f.battle.as_ref().unwrap().targets.iter().any(|t| t.hp < t.max_hp), "they did hit");
-}
-
-#[test]
-fn the_yard_scenery_is_fixed_stays_by_the_edges_and_never_touches_a_building() {
-    let spots = yard_spots();
-    assert_eq!(spots, yard_spots(), "seeded: the same every time");
-    assert!(spots.len() >= 30);
-    for &(x, z, _) in &spots {
-        assert!((0..GRID).contains(&x) && (0..GRID).contains(&z));
-        assert!(x.min(z).min(GRID - 1 - x).min(GRID - 1 - z) <= 3, "by the edge");
-    }
-    // What's drawn skips every spot on or next to a building.
-    let sim = new_sim_with(Town::new());
-    let sig = sim.world().resource::<Shown>().decor_sig.clone();
-    assert!(!sig.is_empty());
-    for b in &sim.world().resource::<Town>().buildings {
-        let s = b.kind.size();
-        for part in sig.split(';').filter(|p| !p.is_empty()) {
-            let (x, z) = part.split_once(',').unwrap();
-            let (x, z): (i32, i32) = (x.parse().unwrap(), z.parse().unwrap());
-            assert!(!(x >= b.x - 1 && x <= b.x + s && z >= b.z - 1 && z <= b.z + s), "scenery at {x},{z} touches {:?}", b.kind);
-        }
-    }
-}
-
-fn new_sim_with(town: Town) -> Sim<Village> {
-    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    sim.run(1.0);
-    sim.world_mut().insert_resource(town);
-    sim.run(100.0);
-    sim
 }

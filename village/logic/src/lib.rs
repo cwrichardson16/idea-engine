@@ -119,28 +119,31 @@ impl CamView {
     }
 }
 
-/// The zoom a small village starts at, and the one a grown village (or a
-/// raid on a full camp) eases out to.
-pub const ZOOM_SMALL: f32 = 0.8;
-pub const ZOOM_GROWN: f32 = 1.0;
+/// The closest a village's own zoom gets (a new village), and the furthest
+/// (buildings out to the plot's edge).
+pub const ZOOM_SMALL: f32 = 0.6;
+pub const ZOOM_GROWN: f32 = 0.88;
+/// The closest a raid frames a camp.
+pub const RAID_ZOOM_MIN: f32 = 0.75;
 
-/// The home zoom for a village: how far its buildings reach from the plot's
-/// centre (tiles) picks a zoom between ZOOM_SMALL (reach 5 or less) and
-/// ZOOM_GROWN (reach 13 or more).
+/// The home zoom for a village: framed on how far its buildings reach from
+/// the plot's centre, so a small village fills the screen like a grown one.
 pub fn zoom_for(town: &Town) -> f32 {
+    zoom_to_fit(town.buildings.iter().map(|b| (b.x, b.z, b.kind.size())))
+}
+
+/// The zoom that frames buildings given as (tile x, tile z, size): their
+/// reach from the plot's centre plus a margin, over the reach zoom 1 frames.
+pub fn zoom_to_fit(parts: impl Iterator<Item = (i32, i32, i32)>) -> f32 {
     let half = GRID as f32 / 2.0;
-    let reach = town
-        .buildings
-        .iter()
-        .map(|b| {
-            let s = b.kind.size() as f32;
-            let (x0, z0) = (b.x as f32 - half, b.z as f32 - half);
+    let reach = parts
+        .map(|(x, z, s)| {
+            let (x0, z0) = (x as f32 - half, z as f32 - half);
+            let s = s as f32;
             x0.abs().max((x0 + s).abs()).max(z0.abs()).max((z0 + s).abs())
         })
         .fold(0.0f32, f32::max);
-    let t = ((reach - 5.0) / 8.0).clamp(0.0, 1.0);
-    let t = t * t * (3.0 - 2.0 * t);
-    ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
+    (ZOOM_GROWN * (reach + 1.5) / (half + 1.5)).clamp(ZOOM_SMALL, ZOOM_GROWN)
 }
 
 pub const PAN_LIMIT: f32 = 12.0;
@@ -166,9 +169,6 @@ pub struct Shown {
     pub buildings: Vec<Drawn>,
     pub ghost: Vec<Entity>,
     pub ghost_sig: String,
-    /// The yard's decorative trees and rocks, and which spots they fill.
-    pub decor: Vec<Entity>,
-    pub decor_sig: String,
     /// Whether the grid shows its tile lines (only while placing).
     pub grid_lines: bool,
     pub hud: Hud,
@@ -783,7 +783,16 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
 fn steer(w: &mut World, input: &Input) {
     let view = input.viewport();
     let wheel = input.wheel().y;
-    let target = if fight::active(w) { ZOOM_GROWN } else { zoom_for(&w.resource::<Town>()) };
+    let camp = w
+        .resource::<fight::Fight>()
+        .battle
+        .as_ref()
+        .map(|b| zoom_to_fit(b.targets.iter().map(|t| (t.x, t.z, t.kind.size()))));
+    let target = match camp {
+        // A raid stays back far enough to see round the camp to drop troops.
+        Some(z) if fight::active(w) => z.max(RAID_ZOOM_MIN),
+        _ => zoom_for(&w.resource::<Town>()),
+    };
     let pressed = input.pointers().iter().any(|p| p.down);
     let pose = {
         let mut v = w.resource_mut::<CamView>();
@@ -967,24 +976,25 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
     // The custom Blender set (tools/blender/README.md): 1 tile = 1 unit, origin
     // at the footprint centre, drawn at scale 1 and never turned (their
     // back faces are dropped for this camera).
-    let name = match kind {
+    // Each scaled so its widest side nearly fills the footprint, as the
+    // target's buildings do (widths measured from the exported glbs).
+    let (name, k) = match kind {
         Kind::TownHall => match level {
-            0..=3 => "keep_1.model",
-            4..=6 => "keep_2.model",
-            _ => "keep_3.model",
+            0..=3 => ("keep_1.model", 1.1),
+            4..=6 => ("keep_2.model", 1.04),
+            _ => ("keep_3.model", 1.0),
         },
-        Kind::GoldMine => "mint.model",
-        Kind::ElixirCollector => "farm.model",
-        Kind::GoldStorage => "treasury.model",
-        Kind::ElixirStorage => "granary.model",
-        Kind::BuilderHut => "lodge.model",
-        Kind::Barracks => "barracks.model",
-        Kind::ArmyCamp => "muster.model",
-        Kind::Cannon => "ballista.model",
-        Kind::ArcherTower => "watchtower.model",
+        Kind::GoldMine => ("mint.model", 1.0),
+        Kind::ElixirCollector => ("farm.model", 1.02),
+        Kind::GoldStorage => ("treasury.model", 1.1),
+        Kind::ElixirStorage => ("granary.model", 1.06),
+        Kind::BuilderHut => ("lodge.model", 1.0),
+        Kind::Barracks => ("barracks.model", 1.02),
+        Kind::ArmyCamp => ("muster.model", 1.04),
+        Kind::Cannon => ("ballista.model", 1.2),
+        Kind::ArcherTower => ("watchtower.model", 1.2),
     };
-    // A touch over the footprint, so a village reads as full as the target.
-    vec![(name, 0.0, 0.0, 1.12, 0.0)]
+    vec![(name, 0.0, 0.0, k, 0.0)]
 }
 
 fn colour(kind: Kind) -> &'static str {
@@ -1016,18 +1026,20 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     };
     // A blocked ghost floats above whatever is in the way, so it can't hide inside it.
     let lift = if ghost == Some(false) { 2.8 } else { 0.0 };
-    // A packed-earth plot under every building (paler stone for the Keep).
-    let plot = if kind == Kind::TownHall { "#cbbba0" } else { "#d6bb8a" };
-    parts.push(w.spawn((
-        Transform::at(cx, lift + 0.05, cz),
-        Mesh::cuboid(Vec3::new(s - 0.25, 0.1, s - 0.25)),
-        Material::hex(&tint(plot)).rough(1.0),
-    )));
-    // Finished buildings draw their models; ghosts and first builds keep plain shapes.
+    // Finished buildings draw their models straight on the grass; ghosts and
+    // first builds keep plain shapes on a packed-earth plot.
     let models = if ghost.is_none() && level > 0 { pieces(kind, level, enemy) } else { Vec::new() };
+    if models.is_empty() {
+        let plot = if kind == Kind::TownHall { "#cbbba0" } else { "#d6bb8a" };
+        parts.push(w.spawn((
+            Transform::at(cx, lift + 0.05, cz),
+            Mesh::cuboid(Vec3::new(s - 0.25, 0.1, s - 0.25)),
+            Material::hex(&tint(plot)).rough(1.0),
+        )));
+    }
     if !models.is_empty() {
         for (name, dx, dz, k, yaw) in models {
-            let mut t = Transform::at(cx + dx, 0.1, cz + dz).with_scale(k);
+            let mut t = Transform::at(cx + dx, 0.01, cz + dz).with_scale(k);
             t.rotation = Quat::from_rotation_y(yaw);
             parts.push(w.spawn((t, Mesh::asset(name))));
         }
@@ -1079,76 +1091,6 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     parts
 }
 
-/// What stands on a yard spot: scenery only (every building has a purpose,
-/// so the yard holds no houses).
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Decor {
-    Tree,
-    Rock,
-}
-
-/// Spots in the plot's yard where a small tree or rock may stand: fixed for
-/// every village (seeded), as (tile x, tile z, what), all within four tiles
-/// of the plot's edge.
-pub fn yard_spots() -> Vec<(i32, i32, Decor)> {
-    let mut dice = look::Dice(11);
-    let mut spots: Vec<(i32, i32, Decor)> = Vec::new();
-    let mut tries = 0;
-    while spots.len() < 44 && tries < 4000 {
-        tries += 1;
-        let what = if dice.next() < 0.3 { Decor::Rock } else { Decor::Tree };
-        let x = (dice.next() * GRID as f32) as i32 % GRID;
-        let z = (dice.next() * GRID as f32) as i32 % GRID;
-        let edge = x.min(z).min(GRID - 1 - x).min(GRID - 1 - z);
-        if edge > 3 || spots.iter().any(|&(sx, sz, _)| (sx - x).abs() < 2 && (sz - z).abs() < 2) {
-            continue;
-        }
-        spots.push((x, z, what));
-    }
-    spots
-}
-
-/// Draws the yard's trees and rocks on the spots no building is
-/// on or next to. Scenery only: placing, picking and troops ignore it, and a
-/// building placed over a spot clears it.
-fn yard(w: &mut World, occupied: &[(i32, i32, i32)]) {
-    let free: Vec<(i32, i32, Decor)> = yard_spots()
-        .into_iter()
-        .filter(|&(x, z, d)| {
-            let _ = d;
-            !occupied.iter().any(|&(bx, bz, s)| x < bx + s + 1 && bx - 1 < x + 1 && z < bz + s + 1 && bz - 1 < z + 1)
-        })
-        .collect();
-    let sig: String = free.iter().map(|(x, z, _)| format!("{x},{z};")).collect();
-    if w.resource::<Shown>().decor_sig == sig {
-        return;
-    }
-    let old = std::mem::take(&mut w.resource_mut::<Shown>().decor);
-    for e in old {
-        w.despawn(e);
-    }
-    let half = GRID as f32 / 2.0;
-    let mut parts = Vec::new();
-    for (x, z, what) in free {
-        let mut dice = look::Dice(1000 + (x * 31 + z) as u64);
-        let jitter = |d: &mut look::Dice| d.range(-0.2, 0.2);
-        parts.push(match what {
-            Decor::Rock => {
-                let (px, pz) = (x as f32 - half + 0.5 + jitter(&mut dice), z as f32 - half + 0.5 + jitter(&mut dice));
-                let k = dice.range(1.3, 1.9);
-                look::rock(w, px, pz, k, &mut dice)
-            }
-            Decor::Tree => {
-                let (px, pz) = (x as f32 - half + 0.5 + jitter(&mut dice), z as f32 - half + 0.5 + jitter(&mut dice));
-                look::tree(w, px, pz, &mut dice)
-            }
-        });
-    }
-    let mut shown = w.resource_mut::<Shown>();
-    shown.decor = parts;
-    shown.decor_sig = sig;
-}
-
 /// Redraws what changed and publishes the HUD when it changed.
 fn draw(w: &mut World) {
     let now = now_ms(w);
@@ -1191,7 +1133,6 @@ fn draw(w: &mut World) {
             })
             .collect(),
     };
-    let occupied: Vec<(i32, i32, i32)> = wanted.iter().map(|&(_, _, kind, x, z, ..)| (x, z, kind.size())).collect();
     let mut shown = std::mem::take(&mut w.resource_mut::<Shown>().buildings);
     shown.retain(|d| {
         let keep = wanted.iter().any(|(id, sig, ..)| *id == d.id && *sig == d.sig);
@@ -1240,7 +1181,6 @@ fn draw(w: &mut World) {
         shown.push(Drawn { id, sig, parts });
     }
     w.resource_mut::<Shown>().buildings = shown;
-    yard(w, &occupied);
 
     // The ghost of what's being placed: green where it fits, red where it doesn't.
     let place_reason = match Kind::from_key(&placing) {
