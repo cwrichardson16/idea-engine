@@ -93,8 +93,8 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
 const BEFORE: [(&str, &str); 5] = [
     ("bandit", "Destroyed trace=0x3d3544d5d196905f stars=3 pct=100 gold=500 elixir=500 looted=0b11111 tick=390"),
     ("outpost", "Destroyed trace=0x8de3b58c85b6b381 stars=3 pct=100 gold=500 elixir=500 looted=0b111111 tick=618"),
-    ("fort", "Destroyed trace=0x61bf165ac78ba770 stars=3 pct=100 gold=1500 elixir=1500 looted=0b11111111 tick=1737"),
-    ("citadel", "Destroyed trace=0xf854265d383927b0 stars=3 pct=100 gold=5000 elixir=5000 looted=0b111111111 tick=3800"),
+    ("fort", "Destroyed trace=0x6969a14eff95b2cb stars=3 pct=100 gold=1500 elixir=1500 looted=0b11111111 tick=1979"),
+    ("citadel", "Destroyed trace=0xee3c704dbaeae8b9 stars=3 pct=100 gold=5000 elixir=5000 looted=0b111111111 tick=5307"),
     ("outpost-big", "Destroyed trace=0xaf3501b0fa864109 stars=3 pct=100 gold=500 elixir=500 looted=0b111111 tick=239"),
 ];
 

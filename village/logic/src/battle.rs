@@ -89,7 +89,10 @@ pub const CAMPS: [(&str, &[Plan]); 4] = [
 /// Wall runs per camp, on the old 30-tile layout like `CAMPS`: each
 /// (x0, z0, x1, z1) is a ring's corners (x0 < x1 and z0 < z1), walls on its
 /// edge. Clash's goblin camps from level 2 on are walled (COMBAT section 8).
-pub const CAMP_WALLS: [&[(i32, i32, i32, i32)]; 4] = [&[], &[], &[(12, 12, 17, 17)], &[(12, 12, 17, 17)]];
+/// Rebel Fort's ring holds its Keep, stores and inner Ballista (its outer
+/// Ballista, Watchtower and Mints stand outside); the Citadel's holds all
+/// but its Mints.
+pub const CAMP_WALLS: [&[(i32, i32, i32, i32)]; 4] = [&[], &[], &[(8, 12, 21, 21)], &[(8, 8, 21, 21)]];
 
 /// The wall tiles of a ring (x0, z0)-(x1, z1), clockwise from its corner.
 pub fn ring(x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<(i32, i32)> {

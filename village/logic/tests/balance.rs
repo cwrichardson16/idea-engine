@@ -108,8 +108,8 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 }
 
 /// The frozen result of `a_fixed_seed_battle_gives_the_same_result_values`
-/// (re-pinned at step 5.5: Rebel Fort's Keep is walled now, 712 → 829 ticks).
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 829, 3, 100, 3000, 3000, 30);
+/// (re-pinned at step 5.5: Rebel Fort is walled now, 712 → 940 ticks).
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 940, 3, 100, 3000, 3000, 29);
 
 // ---- The fixed strategy ----
 
@@ -375,7 +375,7 @@ fn raid(t: &mut Town, now: u64, seed: u64, log: &mut Log) {
         camp_plan(c, keep)
             .iter()
             .enumerate()
-            .filter(|(i, _)| t.looted[c] & (1 << i) == 0)
+            .filter(|(i, p)| p.kind != Kind::Wall && t.looted[c] & (1 << i) == 0)
             .map(|(_, p)| p.gold + p.elixir)
             .sum()
     };
