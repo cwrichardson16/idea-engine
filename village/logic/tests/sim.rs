@@ -508,12 +508,14 @@ fn picking_follows_the_camera_when_panned_and_zoomed() {
     let home = tile_at(view, view / 2.0, &CamView::home()).unwrap();
     let panned = CamView { pan_x: 5.0, pan_z: -3.0, ..CamView::home() };
     assert_eq!(tile_at(view, view / 2.0, &panned), Some((home.0 + 5, home.1 - 3)));
+    // Zoomed in, the look point slides toward the camera ((1 - zoom) * 4
+    // tiles on each axis: about 2 at ZOOM_MIN) and picking follows it.
     let close = CamView { zoom: ZOOM_MIN, ..CamView::home() };
-    assert_eq!(tile_at(view, view / 2.0, &close), Some(home));
+    assert_eq!(tile_at(view, view / 2.0, &close), Some((home.0 + 2, home.1 + 2)));
     // Zoomed in, the same screen offset covers fewer tiles.
     let off = Vec2::new(900.0, 378.0);
     let far_x = tile_at(view, off, &CamView::home()).unwrap().0 - home.0;
-    let near_x = tile_at(view, off, &close).unwrap().0 - home.0;
+    let near_x = tile_at(view, off, &close).unwrap().0 - (home.0 + 2);
     assert!(near_x < far_x, "{near_x} < {far_x}");
 }
 

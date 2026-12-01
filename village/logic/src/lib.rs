@@ -121,10 +121,10 @@ impl CamView {
 
 /// The closest a village's own zoom gets (a new village), and the furthest
 /// (buildings out to the plot's edge).
-pub const ZOOM_SMALL: f32 = 0.6;
-pub const ZOOM_GROWN: f32 = 0.88;
+pub const ZOOM_SMALL: f32 = 0.55;
+pub const ZOOM_GROWN: f32 = 0.64;
 /// The closest a raid frames a camp.
-pub const RAID_ZOOM_MIN: f32 = 0.75;
+pub const RAID_ZOOM_MIN: f32 = 0.55;
 
 /// The home zoom for a village: framed on how far its buildings reach from
 /// the plot's centre, so a small village fills the screen like a grown one.
@@ -152,7 +152,10 @@ pub const ZOOM_MAX: f32 = 1.35;
 
 /// The camera's pose for a view.
 pub fn camera_pose(v: &CamView) -> Transform {
-    let look = Vec3::new(LOOK.x + v.pan_x, 0.0, LOOK.z + v.pan_z);
+    // Closer in, the look point slides toward the camera so a village framed
+    // tight sits in the middle of the screen, not off its bottom.
+    let slide = (1.0 - v.zoom).max(0.0) * 4.0;
+    let look = Vec3::new(LOOK.x + slide + v.pan_x, 0.0, LOOK.z + slide + v.pan_z);
     let fit = if v.fit > 0.0 { v.fit } else { 1.0 };
     let eye = look + (EYE - LOOK) * v.zoom * fit;
     Transform::at(eye.x, eye.y, eye.z).looking_at(look, Vec3::Y)
