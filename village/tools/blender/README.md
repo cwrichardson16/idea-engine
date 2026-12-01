@@ -28,7 +28,7 @@ blender -b -P tools/blender/compare.py       # compare.png: target board | combi
 | ArmyCamp (Muster Ground) | 4 | `muster` |
 | Cannon (Ballista) | 3 | `ballista` |
 | ArcherTower (Watchtower) | 3 | `watchtower` (sheet 11) |
-| walls | 1 | `wall_straight` (1 tile along x), `wall_corner` (arms to +x and glTF -z), `wall_post` (sheet 13) |
+| walls | 1 | `wall_straight` (1 tile along x), `wall_corner` (arms to +x and glTF -z), `wall_post` (plain, like the target) |
 | scenery | - | `tree_1..3`, `rock_1..3` (sheet 14) |
 | decorative houses (no kind) | 1 | `cottage_1` (plaster + timber, gable), `cottage_2` (stone, hip roof, lean-to) |
 | decorative houses (no kind) | 2 | `cottage_3` (two storeys, shed), `cottage_4` (straw roof, stone shed, woodpile) |
@@ -44,11 +44,11 @@ and add it to `MODELS`).
 - Buildings are back-face culled for the fixed game camera (+x, +z in glTF; 40 deg down): faces
   pointing away from it and downward faces are removed. **Never yaw a building.** Walls, trees,
   rocks and cottages keep every face, so they may be rotated freely.
-- Walls tile seamlessly: un-bevelled ends, a block pattern that wraps at the tile ends, merlons
-  every half tile, and the +y face is the -y face turned 180 degrees (yaw 0/90/180/270 all join).
+- Walls (plain and low like the target, no merlons) tile seamlessly: un-bevelled ends, a block
+  pattern that wraps at the tile ends, and the +y face is the -y face turned 180 degrees (yaw 0/90/180/270 all join).
 - Colour: one flat material per palette entry (`stonehaven.PALETTE`) times vertex colour `COLOR_0`,
   which carries per-block stone tints and a baked ground occlusion (cooler/darker near the ground).
   No textures.
 - Files are written with `KHR_mesh_quantization` (int16 positions + node scale, int8 normals,
   uint8 colours), which the exact2 bake accepts; each glb <= 150 KB (cottages <= 40 KB), whole set ~1.13 MB raw.
-- Shapes for the Keep tiers, Treasury, Watchtower, Lodge, walls, trees and rocks follow the design sheets in `artifacts/design-sheets/`.
+- Shapes for the Keep tiers, Treasury, Watchtower, Lodge, trees and rocks follow the design sheets in `artifacts/design-sheets/`.

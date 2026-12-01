@@ -13,8 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stonehaven as sh  # noqa: E402
 
 WALL_T = 0.3
-FOOT_H, BODY_H, BAND_H, TOP_H, MERLON_H = 0.08, 0.22, 0.05, 0.07, 0.1
-POST_W, POST_H = 0.4, 0.66
+FOOT_H, BODY_H, CAP_H = 0.07, 0.26, 0.06
+POST_W, POST_H = 0.4, 0.5
 # the reference's compound walls are paler and cooler than the castle stone
 COOL = (1.0, 1.01, 1.05)
 WALL_TINTS = [((0.99, 1.0, 1.03), 4), ((0.95, 0.96, 1.0), 2), ((1.0, 0.99, 0.97), 2), ((0.91, 0.92, 0.96), 1)]
@@ -121,33 +121,20 @@ def wall_blocks(x0, x1, z0, rows, row_h, material="stone", seed=0, depth=0.018, 
     return ob
 
 
-MERLONS = (-0.25, 0.25)   # period 1/2: the gap at the tile ends matches the gap between
-MERLON_W = 0.32
-
-
 def wall_piece(x0=-0.5, x1=0.5, seed=21):
-    """One tile of compound wall after design sheet 13: a grey-violet foot course, two courses of
-    cream blocks, a timber rail, a cream top course and low rounded merlons."""
+    """One tile of compound wall like the target (which wins over design sheet 13): a low plain
+    cream wall on a grey-violet foot course, faint block courses and a pale cap. No merlons."""
     _slab(x0, x1, 0.0, FOOT_H, WALL_T + 0.05, "stone_dark", 0.02)
     _slab(x0, x1, FOOT_H, BODY_H, WALL_T, "mortar", 0.0)
-    wall_blocks(x0, x1, FOOT_H, 2, BODY_H / 2, "stone", seed=seed, tints=WALL_TINTS)
-    z = FOOT_H + BODY_H
-    _slab(x0, x1, z, BAND_H, WALL_T + 0.06, "wood", 0.015)
-    z += BAND_H
-    _slab(x0, x1, z, TOP_H, WALL_T + 0.02, "stone", 0.02, tint=COOL)
-    z += TOP_H
-    for m in MERLONS:
-        if m - MERLON_W / 2 >= x0 - 1e-6 and m + MERLON_W / 2 <= x1 + 1e-6:
-            sh.tint(sh.box((MERLON_W, WALL_T - 0.02, MERLON_H), (m, 0, z - 0.02), "stone", bevel=0.045, segments=2), COOL)
+    wall_blocks(x0, x1, FOOT_H, 2, BODY_H / 2, "stone", seed=seed, tints=WALL_TINTS, depth=0.012)
+    _slab(x0, x1, FOOT_H + BODY_H, CAP_H, WALL_T + 0.04, "stone", 0.025, tint=COOL)
 
 
 def post(x, y):
-    """Pillar after sheet 13: a grey-violet plinth, a cream shaft, an overhanging cream cap and a
-    terracotta tile on top."""
-    sh.box((POST_W + 0.08, POST_W + 0.08, 0.14), (x, y, 0), "stone_dark", bevel=0.03)
-    sh.tint(sh.box((POST_W, POST_W, POST_H - 0.2), (x, y, 0.12), "stone", bevel=0.035), COOL)
-    sh.tint(sh.box((POST_W + 0.1, POST_W + 0.1, 0.09), (x, y, POST_H - 0.1), "stone", bevel=0.03), COOL)
-    sh.box((POST_W - 0.04, POST_W - 0.04, 0.05), (x, y, POST_H - 0.02), "roof", bevel=0.02)
+    """Plain cream pillar a little taller than the wall, with an overhanging cap."""
+    sh.box((POST_W + 0.08, POST_W + 0.08, 0.1), (x, y, 0), "stone_dark", bevel=0.03)
+    sh.tint(sh.box((POST_W, POST_W, POST_H - 0.12), (x, y, 0.08), "stone", bevel=0.035), COOL)
+    sh.tint(sh.box((POST_W + 0.08, POST_W + 0.08, 0.08), (x, y, POST_H - 0.06), "stone", bevel=0.03), COOL)
 
 
 def wall_straight():
