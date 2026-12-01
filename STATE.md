@@ -293,3 +293,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-01 18:00 OWNER bug: Select row → Move moves only one wall; must move the whole row (sent to 5.6a writer, own commit + tests).
 - 12-01 18:10 OWNER: in-game buildings don't match the Build-list pictures; likes the pictures more → art 8 target = icons; propose moving art 8 (buildings) right after 5.6.
 - 12-01 18:25 OWNER: 8 looks per building as a story (coins → well → factory), Gemini sheets, painted style; in art step 8.
+- 12-01 18:30 OWNER ORDER: 5.6a → single-player map (5.6b) → multiplayer (step 6) → art 8.
