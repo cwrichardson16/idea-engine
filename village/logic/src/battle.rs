@@ -86,6 +86,29 @@ pub const CAMPS: [(&str, &[Plan]); 4] = [
     ),
 ];
 
+/// Wall runs per camp, on the old 30-tile layout like `CAMPS`: each
+/// (x0, z0, x1, z1) is a ring's corners (x0 < x1 and z0 < z1), walls on its
+/// edge. Clash's goblin camps from level 2 on are walled (COMBAT section 8).
+pub const CAMP_WALLS: [&[(i32, i32, i32, i32)]; 4] = [&[], &[], &[(12, 12, 17, 17)], &[(12, 12, 17, 17)]];
+
+/// The wall tiles of a ring (x0, z0)-(x1, z1), clockwise from its corner.
+pub fn ring(x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
+    for x in x0..x1 {
+        out.push((x, z0));
+    }
+    for z in z0..z1 {
+        out.push((x1, z));
+    }
+    for x in (x0 + 1..=x1).rev() {
+        out.push((x, z1));
+    }
+    for z in (z0 + 1..=z1).rev() {
+        out.push((x0, z));
+    }
+    out
+}
+
 /// Clash's single-player (goblin) levels 1-31: (Gold, Elixir) each pays
 /// (CLASH-NUMBERS-ECONOMY.md section 12, -COMBAT.md section 8).
 pub const GOBLIN_LOOT: [(u32, u32); 31] = [
@@ -114,6 +137,11 @@ const BARRACKS_HP: [i32; 10] = [100, 200, 250, 300, 360, 420, 500, 575, 650, 730
 const CAMP_HP: [i32; 6] = [100, 150, 200, 250, 300, 330];
 const CANNON_HP: [i32; 10] = [300, 360, 420, 500, 600, 660, 730, 800, 880, 960];
 const TOWER_HP: [i32; 10] = [380, 420, 460, 500, 540, 580, 630, 690, 750, 810];
+/// Clash's Wall hit points by level (CLASH-NUMBERS-COMBAT.md section 5).
+pub const WALL_HP: [i32; 8] = [100, 200, 400, 800, 1200, 1800, 2400, 3000];
+/// A ground troop goes round walls when the way round is at most this many
+/// tiles longer than breaking through (Clash: "about 15-20 tiles more").
+pub const WALL_DETOUR: u32 = 16;
 /// Damage per shot in tenths, by level.
 const CANNON_SHOT: [i32; 10] = [56, 80, 104, 136, 184, 240, 320, 384, 448, 512];
 const TOWER_SHOT: [i32; 10] = [55, 75, 95, 125, 150, 175, 210, 240, 280, 315];
@@ -141,6 +169,7 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::BuilderHut => 250,
         Kind::Cannon => at_level(&CANNON_HP, level),
         Kind::ArcherTower => at_level(&TOWER_HP, level),
+        Kind::Wall => at_level(&WALL_HP, level),
     }
 }
 
@@ -165,7 +194,8 @@ pub fn camp_plan(camp: usize, keep: u8) -> Vec<Plan> {
     };
     let golds = share(gold, plan.iter().map(|p| p.gold).collect());
     let elixirs = share(elixir, plan.iter().map(|p| p.elixir).collect());
-    plan.iter()
+    let mut out: Vec<Plan> = plan
+        .iter()
         .enumerate()
         .map(|(i, p)| Plan {
             level: (p.level + up).min(p.kind.max_level_at(keep).max(p.level)),
@@ -173,7 +203,15 @@ pub fn camp_plan(camp: usize, keep: u8) -> Vec<Plan> {
             elixir: elixirs[i],
             ..*p
         })
-        .collect()
+        .collect();
+    // Walls after the buildings (the looted mask counts buildings only).
+    let wall_level = (1 + up).min(Kind::Wall.max_level_at(keep).max(1));
+    for &(x0, z0, x1, z1) in CAMP_WALLS[camp] {
+        for (x, z) in ring(x0, z0, x1, z1) {
+            out.push(p(Kind::Wall, wall_level, x, z, 0, 0));
+        }
+    }
+    out
 }
 
 /// A defense's (range from its centre in milli-tiles, damage per shot in
@@ -246,6 +284,9 @@ pub struct Unit {
     /// Index into the battle's targets.
     pub target: Option<u32>,
     pub cooldown: u32,
+    /// The wall (target index) it is breaking through: it keeps at it until
+    /// the wall falls (Clash), then goes on to `target`.
+    pub wall: Option<u32>,
 }
 
 impl Unit {
@@ -333,7 +374,7 @@ impl Battle {
                     max_hp: hp,
                     gold: b.gold,
                     elixir: b.elixir,
-                    spent: looted & (1 << i) != 0,
+                    spent: i < 32 && looted & (1 << i) != 0,
                     cooldown: 0,
                     aim: 0,
                 }
@@ -354,20 +395,25 @@ impl Battle {
             BATTLE_TICKS.saturating_sub(self.tick)
         }
     }
+    /// Buildings destroyed (walls never count, as in Clash).
     pub fn destroyed(&self) -> usize {
-        self.targets.iter().filter(|t| !t.alive()).count()
+        self.targets.iter().filter(|t| t.kind != Kind::Wall && !t.alive()).count()
     }
-    /// Destruction, 0 to 100, by buildings destroyed (the Town Hall counts),
-    /// rounded up like Clash.
+    /// Buildings to destroy (walls aside).
+    pub fn buildings(&self) -> usize {
+        self.targets.iter().filter(|t| t.kind != Kind::Wall).count()
+    }
+    /// Destruction, 0 to 100, by buildings destroyed (the Town Hall counts,
+    /// walls don't), rounded up like Clash.
     pub fn percent(&self) -> u32 {
-        (self.destroyed() * 100).div_ceil(self.targets.len().max(1)) as u32
+        (self.destroyed() * 100).div_ceil(self.buildings().max(1)) as u32
     }
     pub fn town_hall_down(&self) -> bool {
         self.targets.iter().any(|t| t.kind == Kind::TownHall && !t.alive())
     }
     pub fn stars(&self) -> u8 {
         let pct = self.percent();
-        let all = self.destroyed() == self.targets.len();
+        let all = self.destroyed() == self.buildings();
         u8::from(pct >= 50) + u8::from(self.town_hall_down()) + u8::from(all)
     }
     /// Buildings looted in this battle, as a bitmask by plan index.
@@ -375,7 +421,7 @@ impl Battle {
         self.targets
             .iter()
             .enumerate()
-            .filter(|(_, t)| !t.alive() && !t.spent)
+            .filter(|(i, t)| *i < 32 && t.kind != Kind::Wall && !t.alive() && !t.spent)
             .fold(0, |m, (i, _)| m | (1 << i))
     }
 
@@ -391,8 +437,13 @@ impl Battle {
         if self.reserve.get(t.index()).copied().unwrap_or(0) == 0 {
             return Err(format!("No {} left", t.plural()));
         }
+        // A wall blocks only its own tile (a standing one); buildings a
+        // one-tile border round them.
         let blocked = self.targets.iter().any(|b| {
             let s = b.kind.size();
+            if b.kind == Kind::Wall {
+                return b.alive() && x == b.x && z == b.z;
+            }
             x >= b.x - 1 && x < b.x + s + 1 && z >= b.z - 1 && z < b.z + s + 1
         });
         if blocked {
@@ -416,6 +467,7 @@ impl Battle {
             hp,
             target: None,
             cooldown: 0,
+            wall: None,
         });
         self.deployed += 1;
         Ok(())
@@ -428,7 +480,7 @@ impl Battle {
         self.targets
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.alive() && (!wants_defense || t.kind.is_defense()))
+            .filter(|(_, t)| t.alive() && t.kind != Kind::Wall && (!wants_defense || t.kind.is_defense()))
             .min_by_key(|(i, t)| {
                 let (cx, cz) = t.centre();
                 (d2(u.x, u.z, cx, cz), *i)
@@ -447,6 +499,10 @@ impl Battle {
             return None;
         }
         self.tick += 1;
+        // Standing walls by tile (target index + 1), and each target's way
+        // in, worked out once a tick when some troop needs it.
+        let walls = self.wall_grid();
+        let mut fields: Vec<(usize, Vec<u32>)> = Vec::new();
         // Troops.
         for i in 0..self.units.len() {
             if !self.units[i].alive() {
@@ -458,13 +514,54 @@ impl Battle {
                 None => self.pick(&self.units[i]),
             };
             self.units[i].target = target.map(|t| t as u32);
-            let Some(ti) = target else { continue };
+            let Some(mut ti) = target else { continue };
             let (_, damage, every, speed, reach) = troop_stats(self.units[i].troop, self.troop_level);
-            let (cx, cz) = self.targets[ti].centre();
+            // Walls (only when some stand): a troop that can't reach its
+            // building in a straight line follows the cheapest way in, going
+            // round through a gap unless that is `WALL_DETOUR` tiles longer,
+            // else it breaks the wall in its way, and sticks to that wall.
+            let mut waypoint = None;
+            if walls.iter().any(|&w| w != 0) {
+                let stuck = self.units[i].wall.map(|w| w as usize).filter(|&w| self.targets[w].alive());
+                self.units[i].wall = stuck.map(|w| w as u32);
+                if let Some(w) = stuck {
+                    ti = w;
+                } else {
+                    let (cx, cz) = self.targets[ti].centre();
+                    let u = &self.units[i];
+                    let near = d2(u.x, u.z, cx, cz).isqrt() <= reach + self.targets[ti].half();
+                    if !near && !clear_line(&walls, u.x, u.z, cx, cz) {
+                        let f = match fields.iter().position(|(t, _)| *t == ti) {
+                            Some(k) => k,
+                            None => {
+                                fields.push((ti, way_in(&walls, &self.targets[ti])));
+                                fields.len() - 1
+                            }
+                        };
+                        match next_tile(&walls, &fields[f].1, u.x, u.z) {
+                            Some(Step::Wall(w)) => {
+                                self.units[i].wall = Some(w);
+                                ti = w as usize;
+                            }
+                            Some(Step::Walk(x, z)) => waypoint = Some((x, z)),
+                            None => {}
+                        }
+                    }
+                }
+            }
+            let (cx, cz) = waypoint.unwrap_or(self.targets[ti].centre());
             let ranged = reach > MELEE_REACH;
-            let reach = reach + self.targets[ti].half();
+            let reach = if waypoint.is_some() { 0 } else { reach + self.targets[ti].half() };
             let u = &mut self.units[i];
             let dist = d2(u.x, u.z, cx, cz).isqrt().max(1);
+            if waypoint.is_some() {
+                // Walking to the next tile's centre on the way in.
+                let step = speed.min(dist);
+                u.x += (cx - u.x) * step / dist;
+                u.z += (cz - u.z) * step / dist;
+                u.cooldown = u.cooldown.saturating_sub(1);
+                continue;
+            }
             if dist > reach {
                 let step = speed.min(dist - reach);
                 let (mx, mz) = ((cx - u.x) * step / dist, (cz - u.z) * step / dist);
@@ -528,7 +625,7 @@ impl Battle {
     }
 
     fn check_end(&mut self) -> Option<End> {
-        let end = if self.destroyed() == self.targets.len() {
+        let end = if self.destroyed() == self.buildings() {
             Some(End::Destroyed)
         } else if self.tick >= BATTLE_TICKS {
             Some(End::Time)
@@ -556,14 +653,142 @@ impl Battle {
     }
 }
 
+impl Battle {
+    /// Each tile's standing wall (target index + 1; 0 for none), by `z * GRID + x`.
+    pub fn wall_grid(&self) -> Vec<u32> {
+        let mut g = vec![0; (GRID * GRID) as usize];
+        for (i, t) in self.targets.iter().enumerate() {
+            if t.kind == Kind::Wall && t.alive() && (0..GRID).contains(&t.x) && (0..GRID).contains(&t.z) {
+                g[(t.z * GRID + t.x) as usize] = i as u32 + 1;
+            }
+        }
+        g
+    }
+}
+
+/// The standing wall on tile (x, z), if any (target index + 1).
+fn wall_at(walls: &[u32], x: i64, z: i64) -> u32 {
+    if !(0..i64::from(GRID)).contains(&x) || !(0..i64::from(GRID)).contains(&z) {
+        return 0;
+    }
+    walls[(z * i64::from(GRID) + x) as usize]
+}
+
+/// No standing wall on the straight line between two points (milli-tiles),
+/// checked every tenth of a tile.
+pub fn clear_line(walls: &[u32], ax: i64, az: i64, bx: i64, bz: i64) -> bool {
+    let n = (d2(ax, az, bx, bz).isqrt() / 100).max(1);
+    (0..=n).all(|k| {
+        let (x, z) = (ax + (bx - ax) * k / n, az + (bz - az) * k / n);
+        wall_at(walls, x.div_euclid(MILLI), z.div_euclid(MILLI)) == 0
+    })
+}
+
+/// The cost of a straight tile step and a diagonal one (tenths of a tile).
+const STRAIGHT: u32 = 10;
+const DIAGONAL: u32 = 14;
+
+/// The 8 neighbours of a tile: (dx, dz, cost).
+const NEIGHBOURS: [(i64, i64, u32); 8] = [
+    (1, 0, STRAIGHT),
+    (-1, 0, STRAIGHT),
+    (0, 1, STRAIGHT),
+    (0, -1, STRAIGHT),
+    (1, 1, DIAGONAL),
+    (1, -1, DIAGONAL),
+    (-1, 1, DIAGONAL),
+    (-1, -1, DIAGONAL),
+];
+
+/// Whether stepping from (x, z) by (dx, dz) is allowed: on the map, and a
+/// diagonal step never cuts past the corner of a wall.
+fn can_step(walls: &[u32], x: i64, z: i64, dx: i64, dz: i64) -> bool {
+    let g = i64::from(GRID);
+    let (nx, nz) = (x + dx, z + dz);
+    if !(0..g).contains(&nx) || !(0..g).contains(&nz) {
+        return false;
+    }
+    dx == 0 || dz == 0 || (wall_at(walls, x + dx, z) == 0 && wall_at(walls, x, z + dz) == 0)
+}
+
+/// Every tile's cost to reach `target` (tenths of a tile; Dijkstra out
+/// from its footprint), a standing wall's tile costing `WALL_DETOUR` tiles
+/// more to cross. Whole numbers and a fixed order: deterministic.
+pub fn way_in(walls: &[u32], target: &Target) -> Vec<u32> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    let g = i64::from(GRID);
+    let mut cost = vec![u32::MAX; (g * g) as usize];
+    let mut heap = BinaryHeap::new();
+    let s = i64::from(target.kind.size());
+    for z in i64::from(target.z)..i64::from(target.z) + s {
+        for x in i64::from(target.x)..i64::from(target.x) + s {
+            if (0..g).contains(&x) && (0..g).contains(&z) {
+                cost[(z * g + x) as usize] = 0;
+                heap.push(Reverse((0u32, z * g + x)));
+            }
+        }
+    }
+    while let Some(Reverse((c, at))) = heap.pop() {
+        if c > cost[at as usize] {
+            continue;
+        }
+        let (x, z) = (at % g, at / g);
+        // Leaving a wall tile toward the outside costs its crossing.
+        let extra = if wall_at(walls, x, z) != 0 { WALL_DETOUR * STRAIGHT } else { 0 };
+        for (dx, dz, step) in NEIGHBOURS {
+            if !can_step(walls, x, z, dx, dz) {
+                continue;
+            }
+            let n = (z + dz) * g + x + dx;
+            let nc = c + step + extra;
+            if nc < cost[n as usize] {
+                cost[n as usize] = nc;
+                heap.push(Reverse((nc, n)));
+            }
+        }
+    }
+    cost
+}
+
+/// The next move on the way in from a troop at (x, z) milli-tiles.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    /// Walk to this point (a tile's centre, milli-tiles).
+    Walk(i64, i64),
+    /// Break this wall (target index) first.
+    Wall(u32),
+}
+
+/// The cheapest neighbouring tile toward the target, by `way_in`'s costs.
+pub fn next_tile(walls: &[u32], cost: &[u32], x: i64, z: i64) -> Option<Step> {
+    let g = i64::from(GRID);
+    let (tx, tz) = (x.div_euclid(MILLI).clamp(0, g - 1), z.div_euclid(MILLI).clamp(0, g - 1));
+    let here = cost[(tz * g + tx) as usize];
+    let best = NEIGHBOURS
+        .iter()
+        .filter(|&&(dx, dz, _)| can_step(walls, tx, tz, dx, dz))
+        .map(|&(dx, dz, _)| (cost[((tz + dz) * g + tx + dx) as usize], tx + dx, tz + dz))
+        .min()?;
+    if best.0 >= here {
+        return None;
+    }
+    let (_, nx, nz) = best;
+    match wall_at(walls, nx, nz) {
+        0 => Some(Step::Walk(nx * MILLI + MILLI / 2, nz * MILLI + MILLI / 2)),
+        w => Some(Step::Wall(w - 1)),
+    }
+}
+
 /// A player's village as a camp to raid: every finished building where it
 /// stands. A fifth of what sits in storage (shared across its storages) and
 /// what waits in each mine or collector is up for grabs.
 pub fn plans_from_town(town: &Town) -> Vec<Plan> {
     let gold_stores = town.buildings.iter().filter(|b| b.kind == Kind::GoldStorage && b.level > 0).count() as u32;
     let elixir_stores = town.buildings.iter().filter(|b| b.kind == Kind::ElixirStorage && b.level > 0).count() as u32;
-    town.buildings
-        .iter()
+    // Buildings first, then walls: the looted mask counts buildings by index.
+    let walls_last = town.buildings.iter().filter(|b| b.kind != Kind::Wall).chain(town.buildings.iter().filter(|b| b.kind == Kind::Wall));
+    walls_last
         .filter(|b| b.level > 0)
         .map(|b| {
             let (gold, elixir) = match b.kind {

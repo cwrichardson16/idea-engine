@@ -16,7 +16,7 @@ fn grown() -> Town {
     let th = 7;
     // Round-robin over the kinds, so neighbours differ (a mixed village like
     // the target, not rows of identical copies).
-    let mut left: Vec<(Kind, usize)> = KINDS.iter().filter(|&&k| k != Kind::TownHall).map(|&k| (k, k.max_count(th))).collect();
+    let mut left: Vec<(Kind, usize)> = KINDS.iter().filter(|&&k| !matches!(k, Kind::TownHall | Kind::Wall)).map(|&k| (k, k.max_count(th))).collect();
     let mut want: Vec<Kind> = Vec::new();
     while left.iter().any(|&(_, n)| n > 0) {
         for (k, n) in left.iter_mut() {
@@ -50,6 +50,17 @@ fn grown() -> Town {
         t.next_id += 1;
         let level = 6.min(kind.max_level());
         t.buildings.push(Building { id, kind, level, x, z, ..Building::default() });
+    }
+    // A ring of walls round the whole village, a tile out (step 5.5), up
+    // to the Keep's allowance.
+    let x0 = t.buildings.iter().map(|b| b.x).min().unwrap_or(0) - 2;
+    let z0 = t.buildings.iter().map(|b| b.z).min().unwrap_or(0) - 2;
+    let x1 = t.buildings.iter().map(|b| b.x + b.kind.size()).max().unwrap_or(0) + 1;
+    let z1 = t.buildings.iter().map(|b| b.z + b.kind.size()).max().unwrap_or(0) + 1;
+    for (x, z) in village_logic::battle::ring(x0, z0, x1, z1).into_iter().take(Kind::Wall.max_count(th)) {
+        let id = t.next_id;
+        t.next_id += 1;
+        t.buildings.push(Building { id, kind: Kind::Wall, level: 6, x, z, ..Building::default() });
     }
     t.dev_rich();
     t

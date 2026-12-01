@@ -88,6 +88,20 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::GoldStorage, 25, 16),
         ],
     ),
+    (
+        "v8: step 5.5, walls in their own compact section (#id.x.z.level,...)",
+        "1900,1500,40,52,11;1,0,2,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;\
+         5,3,2,25,16,0,0,0,40000#4,3,1,61000#0,0#3,2,0,0#31,7,0,0#20000,260,3,2,0,1,20000,72000000,79200000,5#8,20001#9.10.30.1,10.11.30.2",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 7 (the 30-tile map): migration
@@ -103,7 +117,7 @@ fn old_saves_decode() {
         let want: Vec<(Kind, i32, i32)> = want.iter().map(|&(k, x, z)| (k, x + shift, z + shift)).collect();
         assert_eq!(got, want, "{name}");
         // What decodes re-encodes in today's format and reads back the same.
-        assert!(town.encode().ends_with(&format!("#{SAVE_CONTRACT},{}", town.camp_day)), "{name}");
+        assert!(town.encode().contains(&format!("#{SAVE_CONTRACT},{}#", town.camp_day)), "{name}");
         assert_eq!(Town::decode(&town.encode()).as_ref(), Some(&town), "{name}");
     }
     // The newest frozen string is today's format.
@@ -117,7 +131,13 @@ fn old_saves_decode() {
     assert_eq!(Town::decode(FROZEN[5].1).unwrap().camp_day, 20001);
     assert_eq!(Town::decode(FROZEN[6].1).unwrap().camp_day, 20001);
     // The v6 village migrates to exactly the v7 one (moved in, nothing else changed).
-    assert_eq!(Town::decode(FROZEN[6].1).unwrap().encode(), FROZEN[7].1);
+    assert_eq!(Town::decode(FROZEN[6].1), Town::decode(FROZEN[7].1));
+    // The v7 village reads as the v8 one less its walls (older villages have none).
+    let mut v8 = Town::decode(FROZEN[8].1).unwrap();
+    v8.buildings.retain(|b| b.kind != Kind::Wall);
+    v8.next_id = 6;
+    assert_eq!(Town::decode(FROZEN[7].1), Some(v8));
+    assert_eq!(Town::decode(FROZEN[8].1).unwrap().get(10).map(|b| b.level), Some(2));
     // And through the page's load path, every one loads into the world.
     for (name, text, want) in FROZEN {
         let mut sim = new_sim();
@@ -174,7 +194,7 @@ fn decode_clamps_not_refuses() {
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0",       // 2 sections
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0", // 4 sections
         "500,500,50,0,2;1,0,1,13,13,0,0,x,0",
-        "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#8,0", // a newer contract
+        "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#9,0", // a newer contract
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#5", // contract without camp_day
     ] {
         assert!(Town::decode(bad).is_none(), "{bad:?}");

@@ -47,8 +47,10 @@ const HOUR_MS: u64 = 3_600_000;
 /// v5 = step 1 (production per hour, camps refill daily: `camp_day`);
 /// v6 = step 4.5 (START_ELIXIR 500 → 750, which `valid` and `clamp` read);
 /// v7 = step 5.4 (Clash's numbers: map 44, holds, caps, counts, per-Keep
-/// levels, Lancer housing 5, start gold 750, Lodges 4 + the Keep's mason).
-pub const SAVE_CONTRACT: u32 = 7;
+/// levels, Lancer housing 5, start gold 750, Lodges 4 + the Keep's mason);
+/// v8 = step 5.5 walls (Kind::Wall, 0/25/50/.../225 a Keep, a compact
+/// `#id.x.z.level,...` section of their own; older villages have none).
+pub const SAVE_CONTRACT: u32 = 8;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -163,6 +165,12 @@ const TOWER_TOP: [u8; 8] = [0, 2, 3, 4, 6, 7, 8, 10];
 /// Builder's Huts past the first (ours: the Keep's own mason is the first
 /// builder, so Lodges are Clash's 2nd to 5th huts): free, then Crowns.
 const LODGE_CROWNS: [u32; 4] = [0, 500, 1000, 2000];
+/// Walls (Clash's Wall page, CLASH-NUMBERS-ECONOMY.md section 11): pieces a
+/// Keep allows, Gold to reach each level (level 1 is placing it: free), and
+/// the highest level a Keep allows (level 1 at Keep 1 has no walls anyway).
+pub const WALL_COUNT: [usize; 8] = [0, 25, 50, 75, 100, 125, 175, 225];
+pub const WALL_COST: [u32; 8] = [0, 1000, 5000, 10000, 20000, 30000, 50000, 75000];
+const WALL_TOP: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
 
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
 fn lv<T: Copy, const N: usize>(table: &[T; N], level: u8) -> T {
@@ -183,6 +191,8 @@ pub enum Kind {
     ArmyCamp,
     Cannon,
     ArcherTower,
+    // Step 5.5.
+    Wall,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,7 +203,7 @@ pub enum Res {
     Gems,
 }
 
-pub const KINDS: [Kind; 10] = [
+pub const KINDS: [Kind; 11] = [
     Kind::TownHall,
     Kind::GoldMine,
     Kind::ElixirCollector,
@@ -204,6 +214,7 @@ pub const KINDS: [Kind; 10] = [
     Kind::ArmyCamp,
     Kind::Cannon,
     Kind::ArcherTower,
+    Kind::Wall,
 ];
 
 impl Kind {
@@ -219,6 +230,7 @@ impl Kind {
             Kind::ArmyCamp => "armycamp",
             Kind::Cannon => "cannon",
             Kind::ArcherTower => "archertower",
+            Kind::Wall => "wall",
         }
     }
     pub fn from_key(key: &str) -> Option<Kind> {
@@ -236,6 +248,7 @@ impl Kind {
             Kind::ArmyCamp => "Muster Ground",
             Kind::Cannon => "Ballista",
             Kind::ArcherTower => "Watchtower",
+            Kind::Wall => "Wall",
         }
     }
     /// Footprint, in tiles per side.
@@ -243,6 +256,7 @@ impl Kind {
         match self {
             Kind::TownHall | Kind::ArmyCamp => 4,
             Kind::BuilderHut => 2,
+            Kind::Wall => 1,
             _ => 3,
         }
     }
@@ -262,6 +276,7 @@ impl Kind {
             Kind::ArmyCamp => lv(&CAMP_TOP, th),
             Kind::Cannon => lv(&CANNON_TOP, th),
             Kind::ArcherTower => lv(&TOWER_TOP, th),
+            Kind::Wall => lv(&WALL_TOP, th),
         }
     }
     /// The Keep level that first allows `level`.
@@ -281,6 +296,7 @@ impl Kind {
             Kind::ArmyCamp => (Res::Elixir, lv(&CAMP_COST, level)),
             Kind::Cannon => (Res::Gold, lv(&CANNON_COST, level)),
             Kind::ArcherTower => (Res::Gold, lv(&TOWER_COST, level)),
+            Kind::Wall => (Res::Gold, lv(&WALL_COST, level)),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
@@ -289,7 +305,8 @@ impl Kind {
             Kind::TownHall => lv(&KEEP_SECS, level),
             Kind::GoldMine | Kind::ElixirCollector => lv(&MINE_SECS, level),
             Kind::GoldStorage | Kind::ElixirStorage => lv(&STORE_SECS, level),
-            Kind::BuilderHut => 0,
+            // Walls are placed and upgraded at once, with no mason (Clash).
+            Kind::BuilderHut | Kind::Wall => 0,
             Kind::Barracks => lv(&BARRACKS_SECS, level),
             Kind::ArmyCamp => lv(&CAMP_SECS, level),
             Kind::Cannon => lv(&CANNON_SECS, level),
@@ -335,6 +352,7 @@ impl Kind {
             Kind::ArmyCamp => [1, 1, 2, 2, 3, 3, 4, 4][i],
             Kind::Cannon => [1, 2, 2, 2, 3, 3, 5, 5][i],
             Kind::ArcherTower => [0, 1, 1, 2, 3, 3, 4, 5][i],
+            Kind::Wall => WALL_COUNT[i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -928,7 +946,7 @@ impl Town {
         }
         let (r, n) = b.kind.cost(next);
         self.afford(r, n)?;
-        if self.builders_free() == 0 {
+        if b.kind.build_secs(next) > 0 && self.builders_free() == 0 {
             return Err("No free mason".into());
         }
         Ok(())
@@ -942,6 +960,11 @@ impl Town {
         let (r, n) = self.buildings[i].kind.cost(next);
         self.spend(r, n);
         let secs = self.buildings[i].kind.build_secs(next);
+        if secs == 0 {
+            // Instant (walls): the level is there at once.
+            self.buildings[i].level = next;
+            return Ok(());
+        }
         let b = &mut self.buildings[i];
         // Bank what it made so far; it pauses while upgrading.
         b.banked_milli = b.waiting_milli_in(now, (self.study.power_from, self.study.power_until));
@@ -1050,7 +1073,7 @@ impl Town {
             "{},{},{},{},{}",
             self.gold, self.elixir, self.gems, self.knowledge, self.next_id
         );
-        for b in &self.buildings {
+        for b in self.buildings.iter().filter(|b| b.kind != Kind::Wall) {
             let kind = KINDS.iter().position(|k| *k == b.kind).unwrap_or(0);
             out += &format!(
                 ";{},{},{},{},{},{},{},{},{}",
@@ -1073,6 +1096,14 @@ impl Town {
         );
         // Since SAVE_CONTRACT 5: "#contract,camp_day".
         out += &format!("#{SAVE_CONTRACT},{}", self.camp_day);
+        // Since SAVE_CONTRACT 8: "#id.x.z.level,..." per wall (compact: up to 225).
+        let walls: Vec<String> = self
+            .buildings
+            .iter()
+            .filter(|b| b.kind == Kind::Wall)
+            .map(|b| format!("{}.{}.{}.{}", b.id, b.x, b.z, b.level))
+            .collect();
+        out += &format!("#{}", walls.join(","));
         out
     }
 
@@ -1087,7 +1118,8 @@ impl Town {
         // Sections by format: 1 = v1; 3 = + army; 5 = + campaign; 6 = + study;
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7) {
+        // 8 = + walls (v8 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -1095,7 +1127,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [v @ (5..=7), day] => (v as u32, small(day)?),
+                [v @ (5..=8), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1173,6 +1205,26 @@ impl Town {
                 mark,
             });
         }
+        // Walls: only in their own section, and only from contract 8.
+        if let Some(ws) = sections.get(7) {
+            if version < 8 {
+                return None;
+            }
+            for wall in ws.split(',').filter(|w| !w.is_empty()) {
+                let f = wall.split('.').map(|n| n.parse::<u64>().ok()).collect::<Option<Vec<u64>>>()?;
+                let [id, x, z, level] = f[..] else { return None };
+                buildings.push(Building {
+                    id: small(id)?,
+                    kind: Kind::Wall,
+                    level: u8::try_from(level).ok()?,
+                    x: i32::try_from(x).ok()?,
+                    z: i32::try_from(z).ok()?,
+                    ..Building::default()
+                });
+            }
+        } else if version >= 8 {
+            return None;
+        }
         let mut town = Town {
             gold,
             elixir,
@@ -1207,6 +1259,7 @@ impl Town {
         if from < 7 {
             self.migrate_v7();
         }
+        // v7 → v8: walls arrived; an older village has none (nothing to change).
     }
 
     /// v6 → v7 (step 5.4, Clash's numbers): the map grew from 30 to 44 tiles,
@@ -1300,7 +1353,20 @@ impl Town {
             }
         }
         let th = self.town_hall_level();
+        // More walls than this Keep allows: the newest go (they were free).
+        let allowed = Kind::Wall.max_count(th);
+        while self.count(Kind::Wall) > allowed {
+            let Some(i) = (0..self.buildings.len()).filter(|&i| self.buildings[i].kind == Kind::Wall).max_by_key(|&i| self.buildings[i].id) else {
+                break;
+            };
+            self.buildings.remove(i);
+        }
         for b in &mut self.buildings {
+            // A wall never has a timer.
+            if b.kind == Kind::Wall {
+                b.done_at = 0;
+                b.started_at = 0;
+            }
             let max = b.kind.max_level_at(th).max(1);
             b.level = b.level.min(max);
             if b.busy() && b.level >= max {
@@ -1356,7 +1422,8 @@ impl Town {
         });
         let th = self.town_hall_level();
         let counts_ok = self.count(Kind::TownHall) == 1
-            && KINDS.iter().all(|&k| self.count(k) <= k.max_count(MAX_LEVEL));
+            && KINDS.iter().all(|&k| self.count(k) <= k.max_count(MAX_LEVEL))
+            && self.count(Kind::Wall) <= Kind::Wall.max_count(th);
         let levels_ok = bs.iter().all(|b| {
             let top = if b.busy() { b.level + 1 } else { b.level.max(1) };
             top <= b.kind.max_level_at(th).max(1)
@@ -1471,6 +1538,131 @@ impl Town {
         }
     }
 
+    /// Each tile's wall id (0 for none), by `z * GRID + x`.
+    fn wall_grid(&self) -> Vec<u32> {
+        let mut g = vec![0; (GRID * GRID) as usize];
+        for b in self.buildings.iter().filter(|b| b.kind == Kind::Wall) {
+            if (0..GRID).contains(&b.x) && (0..GRID).contains(&b.z) {
+                g[(b.z * GRID + b.x) as usize] = b.id;
+            }
+        }
+        g
+    }
+
+    /// Clash's Select Row: the straight run of touching walls of the same
+    /// level through wall `id`, along x or z, whichever is longer (x on a
+    /// tie), in order along the line. Empty when `id` isn't a wall.
+    pub fn wall_row(&self, id: u32) -> Vec<u32> {
+        let Some(b) = self.get(id).filter(|b| b.kind == Kind::Wall) else { return Vec::new() };
+        let g = self.wall_grid();
+        let same = |x: i32, z: i32| -> Option<u32> {
+            if !(0..GRID).contains(&x) || !(0..GRID).contains(&z) {
+                return None;
+            }
+            let id = g[(z * GRID + x) as usize];
+            self.get(id).filter(|o| o.level == b.level).map(|o| o.id)
+        };
+        let line = |dx: i32, dz: i32| -> Vec<u32> {
+            let (mut x, mut z) = (b.x, b.z);
+            while same(x - dx, z - dz).is_some() {
+                x -= dx;
+                z -= dz;
+            }
+            let mut out = Vec::new();
+            while let Some(id) = same(x, z) {
+                out.push(id);
+                x += dx;
+                z += dz;
+            }
+            out
+        };
+        let (along_x, along_z) = (line(1, 0), line(0, 1));
+        if along_z.len() > along_x.len() { along_z } else { along_x }
+    }
+
+    /// What upgrading every wall in `ids` one level costs, all at once
+    /// (Clash's Upgrade Row: one price; walls upgrade instantly, no mason).
+    pub fn row_cost(&self, ids: &[u32]) -> Result<(Res, u32), String> {
+        let th = self.town_hall_level();
+        let mut level = None;
+        for &id in ids {
+            let b = self.get(id).filter(|b| b.kind == Kind::Wall).ok_or("Not a wall")?;
+            if *level.get_or_insert(b.level) != b.level {
+                return Err("Walls of different levels".into());
+            }
+        }
+        let level = level.ok_or("No walls selected")?;
+        let next = level + 1;
+        if level >= Kind::Wall.max_level() {
+            return Err("Max level".into());
+        }
+        if next > Kind::Wall.max_level_at(th) {
+            return Err(format!("Needs Keep level {}", Kind::Wall.keep_for(next)));
+        }
+        let (r, each) = Kind::Wall.cost(next);
+        let total = u64::from(each) * ids.len() as u64;
+        // Clash hides Upgrade Row when the total is more than storage holds.
+        if total > u64::from(self.caps().0.max(START_GOLD)) {
+            return Err("More than your storage holds".into());
+        }
+        Ok((r, total as u32))
+    }
+
+    /// Upgrades every wall in `ids` one level, charged once; all or nothing.
+    pub fn upgrade_row(&mut self, ids: &[u32]) -> Result<(), String> {
+        let (r, n) = self.row_cost(ids)?;
+        self.afford(r, n)?;
+        self.spend(r, n);
+        for &id in ids {
+            if let Some(i) = self.index(id) {
+                self.buildings[i].level += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Where the walls in `ids` would go turned a quarter about wall
+    /// `pivot` (Clash's Rotate Row), or why they can't.
+    pub fn rotated_row(&self, ids: &[u32], pivot: u32) -> Result<Vec<(u32, i32, i32)>, String> {
+        let p = self.get(pivot).filter(|b| b.kind == Kind::Wall).ok_or("Not a wall")?;
+        let mut out = Vec::new();
+        for &id in ids {
+            let b = self.get(id).filter(|b| b.kind == Kind::Wall).ok_or("Not a wall")?;
+            let (dx, dz) = (b.x - p.x, b.z - p.z);
+            let (x, z) = (p.x - dz, p.z + dx);
+            if !(0..GRID).contains(&x) || !(0..GRID).contains(&z) {
+                return Err("Off the edge".into());
+            }
+            let blocked = self.buildings.iter().any(|o| !ids.contains(&o.id) && o.covers(x, z));
+            if blocked {
+                return Err("Something is in the way".into());
+            }
+            out.push((id, x, z));
+        }
+        Ok(out)
+    }
+
+    /// Turns the row; a refused turn changes nothing.
+    pub fn rotate_row(&mut self, ids: &[u32], pivot: u32) -> Result<(), String> {
+        for (id, x, z) in self.rotated_row(ids, pivot)? {
+            if let Some(i) = self.index(id) {
+                self.buildings[i].x = x;
+                self.buildings[i].z = z;
+            }
+        }
+        Ok(())
+    }
+
+    /// Where the next wall of a chain goes after one placed at (x, z) going
+    /// `dir`: straight on if free, else to either side, else back.
+    pub fn next_wall_spot(&self, x: i32, z: i32, dir: (i32, i32)) -> Option<(i32, i32)> {
+        let (dx, dz) = if dir == (0, 0) { (1, 0) } else { dir };
+        [(dx, dz), (-dz, dx), (dz, -dx), (-dx, -dz)]
+            .into_iter()
+            .map(|(a, b)| (x + a, z + b))
+            .find(|&(nx, nz)| self.fits(Kind::Wall, nx, nz, 0).is_ok())
+    }
+
     /// Where a building of `kind` would first fit, scanning from the middle out.
     pub fn free_spot(&self, kind: Kind) -> Option<(i32, i32)> {
         let s = kind.size();
@@ -1506,5 +1698,6 @@ fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
         Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
         Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
         Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
+        Kind::Wall => (Res::Gold, 0),
     }
 }

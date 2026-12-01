@@ -107,8 +107,9 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
     assert_eq!(got, FIXED_BATTLE);
 }
 
-/// The frozen result of `a_fixed_seed_battle_gives_the_same_result_values`.
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 712, 3, 100, 3000, 3000, 30);
+/// The frozen result of `a_fixed_seed_battle_gives_the_same_result_values`
+/// (re-pinned at step 5.5: Rebel Fort's Keep is walled now, 712 → 829 ticks).
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 829, 3, 100, 3000, 3000, 30);
 
 // ---- The fixed strategy ----
 
@@ -202,11 +203,13 @@ fn cheapest(t: &Town) -> Option<(Act, u32)> {
     let ups = t
         .buildings
         .iter()
-        .filter(|b| t.can_upgrade(b.id).is_ok())
+        // Walls are the gold sink for spare gold (step 5.5): the pace bots
+        // build the village and leave walls alone, so the pace bars hold.
+        .filter(|b| b.kind != Kind::Wall && t.can_upgrade(b.id).is_ok())
         .map(|b| (Act::Up(b.id), b.kind.cost(b.level + 1).1, b.kind as u32, b.id));
     let buys = KINDS
         .into_iter()
-        .filter(|&k| t.can_buy(k).is_ok() && t.free_spot(k).is_some())
+        .filter(|&k| k != Kind::Wall && t.can_buy(k).is_ok() && t.free_spot(k).is_some())
         .map(|k| (Act::Buy(k), k.cost(1).1, k as u32, 0));
     ups.chain(buys).min_by_key(|&(_, cost, kind, id)| (cost, kind, id)).map(|(a, c, ..)| (a, c))
 }
@@ -495,9 +498,9 @@ fn an_active_player_reaches_the_first_keeps_fast() {
             let ups = t
                 .buildings
                 .iter()
-                .filter(|b| b.kind != Kind::TownHall && t.can_upgrade(b.id).is_ok())
+                .filter(|b| !matches!(b.kind, Kind::TownHall | Kind::Wall) && t.can_upgrade(b.id).is_ok())
                 .map(|b| (b.kind.cost(b.level + 1), b.kind, Some(b.id)));
-            let buys = KINDS.into_iter().filter(|&k| t.can_buy(k).is_ok() && t.free_spot(k).is_some()).map(|k| (t.price(k), k, None));
+            let buys = KINDS.into_iter().filter(|&k| k != Kind::Wall && t.can_buy(k).is_ok() && t.free_spot(k).is_some()).map(|k| (t.price(k), k, None));
             let pick = ups.chain(buys).filter(|&((r, n), k, _)| ok(r, n, k)).min_by_key(|&((_, n), k, id)| (n, k as u32, id));
             let Some((_, k, id)) = pick else { break };
             match id {

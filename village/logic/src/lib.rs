@@ -138,6 +138,12 @@ pub struct Ui {
     /// The ✓/✗ pair's spot on screen (`Hud::place_x`).
     pub place_x: u32,
     pub place_y: u32,
+    /// Walls (step 5.5): the row Select Row picked (ids along the line; the
+    /// selected wall is one of them), and while laying a chain the last wall
+    /// placed and the way the chain runs, so the next is offered beyond it.
+    pub row: Vec<u32>,
+    pub chain: Option<(i32, i32)>,
+    pub chain_dir: (i32, i32),
 }
 
 /// One tick of a rolling counter toward `to`: a third of the way, at least 1.
@@ -399,6 +405,15 @@ pub struct Selected {
     pub unlocks: Vec<String>,
     pub info_rows: Vec<screens::StatRow>,
     pub blurb: String,
+    /// Walls (step 5.5): how many walls Select Row picked (0 until it is
+    /// pressed), Upgrade Row's one price, its resource, how much is
+    /// missing, why it can't (empty when it can), and why Rotate Row can't.
+    pub row: u32,
+    pub row_cost: u32,
+    pub row_res: String,
+    pub row_short: u32,
+    pub row_reason: String,
+    pub rotate_reason: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -886,6 +901,8 @@ pub fn command(w: &mut World, cmd: &str) {
             ui.placing.clear();
             ui.selected = 0;
             ui.moving = 0;
+            ui.row.clear();
+            ui.chain = None;
             drop(ui);
             *w.resource_mut::<Lift>() = Lift::default();
             return;
@@ -923,6 +940,9 @@ pub fn command(w: &mut World, cmd: &str) {
             ui.ghost_z = z;
             ui.selected = 0;
             ui.moving = 0;
+            ui.row.clear();
+            ui.chain = None;
+            ui.chain_dir = (1, 0);
             drop(ui);
             *w.resource_mut::<Lift>() = Lift::default();
         }
@@ -932,6 +952,7 @@ pub fn command(w: &mut World, cmd: &str) {
             let placing = !w.resource::<Ui>().placing.is_empty();
             if let (Some((x, z)), false) = (at, placing) {
                 let mut ui = w.resource_mut::<Ui>();
+                ui.row.clear();
                 ui.moving = selected;
                 ui.move_x = x;
                 ui.move_z = z;
@@ -963,6 +984,39 @@ pub fn command(w: &mut World, cmd: &str) {
             let Some(kind) = Kind::from_key(&key) else { return };
             let placed = w.resource_mut::<Town>().place(kind, x, z, now);
             match placed {
+                // Walls keep chaining (Clash): the next piece waits lifted
+                // beside the last, the way the chain runs, until ✗ or the
+                // Keep's limit.
+                Ok(_) if kind == Kind::Wall => {
+                    let (last, dir) = {
+                        let ui = w.resource::<Ui>();
+                        (ui.chain, ui.chain_dir)
+                    };
+                    let dir = match last {
+                        Some((lx, lz)) if (x - lx).abs() + (z - lz).abs() == 1 => (x - lx, z - lz),
+                        _ => dir,
+                    };
+                    let next = {
+                        let town = w.resource::<Town>();
+                        town.can_buy(kind).ok().and_then(|()| town.next_wall_spot(x, z, dir))
+                    };
+                    let mut ui = w.resource_mut::<Ui>();
+                    ui.selected = 0;
+                    match next {
+                        Some((nx, nz)) => {
+                            ui.chain = Some((x, z));
+                            ui.chain_dir = (nx - x, nz - z);
+                            ui.ghost_x = nx;
+                            ui.ghost_z = nz;
+                        }
+                        None => {
+                            ui.placing.clear();
+                            ui.chain = None;
+                        }
+                    }
+                    drop(ui);
+                    *w.resource_mut::<Lift>() = Lift::default();
+                }
                 Ok(id) => {
                     let mut ui = w.resource_mut::<Ui>();
                     ui.placing.clear();
@@ -995,6 +1049,8 @@ pub fn command(w: &mut World, cmd: &str) {
         "cancel" => {
             let mut ui = w.resource_mut::<Ui>();
             ui.placing.clear();
+            ui.chain = None;
+            ui.row.clear();
             ui.selected = 0;
             drop(ui);
             *w.resource_mut::<Lift>() = Lift::default();
@@ -1003,6 +1059,28 @@ pub fn command(w: &mut World, cmd: &str) {
             let done = w.resource_mut::<Town>().upgrade(selected, now);
             if let Err(why) = done {
                 toast(w, why);
+            }
+        }
+        // Walls (step 5.5): Select Row picks the straight run through the
+        // selected wall; Upgrade Row raises it all at once for one price;
+        // Rotate Row turns it a quarter about the selected wall.
+        "selectrow" => {
+            let row = w.resource::<Town>().wall_row(selected);
+            w.resource_mut::<Ui>().row = row;
+        }
+        "upgraderow" => {
+            let row = w.resource::<Ui>().row.clone();
+            let done = w.resource_mut::<Town>().upgrade_row(&row);
+            if let Err(why) = done {
+                toast(w, why);
+            }
+        }
+        "rotaterow" => {
+            let row = w.resource::<Ui>().row.clone();
+            let done = w.resource_mut::<Town>().rotate_row(&row, selected);
+            match done {
+                Ok(()) => w.resource_mut::<CamView>().auto = false,
+                Err(why) => toast(w, format!("Can't turn it: {}", why.to_lowercase())),
             }
         }
         "collect" => {
@@ -1117,7 +1195,11 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
         }
         fly(w, hit, got);
     }
-    w.resource_mut::<Ui>().selected = hit;
+    let mut ui = w.resource_mut::<Ui>();
+    if ui.selected != hit || !ui.row.contains(&hit) {
+        ui.row.clear();
+    }
+    ui.selected = hit;
 }
 
 /// A flick's glide loses this share of its speed each tick: e^(-1/(HZ·0.33 s)),
@@ -1661,6 +1743,7 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::ArmyCamp => ("muster.model", 1.04),
         Kind::Cannon => ("ballista.model", 1.2),
         Kind::ArcherTower => ("watchtower.model", 1.2),
+        Kind::Wall => ("wall_post.model", 1.0),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -1677,6 +1760,7 @@ fn colour(kind: Kind) -> &'static str {
         Kind::ArmyCamp => "#7a6a4f",
         Kind::Cannon => "#555b63",
         Kind::ArcherTower => "#8a7f72",
+        Kind::Wall => "#d8c3a0",
     }
 }
 
@@ -1762,6 +1846,35 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
             Mesh::sphere(0.35),
             Material::hex(colour(kind)).emissive(1.5, 1.2, 0.3),
         )));
+    }
+    parts
+}
+
+/// Which sides of tile (x, z) touch another wall: 1 = +x, 2 = -x, 4 = +z, 8 = -z.
+fn joins(walls: &[(i32, i32)], x: i32, z: i32) -> u8 {
+    let has = |a: i32, b: i32| walls.contains(&(a, b));
+    u8::from(has(x + 1, z)) | u8::from(has(x - 1, z)) << 1 | u8::from(has(x, z + 1)) << 2 | u8::from(has(x, z - 1)) << 3
+}
+
+/// One wall piece, joined to its neighbours like the reference game's: a
+/// post where the wall ends, turns or branches (none mid-run), and a
+/// straight section from its centre to each neighbour on +x and +z (each
+/// neighbour on -x or -z draws the section back to it). The set's
+/// `wall_straight` runs along x; turned a quarter it runs along z.
+fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
+    let (cx, cz) = centre(x, z, 1);
+    let mut parts = Vec::new();
+    let through = joins == 0b0011 || joins == 0b1100;
+    if !through {
+        parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset("wall_post.model"))));
+    }
+    if joins & 1 != 0 {
+        parts.push(w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset("wall_straight.model"))));
+    }
+    if joins & 4 != 0 {
+        let mut t = Transform::at(cx, 0.0, cz + 0.5);
+        t.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        parts.push(w.spawn((t, Mesh::asset("wall_straight.model"))));
     }
     parts
 }
@@ -1926,6 +2039,7 @@ fn label_height(kind: Kind) -> f32 {
         Kind::BuilderHut => 1.9,
         Kind::ArcherTower => 3.4,
         Kind::ArmyCamp => 1.4,
+        Kind::Wall => 1.3,
         _ => 2.6,
     }
 }
@@ -1984,12 +2098,20 @@ fn draw(w: &mut World) {
         .as_ref()
         .map(|b| b.targets.iter().map(|t| (t.kind, t.level, t.x, t.z, t.alive())).collect());
     let idle = screens::idle_masons(&w.resource::<Town>());
+    // Where the walls stand (a raid's standing ones; the village's, less the
+    // one being moved), so each piece joins its neighbours.
+    let wall_tiles: Vec<(i32, i32)> = match &raid {
+        Some(targets) => targets.iter().filter(|t| t.0 == Kind::Wall && t.4).map(|t| (t.2, t.3)).collect(),
+        None => w.resource::<Town>().buildings.iter().filter(|b| b.kind == Kind::Wall && b.id != moving).map(|b| (b.x, b.z)).collect(),
+    };
+    let row = w.resource::<Ui>().row.clone();
     let wanted: Vec<(u32, String, Kind, i32, i32, u8, bool, bool)> = match &raid {
         Some(targets) => targets
             .iter()
             .enumerate()
             .map(|(i, &(kind, level, x, z, alive))| {
-                (1000 + i as u32, format!("raid{kind:?}{level}{x},{z}{alive}"), kind, x, z, level, false, alive)
+                let j = if kind == Kind::Wall && alive { joins(&wall_tiles, x, z) } else { 0 };
+                (1000 + i as u32, format!("raid{kind:?}{level}{x},{z}{alive}{j}"), kind, x, z, level, false, alive)
             })
             .collect(),
         None => w
@@ -2002,8 +2124,9 @@ fn draw(w: &mut World) {
                     .kind
                     .production(b.level)
                     .is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, w.resource::<Town>().power())), holds));
-                let mark = if b.id == moving { 2 } else { u8::from(b.id == selected) };
-                let sig = format!("{:?}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z);
+                let mark = if b.id == moving { 2 } else if row.contains(&b.id) { 3 } else { u8::from(b.id == selected) };
+                let j = if b.kind == Kind::Wall && b.id != moving { joins(&wall_tiles, b.x, b.z) } else { 0 };
+                let sig = format!("{:?}{}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z, j);
                 (b.id, sig, b.kind, b.x, b.z, b.level, b.busy(), ready)
             })
             .collect(),
@@ -2029,8 +2152,16 @@ fn draw(w: &mut World) {
             // A camp building: `ready` carries whether it still stands.
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
-            let mut parts = if ready {
+            let mut parts = if ready && kind == Kind::Wall {
+                spawn_wall(w, x, z, joins(&wall_tiles, x, z))
+            } else if ready {
                 spawn_building(w, kind, x, z, level, false, false, None, true)
+            } else if kind == Kind::Wall {
+                vec![w.spawn((
+                    Transform::at(cx, 0.06, cz),
+                    Mesh::cuboid(Vec3::new(0.6, 0.12, 0.6)),
+                    Material::hex("#a89b86"),
+                ))]
             } else {
                 vec![w.spawn((
                     Transform::at(cx, 0.15, cz),
@@ -2038,16 +2169,22 @@ fn draw(w: &mut World) {
                     Material::hex("#5d4037"),
                 ))]
             };
-            parts.push(w.spawn((
-                Transform::at(cx, 0.008, cz),
-                Mesh::plane(s + 2.0, s + 2.0),
-                Material::hex("#e53935").emissive(0.35, 0.05, 0.05),
-            )));
+            // Walls have no red border: troops may drop right beside them.
+            if kind != Kind::Wall {
+                parts.push(w.spawn((
+                    Transform::at(cx, 0.008, cz),
+                    Mesh::plane(s + 2.0, s + 2.0),
+                    Material::hex("#e53935").emissive(0.35, 0.05, 0.05),
+                )));
+            }
             parts
+        } else if kind == Kind::Wall {
+            let j = if id == moving { 0 } else { joins(&wall_tiles, x, z) };
+            spawn_wall(w, x, z, j)
         } else {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
-        if id == selected && id != moving {
+        if (id == selected || row.contains(&id)) && id != moving {
             // Selected: a soft light footprint under it.
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
@@ -2141,7 +2278,11 @@ fn draw(w: &mut World) {
         ghost = Drawn::default();
         if let Some(kind) = Kind::from_key(&placing) {
             let (hx, hz) = centre(gx, gz, kind.size());
-            ghost.parts = spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false);
+            ghost.parts = if kind == Kind::Wall {
+                spawn_wall(w, gx, gz, 0)
+            } else {
+                spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false)
+            };
             // A defence shows how far it reaches while it is placed.
             if let Some((range, ..)) = battle::defense(kind, 1) {
                 let r = range as f32 / 1000.0;
@@ -2314,8 +2455,13 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         })
         .collect::<Vec<ShopRow>>();
     let sel = town.get(ui.selected);
+    let row: Vec<u32> = if ui.row.contains(&ui.selected) { ui.row.clone() } else { Vec::new() };
     let selected = sel
         .map(|b| {
+            let (row_res, row_cost, row_reason) = match town.row_cost(&row) {
+                Ok((r, n)) => (r, n, town.amount(r).lt(&n).then(|| format!("Need {} gold", screens::num(u64::from(n)))).unwrap_or_default()),
+                Err(why) => (Res::Gold, 0, if row.is_empty() { String::new() } else { why }),
+            };
             let next = b.level + 1;
             let (ur, uc) = b.kind.cost(next);
             let maxed = b.level >= b.kind.max_level();
@@ -2350,6 +2496,12 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 upgrade_reason: town.can_upgrade(b.id).err().unwrap_or_default(),
                 skip_gems: town.skip_cost(b.id, now, Pay::Gems).unwrap_or(0),
                 skip_knowledge: town.skip_cost(b.id, now, Pay::Knowledge).unwrap_or(0),
+                row: row.len() as u32,
+                row_cost,
+                row_res: res_name(row_res),
+                row_short: screens::short(&town, row_res, row_cost),
+                row_reason,
+                rotate_reason: if row.is_empty() { String::new() } else { town.rotated_row(&row, b.id).err().unwrap_or_default() },
             }
         })
         .unwrap_or_default();

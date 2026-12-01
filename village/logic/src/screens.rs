@@ -77,6 +77,7 @@ pub fn pic(kind: Kind) -> &'static str {
         Kind::ArmyCamp => "muster",
         Kind::Cannon => "ballista",
         Kind::ArcherTower => "watchtower",
+        Kind::Wall => "wall",
     }
 }
 
@@ -86,6 +87,7 @@ pub fn action(kind: Kind) -> &'static str {
         Kind::GoldMine | Kind::ElixirCollector => "collect",
         Kind::Barracks => "train",
         Kind::ArmyCamp => "army",
+        Kind::Wall => "wall",
         _ => "",
     }
 }
@@ -103,6 +105,7 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::ArmyCamp => "Where trained troops wait for a raid. Bigger grounds fit more.",
         Kind::Cannon => "A heavy bolt-thrower that guards the ground around it.",
         Kind::ArcherTower => "A tall tower whose archers shoot far.",
+        Kind::Wall => "Stone walls keep raiders out: they must go round or break through. Placing is free; upgrades are instant.",
     }
 }
 
