@@ -71,6 +71,25 @@ pub fn gems_for(secs: u64) -> u32 {
     gems.min(u64::from(u32::MAX)) as u32
 }
 
+/// Clash's price in gems for buying `n` of a resource (the Treasure
+/// calculator): linear between 100 = 1, 1,000 = 5, 10,000 = 25,
+/// 100,000 = 125, 1,000,000 = 600 and 10,000,000 = 3,000, rounded to the
+/// nearest gem; anything under 100 is 1, and past 10 million the last slope
+/// goes on. Migration v7 pays resources that no longer fit in Crowns at it.
+pub fn gems_for_resources(n: u64) -> u32 {
+    const AT: [(u64, u64); 6] = [(100, 1), (1_000, 5), (10_000, 25), (100_000, 125), (1_000_000, 600), (10_000_000, 3_000)];
+    if n == 0 {
+        return 0;
+    }
+    if n <= 100 {
+        return 1;
+    }
+    let i = AT.iter().position(|&(a, _)| n <= a).unwrap_or(AT.len() - 1).max(1);
+    let ((a0, g0), (a1, g1)) = (AT[i - 1], AT[i]);
+    let gems = g0 + ((n - a0) * (g1 - g0) * 2 + (a1 - a0)) / (2 * (a1 - a0));
+    gems.min(u64::from(u32::MAX)) as u32
+}
+
 /// What studying is worth today, and the power-hour window, in one place.
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct Study {
@@ -1220,14 +1239,51 @@ impl Town {
                 let b = self.buildings.remove(i);
                 let top = if b.busy() { b.level + 1 } else { b.level };
                 for level in 1..=top {
-                    let (r, n) = v6_cost(b.kind, level);
-                    match r {
-                        Res::Gold => self.gold = self.gold.saturating_add(n),
-                        Res::Elixir => self.elixir = self.elixir.saturating_add(n),
-                        Res::Gems => self.gems = self.gems.saturating_add(n),
-                    }
+                    self.refund(v6_cost(b.kind, level));
                 }
             }
+        }
+        // Levels over what Clash allows at this Keep come back at the v6
+        // price they were bought at, and so does an upgrade running past it.
+        let mut back = Vec::new();
+        for b in &mut self.buildings {
+            let max = b.kind.max_level_at(th).min(b.kind.max_level()).max(1);
+            if b.busy() && b.level >= max {
+                back.push(v6_cost(b.kind, b.level + 1));
+                b.done_at = 0;
+                b.started_at = 0;
+            }
+            while b.level > max {
+                back.push(v6_cost(b.kind, b.level));
+                b.level -= 1;
+            }
+            // Output waiting over the new (lower) holds goes into storage.
+            if let Some((r, _, holds)) = b.kind.production(b.level) {
+                let over = b.banked_milli.saturating_sub(holds * 1000);
+                b.banked_milli -= over;
+                back.push((r, u32::try_from(over / 1000).unwrap_or(u32::MAX)));
+            }
+        }
+        for r in back {
+            self.refund(r);
+        }
+        // Whatever no longer fits the (new) storage is paid in Crowns at
+        // Clash's resource price, never lost.
+        let (gc, ec) = self.caps();
+        let (gc, ec) = (gc.max(START_GOLD), ec.max(START_ELIXIR));
+        let over = u64::from(self.gold.saturating_sub(gc));
+        let over_e = u64::from(self.elixir.saturating_sub(ec));
+        self.gold = self.gold.min(gc);
+        self.elixir = self.elixir.min(ec);
+        self.gems = self.gems.saturating_add(gems_for_resources(over)).saturating_add(gems_for_resources(over_e));
+    }
+
+    /// Pays an amount back (migration refunds).
+    fn refund(&mut self, (r, n): (Res, u32)) {
+        match r {
+            Res::Gold => self.gold = self.gold.saturating_add(n),
+            Res::Elixir => self.elixir = self.elixir.saturating_add(n),
+            Res::Gems => self.gems = self.gems.saturating_add(n),
         }
     }
 
