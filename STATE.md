@@ -295,3 +295,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-01 18:25 OWNER: 8 looks per building as a story (coins → well → factory), Gemini sheets, painted style; in art step 8.
 - 12-01 18:30 OWNER ORDER: 5.6a → single-player map (5.6b) → multiplayer (step 6) → art 8.
 - 12-01 19:30 Campaign spec → village/CLASH-CAMPAIGN.md (42 levels = Clash TH1-8, 126 stars, one-time loot 2.03M gold/2.20M grain total; no timer/scout; unlock by winning, Keep recommended; SAVE 12; old camp stars carry). Found errors in CLASH-NUMBERS-COMBAT §8 and Keep 8 camp loot. Decisions: partial loot as damage + unlock by winning = Clash (owner rule 'match exactly'); daily-refill vs once = ASKED owner (changes a done-check).
+- 12-01 19:35 OWNER: camp loot once like Clash (daily-refill check replaced).
