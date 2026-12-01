@@ -1,0 +1,275 @@
+//! Step 5.3 (Clash screens): what the building card, the upgrade window, the
+//! Build list, the construction labels and the collect flight show. Pure
+//! reads of the village; nothing here changes it.
+
+use crate::battle::{building_hp, defense, TPS};
+use crate::economy::{Kind, Res, Town, Troop, KINDS, MAX_LEVEL, TROOPS};
+use exact_game::*;
+
+/// One stat in the upgrade window: its value now and after the upgrade
+/// (`next` is empty in the Info window and for a stat that stays).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct StatRow {
+    pub label: String,
+    pub now: String,
+    pub next: String,
+    /// Bar fills (0 to 100) for now and after, against the stat's top value.
+    pub now_pct: u32,
+    pub next_pct: u32,
+}
+
+/// A mason's job: the building, the level it is going to, time left.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Job {
+    pub id: u32,
+    pub key: String,
+    /// Its picture (assets/icons/b-<pic>.png).
+    pub pic: String,
+    pub name: String,
+    pub level: u32,
+    pub left: u32,
+    pub left_time: String,
+    /// How far along, 0 to 100 (the green timer bar).
+    pub pct: u32,
+    pub skip_gems: u32,
+}
+
+/// Coins or grain flying from a collected building to the HUD bar.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Fly {
+    /// Counts collects, so each one is a new flight.
+    pub seq: u32,
+    /// "gold" or "elixir".
+    pub res: String,
+    /// Where it starts: the building on screen (CSS pixels).
+    pub x: u32,
+    pub y: u32,
+    pub n: u32,
+    /// Showing now, and set off toward the bar (a beat after it shows, so the
+    /// page draws the start before the move).
+    pub show: bool,
+    pub go: bool,
+}
+
+/// Whole numbers with a space between thousands ("12 500").
+pub fn num(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The painted picture for a kind (assets/icons/b-*.png).
+pub fn pic(kind: Kind) -> &'static str {
+    match kind {
+        Kind::TownHall => "keep",
+        Kind::GoldMine => "mint",
+        Kind::ElixirCollector => "farm",
+        Kind::GoldStorage => "treasury",
+        Kind::ElixirStorage => "granary",
+        Kind::BuilderHut => "lodge",
+        Kind::Barracks => "barracks",
+        Kind::ArmyCamp => "muster",
+        Kind::Cannon => "ballista",
+        Kind::ArcherTower => "watchtower",
+    }
+}
+
+/// The building's own button on its card: "collect", "train", "army" or "".
+pub fn action(kind: Kind) -> &'static str {
+    match kind {
+        Kind::GoldMine | Kind::ElixirCollector => "collect",
+        Kind::Barracks => "train",
+        Kind::ArmyCamp => "army",
+        _ => "",
+    }
+}
+
+/// One line on what it does, for the Info window.
+pub fn blurb(kind: Kind) -> &'static str {
+    match kind {
+        Kind::TownHall => "The heart of your village. Raise it to unlock new buildings and higher levels.",
+        Kind::GoldMine => "Strikes gold coins over time. Tap it to collect them.",
+        Kind::ElixirCollector => "Grows grain over time. Tap it to collect the harvest.",
+        Kind::GoldStorage => "Keeps your gold safe. More Treasuries hold more.",
+        Kind::ElixirStorage => "Keeps your grain dry. More Granaries hold more.",
+        Kind::BuilderHut => "Home of one more mason, so two jobs can run at once.",
+        Kind::Barracks => "Trains your troops. Higher levels train new kinds.",
+        Kind::ArmyCamp => "Where trained troops wait for a raid. Bigger grounds fit more.",
+        Kind::Cannon => "A heavy bolt-thrower that guards the ground around it.",
+        Kind::ArcherTower => "A tall tower whose archers shoot far.",
+    }
+}
+
+fn res_word(r: Res) -> &'static str {
+    match r {
+        Res::Gold => "gold",
+        Res::Elixir => "grain",
+        Res::Gems => "Crowns",
+    }
+}
+
+/// A kind's stats at `level`: (label, value, value at the kind's top level).
+pub fn stats(kind: Kind, level: u8) -> Vec<(&'static str, u64, u64)> {
+    let top = kind.max_level().max(1);
+    let level = level.max(1);
+    let mut out: Vec<(&'static str, u64, u64)> = Vec::new();
+    if let (Some((_, rate, holds)), Some((_, trate, tholds))) = (kind.production(level), kind.production(top)) {
+        out.push(("Makes per hour", rate, trate));
+        out.push(("Holds", holds, tholds));
+    }
+    let (g, e) = kind.holds(level);
+    let (tg, te) = kind.holds(top);
+    if g > 0 && e > 0 {
+        out.push(("Storage (each)", u64::from(g), u64::from(tg)));
+    } else if g > 0 {
+        out.push(("Gold storage", u64::from(g), u64::from(tg)));
+    } else if e > 0 {
+        out.push(("Grain storage", u64::from(e), u64::from(te)));
+    }
+    if kind == Kind::ArmyCamp {
+        out.push(("Troop space", u64::from(kind.housing(level)), u64::from(kind.housing(top))));
+    }
+    if kind == Kind::Barracks {
+        let n = |l: u8| TROOPS.iter().filter(|t| t.barracks_level() <= l).count() as u64;
+        out.push(("Troop kinds", n(level), n(top)));
+    }
+    if let (Some((range, shot, every)), Some((_, tshot, tevery))) = (defense(kind, level), defense(kind, top)) {
+        let dps = |shot: i32, every: u32| (shot.max(0) as u64 * u64::from(TPS)).div_ceil(10 * u64::from(every.max(1)));
+        out.push(("Damage per second", dps(shot, every), dps(tshot, tevery)));
+        out.push(("Range (tiles)", (range / 1000) as u64, (range / 1000) as u64));
+    }
+    let hp = |l: u8| (building_hp(kind, l).max(0) / 10) as u64;
+    out.push(("Hit points", hp(level), hp(top)));
+    out
+}
+
+fn pct(v: u64, top: u64) -> u32 {
+    if top == 0 { 0 } else { (v * 100 / top).min(100) as u32 }
+}
+
+/// The Info window's rows: today's values only.
+pub fn info_rows(kind: Kind, level: u8) -> Vec<StatRow> {
+    stats(kind, level)
+        .into_iter()
+        .map(|(label, v, top)| StatRow { label: label.into(), now: num(v), next: String::new(), now_pct: pct(v, top), next_pct: 0 })
+        .collect()
+}
+
+/// The upgrade window's rows: now → after reaching `level + 1`.
+pub fn upgrade_rows(kind: Kind, level: u8) -> Vec<StatRow> {
+    let after = stats(kind, level + 1);
+    stats(kind, level)
+        .into_iter()
+        .zip(after)
+        .map(|((label, v, top), (_, n, _))| StatRow {
+            label: label.into(),
+            now: num(v),
+            next: if n == v { String::new() } else { num(n) },
+            now_pct: pct(v, top),
+            next_pct: pct(n, top),
+        })
+        .collect()
+}
+
+/// What reaching `level + 1` opens up, for the upgrade window's strip.
+pub fn unlocks(kind: Kind, level: u8) -> Vec<String> {
+    let next = level + 1;
+    match kind {
+        Kind::TownHall if next <= MAX_LEVEL => KINDS
+            .iter()
+            .filter(|k| **k != Kind::TownHall)
+            .filter_map(|&k| {
+                let (a, b) = (k.max_count(level), k.max_count(next));
+                if b > a && a == 0 {
+                    Some(format!("New: {}", k.name()))
+                } else if b > a {
+                    Some(format!("{} +{}", k.name(), b - a))
+                } else if k.max_level_at(next) > k.max_level_at(level) && k.max_level() > 1 {
+                    Some(format!("{} to level {}", k.name(), k.max_level_at(next)))
+                } else {
+                    None
+                }
+            })
+            .collect(),
+        Kind::Barracks => TROOPS
+            .iter()
+            .filter(|t| t.barracks_level() == next)
+            .map(|t: &Troop| format!("New troop: {}", t.name()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How much more of the price's resource is needed (0 when it is enough).
+pub fn short(town: &Town, r: Res, n: u32) -> u32 {
+    n.saturating_sub(town.amount(r))
+}
+
+/// The Build list's line under a kind: "1/2 built", "At limit", "Needs Keep N".
+pub fn built_status(town: &Town, kind: Kind) -> (bool, String) {
+    let th = town.town_hall_level();
+    let have = town.count(kind);
+    if have < kind.max_count(th) {
+        return (true, format!("{}/{} built", have, kind.max_count(th)));
+    }
+    match (th + 1..=MAX_LEVEL).find(|&t| kind.max_count(t) > have) {
+        Some(t) => (false, format!("Needs Keep {t}")),
+        None => (false, "At limit".into()),
+    }
+}
+
+/// Every job the masons are on, the soonest done first.
+pub fn jobs(town: &Town, now: u64) -> Vec<Job> {
+    let mut out: Vec<Job> = town
+        .buildings
+        .iter()
+        .filter(|b| b.busy())
+        .map(|b| {
+            let left = b.done_at.saturating_sub(now).div_ceil(1000);
+            let span = b.done_at.saturating_sub(b.started_at).max(1);
+            let done = now.saturating_sub(b.started_at).min(span);
+            Job {
+                id: b.id,
+                key: b.kind.key().into(),
+                pic: pic(b.kind).into(),
+                name: b.kind.name().into(),
+                level: u32::from(b.level) + 1,
+                left: left.min(u64::from(u32::MAX)) as u32,
+                left_time: crate::duration(left),
+                pct: (done * 100 / span) as u32,
+                skip_gems: town.skip_cost(b.id, now, crate::economy::Pay::Gems).unwrap_or(0),
+            }
+        })
+        .collect();
+    out.sort_by_key(|j| (j.left, j.id));
+    out
+}
+
+/// The buildings whose mason sleeps ("Z"): the Keep's mason first, then
+/// each Lodge's, in order; busy masons are counted off the front.
+pub fn idle_masons(town: &Town) -> Vec<u32> {
+    let mut homes: Vec<u32> = town.buildings.iter().filter(|b| b.kind == Kind::TownHall).map(|b| b.id).take(1).collect();
+    homes.extend(town.buildings.iter().filter(|b| b.kind == Kind::BuilderHut && b.level >= 1).map(|b| b.id));
+    let busy = |id: &u32| town.get(*id).is_some_and(|b| b.busy());
+    homes.into_iter().skip(town.builders_busy()).filter(|id| !busy(id)).collect()
+}
+
+/// A word for a price ("250 gold").
+pub fn price_words(r: Res, n: u32) -> String {
+    format!("{} {}", num(u64::from(n)), res_word(r))
+}
+
+/// What the village's producers make an hour: (gold, grain).
+pub fn per_hour(town: &Town) -> (u64, u64) {
+    town.buildings.iter().fold((0, 0), |(g, e), b| match b.kind.production(b.level) {
+        Some((Res::Gold, rate, _)) if !b.busy() => (g + rate, e),
+        Some((Res::Elixir, rate, _)) if !b.busy() => (g, e + rate),
+        _ => (g, e),
+    })
+}

@@ -7,6 +7,7 @@ pub mod economy;
 pub mod fight;
 pub mod cloud;
 pub mod look;
+pub mod screens;
 
 /// Dev shortcuts (`dev …`, the test `review`) only work after a `devmode on`
 /// message, which only page tests and local agents send (the page has no
@@ -115,6 +116,21 @@ pub struct Ui {
     pub shown_gold: u32,
     pub shown_elixir: u32,
     pub shown_set: bool,
+    /// The last collect's flight to the HUD bar (`screens::Fly`): its count,
+    /// resource, start on screen, amount and when it began.
+    pub fly_seq: u32,
+    pub fly_res: String,
+    pub fly_x: u32,
+    pub fly_y: u32,
+    pub fly_n: u32,
+    pub fly_from: u64,
+    /// The result screen's numbers, counting up from 0.
+    pub result_gold: u32,
+    pub result_elixir: u32,
+    pub result_percent: u32,
+    /// Raid state last tick, and when it last changed (the cloud wipe).
+    pub was_raiding: bool,
+    pub wipe_from: u64,
 }
 
 /// One tick of a rolling counter toward `to`: a third of the way, at least 1.
@@ -126,13 +142,32 @@ pub fn roll(shown: u32, to: u32) -> u32 {
     }
 }
 
+/// One tick of a slower count toward `to` (an eighth of the way, at least 1).
+pub fn roll_slow(shown: u32, to: u32) -> u32 {
+    if shown < to {
+        shown + (to - shown).div_ceil(8)
+    } else {
+        to
+    }
+}
+
 /// Rolls the HUD's Gold and Grain toward the village's (snaps the first time).
 fn roll_counters(w: &mut World) {
     let (gold, elixir) = {
         let t = w.resource::<Town>();
         (t.gold, t.elixir)
     };
+    let result = w.resource::<fight::Fight>().result.as_ref().map(|r| (r.gold, r.elixir, r.percent));
     let mut ui = w.resource_mut::<Ui>();
+    // The result screen counts its loot and damage up from 0 (about a second).
+    match result {
+        Some((g, e, p)) => {
+            ui.result_gold = roll_slow(ui.result_gold, g);
+            ui.result_elixir = roll_slow(ui.result_elixir, e);
+            ui.result_percent = roll_slow(ui.result_percent, p);
+        }
+        None => (ui.result_gold, ui.result_elixir, ui.result_percent) = (0, 0, 0),
+    }
     if ui.shown_set {
         ui.shown_gold = roll(ui.shown_gold, gold);
         ui.shown_elixir = roll(ui.shown_elixir, elixir);
@@ -314,6 +349,14 @@ pub struct ShopRow {
     pub reason: String,
     /// `secs` for people ("2m 30s").
     pub time: String,
+    /// The Build list's section: "suggested" (more can be built now) or "other".
+    pub group: String,
+    /// How much more of `res` it needs (0 when affordable): the price shows red.
+    pub short: u32,
+    /// Its picture (assets/icons/b-<pic>.png).
+    pub pic: String,
+    /// "1/2 built", "At limit" or "Needs Keep N".
+    pub status: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -336,6 +379,19 @@ pub struct Selected {
     /// `left` and `upgrade_secs` for people.
     pub left_time: String,
     pub upgrade_time: String,
+    /// Step 5.3: the kind's key and picture, its own button ("collect",
+    /// "train", "army" or ""), how much of the upgrade's resource is missing,
+    /// the upgrade window's before → after rows and unlocks, and the Info
+    /// window's rows and line.
+    pub key: String,
+    pub pic: String,
+    pub action: String,
+    pub short: u32,
+    pub can_upgrade: bool,
+    pub upgrade_rows: Vec<screens::StatRow>,
+    pub unlocks: Vec<String>,
+    pub info_rows: Vec<screens::StatRow>,
+    pub blurb: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -468,6 +524,25 @@ pub struct Hud {
     pub raid_bar_hi: u32,
     pub raid_shots: u32,
     pub raid_shots_drawn: u32,
+    /// Step 5.3: the masons' jobs (soonest first), how many producers show a
+    /// collect bubble, the coins flying to the bar, the buildings with a
+    /// sleeping mason ("Z"), and the result's loot and damage counting up.
+    pub jobs: Vec<screens::Job>,
+    /// The job that ends first (the masons-busy dialog's finish-now offer).
+    pub soonest: screens::Job,
+    pub ready: u32,
+    pub fly: screens::Fly,
+    /// The flight as a list of 0 or 1, keyed by its count (each collect is new).
+    pub flies: Vec<screens::Fly>,
+    /// What the producers make an hour (the resource bars' tooltip).
+    pub gold_per_hour: u32,
+    pub elixir_per_hour: u32,
+    /// Clouds sweep over the screen going into a raid and coming home.
+    pub wipe: bool,
+    pub idle: Vec<u32>,
+    pub result_gold_shown: u32,
+    pub result_elixir_shown: u32,
+    pub result_percent_shown: u32,
 }
 
 /// A duration for people: "45s", "2m 30s" (under 10 minutes), "12m",
@@ -920,10 +995,29 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "collect" => {
-            w.resource_mut::<Town>().collect(selected, now);
+            let got = w.resource_mut::<Town>().collect(selected, now);
+            fly(w, selected, got);
         }
         "collectall" => {
-            w.resource_mut::<Town>().collect_all(now);
+            // Each producer's coins fly; the biggest haul's flight shows.
+            let ids: Vec<u32> = w.resource::<Town>().buildings.iter().map(|b| b.id).collect();
+            let mut best = (0, 0);
+            for id in ids {
+                let got = w.resource_mut::<Town>().collect(id, now);
+                if got > best.1 {
+                    best = (id, got);
+                }
+            }
+            fly(w, best.0, best.1);
+        }
+        // `finish <id>`: the masons-busy dialog's and the "Finish now?"
+        // window's Crowns finish, for that building.
+        "finish" => {
+            let Ok(id) = arg.parse::<u32>() else { return };
+            let done = w.resource_mut::<Town>().skip(id, now, Pay::Gems);
+            if let Err(why) = done {
+                toast(w, why);
+            }
         }
         "skip" => {
             let pay = if arg == "gems" { Pay::Gems } else { Pay::Knowledge };
@@ -1009,9 +1103,8 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
         let got = w.resource_mut::<Town>().collect(hit, now);
         if full {
             toast(w, "Storage full: build or upgrade storage");
-        } else if got > 0 {
-            toast(w, format!("+{got}"));
         }
+        fly(w, hit, got);
     }
     w.resource_mut::<Ui>().selected = hit;
 }
@@ -1456,6 +1549,43 @@ pub fn ground_at(view: Vec2, p: Vec2, v: &CamView) -> Option<Vec3> {
     Some(origin + dir * t)
 }
 
+/// Where a world point shows on the screen (CSS pixels), if in front.
+pub fn screen_at(view: Vec2, p: Vec3, v: &CamView) -> Option<Vec2> {
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    let cam = camera_pose(v);
+    let pose = Mat4::from_rotation_translation(cam.rotation, cam.position);
+    let clip = lens().matrix(view) * pose.inverse() * p.extend(1.0);
+    if clip.w <= 1e-4 {
+        return None;
+    }
+    let ndc = clip.truncate() / clip.w;
+    Some(Vec2::new((ndc.x + 1.0) / 2.0 * view.x, (1.0 - ndc.y) / 2.0 * view.y))
+}
+
+/// Coins (or grain) fly from building `id` to the HUD bar: `got` of `res`.
+fn fly(w: &mut World, id: u32, got: u32) {
+    if got == 0 {
+        return;
+    }
+    let Some((kind, x, z, level)) = w.resource::<Town>().get(id).map(|b| (b.kind, b.x, b.z, b.level)) else { return };
+    let Some((res, ..)) = kind.production(level.max(1)) else { return };
+    let (cx, cz) = centre(x, z, kind.size());
+    let at = {
+        let v = w.resource::<CamView>();
+        screen_at(v.view, Vec3::new(cx, 2.0, cz), &v).unwrap_or(v.view / 2.0)
+    };
+    let now = now_ms(w);
+    let mut ui = w.resource_mut::<Ui>();
+    ui.fly_seq += 1;
+    ui.fly_res = res_name(res);
+    ui.fly_x = at.x.max(0.0) as u32;
+    ui.fly_y = at.y.max(0.0) as u32;
+    ui.fly_n = got;
+    ui.fly_from = now;
+}
+
 /// The world position of a footprint's centre.
 fn centre(x: i32, z: i32, size: i32) -> (f32, f32) {
     let half = GRID as f32 / 2.0;
@@ -1555,7 +1685,8 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     let lift = 0.0;
     // Finished buildings draw their models on a thin dirt yard; ghosts and
     // first builds keep plain shapes on a packed-earth plot.
-    let models = if ghost.is_none() && level > 0 { pieces(kind, level, enemy) } else { Vec::new() };
+    // A first build (level 0) shows the real building inside its fence (step 5.3).
+    let models = if ghost.is_none() { pieces(kind, level.max(1), enemy) } else { Vec::new() };
     if models.is_empty() {
         let plot = if kind == Kind::TownHall { "#cbbba0" } else { "#d6bb8a" };
         parts.push(w.spawn((
@@ -1585,11 +1716,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
         }
         let top = 0.2 + 2.0 * s.min(3.0);
         if busy {
-            parts.push(w.spawn((
-                Transform::at(cx, top, cz),
-                Mesh::cuboid(Vec3::new(s - 0.2, 0.15, s - 0.2)),
-                Material::hex("#ffd54f").emissive(0.6, 0.45, 0.05),
-            )));
+            site(w, &mut parts, cx, cz, s);
         }
         if ready {
             parts.push(w.spawn((
@@ -1615,11 +1742,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
         )));
     }
     if busy {
-        parts.push(w.spawn((
-            Transform::at(cx, 0.2 + h + 0.55, cz),
-            Mesh::cuboid(Vec3::new(s - 0.2, 0.15, s - 0.2)),
-            Material::hex("#ffd54f").emissive(0.6, 0.45, 0.05),
-        )));
+        site(w, &mut parts, cx, cz, s);
     }
     if ready {
         parts.push(w.spawn((
@@ -1629,6 +1752,60 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
         )));
     }
     parts
+}
+
+/// A building site (step 5.3): a low wooden fence around the footprint, a
+/// scaffold pole at each corner, and a mason at work by the front corner.
+fn site(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) {
+    let wood = "#a8743f";
+    let half = s / 2.0 - 0.12;
+    // Posts every tile along each side, two rails between them.
+    let n = s.round().max(2.0) as i32;
+    for i in 0..=n {
+        let t = -half + 2.0 * half * i as f32 / n as f32;
+        for (px, pz) in [(t, -half), (t, half), (-half, t), (half, t)] {
+            if i == 0 || i == n || px.abs() < half - 0.01 || pz.abs() < half - 0.01 {
+                parts.push(w.spawn((
+                    Transform::at(cx + px, 0.28, cz + pz),
+                    Mesh::cuboid(Vec3::new(0.1, 0.56, 0.1)),
+                    Material::hex(wood).rough(0.9),
+                )));
+            }
+        }
+    }
+    for y in [0.2, 0.42] {
+        for (dx, dz, wx, wz) in [(0.0, -half, 2.0 * half, 0.06), (0.0, half, 2.0 * half, 0.06), (-half, 0.0, 0.06, 2.0 * half), (half, 0.0, 0.06, 2.0 * half)] {
+            parts.push(w.spawn((
+                Transform::at(cx + dx, y, cz + dz),
+                Mesh::cuboid(Vec3::new(wx, 0.07, wz)),
+                Material::hex(wood).rough(0.9),
+            )));
+        }
+    }
+    // Tall scaffold poles at the corners.
+    for (px, pz) in [(-half, -half), (half, -half), (-half, half), (half, half)] {
+        parts.push(w.spawn((
+            Transform::at(cx + px, 1.1, cz + pz),
+            Mesh::cuboid(Vec3::new(0.09, 2.2, 0.09)),
+            Material::hex("#8b5e34").rough(0.9),
+        )));
+    }
+    // The mason: a blue tunic, a face, an orange cap, at the near corner.
+    let (mx, mz) = (cx + half + 0.35, cz + half + 0.35);
+    parts.push(w.spawn((Transform::at(mx, 0.32, mz), Mesh::capsule(0.16, 0.6), Material::hex("#3d6fb6"))));
+    parts.push(w.spawn((Transform::at(mx, 0.74, mz), Mesh::sphere(0.14), Material::hex("#f2c9a0"))));
+    parts.push(w.spawn((Transform::at(mx, 0.86, mz), Mesh::cone(0.16, 0.16), Material::hex("#f08a2c"))));
+}
+
+/// How high above the ground a building's floating label sits.
+fn label_height(kind: Kind) -> f32 {
+    match kind {
+        Kind::TownHall => 3.4,
+        Kind::BuilderHut => 1.9,
+        Kind::ArcherTower => 3.4,
+        Kind::ArmyCamp => 1.4,
+        _ => 2.6,
+    }
 }
 
 /// One tick of settling `from` toward `to` (about a fifth of a second to land).
@@ -1684,6 +1861,7 @@ fn draw(w: &mut World) {
         .battle
         .as_ref()
         .map(|b| b.targets.iter().map(|t| (t.kind, t.level, t.x, t.z, t.alive())).collect());
+    let idle = screens::idle_masons(&w.resource::<Town>());
     let wanted: Vec<(u32, String, Kind, i32, i32, u8, bool, bool)> = match &raid {
         Some(targets) => targets
             .iter()
@@ -1697,12 +1875,13 @@ fn draw(w: &mut World) {
             .buildings
             .iter()
             .map(|b| {
+                let z = idle.contains(&b.id);
                 let ready = b
                     .kind
                     .production(b.level)
                     .is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, w.resource::<Town>().power())), holds));
                 let mark = if b.id == moving { 2 } else { u8::from(b.id == selected) };
-                let sig = format!("{:?}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark);
+                let sig = format!("{:?}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z);
                 (b.id, sig, b.kind, b.x, b.z, b.level, b.busy(), ready)
             })
             .collect(),
@@ -1755,6 +1934,21 @@ fn draw(w: &mut World) {
                 Mesh::plane(s, s),
                 Material::hex("#f5fff5").emissive(0.35, 0.4, 0.35),
             )));
+        }
+        if id < 1000 {
+            // Floating labels (Contract children placed over it, step 5.3): a
+            // building site's name, level and timer; the selected one's name
+            // and level; a "Z" over a sleeping mason's home.
+            let (cx, cz) = centre(x, z, kind.size());
+            let up = label_height(kind);
+            if busy {
+                parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
+            } else if id == selected {
+                parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child("sel-tag").width(7.0))));
+            }
+            if !busy && id != selected && idle.contains(&id) {
+                parts.push(w.spawn((Transform::at(cx + 0.6, up - 0.4, cz - 0.6), Placed::child(format!("z-{id}")).width(1.6))));
+            }
         }
         if id == moving {
             // Being moved: it floats with an arrow out of each side (the
@@ -1826,6 +2020,15 @@ fn draw(w: &mut World) {
         if let Some(kind) = Kind::from_key(&placing) {
             let (hx, hz) = centre(gx, gz, kind.size());
             ghost.parts = spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false);
+            // A defence shows how far it reaches while it is placed.
+            if let Some((range, ..)) = battle::defense(kind, 1) {
+                let r = range as f32 / 1000.0;
+                ghost.parts.push(w.spawn((
+                    Transform::at(hx, 0.05, hz),
+                    Mesh::ring(r - 0.08, r),
+                    Material::hex("#ffffff").emissive(0.8, 0.8, 0.8),
+                )));
+            }
             ghost.home = Vec2::new(hx, hz);
             if had {
                 shift_to(w, &mut ghost, at - Vec3::new(hx, 0.0, hz));
@@ -1908,6 +2111,13 @@ fn draw(w: &mut World) {
     fight::draw_fx(w, facing);
     animation::step(w);
 
+    // Going into a raid or coming home: the cloud wipe starts.
+    let raiding = fight::active(w);
+    if raiding != w.resource::<Ui>().was_raiding {
+        let mut ui = w.resource_mut::<Ui>();
+        ui.was_raiding = raiding;
+        ui.wipe_from = now.max(1);
+    }
     // The HUD.
     let hud = hud(w, now, place_reason);
     if w.resource::<Shown>().hud != hud {
@@ -1943,7 +2153,12 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         .filter(|k| **k != Kind::TownHall)
         .map(|&k| {
             let (r, cost) = town.price(k);
+            let (open, status) = screens::built_status(&town, k);
             ShopRow {
+                group: if open { "suggested" } else { "other" }.into(),
+                short: screens::short(&town, r, cost),
+                pic: screens::pic(k).into(),
+                status,
                 key: k.key().into(),
                 name: k.name().into(),
                 cost,
@@ -1955,7 +2170,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 time: duration(k.build_secs(1)),
             }
         })
-        .collect();
+        .collect::<Vec<ShopRow>>();
     let sel = town.get(ui.selected);
     let selected = sel
         .map(|b| {
@@ -1965,6 +2180,15 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             let left = if b.busy() { b.done_at.saturating_sub(now).div_ceil(1000) } else { 0 };
             let upgrade_secs = if maxed { 0 } else { b.kind.build_secs(next) };
             Selected {
+                key: b.kind.key().into(),
+                pic: screens::pic(b.kind).into(),
+                action: screens::action(b.kind).into(),
+                short: if maxed { 0 } else { screens::short(&town, ur, uc) },
+                can_upgrade: !maxed && !b.busy() && b.level > 0,
+                upgrade_rows: if maxed || b.level == 0 { Vec::new() } else { screens::upgrade_rows(b.kind, b.level) },
+                unlocks: if maxed || b.level == 0 { Vec::new() } else { screens::unlocks(b.kind, b.level) },
+                info_rows: screens::info_rows(b.kind, b.level.max(1)),
+                blurb: screens::blurb(b.kind).into(),
                 left_time: duration(left),
                 upgrade_time: duration(upgrade_secs),
                 id: b.id,
@@ -2063,6 +2287,43 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 reason: fight::can_attack(w, i).err().unwrap_or_default(),
             })
             .collect(),
+        jobs: screens::jobs(&town, now),
+        soonest: screens::jobs(&town, now).into_iter().next().unwrap_or_default(),
+        ready: town
+            .buildings
+            .iter()
+            .filter(|b| b.kind.production(b.level).is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds)))
+            .count() as u32,
+        fly: screens::Fly {
+            seq: ui.fly_seq,
+            res: ui.fly_res.clone(),
+            x: ui.fly_x,
+            y: ui.fly_y,
+            n: ui.fly_n,
+            show: ui.fly_seq > 0 && now < ui.fly_from + 1100,
+            go: now >= ui.fly_from + 100,
+        },
+        // (Not over the selected building: its name tag is there.)
+        idle: screens::idle_masons(&town).into_iter().filter(|&id| id != ui.selected).collect(),
+        flies: if ui.fly_seq > 0 && now < ui.fly_from + 1100 {
+            vec![screens::Fly {
+                seq: ui.fly_seq,
+                res: ui.fly_res.clone(),
+                x: ui.fly_x,
+                y: ui.fly_y,
+                n: ui.fly_n,
+                show: true,
+                go: now >= ui.fly_from + 100,
+            }]
+        } else {
+            Vec::new()
+        },
+        gold_per_hour: screens::per_hour(&town).0.min(u64::from(u32::MAX)) as u32,
+        elixir_per_hour: screens::per_hour(&town).1.min(u64::from(u32::MAX)) as u32,
+        wipe: ui.wipe_from > 0 && now < ui.wipe_from + 900,
+        result_gold_shown: ui.result_gold,
+        result_elixir_shown: ui.result_elixir,
+        result_percent_shown: ui.result_percent,
         ..raid_hud(w)
     }
 }

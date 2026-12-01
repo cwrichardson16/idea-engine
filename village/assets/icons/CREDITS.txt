@@ -7,3 +7,6 @@ generative AI terms for that account.
 
 The HUD font is separate: Lilita One, SIL Open Font License, see
 assets/fonts/LICENSE-LilitaOne-OFL.txt.
+
+Building pictures (assets/icons/b-*.png): cropped from our own design sheets
+(artifacts/design-sheets, painted the same way for this game), 128 px.
