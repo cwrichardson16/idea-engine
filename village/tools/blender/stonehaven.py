@@ -121,10 +121,8 @@ def mat(name):
     nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
     bsdf.inputs["Base Color"].default_value = base
     bsdf.inputs["Roughness"].default_value = 0.9
-    try:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.25
-    except KeyError:
-        pass
+    # leave Specular IOR Level and IOR at their defaults: changing either makes the exporter
+    # write KHR_materials_specular / KHR_materials_ior, which the exact2 bake refuses
     if name in ("gold", "gold_dark", "silver", "teal"):
         bsdf.inputs["Roughness"].default_value = 0.5
     m.diffuse_color = base
@@ -536,6 +534,11 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
     return ob
 
 
+BAKE_EXTENSIONS = {"KHR_materials_clearcoat", "KHR_materials_emissive_strength", "KHR_materials_sheen",
+                   "KHR_materials_unlit", "KHR_texture_transform", "EXT_meshopt_compression",
+                   "KHR_mesh_quantization"}
+
+
 def quantize_glb(path):
     """Rewrite a Blender glb with KHR_mesh_quantization (positions int16 + node transform,
     normals int8, colours uint8). The exact2 bake accepts it; files shrink to ~45%."""
@@ -634,6 +637,10 @@ def quantize_glb(path):
     gl["buffers"] = [{"byteLength": len(out)}]
     for k in ("extensionsUsed", "extensionsRequired"):
         gl[k] = sorted(set(gl.get(k, [])) | {"KHR_mesh_quantization"})
+    # the exact2 bake (game/bake/src/import.rs) refuses any other extension by name
+    bad = set(gl["extensionsUsed"]) - BAKE_EXTENSIONS
+    if bad:
+        raise SystemExit(f"{path}: extensions the bake refuses: {sorted(bad)}")
     js = json.dumps(gl, separators=(",", ":")).encode()
     js += b" " * (-len(js) % 4)
     total = 12 + 8 + len(js) + 8 + len(out)
