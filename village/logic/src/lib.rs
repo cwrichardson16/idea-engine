@@ -1888,12 +1888,17 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
         w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.6, 0.3, 2.6)), Material::hex(&tint("#8d8a84")).rough(0.95))),
         // The hall: pale stone walls, a dark slate roof.
         w.spawn((Transform::at(cx - 0.35, 0.85, cz + 0.3), Mesh::cuboid(Vec3::new(1.7, 1.1, 1.7)), Material::hex(&tint("#e6dcc4")).rough(0.9))),
-        w.spawn((Transform::at(cx - 0.35, 1.6, cz + 0.3), Mesh::cone(1.25, 0.8), Material::hex(&tint("#4a5a73")).rough(0.8))),
         // The study tower.
         w.spawn((Transform::at(cx + 0.55, 1.2 + up / 2.0, cz - 0.55), Mesh::cylinder(0.62, 2.1 + up), Material::hex(&tint("#d8ccb0")).rough(0.9))),
         w.spawn((Transform::at(cx + 0.55, 2.3 + up, cz - 0.55), Mesh::cylinder(0.7, 0.12), Material::hex(&tint("#8d8a84")))),
         w.spawn((Transform::at(cx + 0.55, 2.4 + up, cz - 0.55), Mesh::sphere(0.58), Material::hex(&tint(colour(Kind::Lab))).rough(0.4))),
     ];
+    // A pitched slate roof over the hall, ridge along z.
+    for (dx, tilt) in [(-0.42f32, 0.55f32), (0.42, -0.55)] {
+        let mut roof = Transform::at(cx - 0.35 + dx, 1.66, cz + 0.3);
+        roof.rotation = Quat::from_rotation_z(tilt);
+        parts.push(w.spawn((roof, Mesh::cuboid(Vec3::new(1.1, 0.1, 1.9)), Material::hex(&tint("#4a5a73")).rough(0.8))));
+    }
     // A brass telescope out of the dome, and a lit window.
     let mut scope = Transform::at(cx + 0.85, 2.75 + up, cz - 0.85);
     scope.rotation = Quat::from_rotation_x(-0.6);

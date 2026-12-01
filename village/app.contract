@@ -81,6 +81,21 @@ shape TrainRow
   reason: string
   time: string
 
+// A troop in the Scholar's Hall's Research window (step 5.5).
+shape ResearchRow
+  key: string
+  name: string
+  level: number
+  next: number
+  cost: number
+  secs: number
+  time: string
+  need_hall: number
+  reason: string
+  short: number
+  running: bool
+  rows: StatRow[]
+
 shape CampRow
   index: number
   name: string
@@ -178,6 +193,15 @@ shape Hud
   result_elixir_shown: number
   result_percent_shown: number
   sprung: number
+  hall_level: number
+  research: ResearchRow[]
+  researching: string
+  research_level: number
+  research_left: number
+  research_time: string
+  research_pct: number
+  research_gems: number
+  research_refund: number
 
 shape Time
   epochAtZero: number
@@ -263,6 +287,11 @@ component Village
   state rowUp = false
   state finishOpen = false
   state busyOpen = false
+  // Step 5.5: the Scholar's Hall's Research window, and its "Finish now?"
+  // and "Stop research?" confirms.
+  state researchOpen = false
+  state resFinishOpen = false
+  state resCancelOpen = false
   // The Build list keeps the rows it opened with while it is open (a timer
   // ending must not slide a row under a finger): jobs and Suggested keys.
   state listJobs: number[] = []
@@ -324,6 +353,9 @@ component Village
       finishOpen = false
       infoOpen = false
       busyOpen = false
+      researchOpen = false
+      resFinishOpen = false
+      resCancelOpen = false
 
   action toggleAccount
     note = ""
@@ -459,15 +491,44 @@ component Village
     busyOpen = false
     postMessage(`finish ${id}`, "world")
 
-  // The building's own button: Collect, or the army panel (Train / Army).
+  // The building's own button: Collect, Research, or the army panel (Train / Army).
   action own(a: string)
     note = ""
     if a == "collect"
       postMessage("collect", "world")
+    else if a == "research"
+      researchOpen = true
+      shopOpen = false
+      armyOpen = false
+      campOpen = false
     else
       armyOpen = true
       shopOpen = false
       campOpen = false
+
+  action closeResearch
+    researchOpen = false
+    resFinishOpen = false
+    resCancelOpen = false
+
+  action startResearch(key: string)
+    postMessage(`research ${key}`, "world")
+
+  action askResearchFinish
+    resCancelOpen = false
+    resFinishOpen = not resFinishOpen
+
+  action confirmResearchFinish
+    resFinishOpen = false
+    postMessage("researchfinish", "world")
+
+  action askResearchCancel
+    resFinishOpen = false
+    resCancelOpen = not resCancelOpen
+
+  action confirmResearchCancel
+    resCancelOpen = false
+    postMessage("researchcancel", "world")
 
   view
     main viewport-fit="cover" width="100%" height="100%" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
@@ -660,6 +721,9 @@ component Village
                 Tile(tid="collect", label="Collect", icon=(hud.selected.res == "gold" ? "gold" : "grain"), line=fmt(hud.selected.waiting), red=false, press=own("collect"))
               if hud.selected.action == "train" and hud.selected.level > 0
                 Tile(tid="train", label="Train", icon="troops", line="", red=false, press=own("train"))
+              // The Scholar's Hall (step 5.5): Research, with its timer while one runs.
+              if hud.selected.action == "research" and hud.selected.level > 0
+                Tile(tid="research", label="Research", icon="book", line=(hud.researching != "" ? hud.research_time : ""), red=false, press=own("research"))
               if hud.selected.action == "army" and hud.selected.level > 0
                 Tile(tid="army", label="Army", icon="troops", line=`${hud.housing_used}/${hud.housing_cap}`, red=false, press=own("army"))
               // Walls (step 5.5): Select Row picks the straight run; then
@@ -835,6 +899,73 @@ component Village
                   text `${hud.selected.skip_gems}` font-size=18
               if hud.gems < hud.selected.skip_gems
                 text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
+          // The Scholar's Hall's Research window (step 5.5, Clash's Laboratory):
+          // the research running (its own timer, Finish now in Crowns, Stop
+          // for half the grain back), then each troop: level now, the next
+          // level's stats before → after, its grain cost, time and the Hall
+          // level it needs. One research at a time.
+          if researchOpen and not hud.raiding
+            column testId="research-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 720 : "min(40rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" color="#ffffff" z-index=7 animation="Pop 180ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
+                text `Research · Scholar's Hall level ${hud.hall_level}` testId="research-title" font-size=(big ? 24 : 19)
+                button class=Press press=closeResearch testId="research-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                  text "✕" font-size=20
+              if hud.researching != ""
+                row testId="research-running" gap=10 align-items="center" flex-wrap="wrap" padding=8 border-radius=12 background-color="#6b4a2e"
+                  column gap=4 flex=1 min-width=160
+                    text `Researching ${hud.researching} → level ${hud.research_level}` testId="research-now" font-size=16
+                    row gap=6 align-items="center"
+                      Icon(name="clock", size=22)
+                      box flex=1 height=14 border-radius=7 background-color="#1b2433" overflow="hidden" border-width=1.5 border-style="solid" border-color="#ffffffaa"
+                        box height="100%" width=`${hud.research_pct}%` background-color="#5bd14f"
+                      text hud.research_time testId="research-time" font-size=15 font-variant-numeric="tabular-nums"
+                  button class=Press press=askResearchFinish testId="research-finish" aria-label=`Finish now for ${hud.research_gems} ${hud.research_gems == 1 ? "Crown" : "Crowns"}` min-height=48 padding="4px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                    text "Finish" font-size=15
+                    Icon(name="crown", size=22)
+                    text `${hud.research_gems}` font-size=17
+                  button class=Press press=askResearchCancel testId="research-cancel" aria-label="Stop research" min-height=48 padding="4px 12px" border-radius=12 background-color="#8e2b2b" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                    text "Stop" font-size=15
+              if resFinishOpen and hud.researching != ""
+                column testId="research-finish-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#3d6fb6" align-items="center"
+                  text `Finish ${hud.researching} research now? (${hud.research_time} left)` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                  row gap=10
+                    button class=Press press=askResearchFinish testId="research-finish-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                      text "Cancel" font-size=17
+                    button class=Press press=confirmResearchFinish testId="research-finish-confirm" disabled=(hud.gems < hud.research_gems) min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.research_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                      Icon(name="crown", size=24)
+                      text `${hud.research_gems}` font-size=18
+                  if hud.gems < hud.research_gems
+                    text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
+              if resCancelOpen and hud.researching != ""
+                column testId="research-cancel-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#8e2b2b" align-items="center"
+                  text `Stop researching ${hud.researching}? Half the grain comes back: ${fmt(hud.research_refund)} (what fits in storage).` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                  row gap=10
+                    button class=Press press=askResearchCancel testId="research-cancel-no" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                      text "Keep going" font-size=17
+                    button class=Press press=confirmResearchCancel testId="research-cancel-confirm" min-height=48 min-width=120 padding="6px 12px" border-radius=12 background-color="#c0392b" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                      text "Stop research" font-size=17
+              row gap=8 flex-wrap="wrap" align-items="stretch"
+                for r in hud.research key=r.key
+                  column testId=`research-${r.key}` flex="1 1 200px" min-width=180 gap=5 padding=8 border-radius=12 background-color=(r.running ? "#e3f2d0" : "#fff6e3") border-width=2 border-style="solid" border-color=(r.running ? "#43a047" : "#d9c39a")
+                    row gap=8 align-items="center"
+                      Icon(name="troops", size=36)
+                      column gap=0 flex=1 min-width=0
+                        text r.name font-size=17 color="#3a2a1a" text-shadow="none"
+                        text (r.next > 0 ? `Level ${r.level} → ${r.next}` : `Level ${r.level} (max)`) testId=`research-level-${r.key}` font-size=13 color="#4c3a26" text-shadow="none"
+                    for st in r.rows key=st.label
+                      StatLine(st=st)
+                    if r.next > 0
+                      row gap=6 align-items="center" justify-content="space-between" flex-wrap="wrap"
+                        row gap=4 align-items="center"
+                          Icon(name="clock", size=18)
+                          text r.time font-size=13 color="#3a2a1a" text-shadow="none"
+                        text `Hall level ${r.need_hall}` font-size=12 color=(hud.hall_level >= r.need_hall ? "#4c3a26" : "#c62828") text-shadow="none"
+                      button class=Press press=startResearch(r.key) testId=`research-start-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Research ${r.name} level ${r.next}: ${r.cost} grain, ${r.time}` : `${r.name}: ${r.reason}`) min-height=44 padding="4px 10px" border-radius=12 background-color=(r.reason == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center" gap=6
+                        text (r.running ? "Researching…" : "Research") font-size=15
+                        Icon(name="grain", size=20)
+                        text fmt(r.cost) font-size=15 color=(r.short > 0 ? "#ffcdd2" : "#ffffff")
+                      if r.reason != "" and not r.running
+                        text ((r.short > 0 and r.reason.startsWith("Need ") and not r.reason.startsWith("Needs")) ? `Need ${fmt(r.short)} more grain` : r.reason) testId=`research-why-${r.key}` font-size=12 color="#c62828" text-shadow="none"
           // All masons busy: what each is doing, and finish the soonest now.
           if busyOpen and not hud.raiding
             column testId="busy-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 520 : "min(26rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" z-index=7 animation="Pop 180ms ease-out"

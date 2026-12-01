@@ -907,3 +907,65 @@ test "Traps: sprung traps show Re-arm all on the Keep, and re-arming is free"
   expect state hud.sprung == 0
   expect state hud.gold == 9600
   expect tree missing "rearm-all"
+
+test "Research: build the Scholar's Hall at Keep 3, open Research, start, see the timer, finish now after a confirm"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-barracks"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +11000
+  tap "shop-open"
+  expect text "buy-status-scholarshall" == "0/1 built"
+  tap "buy-scholarshall"
+  clock +300
+  expect state hud.placing == "Scholar's Hall"
+  tap "world" drag 2 0 from 300 280
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.elixir == 4900
+  expect state hud.jobs.length == 1
+  clock +61000
+  expect state hud.hall_level == 1
+  tap "dev-rich"
+  clock +200
+  tap "world" drag 2 0 from 322 240
+  clock +300
+  expect state hud.selected.name == "Scholar's Hall"
+  expect tree has "research"
+  tap "research"
+  clock +300
+  expect tree has "research-window"
+  expect text "research-level-fighter" == "Level 1 → 2"
+  tap "research-start-fighter"
+  clock +300
+  expect state hud.researching == "Spearman"
+  expect state hud.elixir == 0
+  expect tree has "research-time"
+  expect text "research-time" == "30m"
+  expect state hud.selected.name == "Scholar's Hall"
+  tap "research-finish"
+  expect tree has "research-finish-window"
+  tap "research-finish-no"
+  clock +200
+  expect tree missing "research-finish-window"
+  expect state hud.gems == 250
+  tap "research-finish"
+  tap "research-finish-confirm"
+  clock +300
+  expect state hud.researching == ""
+  expect state hud.gems <= 249
+  expect text "research-level-fighter" == "Level 2 → 3"
