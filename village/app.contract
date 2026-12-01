@@ -277,18 +277,19 @@ component Village
                 box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433" display="flex" align-items="center" justify-content="center"
                   text `${hud.trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1px 2.5px #0f1828"
           // Top-centre: masons free, and the raid shield (PvP, step 6).
-          row testId="hud-centre" position="absolute" top=(compact ? 112 : 8) left=(compact ? 12 : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
-            row gap=0 align-items="center"
-              box z-index=1 display="flex"
-                Icon(name="mason", size=46)
-              box margin-left=-10 height=30 min-width=74 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
-                text `${hud.builders_free}/${hud.builders}` testId="hud-builders" font-size=18 font-variant-numeric="tabular-nums" text-shadow="0 1px 2.5px #0f1828"
-            if not compact
+          if not hud.raiding
+            row testId="hud-centre" position="absolute" top=(compact ? 112 : 8) left=(compact ? 12 : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               row gap=0 align-items="center"
                 box z-index=1 display="flex"
-                  Icon(name="shield", size=48)
-                box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
-                  text "0" testId="hud-shield" aria-label="Shield: none" font-size=18 text-shadow="0 1px 2.5px #0f1828"
+                  Icon(name="mason", size=46)
+                box margin-left=-10 height=30 min-width=74 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
+                  text `${hud.builders_free}/${hud.builders}` testId="hud-builders" font-size=18 font-variant-numeric="tabular-nums" text-shadow="0 1px 2.5px #0f1828"
+              if not compact
+                row gap=0 align-items="center"
+                  box z-index=1 display="flex"
+                    Icon(name="shield", size=48)
+                  box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
+                    text "0" testId="hud-shield" aria-label="Shield: none" font-size=18 text-shadow="0 1px 2.5px #0f1828"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" position="absolute" top=6 right=8 gap=4 align-items="flex-end" scale=k transform-origin="top right"
             ResBar(tid="hud-gold", label=`${hud.gold}`, fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
