@@ -996,9 +996,20 @@ pub fn command(w: &mut World, cmd: &str) {
                         Some((lx, lz)) if (x - lx).abs() + (z - lz).abs() == 1 => (x - lx, z - lz),
                         _ => dir,
                     };
-                    let next = {
+                    // Why the chain ends here, if it does: the Keep's limit, or no room.
+                    let (next, why) = {
                         let town = w.resource::<Town>();
-                        town.can_buy(kind).ok().and_then(|()| town.next_wall_spot(x, z, dir))
+                        let th = town.town_hall_level();
+                        let (have, max) = (town.count(kind), kind.max_count(th));
+                        match town.can_buy(kind) {
+                            Err(_) if have >= max && max >= kind.max_count(economy::MAX_LEVEL) => (None, format!("Wall limit reached ({have}/{max})")),
+                            Err(_) if have >= max => (None, format!("Wall limit reached ({have}/{max}): upgrade the Keep for more")),
+                            Err(e) => (None, e),
+                            Ok(()) => match town.next_wall_spot(x, z, dir) {
+                                Some(spot) => (Some(spot), String::new()),
+                                None => (None, "No room beside the last wall: drag it somewhere free".into()),
+                            },
+                        }
                     };
                     let mut ui = w.resource_mut::<Ui>();
                     ui.selected = 0;
@@ -1016,6 +1027,9 @@ pub fn command(w: &mut World, cmd: &str) {
                     }
                     drop(ui);
                     *w.resource_mut::<Lift>() = Lift::default();
+                    if !why.is_empty() {
+                        toast(w, why);
+                    }
                 }
                 Ok(id) => {
                     let mut ui = w.resource_mut::<Ui>();
@@ -2458,9 +2472,16 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
     let row: Vec<u32> = if ui.row.contains(&ui.selected) { ui.row.clone() } else { Vec::new() };
     let selected = sel
         .map(|b| {
-            let (row_res, row_cost, row_reason) = match town.row_cost(&row) {
-                Ok((r, n)) => (r, n, town.amount(r).lt(&n).then(|| format!("Need {} gold", screens::num(u64::from(n)))).unwrap_or_default()),
-                Err(why) => (Res::Gold, 0, if row.is_empty() { String::new() } else { why }),
+            // Upgrade Row's total (shown even when it can't be paid: over
+            // storage, short of gold) and why it can't happen now.
+            let row_level = row.first().and_then(|&id| town.get(id)).map_or(0, |w| w.level);
+            let (row_res, each) = Kind::Wall.cost(row_level + 1);
+            let row_cost = if row.is_empty() || row_level >= Kind::Wall.max_level() { 0 } else { each * row.len() as u32 };
+            let row_reason = match town.row_cost(&row) {
+                _ if row.is_empty() => String::new(),
+                Ok((r, n)) if town.amount(r) < n => "Not enough gold".into(),
+                Ok(_) => String::new(),
+                Err(why) => why,
             };
             let next = b.level + 1;
             let (ur, uc) = b.kind.cost(next);

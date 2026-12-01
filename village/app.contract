@@ -258,6 +258,8 @@ component Village
   state storeTab = "offers"
   state infoOpen = false
   state upOpen = false
+  // The upgrade window is for a wall row (Upgrade Row), not one building.
+  state rowUp = false
   state finishOpen = false
   state busyOpen = false
   // The Build list keeps the rows it opened with while it is open (a timer
@@ -418,17 +420,28 @@ component Village
   // Upgrade on the card: the confirm window, or the masons dialog if none is free.
   action askUpgrade
     note = ""
+    rowUp = false
     if hud.builders_free == 0 and hud.selected.upgrade_secs > 0
       busyOpen = true
     else
       upOpen = true
+
+  // Upgrade Row: the same confirm window, for the whole row and its one price.
+  action askRowUpgrade
+    note = ""
+    rowUp = true
+    upOpen = true
 
   action closeUpgrade
     upOpen = false
 
   action confirmUpgrade
     upOpen = false
-    postMessage("upgrade", "world")
+    if rowUp
+      postMessage("upgraderow", "world")
+    else
+      postMessage("upgrade", "world")
+    rowUp = false
 
   action askFinish
     note = ""
@@ -651,7 +664,7 @@ component Village
               if hud.selected.action == "wall" and hud.selected.row == 0
                 Tile(tid="select-row", label="Select row", icon="row", line="", red=false, press=send("selectrow"))
               if hud.selected.action == "wall" and hud.selected.row > 0
-                Tile(tid="upgrade-row", label=`Row ×${hud.selected.row}`, icon="gold", line=(hud.selected.row_reason.startsWith("Needs Keep") ? hud.selected.row_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.row_cost == 0 ? "Max" : (hud.selected.row_short > 0 ? `Need ${fmt(hud.selected.row_short)} more` : fmt(hud.selected.row_cost)))), red=(hud.selected.row_reason != ""), press=send("upgraderow"))
+                Tile(tid="upgrade-row", label=`Row ×${hud.selected.row}`, icon="gold", line=(hud.selected.row_reason.startsWith("Needs Keep") ? hud.selected.row_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.row_reason == "Max level" ? "Max" : (hud.selected.row_reason.startsWith("More than") ? "Over storage" : (hud.selected.row_short > 0 ? `Need ${fmt(hud.selected.row_short)} more` : fmt(hud.selected.row_cost))))), red=(hud.selected.row_reason != ""), press=askRowUpgrade)
                 Tile(tid="rotate-row", label="Rotate", icon="rotate", line=(hud.selected.rotate_reason == "" ? "" : "Blocked"), red=(hud.selected.rotate_reason != ""), press=send("rotaterow"))
               if hud.selected.left > 0
                 Tile(tid="skip-gems", label="Finish", icon="crown", line=`${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
@@ -760,7 +773,7 @@ component Village
           if upOpen and hud.has_selected and not hud.raiding
             column testId="upgrade-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 640 : "min(36rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" color="#ffffff" z-index=7 animation="Pop 180ms ease-out"
               row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
-                text `Upgrade ${hud.selected.name} to level ${hud.selected.level + 1}?` testId="up-title" font-size=(big ? 24 : 19)
+                text (rowUp ? `Upgrade ${hud.selected.row} ${hud.selected.row == 1 ? "wall" : "walls"} to level ${hud.selected.level + 1}?` : `Upgrade ${hud.selected.name} to level ${hud.selected.level + 1}?`) testId="up-title" font-size=(big ? 24 : 19)
                 button class=Press press=closeUpgrade testId="up-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
                   text "✕" font-size=20
               row gap=12 align-items="flex-start"
@@ -780,12 +793,14 @@ component Village
                 row gap=8
                   button class=Press press=closeUpgrade testId="up-cancel" min-height=48 min-width=96 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
                     text "Cancel" font-size=17
-                  button class=Press press=confirmUpgrade testId="up-confirm" disabled=(hud.selected.upgrade_reason != "") aria-label=`Confirm: ${hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` min-height=48 min-width=120 padding="4px 12px" border-radius=12 background-color=(hud.selected.upgrade_reason == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
+                  button class=Press press=confirmUpgrade testId="up-confirm" disabled=((rowUp ? hud.selected.row_reason : hud.selected.upgrade_reason) != "") aria-label=`Confirm: ${rowUp ? hud.selected.row_cost : hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` min-height=48 min-width=120 padding="4px 12px" border-radius=12 background-color=((rowUp ? hud.selected.row_reason : hud.selected.upgrade_reason) == "" ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" gap=0
                     text "Confirm" font-size=15
                     row gap=4 align-items="center"
                       Icon(name=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), size=22)
-                      text fmt(hud.selected.upgrade_cost) font-size=17 color=(hud.selected.short > 0 ? "#ff8a80" : "#ffffff")
-              if hud.selected.upgrade_reason != ""
+                      text fmt(rowUp ? hud.selected.row_cost : hud.selected.upgrade_cost) testId="up-cost" font-size=17 color=((rowUp ? hud.selected.row_short : hud.selected.short) > 0 ? "#ff8a80" : "#ffffff")
+              if rowUp and hud.selected.row_reason != ""
+                text (hud.selected.row_reason == "Not enough gold" ? `Need ${fmt(hud.selected.row_short)} more gold` : hud.selected.row_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
+              if not rowUp and hud.selected.upgrade_reason != ""
                 text (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}` : hud.selected.upgrade_reason) testId="up-reason" font-size=14 color="#c62828" text-shadow="none" text-align="right"
           // The building's Info: what it does and its numbers now.
           if infoOpen and hud.has_selected and not hud.raiding
@@ -988,7 +1003,7 @@ component Tile
         Icon(name=icon, size=34)
       text label font-size=14 margin-top=-2
       if line != ""
-        text line font-size=(line.length > 9 ? 10 : 13) color=(red ? "#ff6b5e" : "#ffffff") white-space="nowrap"
+        text line testId=`${tid}-line` font-size=(line.length > 9 ? 10 : 13) color=(red ? "#ff6b5e" : "#ffffff") white-space="nowrap"
 
 // A row of the Build list: picture, name, built count (or why not), cost
 // (red when short) and build time.

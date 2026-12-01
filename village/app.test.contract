@@ -715,5 +715,116 @@ test "Walls: check places one and offers the next, cross stops; Select row then 
   expect state hud.selected.row_cost == 2000
   tap "upgrade-row"
   clock +300
+  expect tree has "upgrade-window"
+  expect text "up-title" == "Upgrade 2 walls to level 2?"
+  expect text "up-cost" == "2 000"
+  expect state hud.selected.upgrade_rows.0.label == "Hit points"
+  expect state hud.gold == 2500
+  tap "up-confirm"
+  clock +300
+  expect tree missing "upgrade-window"
   expect state hud.gold == 500
   expect state hud.selected.level == 2
+
+test "Walls: a row costing more than storage holds says so, not Max"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 3
+  expect state hud.selected.row_cost == 3000
+  expect state hud.selected.row_reason == "More than your storage holds"
+  expect text "upgrade-row-line" == "Over storage"
+  tap "upgrade-row"
+  clock +300
+  expect disabled "up-confirm"
+  expect text "up-reason" == "More than your storage holds"
+
+test "Walls: the chain stops at the Keep's limit and says why"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  expect state hud.placing == ""
+  expect text "toast" == "Wall limit reached (25/25): upgrade the Keep for more"
+  tap "shop-open"
+  expect text "buy-status-wall" == "Needs Keep 3"
