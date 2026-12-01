@@ -251,7 +251,7 @@ component Village
     postMessage(`buy ${key}`, "world")
 
   view
-    main width="100%" height="100%" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1px 2px #1b2433"
+    main width="100%" height="100%" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
       if playing
         canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply) message=heard testId="world" width="100%" height="100%" position="relative"
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile.
@@ -265,31 +265,31 @@ component Village
                     circle cx=28 cy=28 r=21.5 fill="none" stroke="#f6c343" stroke-width=6 stroke-linecap="round" stroke-dasharray=`${min(1, hud.town_hall / 8) * 135} 135` transform="rotate(-90 28 28)"
                     circle cx=28 cy=28 r=17 fill="#3a9be0" stroke="#eaf4fb" stroke-width=2.5
                     path d="M 15 24 Q 28 12 41 24" fill="none" stroke="#ffffff55" stroke-width=3 stroke-linecap="round"
-                  text `${hud.town_hall}` testId="hud-level" position="absolute" left=0 right=0 top=13 text-align="center" font-size=24 text-shadow="0 1px 2.5px #0f1828"
+                  text `${hud.town_hall}` testId="hud-level" position="absolute" left=0 right=0 top=13 text-align="center" font-size=24 text-shadow="0 1.5px 0.5px #0b1220"
                 if not compact
-                  box margin-left=-10 height=32 width=180 box-sizing="border-box" padding-left=18 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" position="relative" overflow="hidden"
+                  box margin-left=-10 height=32 width=180 box-sizing="border-box" padding-left=18 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" position="relative" overflow="hidden"
                     box position="absolute" left=3 right=3 top=3 bottom=3 border-radius=6 background-color="#6cc0ee"
                     box position="absolute" left=3 right=3 top=3 height=9 border-radius=6 background-color="#ffffff40"
-                    text "My village" testId="hud-name" position="relative" font-size=17 text-shadow="0 1px 2.5px #0f1828"
+                    text "My village" testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
               row testId="hud-trophies" gap=0 align-items="center"
                 box width=42 height=42 box-sizing="border-box" border-radius=10 background-color="#f4a6a6" border-width=2.5 border-style="solid" border-color="#3a2230" box-shadow="inset 0 3px 0 #ffffff66, inset 0 -4px 0 #d77a82, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center" z-index=1
                   Icon(name="trophy", size=32)
-                box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433" display="flex" align-items="center" justify-content="center"
-                  text `${hud.trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1px 2.5px #0f1828"
+                box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
+                  text `${hud.trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-centre: masons free, and the raid shield (PvP, step 6).
           if not hud.raiding
             row testId="hud-centre" position="absolute" top=(compact ? 112 : 8) left=(compact ? 12 : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               row gap=0 align-items="center"
                 box z-index=1 display="flex"
                   Icon(name="mason", size=46)
-                box margin-left=-10 height=30 min-width=74 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
-                  text `${hud.builders_free}/${hud.builders}` testId="hud-builders" font-size=18 font-variant-numeric="tabular-nums" text-shadow="0 1px 2.5px #0f1828"
+                box margin-left=-10 height=30 min-width=74 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
+                  text `${hud.builders_free}/${hud.builders}` testId="hud-builders" font-size=18 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
               if not compact
                 row gap=0 align-items="center"
                   box z-index=1 display="flex"
                     Icon(name="shield", size=48)
-                  box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
-                    text "0" testId="hud-shield" aria-label="Shield: none" font-size=18 text-shadow="0 1px 2.5px #0f1828"
+                  box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
+                    text "0" testId="hud-shield" aria-label="Shield: none" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" position="absolute" top=6 right=8 gap=4 align-items="flex-end" scale=k transform-origin="top right"
             ResBar(tid="hud-gold", label=`${hud.gold}`, fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
@@ -298,42 +298,42 @@ component Village
             ResBar(tid="hud-knowledge", label=`${hud.knowledge}`, fill=0, color="#cfe2f2", icon="knowledge", wide=120)
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == ""
-            button press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left=0 top=(compact ? 160 : (big ? 300 : 116)) scale=k transform-origin="top left" width=34 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#f08a3c" border-width=2.5 border-left-width=0 border-style="solid" border-color="#3a2214" box-shadow="inset 0 3px 0 #ffffff55, inset 0 -5px 0 #b4501f, 0 3px 0 #1b243355" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left=0 top=(compact ? 160 : (big ? 300 : 116)) scale=k transform-origin="top left" width=34 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=1.5 border-left-width=0 border-style="solid" border-color="#8a3f16" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 3px 4px #1b243366" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="book", size=22)
               Icon(name="chevron", size=20)
               if hud.streak > 0
-                text `${hud.streak}` testId="study-streak" position="absolute" right=-8 top=-8 font-size=12 padding=3 min-width=14 text-align="center" border-radius=9 background-color="#e8475f" border-width=1.5 border-style="solid" border-color="#1b2433" text-shadow="0 1px 2.5px #0f1828"
+                text `${hud.streak}` testId="study-streak" position="absolute" right=-8 top=-8 font-size=12 padding=3 min-width=14 text-align="center" border-radius=9 background-color="#e8475f" border-width=1.5 border-style="solid" border-color="#1b2433" text-shadow="0 1.5px 0.5px #0b1220"
               if hud.power_secs > 0
                 text "⚡" testId="study-power" position="absolute" right=-8 bottom=-6 font-size=13
           // Left side, above Attack: battle log and troops.
           if not hud.raiding and hud.placing == ""
             column testId="hud-left" position="absolute" bottom=(big ? 156 : 104) left=10 gap=6 scale=k transform-origin="bottom left"
-              button press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f08a3c" border-width=2.5 border-style="solid" border-color="#3a2214" box-shadow="inset 0 3px 0 #ffffff55, inset 0 -4px 0 #b4501f, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
-                Icon(name="swords", size=34)
-              button press=openTroops testId="army-open" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f08a3c" border-width=2.5 border-style="solid" border-color="#3a2214" box-shadow="inset 0 3px 0 #ffffff55, inset 0 -4px 0 #b4501f, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
+              button press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=1.5 border-style="solid" border-color="#8a3f16" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 3px 4px #1b243366" display="flex" align-items="center" justify-content="center"
+                Icon(name="log", size=38)
+              button press=openTroops testId="army-open" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=1.5 border-style="solid" border-color="#8a3f16" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 3px 4px #1b243366" display="flex" align-items="center" justify-content="center"
                 Icon(name="troops", size=36)
           // Bottom-left: Attack (the rival strongholds list).
           if hud.placing == "" and not hud.raiding
-            button press=toggleCamp testId="raid-open" aria-label="Attack" aria-expanded=campOpen position="absolute" bottom=8 left=10 scale=k transform-origin="bottom left" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#ec8a4c" border-width=2.5 border-style="solid" border-color="#3a2214" box-shadow="inset 0 4px 0 #ffffff55, inset 0 -7px 0 #b4501f, 0 4px 0 #1b243366" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button press=toggleCamp testId="raid-open" aria-label="Attack" aria-expanded=campOpen position="absolute" bottom=8 left=10 scale=k transform-origin="bottom left" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=1.5 border-style="solid" border-color="#8a3f16" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 3px 4px #1b243366" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="swords", size=56)
-              text (campOpen ? "Close" : "Attack!") margin-top=-6 font-size=19 text-shadow="0 1px 2.5px #0f1828"
+              text (campOpen ? "Close" : "Attack!") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
           // Right side, above Shop: move buildings (coming) and settings (account).
           if hud.placing == "" and not hud.raiding
             column testId="hud-right" position="absolute" bottom=(big ? 156 : 104) right=10 gap=6 scale=k transform-origin="bottom right"
-              button press=showNote("Moving buildings is coming soon.") testId="edit-open" aria-label="Move buildings" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#eef1f3" border-width=2.5 border-style="solid" border-color="#2c3a4c" box-shadow="inset 0 3px 0 #ffffffaa, inset 0 -4px 0 #b9c3cc, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
+              button press=showNote("Moving buildings is coming soon.") testId="edit-open" aria-label="Move buildings" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#efe9df" background-image="linear-gradient(180deg, #fffdf8 0%, #f1ebe1 50%, #d9d0c1 100%)" border-width=1.5 border-style="solid" border-color="#7d705e" box-shadow="inset 0 2px 0 #ffffffcc, inset 0 -3px 0 #b8ab9866, 0 3px 4px #1b243366" display="flex" align-items="center" justify-content="center"
                 Icon(name="move", size=36)
-              button press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#eef1f3" border-width=2.5 border-style="solid" border-color="#2c3a4c" box-shadow="inset 0 3px 0 #ffffffaa, inset 0 -4px 0 #b9c3cc, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center"
+              button press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#efe9df" background-image="linear-gradient(180deg, #fffdf8 0%, #f1ebe1 50%, #d9d0c1 100%)" border-width=1.5 border-style="solid" border-color="#7d705e" box-shadow="inset 0 2px 0 #ffffffcc, inset 0 -3px 0 #b8ab9866, 0 3px 4px #1b243366" display="flex" align-items="center" justify-content="center"
                 Icon(name="gear", size=36)
           // Bottom-right: Shop.
           if hud.placing == "" and not hud.raiding
-            button press=toggleShop testId="shop-open" aria-label="Shop" aria-expanded=shopOpen position="absolute" bottom=8 right=10 scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#eef1f3" border-width=2.5 border-style="solid" border-color="#2c3a4c" box-shadow="inset 0 4px 0 #ffffffaa, inset 0 -7px 0 #b9c3cc, 0 4px 0 #1b243366" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button press=toggleShop testId="shop-open" aria-label="Shop" aria-expanded=shopOpen position="absolute" bottom=8 right=10 scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#efe9df" background-image="linear-gradient(180deg, #fffdf8 0%, #f1ebe1 50%, #d9d0c1 100%)" border-width=1.5 border-style="solid" border-color="#7d705e" box-shadow="inset 0 2px 0 #ffffffcc, inset 0 -3px 0 #b8ab9866, 0 3px 4px #1b243366" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="shop", size=56)
-              text (shopOpen ? "Close" : "Shop") margin-top=-6 font-size=19 text-shadow="0 1px 2.5px #0f1828"
+              text (shopOpen ? "Close" : "Shop") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
           // A short note for buttons whose feature is still to come.
           if note != ""
             button press=showNote("") testId="note" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(22rem, calc(100% - 260px))" padding=14 border-radius=14 background-color="#26324af2" border-width=2.5 border-style="solid" border-color="#f3f6fa" box-shadow="0 4px 0 #1b243366" z-index=7
               column gap=6 align-items="center"
-                text note testId="note-text" font-size=16 text-align="center" text-shadow="0 1px 2.5px #0f1828"
+                text note testId="note-text" font-size=16 text-align="center" text-shadow="0 1.5px 0.5px #0b1220"
                 text "Tap to close" font-size=12 color="#c9d6e3"
           // Dev shortcuts (5 taps on the level ring); hidden in a raid.
           if devMode and not hud.raiding
@@ -530,87 +530,41 @@ component Icon
     name: string
     size: number
   view
-    svg width=size height=size viewBox="0 0 40 40" flex-shrink=0 aria-hidden=true
-      if name == "gold"
-        circle cx=20 cy=21 r=16 fill="#c98a12" stroke="#5a3a0a" stroke-width=2.5
-        circle cx=20 cy=19 r=15 fill="#ffd23f" stroke="#5a3a0a" stroke-width=2.5
-        circle cx=20 cy=19 r=9.5 fill="none" stroke="#e0a516" stroke-width=3
-        path d="M 14 13 Q 17 10 21 10" fill="none" stroke="#fff6c2" stroke-width=2.5 stroke-linecap="round"
-      if name == "grain"
-        path d="M 20 37 L 20 12" stroke="#7a5a14" stroke-width=3 stroke-linecap="round"
-        path d="M 20 8 C 26 10 26 16 20 18 C 14 16 14 10 20 8 Z" fill="#ffcf4a" stroke="#6b4a0c" stroke-width=2
-        path d="M 20 17 C 28 17 30 23 22 26 C 18 23 17 19 20 17 Z" fill="#f2b632" stroke="#6b4a0c" stroke-width=2
-        path d="M 20 17 C 12 17 10 23 18 26 C 22 23 23 19 20 17 Z" fill="#f2b632" stroke="#6b4a0c" stroke-width=2
-        path d="M 20 26 C 28 26 30 32 22 34 C 19 32 18 28 20 26 Z" fill="#e8a52a" stroke="#6b4a0c" stroke-width=2
-        path d="M 20 26 C 12 26 10 32 18 34 C 21 32 22 28 20 26 Z" fill="#e8a52a" stroke="#6b4a0c" stroke-width=2
-      if name == "crown"
-        path d="M 5 29 L 7 11 L 14 19 L 20 8 L 26 19 L 33 11 L 35 29 Z" fill="#ffbf3f" stroke="#7a3d0c" stroke-width=2.5 stroke-linejoin="round"
-        rect x=5 y=28 width=30 height=6 rx=2 fill="#f08a2c" stroke="#7a3d0c" stroke-width=2.5
-        circle cx=20 cy=21 r=2.6 fill="#e8475f"
-        circle cx=12 cy=23 r=2 fill="#4fb3ec"
-        circle cx=28 cy=23 r=2 fill="#4fb3ec"
-      if name == "knowledge"
-        rect x=7 y=8 width=26 height=26 rx=3 fill="#f7ecd2" stroke="#4b3a2a" stroke-width=2.5
-        path d="M 7 12 Q 3 12 3 9 Q 3 6 7 6 L 30 6 Q 34 6 34 9" fill="#e7d3a8" stroke="#4b3a2a" stroke-width=2.5
-        path d="M 12 16 L 28 16 M 12 21 L 28 21 M 12 26 L 23 26" stroke="#9a7d5a" stroke-width=2.2 stroke-linecap="round"
-      if name == "trophy"
-        path d="M 11 7 L 29 7 L 28 19 Q 20 27 12 19 Z" fill="#ffcf3f" stroke="#6b420c" stroke-width=2.5 stroke-linejoin="round"
-        path d="M 11 10 Q 4 10 6 16 Q 8 20 13 20 M 29 10 Q 36 10 34 16 Q 32 20 27 20" fill="none" stroke="#6b420c" stroke-width=2.5
-        rect x=17 y=24 width=6 height=6 fill="#e0a516" stroke="#6b420c" stroke-width=2
-        rect x=12 y=30 width=16 height=5 rx=1.5 fill="#c98a12" stroke="#6b420c" stroke-width=2.5
-      if name == "shield"
-        path d="M 20 4 L 34 9 Q 34 27 20 36 Q 6 27 6 9 Z" fill="#9fb4c9" stroke="#2c3a4c" stroke-width=2.5 stroke-linejoin="round"
-        path d="M 20 9 L 29 12 Q 29 25 20 31 Q 11 25 11 12 Z" fill="#c9d7e4"
-      if name == "mason"
-        circle cx=20 cy=22 r=12 fill="#f2b98a" stroke="#5a341c" stroke-width=2.5
-        path d="M 8 18 Q 9 6 20 6 Q 31 6 32 18 Z" fill="#c9522f" stroke="#5a341c" stroke-width=2.5
-        path d="M 11 26 Q 20 38 29 26 Q 25 31 20 31 Q 15 31 11 26 Z" fill="#b88a5a" stroke="#5a341c" stroke-width=1.5
-        circle cx=15.5 cy=21 r=1.8 fill="#3a2414"
-        circle cx=24.5 cy=21 r=1.8 fill="#3a2414"
-      if name == "swords"
-        path d="M 8 6 L 30 28 M 32 6 L 10 28" stroke="#2a1c12" stroke-width=8 stroke-linecap="round"
-        path d="M 8 6 L 30 28 M 32 6 L 10 28" stroke="#eef3f8" stroke-width=4.5 stroke-linecap="round"
-        path d="M 10 8 L 28 26" stroke="#b9c6d3" stroke-width=1.5 stroke-linecap="round"
-        path d="M 25 33 L 35 23 M 5 23 L 15 33" stroke="#2a1c12" stroke-width=6.5 stroke-linecap="round"
-        path d="M 25 33 L 35 23 M 5 23 L 15 33" stroke="#c98a3c" stroke-width=3.5 stroke-linecap="round"
-        path d="M 31 31 L 35 35 M 9 31 L 5 35" stroke="#2a1c12" stroke-width=5.5 stroke-linecap="round"
-        path d="M 31 31 L 35 35 M 9 31 L 5 35" stroke="#8a5a2c" stroke-width=3 stroke-linecap="round"
-      if name == "book"
-        path d="M 20 10 Q 12 5 4 8 L 4 32 Q 12 29 20 33 Q 28 29 36 32 L 36 8 Q 28 5 20 10 Z" fill="#fdf6e3" stroke="#4b3a2a" stroke-width=2.5 stroke-linejoin="round"
-        path d="M 20 10 L 20 33" stroke="#4b3a2a" stroke-width=2.5
-        path d="M 8 14 L 16 15 M 8 19 L 16 20 M 24 15 L 32 14 M 24 20 L 32 19" stroke="#b39a78" stroke-width=2 stroke-linecap="round"
-      if name == "shop"
-        rect x=5 y=20 width=14 height=13 rx=2 fill="#e9a04f" stroke="#5a341c" stroke-width=2.5
-        rect x=21 y=20 width=14 height=13 rx=2 fill="#f0b05f" stroke="#5a341c" stroke-width=2.5
-        rect x=12 y=7 width=16 height=13 rx=2 fill="#f6c27a" stroke="#5a341c" stroke-width=2.5
-        path d="M 12 26 L 19 26 M 21 26 L 35 26 M 12 13 L 28 13" stroke="#9a5e24" stroke-width=1.8
-      if name == "gear"
-        path d="M 15 3 L 19 3 L 20 7 L 23 8.5 L 26.5 6.5 L 29.5 9.5 L 27.5 13 L 29 16 L 33 17 L 33 21 L 29 22 L 27.5 25 L 29.5 28.5 L 26.5 31.5 L 23 29.5 L 20 31 L 19 35 L 15 35 L 14 31 L 11 29.5 L 7.5 31.5 L 4.5 28.5 L 6.5 25 L 5 22 L 1 21 L 1 17 L 5 16 L 6.5 13 L 4.5 9.5 L 7.5 6.5 L 11 8.5 L 14 7 Z" fill="#c4ced8" stroke="#2c3a4c" stroke-width=2.2 stroke-linejoin="round"
-        circle cx=17 cy=19 r=5 fill="#eef1f3" stroke="#2c3a4c" stroke-width=2.2
-        path d="M 30 22 L 33 22 L 33.5 24.5 L 35.5 25.5 L 37.5 24 L 39.5 26 L 38 28 L 39 30 L 39.5 30.5 L 39.5 33 L 37 33.5 L 36 35.5 L 37.5 37.5 L 35.5 39.5 L 33.5 38 L 31.5 39 L 31 39.5 L 28.5 39.5 L 28 37 L 26 36 L 24 37.5 L 22 35.5 L 23.5 33.5 L 22.5 31.5 L 22 31 L 22 28.5 L 24.5 28 L 25.5 26 L 24 24 L 26 22 L 28 23.5 Z" fill="#c4ced8" stroke="#2c3a4c" stroke-width=2 stroke-linejoin="round"
-        circle cx=30.7 cy=30.7 r=3 fill="#eef1f3" stroke="#2c3a4c" stroke-width=1.8
-      if name == "army"
-        path d="M 9 33 L 9 18 Q 9 6 20 6 Q 31 6 31 18 L 31 33 Z" fill="#b9c4cf" stroke="#2c3a4c" stroke-width=2.5 stroke-linejoin="round"
-        path d="M 13 18 L 27 18 L 27 22 L 22 22 L 22 30 L 18 30 L 18 22 L 13 22 Z" fill="#3a4658"
-        path d="M 20 6 Q 23 1 28 3" fill="none" stroke="#d9472f" stroke-width=4 stroke-linecap="round"
-      if name == "chevron"
+    // Painted icons (assets/icons, 128 px); the drawer chevron stays drawn.
+    if name == "chevron"
+      svg width=size height=size viewBox="0 0 40 40" flex-shrink=0 aria-hidden=true
         path d="M 15 9 L 26 20 L 15 31" fill="none" stroke="#2a1c12" stroke-width=9 stroke-linecap="round" stroke-linejoin="round"
         path d="M 15 9 L 26 20 L 15 31" fill="none" stroke="#ffffff" stroke-width=4.5 stroke-linecap="round" stroke-linejoin="round"
-      if name == "troops"
-        path d="M 24 4 L 36 26" stroke="#2a1c12" stroke-width=6 stroke-linecap="round"
-        path d="M 24 4 L 36 26" stroke="#e6edf3" stroke-width=3 stroke-linecap="round"
-        path d="M 7 37 Q 7 24 18 23 Q 29 24 29 37 Z" fill="#f2d2a8" stroke="#2a1c12" stroke-width=2.5 stroke-linejoin="round"
-        circle cx=18 cy=15 r=7.5 fill="#f6dcb8" stroke="#2a1c12" stroke-width=2.5
-        path d="M 10.5 13 Q 11 6 18 6 Q 25 6 25.5 13 Z" fill="#9aa7b4" stroke="#2a1c12" stroke-width=2
-        path d="M 26 28 L 34 20" stroke="#2a1c12" stroke-width=5 stroke-linecap="round"
-        path d="M 26 28 L 34 20" stroke="#a86a32" stroke-width=2.5 stroke-linecap="round"
-      if name == "move"
-        path d="M 13 37 Q 8 30 8 24 L 8 17 Q 8 14.5 10.5 14.5 Q 13 14.5 13 17 L 13 21 L 13 11 Q 13 8.5 15.5 8.5 Q 18 8.5 18 11 L 18 20 L 18 9 Q 18 6.5 20.5 6.5 Q 23 6.5 23 9 L 23 20 L 23 12 Q 23 9.5 25.5 9.5 Q 28 9.5 28 12 L 28 27 Q 28 33 24 37 Z" fill="#f7f9fa" stroke="#2c3a4c" stroke-width=2.2 stroke-linejoin="round"
-        path d="M 26 5 L 36 5 L 36 15 M 36 5 L 29 12" fill="none" stroke="#2c3a4c" stroke-width=3 stroke-linecap="round" stroke-linejoin="round"
-        path d="M 3 26 L 3 36 L 13 36" fill="none" stroke="#2c3a4c" stroke-width=0 stroke-linecap="round"
-
-// One resource: a slate bar with a slim fill showing how full storage is,
-// the amount in outlined white, and the resource's big icon over the end.
+    if name == "gold"
+      image "assets/icons/coin.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "grain"
+      image "assets/icons/wheat.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "crown"
+      image "assets/icons/crown.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "knowledge"
+      image "assets/icons/scroll.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "trophy"
+      image "assets/icons/trophy.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "shield"
+      image "assets/icons/shield.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "mason"
+      image "assets/icons/builder.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "swords"
+      image "assets/icons/attack.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "log"
+      image "assets/icons/log.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "book"
+      image "assets/icons/study.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "shop"
+      image "assets/icons/shop.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "gear"
+      image "assets/icons/settings.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "army"
+      image "assets/icons/troop.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "troops"
+      image "assets/icons/troop.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "move"
+      image "assets/icons/move.png" width=size height=size flex-shrink=0 aria-hidden=true
 component ResBar
   props
     tid: string
@@ -621,9 +575,9 @@ component ResBar
     wide: number
   view
     box position="relative" width=wide height=34 flex-shrink=0
-      box position="absolute" left=0 right=20 top=5 height=26 box-sizing="border-box" border-radius=9 background-color="#4a5b72" border-width=2.5 border-style="solid" border-color="#eef3f8" overflow="hidden" box-shadow="0 0 0 1.5px #1b2433, 0 3px 0 #1b243355"
-        box position="absolute" left=2 top=2 bottom=2 width=`calc(${max(0, min(100, fill))}% - 4px)` max-width="calc(100% - 4px)" border-radius=6 background-color=color
-        box position="absolute" left=2 right=2 top=2 height=7 border-radius=6 background-color="#ffffff30"
-      text label testId=tid position="absolute" right=40 top=7 font-size=18 font-variant-numeric="tabular-nums" color="#ffffff" text-shadow="0 1px 2.5px #0f1828"
-      box position="absolute" right=0 top=-3 display="flex"
-        Icon(name=icon, size=40)
+      box position="absolute" left=0 right=20 top=5 height=26 box-sizing="border-box" border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" overflow="hidden" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22"
+        box position="absolute" left=3 top=3 bottom=3 width=`calc(${max(0, min(100, fill))}% - 6px)` max-width="calc(100% - 6px)" border-radius=5 background-color=color opacity=0.85
+        box position="absolute" left=3 right=3 top=3 height=6 border-radius=5 background-color="#ffffff22"
+      text label testId=tid position="absolute" right=48 top=7 font-size=18 font-variant-numeric="tabular-nums" color="#ffffff" text-shadow="0 1.5px 0.5px #0b1220"
+      box position="absolute" right=-6 top=-8 display="flex"
+        Icon(name=icon, size=50)
