@@ -13,7 +13,7 @@ fn run(b: &mut Battle) -> (End, u64) {
         trace ^= v as u64;
         trace = trace.wrapping_mul(0x100_0000_01b3);
     };
-    for _ in 0..=BATTLE_TICKS {
+    for _ in 0..=SCOUT_TICKS + BATTLE_TICKS {
         let end = b.step();
         for u in &b.units {
             mix(i64::from(u.hp));
@@ -32,7 +32,8 @@ fn run(b: &mut Battle) -> (End, u64) {
 fn fight(camp: usize, keep: u8, level: u8, reserve: [u32; 3], drops: &[(Troop, i32, i32)]) -> (Battle, (End, u64)) {
     let mut b = Battle::camp(camp, keep, level, reserve.to_vec(), 0);
     for &(t, x, z) in drops {
-        b.deploy(t, x, z).unwrap();
+        // Laid out on the 30-tile map: moved in with the camps (V7_SHIFT).
+        b.deploy(t, x + V7_SHIFT, z + V7_SHIFT).unwrap();
     }
     let end = run(&mut b);
     (b, end)
@@ -85,13 +86,15 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
     out
 }
 
-/// Captured from the code at 98d011d (before step 3), never edited to match.
+/// Captured from the code at 98d011d (before step 3), never edited to match
+/// a drawing change; re-captured once at step 5.4, when the rules themselves
+/// became Clash's (troop and defence stats, goblin loot, 44-tile map).
 const BEFORE: [(&str, &str); 5] = [
-    ("bandit", "Destroyed trace=0x35108c74d083b7ad stars=3 pct=100 gold=450 elixir=450 looted=0b11111 tick=1393"),
-    ("outpost", "Wiped trace=0xb817bf03564d2c44 stars=0 pct=0 gold=0 elixir=0 looted=0b0 tick=421"),
-    ("fort", "Wiped trace=0x334c1875a9dab6cf stars=0 pct=12 gold=500 elixir=0 looted=0b10000 tick=928"),
-    ("citadel", "Wiped trace=0x8efcf48fcc0c54e2 stars=0 pct=0 gold=0 elixir=0 looted=0b0 tick=824"),
-    ("outpost-big", "Destroyed trace=0xf64a4fcccaffacf8 stars=3 pct=100 gold=650 elixir=650 looted=0b111111 tick=768"),
+    ("bandit", "Destroyed trace=0x3d3544d5d196905f stars=3 pct=100 gold=500 elixir=500 looted=0b11111 tick=390"),
+    ("outpost", "Destroyed trace=0x8de3b58c85b6b381 stars=3 pct=100 gold=500 elixir=500 looted=0b111111 tick=618"),
+    ("fort", "Destroyed trace=0xbb3aef6f0e11e15c stars=3 pct=100 gold=1500 elixir=1500 looted=0b11111111 tick=1622"),
+    ("citadel", "Destroyed trace=0x8c850592b01c23a3 stars=3 pct=100 gold=5000 elixir=5000 looted=0b111111111 tick=2301"),
+    ("outpost-big", "Destroyed trace=0xaf3501b0fa864109 stars=3 pct=100 gold=500 elixir=500 looted=0b111111 tick=239"),
 ];
 
 #[test]

@@ -35,8 +35,8 @@ fn starts_with_a_town_hall_in_the_middle_and_resources() {
     assert_eq!(t.buildings.len(), 1);
     let th = &t.buildings[0];
     assert_eq!((th.kind, th.level), (Kind::TownHall, 1));
-    assert_eq!((th.x, th.z), (13, 13));
-    assert_eq!((t.gold, t.elixir, t.gems, t.knowledge), (500, 500, 50, 0));
+    assert_eq!((th.x, th.z), (20, 20));
+    assert_eq!((t.gold, t.elixir, t.gems, t.knowledge), (500, 500, 250, 0));
     assert_eq!(t.caps(), (1000, 1000));
     assert_eq!(t.builders(), 1);
 }
@@ -68,12 +68,12 @@ fn placing_takes_the_cost_and_a_builder() {
 #[test]
 fn cannot_overlap_or_go_off_the_grid() {
     let mut t = town_with(900, 900);
-    // The Town Hall covers 13..17.
-    assert_eq!(t.can_place(Kind::GoldMine, 11, 11).unwrap_err(), "Something is in the way");
-    assert_eq!(t.can_place(Kind::GoldMine, 28, 0).unwrap_err(), "Off the edge");
+    // The Town Hall covers 20..24 (the 44-tile map's middle).
+    assert_eq!(t.can_place(Kind::GoldMine, 18, 18).unwrap_err(), "Something is in the way");
+    assert_eq!(t.can_place(Kind::GoldMine, 42, 0).unwrap_err(), "Off the edge");
     assert_eq!(t.can_place(Kind::GoldMine, -1, 0).unwrap_err(), "Off the edge");
-    assert!(t.can_place(Kind::GoldMine, 10, 10).is_ok());
-    assert!(t.can_place(Kind::GoldMine, 27, 27).is_ok());
+    assert!(t.can_place(Kind::GoldMine, 17, 17).is_ok());
+    assert!(t.can_place(Kind::GoldMine, 41, 41).is_ok());
     t.place(Kind::BuilderHut, 0, 0, 0).unwrap();
     assert_eq!(t.can_place(Kind::GoldMine, 1, 1).unwrap_err(), "Something is in the way");
     assert!(t.can_place(Kind::GoldMine, 2, 0).is_ok());
@@ -95,6 +95,14 @@ fn town_hall_level_caps_how_many() {
     t.place(Kind::GoldMine, 3, 0, 0).unwrap();
     t.settle(60 * S);
     assert_eq!(t.can_buy(Kind::GoldMine).unwrap_err(), "Upgrade the Keep");
+    // Lodges as Clash's huts: the first free, then 500, 1,000, 2,000 Crowns.
+    assert_eq!(t.can_buy(Kind::BuilderHut).unwrap_err(), "Need 500 Crowns");
+    t.gems = 3500;
+    for x in [6, 9, 12] {
+        t.place(Kind::BuilderHut, x, 0, 60 * S).unwrap();
+    }
+    assert_eq!(t.gems, 0);
+    assert_eq!(t.builders(), 5);
     assert_eq!(t.can_buy(Kind::BuilderHut).unwrap_err(), "Max built");
     assert_eq!(t.can_buy(Kind::TownHall).unwrap_err(), "Max built");
 }
@@ -105,12 +113,12 @@ fn town_hall_level_caps_how_many() {
 fn mines_produce_at_their_rate_up_to_their_cap() {
     let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
-    // Built at 10 s; makes 250 gold an hour from then; holds 10 hours (2,500).
-    t.settle(10 * S);
-    assert_eq!(t.get(id).unwrap().waiting(10 * S), 0);
-    assert_eq!(t.get(id).unwrap().waiting(10 * S + 36 * MIN), 150);
-    assert_eq!(t.get(id).unwrap().waiting(10 * S + 36 * MIN + 499), 150);
-    assert_eq!(t.get(id).unwrap().waiting(10 * S + 1000 * HOUR), 2500);
+    // Built at 5 s; makes 200 gold an hour from then; holds 1,000 (Clash).
+    t.settle(5 * S);
+    assert_eq!(t.get(id).unwrap().waiting(5 * S), 0);
+    assert_eq!(t.get(id).unwrap().waiting(5 * S + 36 * MIN), 120);
+    assert_eq!(t.get(id).unwrap().waiting(5 * S + 36 * MIN + 499), 120);
+    assert_eq!(t.get(id).unwrap().waiting(5 * S + 1000 * HOUR), 1000);
 }
 
 #[test]
@@ -118,14 +126,14 @@ fn collecting_moves_into_storage_and_overflow_stays() {
     let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
     t.gold = 950; // cap 1000
-    let at = 10 * S + 12 * HOUR; // 12 h of 250/h = 3,000, held at 2,500
+    let at = 5 * S + 12 * HOUR; // 12 h of 200/h = 2,400, held at 1,000
     let got = t.collect(id, at);
     assert_eq!(got, 50);
     assert_eq!(t.gold, 1000);
-    assert_eq!(t.get(id).unwrap().waiting(at), 2450);
-    t.gold = 0;
-    assert_eq!(t.collect(id, at), 1000);
-    assert_eq!(t.get(id).unwrap().waiting(at), 1450);
+    assert_eq!(t.get(id).unwrap().waiting(at), 950);
+    t.gold = 100;
+    assert_eq!(t.collect(id, at), 900);
+    assert_eq!(t.get(id).unwrap().waiting(at), 50);
 }
 
 #[test]
@@ -144,8 +152,8 @@ fn collecting_often_loses_nothing() {
     }
     a.collect(ia, 10 * S + HOUR);
     b.collect(ib, 10 * S + HOUR);
-    assert_eq!(a.gold, 250);
-    assert_eq!(b.gold, 250);
+    assert_eq!(a.gold, 200);
+    assert_eq!(b.gold, 200);
 }
 
 #[test]
@@ -179,25 +187,29 @@ fn one_builder_means_one_job_and_a_hut_adds_a_second() {
 fn timers_finish_at_the_right_time_and_levels_matter() {
     let mut t = town_with(3000, 3000);
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
-    t.settle(9_999);
+    t.settle(4_999);
     assert_eq!(t.get(id).unwrap().level, 0);
-    t.settle(10 * S);
+    t.settle(5 * S);
     assert_eq!(t.get(id).unwrap().level, 1);
-    // A mine can't pass the Town Hall's level.
-    assert_eq!(t.can_upgrade(id).unwrap_err(), "Upgrade the Keep first");
+    // As in Clash, a Mint may run ahead of the Keep: level 2 at Keep 1 (15 s)...
+    t.upgrade(id, 5 * S).unwrap();
+    t.settle(20 * S);
+    assert_eq!(t.get(id).unwrap().level, 2);
+    // ...but level 3 needs Keep 2.
+    assert_eq!(t.can_upgrade(id).unwrap_err(), "Needs Keep level 2");
     let th = t.buildings[0].id;
-    t.upgrade(th, 10 * S).unwrap();
+    t.upgrade(th, 20 * S).unwrap();
     assert_eq!(t.gold, 2000);
-    t.settle(70 * S);
+    t.settle(30 * S);
     assert_eq!(t.town_hall_level(), 2);
-    assert_eq!(t.caps(), (2000, 2000));
-    t.upgrade(id, 70 * S).unwrap();
-    t.settle(100 * S);
+    assert_eq!(t.caps(), (2500, 2500));
+    t.upgrade(id, 30 * S).unwrap();
+    t.settle(90 * S);
     let b = t.get(id).unwrap();
-    assert_eq!(b.level, 2);
-    // It banked 60 s of 250/h (4.17) when the upgrade started and kept that;
-    // level 2 adds 320 an hour.
-    assert_eq!(b.waiting(100 * S + HOUR), 324);
+    assert_eq!(b.level, 3);
+    // It banked 10 s of 400/h (1.1) when the upgrade started and kept that;
+    // level 3 adds 600 an hour.
+    assert_eq!(b.waiting(90 * S + HOUR), 601);
 }
 
 #[test]
@@ -207,14 +219,14 @@ fn nothing_is_made_while_upgrading_but_banked_stays() {
     t.upgrade(th, 0).unwrap();
     t.settle(60 * S);
     let id = t.place(Kind::GoldMine, 0, 0, 60 * S).unwrap();
-    t.settle(70 * S);
-    // 250 gold made in its first hour, then upgrading for 30 s.
-    let up = 70 * S + HOUR;
+    t.settle(65 * S);
+    // 200 gold made in its first hour, then upgrading for 15 s.
+    let up = 65 * S + HOUR;
     t.upgrade(id, up).unwrap();
-    assert_eq!(t.get(id).unwrap().waiting(up + 20 * S), 250);
-    t.settle(up + 30 * S);
-    assert_eq!(t.get(id).unwrap().waiting(up + 30 * S), 250);
-    assert_eq!(t.get(id).unwrap().waiting(up + 30 * S + HOUR), 570);
+    assert_eq!(t.get(id).unwrap().waiting(up + 10 * S), 200);
+    t.settle(up + 15 * S);
+    assert_eq!(t.get(id).unwrap().waiting(up + 15 * S), 200);
+    assert_eq!(t.get(id).unwrap().waiting(up + 15 * S + HOUR), 600);
 }
 
 #[test]
@@ -223,13 +235,13 @@ fn max_level_stops_upgrades() {
     t.elixir = 100_000;
     let th = t.buildings[0].id;
     let mut now = 0;
-    t.gold = 1_000_000;
+    t.gold = 3_000_000;
     for _ in 0..7 {
         t.upgrade(th, now).unwrap();
-        now += 30_000 * S;
+        now += 100_000 * S;
         t.settle(now);
         // Storage caps stop gold from going above the cap; refill for the test.
-        t.gold = 1_000_000;
+        t.gold = 3_000_000;
     }
     assert_eq!(t.town_hall_level(), 8);
     assert_eq!(t.can_upgrade(th).unwrap_err(), "Max level");
@@ -274,7 +286,7 @@ fn the_world_counts_time_away() {
     let w = sim.world();
     let b = w.resource::<Town>().get(id).unwrap().clone();
     assert_eq!(b.level, 1);
-    assert!(b.waiting(now_ms(w)) >= 240, "most of an hour at 250/h");
+    assert!(b.waiting(now_ms(w)) >= 190, "most of an hour at 200/h");
 }
 
 #[test]
@@ -312,13 +324,19 @@ fn skipping_costs_gems_or_knowledge_by_time_left() {
 fn gem_skip_rounds_up() {
     let mut t = town_with(5000, 5000);
     let th = t.buildings[0].id;
-    t.upgrade(th, 0).unwrap(); // 60 s
-    assert_eq!(t.skip_cost(th, 0, Pay::Gems), Some(6));
-    assert_eq!(t.skip_cost(th, 59_001, Pay::Gems), Some(1));
+    // Clash's gem curve: 1 up to 246 s, then lines through 1 min = 1,
+    // 1 h = 20, 1 day = 260, 1 week = 1,000 (CLASH-NUMBERS-ECONOMY.md 12).
+    let table = [(1, 1), (60, 1), (246, 1), (300, 2), (900, 5), (1800, 10), (3600, 20), (10_800, 40), (21_600, 72), (43_200, 134), (86_400, 260), (604_800, 1000)];
+    for (secs, gems) in table {
+        assert_eq!(gems_for(secs), gems, "{secs} s");
+    }
+    t.upgrade(th, 0).unwrap(); // 10 s
+    assert_eq!(t.skip_cost(th, 0, Pay::Gems), Some(1));
+    assert_eq!(t.skip_cost(th, 9_001, Pay::Gems), Some(1));
     assert_eq!(t.skip_cost(th, 0, Pay::Knowledge), Some(1), "1 Knowledge = 5 minutes");
     assert_eq!(KNOWLEDGE_SECONDS, 300);
     t.skip(th, 1000, Pay::Gems).unwrap();
-    assert_eq!((t.gems, t.town_hall_level()), (44, 2));
+    assert_eq!((t.gems, t.town_hall_level()), (249, 2));
 }
 
 #[test]
@@ -347,15 +365,17 @@ fn knowledge_only_comes_from_reviews_and_dev_needs_the_switch() {
 fn picking_finds_the_tile_under_the_middle_of_the_screen() {
     let view = Vec2::new(1440.0, 756.0);
     // The camera looks at LOOK slid toward it by 9.5 × zoom - 3.7 tiles (camera_pose),
-    // the screen's centre: at zoom 1, x = z = -1.5 + 5.8 = 4.3 → tile (19, 19).
-    assert_eq!(tile_at(view, view / 2.0, &CamView::home()), Some((19, 19)));
+    // the screen's centre: at zoom 1, x = z = -1.5 + 5.8 = 4.3 → tile (26, 26)
+    // on the 44-tile plot (its middle is 22).
+    assert_eq!(tile_at(view, view / 2.0, &CamView::home()), Some((26, 26)));
     // Corner-on view: left of centre is lower x; lower on screen is nearer the camera (higher x and z).
     let (lx, _) = tile_at(view, Vec2::new(500.0, 378.0), &CamView::home()).unwrap();
-    assert!(lx < 19);
+    assert!(lx < 26);
     let (nx, nz) = tile_at(view, Vec2::new(720.0, 600.0), &CamView::home()).unwrap();
-    assert!(nx > 19 && nz > 19);
+    assert!(nx > 26 && nz > 26);
     // Ground past the plot (the far forest) is not a tile.
-    assert_eq!(tile_at(view, Vec2::new(720.0, 2.0), &CamView::home()), None);
+    let far = CamView { zoom: ZOOM_MAX, ..CamView::home() };
+    assert_eq!(tile_at(view, Vec2::new(720.0, 2.0), &far), None);
 }
 
 #[test]
@@ -373,7 +393,7 @@ fn tapping_while_placing_moves_the_ghost_and_tapping_a_building_selects_it() {
     sim.post("place");
     sim.run(50.0);
     sim.post("cancel");
-    sim.post("tap 14 14");
+    sim.post("tap 21 21");
     sim.run(50.0);
     let w = sim.world();
     let th = w.resource::<Town>().buildings[0].id;
@@ -419,8 +439,8 @@ fn the_world_saves_after_loading_and_a_reload_counts_time_away() {
     again.run(100.0);
     let w = again.world();
     let b = w.resource::<Town>().get(id).unwrap().clone();
-    assert_eq!(b.level, 1, "the 10 s build finished while away");
-    assert_eq!(b.waiting(now_ms(w)), 2500, "and the mine filled up (10 hours' worth)");
+    assert_eq!(b.level, 1, "the 5 s build finished while away");
+    assert_eq!(b.waiting(now_ms(w)), 1000, "and the mine filled up (5 hours' worth)");
     assert_eq!(w.resource::<Town>().elixir, 500, "the first Mint is free (never_stuck.rs)");
 }
 
@@ -472,7 +492,7 @@ fn decode_rejects_villages_play_could_not_make() {
         "500,500,50,0,3;1,0,1,13,13,0,0,0,0;1,1,1,0,0,0,0,0,0",            // duplicate id
         "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,0,1,0,0,0,0,0,0",            // two town halls
         "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,1,1,12,12,0,0,0,0",          // overlap
-        "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,1,1,28,0,0,0,0,0",           // off the grid
+        "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,1,1,38,0,0,0,0,0",           // off the grid (38 + 7 moved in, 3 wide)
         "500,500,50,0,4;1,0,1,13,13,0,0,0,0;2,1,0,0,0,9,0,0,0;3,2,0,5,0,9,0,0,0", // 2 busy, 1 builder
         "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,1,1,2147483647,0,0,0,0,0",   // huge x
         "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,99,1,0,0,0,0,0,0",           // unknown kind
@@ -531,7 +551,8 @@ fn the_whole_village_fits_the_screen_at_home_zoom() {
     for sy in (0..810).step_by(6) {
         for sx in (0..1440).step_by(6) {
             if let Some((x, z)) = tile_at(view, Vec2::new(sx as f32, sy as f32), &v) {
-                for (i, c) in [(0, 0), (29, 0), (0, 29), (29, 29)].iter().enumerate() {
+                let e = GRID - 1;
+                for (i, c) in [(0, 0), (e, 0), (0, e), (e, e)].iter().enumerate() {
                     if (x, z) == *c {
                         seen[i] = true;
                     }
@@ -650,18 +671,19 @@ fn training_needs_a_barracks_costs_elixir_and_takes_time() {
     assert_eq!(t2.housing_cap(), 20);
     t2.train(Troop::Fighter, 0).unwrap();
     t2.train(Troop::Fighter, 0).unwrap();
-    assert_eq!(t2.elixir, 940);
-    assert_eq!(t2.training_left(0), 6);
-    t2.settle(5_999);
+    // Classic Clash: a Barbarian costs 15 Elixir and trains in 20 s.
+    assert_eq!(t2.elixir, 970);
+    assert_eq!(t2.training_left(0), 20);
+    t2.settle(19_999);
     assert_eq!(t2.trained(Troop::Fighter), 0);
-    t2.settle(6_000);
+    t2.settle(20_000);
     assert_eq!(t2.trained(Troop::Fighter), 1);
-    t2.settle(12_000);
+    t2.settle(40_000);
     assert_eq!(t2.trained(Troop::Fighter), 2);
     assert!(t2.queue.is_empty());
-    // Archers train at level 1; Brutes need barracks level 2.
-    assert!(t2.can_train(Troop::Archer).is_ok());
-    assert_eq!(t2.can_train(Troop::Brute), Err("Needs Barracks level 2".into()));
+    // Clash's Barracks levels: Archers at 2, Giants (Lancers) at 3.
+    assert_eq!(t2.can_train(Troop::Archer), Err("Needs Barracks level 2".into()));
+    assert_eq!(t2.can_train(Troop::Brute), Err("Needs Barracks level 3".into()));
     t.gold = 0;
 }
 
@@ -674,7 +696,7 @@ fn housing_counts_queued_troops_and_cancelling_refunds_in_full() {
     }
     assert_eq!(t.housing_used(), 20);
     assert_eq!(t.can_train(Troop::Fighter), Err("Muster Ground full".into()));
-    t.settle(200_000);
+    t.settle(400_000);
     assert_eq!(t.trained(Troop::Fighter), 20);
     assert_eq!(t.can_train(Troop::Fighter), Err("Muster Ground full".into()));
     assert!(QUEUE_MAX as u32 >= Kind::ArmyCamp.housing(MAX_LEVEL) * Kind::ArmyCamp.max_count(MAX_LEVEL) as u32);
@@ -683,8 +705,8 @@ fn housing_counts_queued_troops_and_cancelling_refunds_in_full() {
     q.train(Troop::Fighter, 0).unwrap();
     let before = q.elixir;
     q.cancel_training(0, 3_000).unwrap();
-    assert_eq!(q.elixir, before + 30);
-    assert_eq!(q.training_left(3_000), 6, "the next one starts from the cancel");
+    assert_eq!(q.elixir, before + 15);
+    assert_eq!(q.training_left(3_000), 20, "the next one starts from the cancel");
 }
 
 #[test]
@@ -762,7 +784,7 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     command(sim.world_mut(), "attack 0");
     assert!(fight::active(sim.world()));
     // Inside the red border is refused and takes nothing.
-    command(sim.world_mut(), "tap 13 13");
+    command(sim.world_mut(), "tap 21 21");
     assert_eq!(sim.world().resource::<Town>().army[0], 8);
     for x in 0..8 {
         command(sim.world_mut(), &format!("tap {x} 0"));
@@ -774,8 +796,8 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     command(sim.world_mut(), "buy goldmine");
     assert_eq!(sim.world().resource::<Town>().gems, gems);
     assert!(sim.world().resource::<Ui>().placing.is_empty());
-    // Fight it out (2.5 minutes at most).
-    sim.run(160_000.0);
+    // Fight it out (3 minutes at most).
+    sim.run(190_000.0);
     let r = sim.world().resource::<fight::Fight>().result.clone().expect("the raid ended");
     assert_eq!((r.stars, r.percent, r.used), (3, 100, 8));
     let town = sim.world().resource::<Town>();
@@ -841,7 +863,7 @@ fn time_away_does_not_move_the_raid_clock() {
     assert_eq!(before, after);
     // Every published raid number is sane.
     let h = hud_after(&sim);
-    assert!(h.raiding && h.raid_secs <= 150 && h.raid_percent <= 100 && h.raid_stars <= 3);
+    assert!(h.raiding && h.raid_secs <= 180 && h.raid_percent <= 100 && h.raid_stars <= 3);
 }
 
 #[test]
@@ -918,10 +940,10 @@ fn power_hours_double_production_and_capacity_then_expire() {
     t.apply_study("power", 1, DAY, mark);
     assert!(t.study.powered(mark) && !t.study.powered(mark + H));
     let b = t.get(id).unwrap().clone();
-    // Level 1 makes 250/h and holds 2,500: in power it makes 500/h and holds 5,000.
-    assert_eq!(b.waiting_in(mark + 30 * MIN, t.power()), 250);
-    assert_eq!(b.waiting_in(mark + 20 * HOUR, t.power()), 5000);
-    assert_eq!(b.waiting(mark + 20 * HOUR), 2500, "without the window: normal cap");
+    // Level 1 makes 200/h and holds 1,000: in power it makes 400/h and holds 2,000.
+    assert_eq!(b.waiting_in(mark + 30 * MIN, t.power()), 200);
+    assert_eq!(b.waiting_in(mark + 20 * HOUR, t.power()), 2000);
+    assert_eq!(b.waiting(mark + 20 * HOUR), 1000, "without the window: normal cap");
     // More hours extend the running window; one event adds at most 4.
     t.apply_study("power", 9, DAY, mark);
     assert_eq!(t.study.power_until, mark + 5 * H);
@@ -956,9 +978,9 @@ fn a_power_hour_bank_above_the_normal_cap_survives_save_and_reload() {
     t.apply_study("power", 1, DAY, mark);
     // A second power hour banks every mine at its doubled cap.
     t.apply_study("power", 1, DAY, mark + 20 * HOUR);
-    assert_eq!(t.get(id).unwrap().banked_milli, 5_000_000);
+    assert_eq!(t.get(id).unwrap().banked_milli, 2_000_000);
     let back = Town::decode(&t.encode()).expect("a power-hour bank must reload");
-    assert_eq!(back.get(id).unwrap().banked_milli, 5_000_000);
+    assert_eq!(back.get(id).unwrap().banked_milli, 2_000_000);
 }
 
 // ---- Cloud save (SPEC-3 T3) ----
@@ -1004,7 +1026,7 @@ fn cloud_joins_signs_in_counts_anki_reviews_once_and_uploads_with_its_version() 
     // The same event again (say after a reload before the server heard) counts nothing.
     sim.run(6000.0);
     let up = ask(&sim);
-    assert!(up.starts_with("4\tsave\tTOKEN\t0\t6\t5\tv2|") && up.ends_with("\t0"), "{up:?}");
+    assert!(up.starts_with("4\tsave\tTOKEN\t0\t7\t5\tv2|") && up.ends_with("\t0"), "{up:?}");
     net(&mut sim, "4\tok\t1");
     {
         let c = sim.world().resource::<village_logic::cloud::Cloud>();
@@ -1081,7 +1103,7 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     net(&mut sim, "2\tok\t3\t5:knowledge:10:20000\t");
     assert_eq!(sim.world().resource::<Town>().knowledge, k + 10);
     sim.run(6000.0);
-    assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t3\t6\t5\t"), "{:?}", ask(&sim));
+    assert!(ask(&sim).starts_with("3\tsave\tTOKEN\t3\t7\t5\t"), "{:?}", ask(&sim));
     // Another device won with a save that never counted event 5.
     let other = Town::bare();
     let text = format!("v2|5000|{}@1795850001000", other.encode());
@@ -1089,7 +1111,7 @@ fn anki_reviews_lost_to_a_conflict_are_counted_from_the_winning_save() {
     net(&mut sim, &format!("4\tok\t4\t5:knowledge:10:20000\t{text}"));
     assert_eq!(sim.world().resource::<Town>().knowledge, 10, "event 5 counted into the adopted save");
     sim.run(6000.0);
-    assert!(ask(&sim).starts_with("5\tsave\tTOKEN\t4\t6\t5\t"), "{:?}", ask(&sim));
+    assert!(ask(&sim).starts_with("5\tsave\tTOKEN\t4\t7\t5\t"), "{:?}", ask(&sim));
 }
 
 fn signed_in(sim: &mut Sim<Village>) {
@@ -1412,7 +1434,7 @@ fn durations_read_as_people_say_them() {
     let h = hud_after(&sim);
     assert_eq!(h.selected.upgrade_time, duration(Kind::TownHall.build_secs(7)));
     assert!(h.selected.upgrade_time.contains('h'), "{}", h.selected.upgrade_time);
-    assert_eq!(h.shop.iter().find(|r| r.key == "goldmine").unwrap().time, "10s");
+    assert_eq!(h.shop.iter().find(|r| r.key == "goldmine").unwrap().time, "5s");
 }
 
 // ---- ROADMAP step 3: readable battles (drawing only) ----

@@ -201,7 +201,14 @@ fn move_lifts_it_a_drag_carries_it_letting_go_keeps_it_floating_and_check_places
     assert!(shown(&sim, id).shift.y > 0.3);
     // ✓ places it.
     sim.post("place");
+    sim.run(100.0);
+    // The camera holds still after the drop (zoom too, for 2 s), so the
+    // building stays under the finger.
+    let zoom = sim.world().resource::<CamView>().zoom;
+    let pan1 = pan(&sim);
     sim.run(2000.0);
+    assert_eq!(sim.world().resource::<CamView>().zoom, zoom, "the zoom held still for 2 s after ✓");
+    assert_eq!(pan(&sim), pan1);
     let after = keep(&sim);
     assert_eq!((after.x, after.z), (k.x - 6, k.z - 6));
     assert_eq!(sim.world().resource::<Ui>().moving, 0);
@@ -298,7 +305,7 @@ fn a_drag_on_a_building_not_being_moved_pans_the_camera_and_moves_nothing() {
 fn a_drag_on_empty_ground_still_pans_and_moves_nothing() {
     let mut sim = sim();
     let k = keep(&sim);
-    let from = screen_of(&sim, 3, 3);
+    let from = screen_of(&sim, 3 + V7_SHIFT, 3 + V7_SHIFT);
     let pan0 = pan(&sim);
     drag(&mut sim, from, from + Vec2::new(120.0, 60.0), 8, |_| {});
     assert_ne!(pan(&sim), pan0);
@@ -318,7 +325,7 @@ fn a_second_finger_cancels_the_carry_without_dropping_it() {
         sim.run(34.0);
     }
     assert_ne!(move_tile(&sim), (k.x, k.z), "it was carried");
-    let other = screen_of(&sim, 3, 3);
+    let other = screen_of(&sim, 3 + V7_SHIFT, 3 + V7_SHIFT);
     send_id(&mut sim, 2, PointerPhase::Down, other);
     sim.run(34.0);
     assert!(sim.world().resource::<Lift>().pointer.is_none(), "the carry ended");
@@ -398,14 +405,15 @@ fn a_new_building_from_the_shop_is_dragged_into_place() {
         (ui.ghost_x, ui.ghost_z)
     };
     let from = screen_of(&sim, gx + 1, gz + 1);
-    let to = screen_of(&sim, 4, 20);
+    let to = screen_of(&sim, 4 + V7_SHIFT, 20 + V7_SHIFT);
     drag(&mut sim, from, to, 10, |_| {});
     let (nx, nz) = {
         let ui = sim.world().resource::<Ui>();
         (ui.ghost_x, ui.ghost_z)
     };
     assert_ne!((nx, nz), (gx, gz));
-    assert!((nx - 3).abs() <= 1 && (nz - 19).abs() <= 1, "landed near (3, 19): {nx},{nz}");
+    let (wx, wz) = (3 + V7_SHIFT, 19 + V7_SHIFT);
+    assert!((nx - wx).abs() <= 1 && (nz - wz).abs() <= 1, "landed near ({wx}, {wz}): {nx},{nz}");
     sim.post("place");
     sim.run(100.0);
     let town = sim.world().resource::<Town>();
@@ -428,7 +436,7 @@ fn a_raid_moves_nothing() {
     assert!(fight::active(sim.world()));
     let id = before[0].id;
     command(sim.world_mut(), &format!("move {id} 2 20"));
-    let from = screen_of(&sim, 15, 15);
+    let from = screen_of(&sim, 15 + V7_SHIFT, 15 + V7_SHIFT);
     drag(&mut sim, from, from + Vec2::new(-200.0, 0.0), 8, |_| {});
     assert!(sim.world().resource::<Lift>().pointer.is_none());
     assert_eq!(sim.world().resource::<Town>().buildings, before);

@@ -3,7 +3,7 @@ use village_logic::battle::*;
 use village_logic::economy::*;
 
 fn run(b: &mut Battle) -> End {
-    for _ in 0..=BATTLE_TICKS {
+    for _ in 0..=SCOUT_TICKS + BATTLE_TICKS {
         if let Some(end) = b.step() {
             return end;
         }
@@ -23,8 +23,9 @@ fn fighters_clear_the_bandit_camp_and_take_all_its_loot() {
     }
     assert_eq!(run(&mut b), End::Destroyed);
     assert_eq!((b.percent(), b.stars()), (100, 3));
-    let (gold, elixir) = CAMPS[0].1.iter().fold((0, 0), |(g, e), p| (g + p.gold, e + p.elixir));
+    let (gold, elixir) = camp_plan(0, 1).iter().fold((0, 0), |(g, e), p| (g + p.gold, e + p.elixir));
     assert_eq!((b.gold, b.elixir), (gold, elixir));
+    assert_eq!((gold, elixir), GOBLIN_LOOT[0], "Clash's first goblin level");
     assert_eq!(b.looted_now(), 0b11111);
 }
 
@@ -35,7 +36,7 @@ fn a_replay_gives_no_loot_from_buildings_already_looted() {
         b.deploy(Troop::Fighter, 2 + i, 2).unwrap();
     }
     run(&mut b);
-    let rest = CAMPS[0].1[2..].iter().fold(0, |g, p| g + p.gold + p.elixir);
+    let rest = camp_plan(0, 1)[2..].iter().fold(0, |g, p| g + p.gold + p.elixir);
     assert_eq!(b.gold + b.elixir, rest);
     assert_eq!(b.looted_now(), 0b11100);
 }
@@ -51,8 +52,10 @@ fn a_cannon_shoots_troops_in_range_and_ignores_them_out_of_range() {
     }
     assert_eq!(b.units[0].hp, full);
     let end = run(&mut b);
-    assert_eq!(end, End::Wiped, "one Lancer loses to a cannon");
-    assert!(b.targets[0].hp < b.targets[0].max_hp, "but it got some hits in");
+    // Clash: a level-1 Giant (400 HP, 12 a second) beats a lone level-1
+    // Cannon (300 HP, 7 a second), but not unhurt.
+    assert_eq!(end, End::Destroyed, "one Lancer takes down a lone Ballista");
+    assert!(b.units[0].hp < full, "but it was shot on the way");
 }
 
 #[test]
@@ -83,6 +86,60 @@ fn stars_and_percent_follow_what_is_destroyed() {
     assert_eq!(b.stars(), 2);
     b.targets[4].hp = 0;
     assert_eq!((b.percent(), b.stars()), (100, 3));
+    // Clash rounds up: 1 of 3 is 34%, and 1 of 2 already makes the 50% star.
+    let mut b = Battle::on(&[plan(Kind::Cannon, 0, 0), plan(Kind::Cannon, 5, 0), plan(Kind::Cannon, 10, 0)], vec![0, 0, 0], 0);
+    b.targets[0].hp = 0;
+    assert_eq!(b.percent(), 34);
+    let mut b = Battle::on(&[plan(Kind::GoldMine, 0, 0), plan(Kind::GoldMine, 5, 0)], vec![0, 0, 0], 0);
+    b.targets[0].hp = 0;
+    assert_eq!((b.percent(), b.stars()), (50, 1));
+}
+
+#[test]
+fn the_clock_waits_30_seconds_for_the_first_drop() {
+    let mut b = Battle::new(0, vec![1, 0, 0], 0);
+    for _ in 0..TPS * 10 {
+        b.step();
+    }
+    assert!(b.scouting());
+    assert_eq!((b.tick, b.ticks_left()), (0, SCOUT_TICKS - TPS * 10));
+    b.deploy(Troop::Fighter, 0, 0).unwrap();
+    b.step();
+    assert!(!b.scouting());
+    assert_eq!(b.ticks_left(), BATTLE_TICKS - 1, "the 3 minutes start at the first drop");
+    // Nothing dropped: the 3 minutes start when the 30 s run out.
+    let mut b = Battle::new(0, vec![1, 0, 0], 0);
+    for _ in 0..SCOUT_TICKS {
+        b.step();
+    }
+    assert!(!b.scouting());
+    assert_eq!(b.ticks_left(), BATTLE_TICKS);
+}
+
+#[test]
+fn a_defense_keeps_shooting_one_troop_until_it_leaves_range() {
+    // Two Spearmen walk at a Ballista side by side; the first one it aims at
+    // takes every shot until it falls, even when the other comes nearer.
+    let mut b = Battle::on(&[plan(Kind::Cannon, 20, 20)], vec![2, 0, 0], 0);
+    b.deploy(Troop::Fighter, 10, 21).unwrap();
+    b.deploy(Troop::Fighter, 31, 21).unwrap();
+    let mut first = None;
+    for _ in 0..SCOUT_TICKS + BATTLE_TICKS {
+        b.step();
+        let aim = b.targets[0].aim;
+        if aim != 0 {
+            let who = *first.get_or_insert(aim);
+            if b.units[who as usize - 1].alive() {
+                assert_eq!(aim, who, "switched while its target still stood in range");
+            } else {
+                break;
+            }
+        }
+        if b.over {
+            break;
+        }
+    }
+    assert!(first.is_some(), "it shot");
 }
 
 #[test]
@@ -93,10 +150,10 @@ fn the_same_drops_give_the_same_fight() {
             b.deploy(Troop::Fighter, i, 0).unwrap();
         }
         for i in 0..8 {
-            b.deploy(Troop::Archer, 29, i * 3).unwrap();
+            b.deploy(Troop::Archer, GRID - 1, i * 3).unwrap();
         }
-        b.deploy(Troop::Brute, 0, 29).unwrap();
-        b.deploy(Troop::Brute, 1, 29).unwrap();
+        b.deploy(Troop::Brute, 0, GRID - 1).unwrap();
+        b.deploy(Troop::Brute, 1, GRID - 1).unwrap();
         let end = run(&mut b);
         (end, b)
     };
@@ -128,8 +185,8 @@ fn troops_dropped_on_one_tile_spread_out() {
 #[test]
 fn drops_inside_the_red_border_or_off_the_map_are_refused() {
     let b = Battle::new(0, vec![1, 0, 0], 0);
-    // The Town Hall sits at (13, 13); one tile around it is the border.
-    assert_eq!(b.can_deploy(Troop::Fighter, 12, 12), Err("Too close: drop outside the red border".into()));
+    // The Town Hall sits at (20, 20); one tile around it is the border.
+    assert_eq!(b.can_deploy(Troop::Fighter, 19, 19), Err("Too close: drop outside the red border".into()));
     assert_eq!(b.can_deploy(Troop::Fighter, -1, 0), Err("Off the map".into()));
     assert_eq!(b.can_deploy(Troop::Archer, 0, 0), Err("No Bowmen left".into()));
     assert!(b.can_deploy(Troop::Fighter, 0, 0).is_ok());
@@ -180,13 +237,14 @@ fn eight_levels_are_affordable_and_take_weeks() {
     use village_logic::economy::*;
     let cap = |th: u8| -> u32 {
         let (g, _) = Kind::TownHall.holds(th);
-        g + Kind::GoldStorage.max_count(th) as u32 * Kind::GoldStorage.holds(th).0
+        let store = Kind::GoldStorage.max_level_at(th);
+        g + Kind::GoldStorage.max_count(th) as u32 * Kind::GoldStorage.holds(store).0
     };
     for k in KINDS {
         for level in 1..=k.max_level() {
             let (_, cost) = k.cost(level);
-            // Non-Town-Hall level L needs Town Hall L; the Town Hall's own level L is bought at L-1.
-            let th = if k == Kind::TownHall { level.saturating_sub(1).max(1) } else { level };
+            // A level is bought at the first Keep that allows it; the Keep's own level L at L-1.
+            let th = if k == Kind::TownHall { level.saturating_sub(1).max(1) } else { k.keep_for(level) };
             assert!(cost <= cap(th), "{k:?} level {level} costs {cost}, cap at TH{th} is {}", cap(th));
         }
     }

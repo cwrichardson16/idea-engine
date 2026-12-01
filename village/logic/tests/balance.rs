@@ -12,14 +12,18 @@ const TOUCH_MS: u64 = 10 * 60_000;
 // ---- Economy numbers ----
 
 #[test]
-fn every_mine_and_collector_holds_2_to_12_hours() {
+fn every_mine_and_collector_holds_5_to_48_hours() {
+    // Clash's Gold Mine / Elixir Collector: 5 h at level 1 up to 47.6 h at
+    // level 12 (step 5.4; was 2 to 12 h with our own 10 h holds).
     for kind in [Kind::GoldMine, Kind::ElixirCollector] {
         for level in 1..=kind.max_level() {
             let (_, per_hour, holds) = kind.production(level).unwrap();
             let hours = holds as f64 / per_hour as f64;
-            assert!((2.0..=12.0).contains(&hours), "{kind:?} L{level} holds {hours:.1} h");
+            assert!((5.0..=48.0).contains(&hours), "{kind:?} L{level} holds {hours:.1} h");
         }
     }
+    assert_eq!(Kind::GoldMine.production(1), Some((Res::Gold, 200, 1000)));
+    assert_eq!(Kind::ElixirCollector.production(12), Some((Res::Elixir, 4200, 200000)));
     // Production is per hour: a level-1 Mint makes its hourly rate in an hour, not a minute.
     let mut t = Town::bare();
     let id = t.place(Kind::GoldMine, 0, 0, 0).unwrap();
@@ -30,15 +34,18 @@ fn every_mine_and_collector_holds_2_to_12_hours() {
 }
 
 #[test]
-fn building_hp_at_level_8_is_at_least_3x_level_1() {
+fn building_hp_grows_every_level_as_in_clash() {
+    // Clash's own hit points (step 5.4; the old bar "level 8 at least 3x
+    // level 1" doesn't hold for Clash: an Archer Tower goes 380 → 690).
     for kind in KINDS {
-        let (one, eight) = (building_hp(kind, 1), building_hp(kind, 8));
-        assert!(eight >= 3 * one, "{kind:?}: {one} → {eight}");
-        for level in 2..=8 {
-            assert!(building_hp(kind, level) > building_hp(kind, level - 1));
+        for level in 2..=kind.max_level() {
+            assert!(building_hp(kind, level) > building_hp(kind, level - 1), "{kind:?} L{level}");
         }
     }
-    // Troops level with the Barracks.
+    assert_eq!(building_hp(Kind::TownHall, 1), 400 * HP);
+    assert_eq!(building_hp(Kind::Cannon, 1), 300 * HP);
+    assert_eq!(building_hp(Kind::ArcherTower, 10), 810 * HP);
+    // Troops level with research (the tables are there; no Laboratory yet).
     let (hp1, dmg1, ..) = troop_stats(Troop::Fighter, 1);
     let (hp5, dmg5, ..) = troop_stats(Troop::Fighter, 5);
     assert!(hp5 > hp1 && dmg5 > dmg1);
@@ -46,14 +53,20 @@ fn building_hp_at_level_8_is_at_least_3x_level_1() {
 
 #[test]
 fn camps_scale_with_the_keep_and_refill_once_per_anki_day() {
-    // At Keep 1 a camp is its plan; at Keep 5 every building is 4 levels up with more loot.
+    // At Keep 1 a camp is its plan; at Keep 5 every building is 4 levels up
+    // (as far as Keep 5 allows). Loot is Clash's goblin levels: camp i at
+    // Keep k pays level GOBLIN_FIRST[k - 1] + i, shared over its buildings.
     let one = camp_plan(3, 1);
     let five = camp_plan(3, 5);
     for (a, (b, plan)) in one.iter().zip(five.iter().zip(CAMPS[3].1)) {
-        assert_eq!((a.level, a.gold, a.elixir), (plan.level, plan.gold, plan.elixir));
-        assert_eq!(b.level, (plan.level + 4).min(8));
+        assert_eq!(a.level, plan.level);
+        assert_eq!(b.level, (plan.level + 4).min(plan.kind.max_level_at(5)));
         assert!(b.gold >= a.gold && b.elixir >= a.elixir);
     }
+    let total = |p: &[Plan]| p.iter().fold((0, 0), |(g, e), b| (g + b.gold, e + b.elixir));
+    assert_eq!(total(&one), GOBLIN_LOOT[3], "Keep 1, camp 4 = goblin level 4");
+    assert_eq!(total(&five), GOBLIN_LOOT[14], "Keep 5, camp 4 = goblin level 15");
+    assert_eq!(camp_loot(0, 1), (500, 500));
     // 4 am local rollover, here in UTC-7 (4 am local = 11:00 UTC).
     let midnight = 1_764_288_000_000u64; // 2025-11-28 00:00 UTC
     let tz = -420;
@@ -95,7 +108,7 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 }
 
 /// The frozen result of `a_fixed_seed_battle_gives_the_same_result_values`.
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Wiped, 4131, 2, 75, 1400, 1900, 0);
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 712, 3, 100, 3000, 3000, 30);
 
 // ---- The fixed strategy ----
 
@@ -213,6 +226,8 @@ fn credit_30_minutes(t: &mut Town, now: u64) {
 
 struct Log {
     keep_by_day: Vec<u8>,
+    /// When each Keep level finished (level, village ms).
+    keep_at: Vec<(u8, u64)>,
     raids: u32,
     raid_stars: u32,
     dead_end: Option<String>,
@@ -227,12 +242,13 @@ struct Log {
 /// With study, 30 credited minutes land at 20:00 and Knowledge finishes timers.
 fn week(study: bool) -> (Town, Log) {
     let mut t = Town::new();
-    let mut log = Log { keep_by_day: Vec::new(), raids: 0, raid_stars: 0, dead_end: None };
+    let mut log = Log { keep_by_day: Vec::new(), keep_at: Vec::new(), raids: 0, raid_stars: 0, dead_end: None };
     let touches = [(8, true), (12, false), (13, true), (16, false), (20, true)];
     let mut progress: Vec<u64> = Vec::new();
     for day in 0..7u32 {
         for &(hour, session) in &touches {
             let now = u64::from(day) * DAY_MS + (hour - 8) * H;
+            note_keep(&t, now, &mut log);
             t.settle(now);
             if hour == 8 {
                 t.refill_camps(day + 1);
@@ -261,6 +277,7 @@ fn week(study: bool) -> (Town, Log) {
                 let next = t.buildings.iter().filter(|b| b.busy()).map(|b| b.done_at).min();
                 match next {
                     Some(done) if done <= now + TOUCH_MS => {
+                        note_keep(&t, done, &mut log);
                         at = done;
                         t.settle(at);
                         t.collect_all(at);
@@ -269,7 +286,12 @@ fn week(study: bool) -> (Town, Log) {
                 }
             }
             progress.extend(t.buildings.iter().filter(|b| b.busy()).map(|b| b.done_at));
+            // A Keep level Knowledge finished on the spot.
+            if t.town_hall_level() > log.keep_at.last().map_or(1, |k| k.0) {
+                log.keep_at.push((t.town_hall_level(), at));
+            }
         }
+        note_keep(&t, u64::from(day + 1) * DAY_MS, &mut log);
         t.settle(u64::from(day + 1) * DAY_MS);
         log.keep_by_day.push(t.town_hall_level());
         // SIMDBG=1 prints each day's village (for retuning).
@@ -291,6 +313,14 @@ fn week(study: bool) -> (Town, Log) {
         last = p;
     }
     (t, log)
+}
+
+/// Records the Keep's upgrade finishing by `now` (before settling to it).
+fn note_keep(t: &Town, now: u64, log: &mut Log) {
+    let Some(k) = t.buildings.iter().find(|b| b.kind == Kind::TownHall) else { return };
+    if k.busy() && k.done_at <= now && !log.keep_at.iter().any(|&(l, _)| l == k.level + 1) {
+        log.keep_at.push((k.level + 1, k.done_at));
+    }
 }
 
 fn build(t: &mut Town, now: u64, study: bool) {
@@ -348,7 +378,8 @@ fn raid(t: &mut Town, now: u64, seed: u64, log: &mut Log) {
     };
     let Some(camp) = (0..CAMP_COUNT).filter(|&c| left(c) > 0).max_by_key(|&c| (left(c), c)) else { return };
     let army = [t.trained(Troop::Fighter), t.trained(Troop::Archer), t.trained(Troop::Brute)];
-    let mut b = Battle::camp(camp, keep, t.barracks_level(), army.to_vec(), t.looted[camp]);
+    // Troop levels come from research (not built yet): level 1, as in the game.
+    let mut b = Battle::camp(camp, keep, 1, army.to_vec(), t.looted[camp]);
     drop_in_groups(&mut b, army, seed);
     for tr in TROOPS {
         t.take_troops(tr, army[tr.index()]);
@@ -371,7 +402,6 @@ fn level_matched(base: &Town) -> (f64, f64, f64) {
     let (mut stars, mut threes, mut pct) = (0u32, 0u32, 0u32);
     for seed in 0..50 {
         let mut b = Battle::on(&plan, army.to_vec(), 0);
-        b.troop_level = base.barracks_level();
         drop_in_groups(&mut b, army, seed);
         run(&mut b);
         stars += u32::from(b.stars());
@@ -389,6 +419,10 @@ fn seven_day_sim() {
     let gain = f64::from(ls) / f64::from(lp) - 1.0;
     println!("keep by day, 0 min:  {:?}", plain_log.keep_by_day);
     println!("keep by day, 30 min: {:?}", study_log.keep_by_day);
+    for (name, log) in [("0 min", &plain_log), ("30 min", &study_log)] {
+        let at: Vec<String> = log.keep_at.iter().map(|&(l, ms)| format!("Keep {l} at {:.1} h", ms as f64 / H as f64)).collect();
+        println!("{name}: {}", at.join(", "));
+    }
     println!("upgrade levels day 7: 0 min {lp}, 30 min {ls} (+{:.0}%)", gain * 100.0);
     println!(
         "camp raids: 0 min {} (avg {:.2} stars), 30 min {} (avg {:.2} stars)",
@@ -401,26 +435,91 @@ fn seven_day_sim() {
     for (name, base) in [("0 min", &plain), ("30 min", &studied)] {
         let (avg, three, pct) = level_matched(base);
         println!(
-            "level-matched raids on the {name} day-7 base (keep {}, {} buildings, army {:?}, troop L{}): avg {avg:.2} stars, 3-star {:.0}%, avg {pct:.0}%",
+            "level-matched raids on the {name} day-7 base (keep {}, {} buildings, army {:?}, troop L1): avg {avg:.2} stars, 3-star {:.0}%, avg {pct:.0}%",
             base.town_hall_level(),
             base.buildings.len(),
             full_army(base.housing_cap(), base.barracks_level()),
-            base.barracks_level(),
             three * 100.0
         );
         raid_stats.push((name, avg, three));
     }
     for (name, log) in [("0 min", &plain_log), ("30 min", &study_log)] {
         let k = &log.keep_by_day;
+        // Clash's pace (step 5.4, measured with Clash's costs, times and
+        // production; was day 1 Keep 2-3, day 3 Keep 3-5, day 7 Keep 5-7).
         assert!((2..=3).contains(&k[0]), "{name}: day 1 Keep {}", k[0]);
-        assert!((3..=5).contains(&k[2]), "{name}: day 3 Keep {}", k[2]);
-        assert!((5..=7).contains(&k[6]), "{name}: day 7 Keep {}", k[6]);
+        assert!((3..=4).contains(&k[2]), "{name}: day 3 Keep {}", k[2]);
+        assert!((4..=5).contains(&k[6]), "{name}: day 7 Keep {}", k[6]);
         assert!(k.iter().all(|&l| l < MAX_LEVEL), "{name}: maxed by day 7");
         assert!(log.dead_end.is_none(), "{name}: dead end at {:?}", log.dead_end);
     }
     assert!(gain >= 0.15, "30 credited minutes a day give only +{:.1}% upgrade levels", gain * 100.0);
-    for (name, avg, three) in raid_stats {
-        assert!((1.0..=2.0).contains(&avg), "{name}: level-matched average {avg:.2} stars");
-        assert!(three <= 0.20, "{name}: 3-star rate {:.0}%", three * 100.0);
+    // With Clash's troop and defence numbers and no walls, traps or Mortar
+    // yet (step 5.5), a full army always 3-stars a level-matched base, so
+    // the old upper bars (average at most 2.0 stars, 3-star rate at most
+    // 20%) are suspended until 5.5 brings those defences; raids must still win.
+    for (name, avg, _three) in raid_stats {
+        assert!(avg >= 1.0, "{name}: level-matched average {avg:.2} stars");
     }
+}
+
+/// An active player (owner: "the first 2 town halls should go by very
+/// fast"): checks in every minute, collects, puts the Keep first, spends
+/// Grain on whatever is cheapest (Mints make the Keep's Gold) and Gold only
+/// on what leaves the next Keep affordable, and raises the Gold cap when the
+/// next Keep doesn't fit. No raids, no study. Prints when each Keep lands.
+#[test]
+fn an_active_player_reaches_the_first_keeps_fast() {
+    let mut t = Town::new();
+    let mut at = Vec::new();
+    let mut now = 0;
+    while now <= 3 * DAY_MS && t.town_hall_level() < 4 {
+        t.settle(now);
+        t.collect_all(now);
+        let keep = t.buildings[0].id;
+        let level = t.town_hall_level();
+        let (_, next_keep) = Kind::TownHall.cost(level + 1);
+        if t.can_upgrade(keep).is_ok() {
+            t.upgrade(keep, now).unwrap();
+        }
+        loop {
+            let busy_keep = t.get(keep).unwrap().busy();
+            let spare_gold = if busy_keep { t.gold } else { t.gold.saturating_sub(next_keep) };
+            let short_cap = t.caps().0 < next_keep;
+            let ok = |r: Res, n: u32, k: Kind| match r {
+                Res::Elixir => true,
+                // Gold that can't grow anyway (storage full, short of the next Keep) is spare too.
+                Res::Gold => n <= spare_gold || (short_cap && (k == Kind::GoldStorage || t.gold + 100 >= t.caps().0)),
+                Res::Gems => false,
+            };
+            let ups = t
+                .buildings
+                .iter()
+                .filter(|b| b.kind != Kind::TownHall && t.can_upgrade(b.id).is_ok())
+                .map(|b| (b.kind.cost(b.level + 1), b.kind, Some(b.id)));
+            let buys = KINDS.into_iter().filter(|&k| t.can_buy(k).is_ok() && t.free_spot(k).is_some()).map(|k| (t.price(k), k, None));
+            let pick = ups.chain(buys).filter(|&((r, n), k, _)| ok(r, n, k)).min_by_key(|&((_, n), k, id)| (n, k as u32, id));
+            let Some((_, k, id)) = pick else { break };
+            match id {
+                Some(id) => t.upgrade(id, now).unwrap(),
+                None => {
+                    let (x, z) = t.free_spot(k).unwrap();
+                    t.place(k, x, z, now).unwrap();
+                }
+            }
+        }
+        if t.town_hall_level() > at.len() as u8 + 1 {
+            at.push((t.town_hall_level(), now));
+        }
+        if std::env::var("SIMDBG").is_ok() && now % (3 * H) == 0 {
+            let lv: Vec<String> = t.buildings.iter().map(|b| format!("{}{}{}", b.kind.key(), b.level, if b.busy() { "*" } else { "" })).collect();
+            println!("{}h g={} e={} caps={:?} {}", now / H, t.gold, t.elixir, t.caps(), lv.join(" "));
+        }
+        now += 60_000;
+    }
+    let shown: Vec<String> = at.iter().map(|&(l, ms)| format!("Keep {l} at {} min", ms / 60_000)).collect();
+    println!("active player: {}", shown.join(", "));
+    let lv: Vec<String> = t.buildings.iter().map(|b| format!("{}{}", b.kind.key(), b.level)).collect();
+    println!("end: g={} e={} caps={:?} {}", t.gold, t.elixir, t.caps(), lv.join(" "));
+    assert_eq!(at.len(), 3, "Keep 4 within 3 days of active play: {shown:?}");
 }
