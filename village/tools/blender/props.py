@@ -26,6 +26,8 @@ def _slab(x0, x1, z0, h, t, material, chamfer=0.02, tint=None):
     c = min(chamfer, h * 0.4, t * 0.3)
     hw = t / 2
     prof = [(-hw, 0), (hw, 0), (hw, h - c), (hw - c, h), (-hw + c, h), (-hw, h - c)]
+    # no chamfer: drop the repeated corners (zero-area triangles that sit on the end caps' plane)
+    prof = [p for i, p in enumerate(prof) if p != prof[i - 1]]
     ob = sh.prism(prof, x1 - x0, (x1, 0, z0), material, bevel=0.0, rot=(0, 0, 90))
     if tint:
         sh.tint(ob, tint)

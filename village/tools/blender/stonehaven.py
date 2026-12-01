@@ -502,6 +502,170 @@ def paint(ob, ao_h=None):
     me.color_attributes.render_color_index = me.color_attributes.find("Col")
 
 
+# Coplanar overlapping faces (a trim band flush with the side of a core box, an arch frame or banner
+# flush with a wall) z-fight in the game: patches flicker as the camera moves. finish() separates them.
+ZSEP = 0.01      # tile units the smaller piece is lifted off the plane it shared
+ZPLANE = 0.003   # tile units: faces closer than this to the same plane count as coplanar
+
+
+def _overlap2d(A, B):
+    """True if two planar polygons (2D point lists) overlap with positive area (touching edges don't)."""
+    def pip(x, y, poly):
+        ins = False
+        for (xi, yi), (xj, yj) in zip(poly, poly[1:] + poly[:1]):
+            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                ins = not ins
+        return ins
+
+    def shrink(poly, k=0.98):
+        cx = sum(p[0] for p in poly) / len(poly)
+        cy = sum(p[1] for p in poly) / len(poly)
+        return [(cx + (x - cx) * k, cy + (y - cy) * k) for x, y in poly]
+
+    def cross(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    a, b = shrink(A), shrink(B)
+    if any(pip(x, y, B) for x, y in a) or any(pip(x, y, A) for x, y in b):
+        return True
+    ca = (sum(p[0] for p in A) / len(A), sum(p[1] for p in A) / len(A))
+    cb = (sum(p[0] for p in B) / len(B), sum(p[1] for p in B) / len(B))
+    if pip(*ca, B) or pip(*cb, A):
+        return True
+    for p, q in zip(a, a[1:] + a[:1]):
+        for r, s in zip(b, b[1:] + b[:1]):
+            if cross(r, s, p) * cross(r, s, q) < 0 and cross(p, q, r) * cross(p, q, s) < 0:
+                return True
+    return False
+
+
+def _coplanar_pairs(obs, scale, cull_down, cull_back):
+    """[((obj, face), (obj, face), normal, gap)] for every pair of faces that share a plane (in
+    exported tile units) and overlap. Faces finish() culls are ignored. gap = plane_a - plane_b."""
+    from collections import defaultdict
+    faces = []
+    for oi, o in enumerate(obs):
+        mw, m3 = o.matrix_world, o.matrix_world.to_3x3()
+        me = o.data
+        for p in me.polygons:
+            n = (m3 @ p.normal).normalized()
+            if cull_down and (n.z < -0.6 or (cull_back and n.dot(TO_CAMERA) < -0.3)):
+                continue
+            if p.area * scale * scale < 1e-7:
+                continue
+            vs = [(mw @ me.vertices[v].co) * scale for v in p.vertices]
+            faces.append(((oi, p.index), n, n.dot(vs[0]), vs, p.area))
+    buckets = defaultdict(list)
+    for i, f in enumerate(faces):
+        n = f[1]
+        buckets[(round(n.x, 2), round(n.y, 2), round(n.z, 2), int(f[2] // ZPLANE))].append(i)
+    out = []
+    for (nx, ny, nz, k), idx in buckets.items():
+        nxt = buckets.get((nx, ny, nz, k + 1), [])
+        cand = [(i, j) for a, i in enumerate(idx) for j in idx[a + 1:]] + [(i, j) for i in idx for j in nxt]
+        for i, j in cand:
+            fi, fj = faces[i], faces[j]
+            if fi[1].dot(fj[1]) < 0.999 or abs(fi[2] - fj[2]) > ZPLANE:
+                continue
+            ax = max(range(3), key=lambda c: abs(fi[1][c]))
+            u, v = [c for c in range(3) if c != ax]
+            if _overlap2d([(p[u], p[v]) for p in fi[3]], [(p[u], p[v]) for p in fj[3]]):
+                out.append((fi[0], fj[0], fi[1], fi[2] - fj[2], fi[4], fj[4]))
+    return out
+
+
+def _islands(me):
+    """poly index -> island id, and island id -> vertex indices (connected pieces of one mesh)."""
+    parent = list(range(len(me.vertices)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for p in me.polygons:
+        vs = p.vertices
+        r0 = find(vs[0])
+        for v in vs[1:]:
+            r = find(v)
+            if r != r0:
+                parent[r] = r0
+    verts = {}
+    for v in range(len(me.vertices)):
+        verts.setdefault(find(v), []).append(v)
+    return {p.index: find(p.vertices[0]) for p in me.polygons}, verts
+
+
+def separate_coplanar(obs, scale=1.0, cull_down=True, cull_back=True, rounds=10):
+    """Remove z-fighting: wherever two faces share a plane and overlap, move the piece that owns the
+    face of the smaller object (bounding-box volume: the trim, frame, banner or block, not the wall it
+    sits on) ZSEP tile units out along that face's normal. A piece is one connected mesh island (a
+    single stone block, a box), moved rigidly, so nothing warps and nothing else shifts. A piece flush
+    on two opposite sides (double-sided models) grows ZSEP on each side instead. Repeats until clean.
+    Returns the number of overlapping pairs left (0 expected)."""
+    bpy.context.view_layer.update()  # matrix_world is stale until the scene is evaluated
+    vols = [o.dimensions.x * o.dimensions.y * o.dimensions.z for o in obs]
+    isl = {}
+    for _ in range(rounds):
+        pairs = _coplanar_pairs(obs, scale, cull_down, cull_back)
+        if not pairs:
+            return 0
+        moves = {}  # (obj, island) -> {normal key: (amount in model units, world normal)}
+        for fa, fb, n, gap, area_a, area_b in pairs:
+            ka = (vols[fa[0]], area_a, fa)
+            kb = (vols[fb[0]], area_b, fb)
+            mover, sign = (fa, 1.0) if ka <= kb else (fb, -1.0)
+            amount = (ZSEP - sign * gap) / scale  # lands ZSEP in front of the other face
+            oi = mover[0]
+            if oi not in isl:
+                isl[oi] = _islands(obs[oi].data)
+            key = (round(n.x, 2) + 0.0, round(n.y, 2) + 0.0, round(n.z, 2) + 0.0)
+            per = moves.setdefault((oi, isl[oi][0][mover[1]]), {})
+            if amount > per.get(key, (0, None))[0]:
+                per[key] = (amount, n.copy())
+        for (oi, root), per in moves.items():
+            o = obs[oi]
+            mw = o.matrix_world
+            inv = mw.inverted()
+            vids = isl[oi][1][root]
+            pts = [mw @ o.data.vertices[v].co for v in vids]
+            ctr = sum(pts, Vector((0, 0, 0))) / len(pts)
+            off = Vector((0, 0, 0))
+            S = Matrix.Identity(3)
+            done = set()
+            for key, (amount, n) in per.items():
+                if key in done:
+                    continue
+                opp = (-key[0] + 0.0, -key[1] + 0.0, -key[2] + 0.0)
+                if opp in per:
+                    done |= {key, opp}
+                    ext = max(p.dot(n) for p in pts) - min(p.dot(n) for p in pts)
+                    if ext > 1e-6:
+                        k = 2 * max(amount, per[opp][0]) / ext
+                        S = S @ (Matrix.Identity(3) + k * Matrix([[n[r] * n[c] for c in range(3)] for r in range(3)]))
+                else:
+                    done.add(key)
+                    off += n * amount
+            for v, p in zip(vids, pts):
+                o.data.vertices[v].co = inv @ (ctr + S @ (p - ctr) + off)
+        for o in obs:
+            o.data.update()
+    return len(_coplanar_pairs(obs, scale, cull_down, cull_back))
+
+
+def _drop_degenerate(ob):
+    """Delete zero-area faces (bevel leftovers): they draw nothing but sit on other faces' planes."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    dead = [f for f in bm.faces if f.calc_area() < 1e-9]
+    if dead:
+        bmesh.ops.delete(bm, geom=dead, context="FACES_ONLY")
+        bm.to_mesh(ob.data)
+    bm.free()
+    return len(dead)
+
+
 def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw=None, cull_down=True, cull_back=True):
     """Bake vertex colours, join every mesh into one object, scale to tile units, export
     art/custom/<name>.glb and optionally render a preview on a footprint-sized tile."""
@@ -516,7 +680,11 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
             agg[k] = agg.get(k, 0) + len(o.data.loops)
         for k, v in sorted(agg.items(), key=lambda kv: -kv[1])[:12]:
             print("DEBUG loops", k, v)
+    left = separate_coplanar(obs, scale, cull_down, cull_back)
+    if left:
+        print(f"WARN {name}: {left} coplanar overlapping face pairs left (z-fighting)")
     ob = join(obs, name)
+    degen = _drop_degenerate(ob)
     if cull_down:
         # the game camera always looks down: faces pointing down are never seen
         import bmesh as _bm
@@ -546,7 +714,8 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
     os.replace(tmp, path)
     size = os.path.getsize(path)
     ext = max(max(abs(v.co.x), abs(v.co.y)) for v in ob.data.vertices)
-    print(f"STAT {name} tris={stats(ob)} bytes={size} half_extent={ext:.3f} path={path}")
+    print(f"STAT {name} tris={stats(ob)} bytes={size} half_extent={ext:.3f} coplanar_left={left} "
+          f"degenerate_dropped={degen} path={path}")
     if a.get("render", True):
         fp = footprint or 2.6
         kw = dict(tile_size=fp + 0.3)

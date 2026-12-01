@@ -49,6 +49,10 @@ and add it to `MODELS`).
   pattern that wraps at the tile ends, and the +y face is the -y face turned 180 degrees (yaw 0/90/180/270 all join).
 - Palette (`stonehaven.PALETTE`): warm sand-cream stone (#ead9bb / #d8c3a0, light grey block shading), orange
   terracotta roofs in stepped tile courses, warm orange-brown wood. No earth pads under buildings.
+- No z-fighting: `finish()` runs `separate_coplanar()`, which finds faces that share a plane and overlap
+  (a trim flush with a core box, a frame or banner flush with a wall) and moves the smaller piece's mesh
+  island 0.01 tile out along that face (a piece flush on two opposite sides grows instead); it also drops
+  zero-area faces. `STAT ... coplanar_left=` must print 0 (a `WARN` line names any leftovers).
 - Export is atomic: each glb is written under `artifacts/blender/.tmp/` and renamed into `art/custom/`.
 - Colour: one flat material per palette entry (`stonehaven.PALETTE`) times vertex colour `COLOR_0`,
   which carries per-block stone tints and a baked ground occlusion (cooler/darker near the ground).
