@@ -6,6 +6,7 @@
 /.exact/
 /.shells/
 /app.contract.d.ts
-/assets/
+/assets/*
+!/assets/fonts/
 /.baked-assets.json
 .env*

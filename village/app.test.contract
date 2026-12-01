@@ -206,11 +206,15 @@ test "Landscape phone: the edge HUD fits without overlaps"
   expect layout "hud-profile" right <= layout "hud-centre" left
   expect layout "hud-centre" right <= layout "hud-res" left
   expect layout "hud-res" right <= 844
-  expect layout "hud-profile" bottom <= layout "hud-left" top
+  expect layout "hud-profile" bottom <= layout "study" top
+  expect layout "study" bottom <= layout "hud-left" top
+  expect layout "study" left >= 0
   expect layout "hud-left" bottom <= layout "raid-open" top
   expect layout "raid-open" bottom <= 390
-  expect layout "hud-res" bottom <= layout "cloud" top
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "hud-right" bottom <= layout "shop-open" top
   expect layout "cloud" bottom <= layout "shop-open" top
+  expect layout "edit-open" bottom <= layout "cloud" top
   expect layout "shop-open" bottom <= 390
   expect layout "shop-open" right <= 844
   expect layout "raid-open" right <= layout "shop-open" left
@@ -223,13 +227,31 @@ test "Desktop: the edge HUD fits without overlaps"
   expect layout "hud-profile" right <= layout "hud-centre" left
   expect layout "hud-centre" right <= layout "hud-res" left
   expect layout "hud-res" right <= 1440
-  expect layout "hud-profile" bottom <= layout "hud-left" top
+  expect layout "hud-profile" bottom <= layout "study" top
+  expect layout "study" bottom <= layout "hud-left" top
   expect layout "hud-left" bottom <= layout "raid-open" top
   expect layout "raid-open" bottom <= 812
-  expect layout "hud-res" bottom <= layout "cloud" top
-  expect layout "cloud" bottom <= layout "shop-open" top
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "hud-right" bottom <= layout "shop-open" top
   expect layout "shop-open" bottom <= 812
   expect layout "shop-open" right <= 1440
+
+test "Edge buttons without a feature yet say so, and the note closes"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  expect text "note-text" == "Moving buildings is coming soon."
+  tap "note"
+  expect tree missing "note"
+  tap "log-open"
+  expect text "note-text" == "The battle log is coming soon."
+  tap "note"
+  tap "army-open"
+  expect text "note-text" == "Build a Barracks from the Shop to train troops."
+  tap "note"
+  tap "study"
+  expect tree has "study-panel"
 
 test "An upright phone is asked to turn sideways, and can play on"
   size 390x844
