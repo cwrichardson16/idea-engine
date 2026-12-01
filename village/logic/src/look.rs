@@ -16,6 +16,18 @@ pub const FOREST: f32 = 52.0;
 pub const RIVER_X: f32 = 17.9;
 
 pub const SKY: &str = "#a9c4de";
+/// Where the haze starts and where it hides everything, in metres from the
+/// camera on a landscape screen; an upright phone's camera stands `fit`
+/// times further back, and its haze with it (`fog_for`).
+pub const FOG: [f32; 2] = [68.0, 150.0];
+
+/// The haze for a camera standing `fit` times further back.
+pub fn fog_for(w: &mut World, fit: f32) {
+    let fit = fit.max(1.0);
+    if let Some(f) = w.resource_mut::<Environment>().fog.as_mut() {
+        f.linear = Some([FOG[0] * fit, FOG[1] * fit]);
+    }
+}
 // Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
 // banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
 const GRASS: &str = "#a0d2ad";
@@ -69,18 +81,25 @@ pub fn environment(w: &mut World) {
             color: Some(Color::hex("#a7c9e3")),
             density: 0.0,
             height_falloff: 0.0,
-            linear: Some([68.0, 150.0]),
+            linear: Some(FOG),
         }),
         bloom: None,
     });
+    // One fixed sun box over everything a camera can see with shadows that
+    // matter (the plot, the apron and the forest's edge) instead of
+    // camera-fitted cascades: the box never moves, so the static scenery's
+    // depth is drawn once and reused while panning (`cache_static`), and a
+    // phone draws one shadow pass. Ambient occlusion and the sharper shadow
+    // map come with a computer's GPU (`quality`).
     w.insert_resource(Shadows {
         softness: 4.0,
         strength: 0.35,
-        distance: 120.0,
-        cascades: 2,
+        fixed_box: Some(ShadowBox { center: Vec3::new(-4.0, 0.0, -4.0), half_width: 48.0, half_depth: 70.0 }),
+        cache_static: true,
+        resolution: 2048,
+        cascades: 1,
         ..Shadows::default()
     });
-    w.insert_resource(AmbientOcclusion { radius: 0.7, intensity: 0.8, quality: AoQuality::Low });
     // Key: warm, from the front left and above, so the camera-facing walls
     // are sunlit (a sun behind them left only the cool ambient: grey stone).
     w.spawn_named(
@@ -97,6 +116,59 @@ pub fn environment(w: &mut World) {
     ));
 }
 
+/// A computer's GPU (tier `high`) gets ambient occlusion and a sharper
+/// shadow map; a phone's (`mid`, `low`) neither. Render state only: nothing
+/// here reaches the simulation.
+pub fn quality(w: &mut World, high: bool) {
+    if high {
+        w.insert_resource(AmbientOcclusion { radius: 0.7, intensity: 0.8, quality: AoQuality::Low });
+    }
+    w.resource_mut::<Shadows>().resolution = if high { 4096 } else { 2048 };
+}
+
+/// Whether anything at (x, z) up to `top` metres high can show on screen:
+/// inside some camera's view (every pan corner, the nearest, middle and
+/// furthest zoom, a wide desktop, a landscape phone and an upright one) and
+/// nearer than the fog's end. Scenery nothing can see is left out.
+pub fn seen(cams: &Cams, x: f32, z: f32, top: f32) -> bool {
+    // A tree's crown reaches about 2 m out: a little slack round the screen.
+    const SLACK: f32 = 1.12;
+    cams.0.iter().any(|(vp, eye, fog_end)| {
+        [0.0, top].iter().any(|&y| {
+            let p = Vec3::new(x, y, z);
+            if p.distance(*eye) > *fog_end {
+                return false;
+            }
+            let c = *vp * p.extend(1.0);
+            c.w > 0.0 && (c.x / c.w).abs() <= SLACK && (c.y / c.w).abs() <= SLACK
+        })
+    })
+}
+
+/// The cameras `seen` tries: view-projection and eye.
+pub struct Cams(Vec<(Mat4, Vec3, f32)>);
+impl Cams {
+    pub fn new() -> Self {
+        use crate::{camera_pose, lens, CamView, FRAME_ASPECT, PAN_LIMIT, ZOOM_MAX, ZOOM_MIN};
+            let mut cams = Vec::new();
+            for view in [Vec2::new(2400.0, 1000.0), Vec2::new(1600.0, 900.0), Vec2::new(390.0, 844.0)] {
+                let fit = (FRAME_ASPECT / (view.x / view.y)).clamp(1.0, 2.6);
+                let proj = lens().matrix(view);
+                for zoom in [ZOOM_MIN, (ZOOM_MIN + ZOOM_MAX) / 2.0, ZOOM_MAX] {
+                    for px in [-PAN_LIMIT, 0.0, PAN_LIMIT] {
+                        for pz in [-PAN_LIMIT, 0.0, PAN_LIMIT] {
+                            let v = CamView { pan_x: px, pan_z: pz, zoom, fit, grab: None, auto: false, ..CamView::default() };
+                            let t = camera_pose(&v);
+                            let pose = Mat4::from_rotation_translation(t.rotation, t.position);
+                            cams.push((proj * pose.inverse(), t.position, FOG[1] * fit));
+                        }
+                    }
+                }
+            }
+            Cams(cams)
+    }
+}
+
 /// The island block, its build plot, the river and the dressed border.
 pub fn island(w: &mut World) {
     // Open ground far past any view: forest floor, with the grass apron on it.
@@ -105,17 +177,29 @@ pub fn island(w: &mut World) {
     // The buildable plot: no wall round it (players build their own walls),
     // just a lighter, faintly checkered square of grass with a soft edge.
     plot(w);
-    // The stream: overlapping flat discs along a curve, grassy banks beneath,
-    // running on into the forest both ways.
+    // The stream: straight flat pieces along the curve, each running half a
+    // metre past its ends so the bends close without joints, grassy banks
+    // beneath, running on into the forest both ways (only as far as any
+    // camera sees it).
+    let cams = Cams::new();
+    let bank = Material::hex(BANK).rough(1.0);
+    let water = Material::hex(WATER).rough(0.3).emissive(0.01, 0.03, 0.06);
+    const STEP: f32 = 2.5;
     let mut z = -FOREST;
     while z <= FOREST {
-        let x = river_x(z);
-        w.spawn((Transform::at(x, -0.01, z), Mesh::cylinder(1.62, 0.01), Material::hex(BANK).rough(1.0)));
-        w.spawn((Transform::at(x, 0.002, z), Mesh::cylinder(1.4, 0.01), Material::hex(WATER).rough(0.3).emissive(0.01, 0.03, 0.06)));
-        z += 0.45;
+        let (x0, x1) = (river_x(z), river_x(z + STEP));
+        let (dx, dz) = (x1 - x0, STEP);
+        if seen(&cams, x0, z, 0.0) || seen(&cams, x1, z + STEP, 0.0) {
+            let (mx, mz) = (x0 + dx / 2.0, z + dz / 2.0);
+            let len = math::hypot(dx, dz) + 1.0;
+            let yaw = math::atan2(dx, dz);
+            w.spawn((turned(Transform::at(mx, -0.005, mz), yaw).with_scale(Vec3::new(3.24, 1.0, len + 0.2)), Mesh::plane(1.0, 1.0), bank));
+            w.spawn((turned(Transform::at(mx, 0.007, mz), yaw).with_scale(Vec3::new(2.8, 1.0, len)), Mesh::plane(1.0, 1.0), water));
+        }
+        z += STEP;
     }
     grass_patches(w);
-    scenery(w);
+    scenery(w, &cams);
 }
 
 /// Soft lighter and darker patches (±6%) in the grass round the plot, so the
@@ -163,11 +247,38 @@ fn plot(w: &mut World) {
 
 /// One of the set's trees, turned and sized at random.
 pub fn tree(w: &mut World, x: f32, z: f32, dice: &mut Dice) -> Entity {
+    sized_tree(w, x, z, 1.0, dice)
+}
+
+/// A tree `big` times the usual size.
+fn sized_tree(w: &mut World, x: f32, z: f32, big: f32, dice: &mut Dice) -> Entity {
     const TREES: [&str; 3] = ["tree_1.model", "tree_2.model", "tree_3.model"];
     let name = TREES[(dice.next() * 3.0) as usize % 3];
     let yaw = dice.range(0.0, std::f32::consts::TAU);
-    let k = dice.range(2.2, 3.0);
+    let k = dice.range(2.2, 3.0) * big;
     w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(k), Mesh::asset(name)))
+}
+
+/// A forest tree, only where some camera can see it; the dice roll the same
+/// either way, so the trees that stay are exactly the ones there were.
+fn forest_tree(w: &mut World, cams: &Cams, x: f32, z: f32, big: f32, dice: &mut Dice) {
+    if seen(cams, x, z, 7.0 * big) {
+        sized_tree(w, x, z, big, dice);
+    } else {
+        dice.next();
+        dice.next();
+        dice.next();
+    }
+}
+
+/// A forest rock, likewise.
+fn forest_rock(w: &mut World, cams: &Cams, x: f32, z: f32, k: f32, dice: &mut Dice) {
+    if seen(cams, x, z, 2.0) {
+        rock(w, x, z, k, dice);
+    } else {
+        dice.next();
+        dice.next();
+    }
 }
 
 /// One of the set's rocks, turned and sized at random.
@@ -181,7 +292,7 @@ pub fn rock(w: &mut World, x: f32, z: f32, k: f32, dice: &mut Dice) -> Entity {
 /// A few trees and rocks on the grass apron, then the forest: trees on a
 /// jittered grid that fills in away from the plot, never on the stream,
 /// with rocks along its edge.
-fn scenery(w: &mut World) {
+fn scenery(w: &mut World, cams: &Cams) {
     let mut dice = Dice(7);
     let inner = GRID as f32 / 2.0 + 1.6;
     let mut placed: Vec<(f32, f32)> = Vec::new();
@@ -219,14 +330,43 @@ fn scenery(w: &mut World) {
             if dice.next() > fill {
                 if d < ISLAND + 4.0 && dice.next() < 0.3 {
                     let k = dice.range(1.6, 2.8);
-                    rock(w, x, z, k, &mut dice);
+                    forest_rock(w, cams, x, z, k, &mut dice);
                 }
                 continue;
             }
-            tree(w, x, z, &mut dice);
+            if d < DEEP {
+                forest_tree(w, cams, x, z, 1.0, &mut dice);
+            } else {
+                // Rolled as before, so the near trees stay exactly as they were.
+                dice.next();
+                dice.next();
+                dice.next();
+            }
+        }
+    }
+    // Deeper in, where the haze thickens, fewer and bigger trees fill the
+    // same ground (about a third as many to draw).
+    let mut dice = Dice(11);
+    let step = 3.4;
+    let n = (FOREST / step) as i32 + 1;
+    for i in -n..=n {
+        for j in -n..=n {
+            let x = i as f32 * step + dice.range(-1.2, 1.2);
+            let z = j as f32 * step + dice.range(-1.2, 1.2);
+            let d = x.abs().max(z.abs());
+            if d < DEEP || d > FOREST || (x - river_x(z)).abs() < 3.4 {
+                continue;
+            }
+            if dice.next() > 0.92 {
+                continue;
+            }
+            forest_tree(w, cams, x, z, 1.6, &mut dice);
         }
     }
 }
+
+/// Where the forest's big far trees take over from the near ones.
+const DEEP: f32 = ISLAND + 10.0;
 
 /// The build plot's grass: plain, with tile lines only while placing.
 pub fn grid_look() -> Material {

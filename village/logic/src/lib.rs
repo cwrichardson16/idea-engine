@@ -55,7 +55,20 @@ pub struct Options {
     /// The newest answer from the network (village/data's `supa`), one line.
     #[live]
     pub net: String,
+    /// Display pixels per CSS point (the page's `devicePixelRatio`; 0 before
+    /// it says), so the world is drawn at most `RENDER_PX` pixels per point.
+    #[live]
+    pub dpr: f32,
+    /// The device's GPU tier (`low`, `mid`, `high`; empty before the page says):
+    /// a computer's gets ambient occlusion and sharper shadows (look::quality).
+    #[live]
+    pub tier: String,
 }
+
+/// The world is drawn at most this many device pixels per CSS point: a phone
+/// (3 per point) or a Retina Mac (2) draws far fewer pixels for a picture
+/// that looks the same at arm's length; the HUD stays sharp (it is the page's).
+pub const RENDER_PX: f32 = 1.5;
 
 #[derive(Default, Resource)]
 pub struct SaveContract {
@@ -105,7 +118,7 @@ pub const LOAD_FAILED: &str = "⚠️ Your saved village couldn't be read. It is
 /// What is drawn for each building, so it is redrawn only when it changes.
 /// Where the camera looks (pan, in tiles from the default spot) and how far
 /// back it sits (zoom: 1 is the default, smaller is closer).
-#[derive(Default, Resource)]
+#[derive(Clone, Default, Resource)]
 pub struct CamView {
     pub pan_x: f32,
     pub pan_z: f32,
@@ -118,11 +131,31 @@ pub struct CamView {
     /// The zoom follows the village's size (close for a small village, easing
     /// out as it grows) until the player zooms by hand.
     pub auto: bool,
+    /// The canvas size the camera was last framed for (CSS points).
+    pub view: Vec2,
+    /// The drag the latest tick followed: pointer, the position it consumed
+    /// and how far it moved this tick (zero once still), for `PointerPan`.
+    pub follow: Option<(u64, Vec2, Vec2)>,
+    /// The pointer position the drag last consumed.
+    pub last: Vec2,
+    /// The pan over the drag's last ticks (tick, x, z), for the glide.
+    pub trail: Vec<(u64, f32, f32)>,
+    /// The glide after a flick, in tiles per second; it slows to a stop.
+    pub vel: Vec2,
+    /// Two fingers: their distance and the zoom when they went down, and the
+    /// ground point under their midpoint (it stays under it).
+    pub pinch: Option<(f32, f32, Vec3)>,
+    /// A pinch happened in this gesture: its fingers' lifts are not taps,
+    /// and the finger left down pans from where it is, not where it pressed.
+    pub pinched: bool,
+    /// Something on screen moves (a finger down, a glide, a raid, a building
+    /// settling): drawn at 60 a second, else 30 (`Game::max_fps`).
+    pub active: bool,
 }
 
 impl CamView {
     pub fn home() -> Self {
-        CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, fit: 1.0, grab: None, auto: true }
+        CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, fit: 1.0, auto: true, ..CamView::default() }
     }
 }
 
@@ -449,6 +482,30 @@ impl Game for Village {
 
     fn present(p: &mut Present<'_>, _: &Options) {
         look::present(p);
+        // The map stays under the finger between ticks (see `steer`).
+        let pan = p.resource::<CamView>().and_then(|v| pointer_pan(&v));
+        if let (Some(pan), Some(camera)) = (pan, p.named("camera")) {
+            p.insert(camera, pan);
+        }
+    }
+
+    fn render_scale(args: &Options) -> f32 {
+        if args.dpr > 0.0 {
+            (RENDER_PX / args.dpr).clamp(0.25, 1.0)
+        } else {
+            AUTO_RENDER_SCALE
+        }
+    }
+
+    /// 60 frames a second while anything moves, 30 (the tick rate: nothing
+    /// is lost) at rest. `render_idle` would stop drawing altogether, but it
+    /// also stops world time while idle, and village timers run on it.
+    fn max_fps(w: &World, _: &Options) -> u32 {
+        if w.try_resource::<CamView>().is_some_and(|v| v.active) {
+            60
+        } else {
+            30
+        }
     }
 
     fn restorable(saved: &World) -> Result<(), String> {
@@ -505,6 +562,9 @@ impl Game for Village {
 
     fn tick(w: &mut World, input: &Input, args: &Options) {
         observe_epoch(w, args.epoch);
+        if args.tier == "high" && w.resource::<Shadows>().resolution != 4096 {
+            look::quality(w, true);
+        }
         let now = now_ms(w);
         w.resource_mut::<Town>().settle(now);
         let commands: Vec<String> = input.messages().iter().map(|m| m.to_string()).collect();
@@ -920,32 +980,85 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
     w.resource_mut::<Ui>().selected = hit;
 }
 
-/// Drag pans the camera; the wheel (or a trackpad pinch) zooms. Both stay in bounds.
-/// Pointers carrying a building (`owned`) never pan, and while one is carrying
-/// no other finger pans either, so a carry and the camera never fight.
+/// A flick's glide loses this share of its speed each tick: e^(-1/(HZ·0.33 s)),
+/// a time constant of a third of a second at any frame rate (the renderer
+/// interpolates the ticks).
+const GLIDE_KEEP: f32 = 0.904;
+/// Below this (tiles per second) a glide stops.
+const GLIDE_STOP: f32 = 0.4;
+
+/// Drag pans the camera, locked to the finger (the ground point pressed
+/// stays under it; `PointerPan` draws the newest finger position between
+/// ticks); a flick glides on and slows to a stop. Two fingers pinch-zoom
+/// about their midpoint; the wheel (or a trackpad pinch) zooms. All stay in
+/// bounds. Pointers carrying a building (`owned`) never pan, and while one
+/// is carrying no other finger pans either, so a carry and the camera never fight.
 fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let carrying = !owned.is_empty();
     let view = input.viewport();
     let wheel = input.wheel().y;
+    let tick = w.tick();
+    let dt = 1.0 / HZ as f32;
     // A raid shows the whole camp's plot, so every side is in reach to drop troops.
-    let target = if fight::active(w) { ZOOM_GROWN } else { zoom_for(&w.resource::<Town>()) };
+    let raid = fight::active(w);
+    let target = if raid { ZOOM_GROWN } else { zoom_for(&w.resource::<Town>()) };
     let pressed = input.pointers().iter().any(|p| p.down);
+    let fingers: Vec<PointerContact> = if carrying {
+        Vec::new()
+    } else {
+        input.pointers().iter().filter(|p| p.down).cloned().collect()
+    };
     let pose = {
         let mut v = w.resource_mut::<CamView>();
         let before = (v.pan_x, v.pan_z, v.zoom, v.fit);
+        v.follow = None;
+        if !pressed && input.pointer_events().is_empty() {
+            v.pinched = false;
+        }
         // Narrower than the framed landscape: step back so the island still fits.
         if view.x > 0.0 && view.y > 0.0 {
             v.fit = (FRAME_ASPECT / (view.x / view.y)).clamp(1.0, 2.6);
+            v.view = view;
+        }
+        if pressed {
+            v.vel = Vec2::ZERO;
+        }
+        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target);
+        // Two fingers: zoom by how far apart they are, about their midpoint.
+        if fingers.len() >= 2 {
+            let (a, b) = (fingers[0].position, fingers[1].position);
+            let mid = (a + b) / 2.0;
+            let apart = a.distance(b).max(1.0);
+            v.grab = None;
+            v.trail.clear();
+            v.pinched = true;
+            match v.pinch {
+                None => v.pinch = ground_at(view, mid, &v).map(|g| (apart, v.zoom, g)),
+                Some((apart0, zoom0, g)) => {
+                    v.zoom = (zoom0 * apart0 / apart).clamp(ZOOM_MIN, ZOOM_MAX);
+                    v.auto = false;
+                    if let Some(now) = ground_at(view, mid, &v) {
+                        v.pan_x += g.x - now.x;
+                        v.pan_z += g.z - now.z;
+                    }
+                }
+            }
+        } else {
+            v.pinch = None;
         }
         // A drag that ended this tick (even one whole press-move-release inside
-        // one tick) finishes with its ground point under where the finger let go.
+        // one tick) finishes with its ground point under where the finger let go,
+        // and a flick glides on.
         let mut ended = Vec::new();
         for e in input.pointer_events() {
-            if e.phase != PointerPhase::Up {
+            if e.phase != PointerPhase::Up && e.phase != PointerPhase::Cancel {
                 continue;
             }
             ended.push(e.id);
-            if carrying {
+            if carrying || fingers.len() >= 2 || e.phase == PointerPhase::Cancel {
+                if v.grab.map(|(id, _)| id) == Some(e.id) {
+                    v.grab = None;
+                }
                 continue;
             }
             let origin = input
@@ -953,36 +1066,71 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
                 .iter()
                 .find(|p| p.id == e.id)
                 .map_or(e.position, |p| p.press_origin);
-            if origin.distance(e.position) <= TAP {
+            if origin.distance(e.position) <= TAP && v.grab.map(|(id, _)| id) != Some(e.id) {
                 continue;
             }
             let grabbed = match v.grab {
                 Some((id, g)) if id == e.id => Some(g),
+                _ if v.pinched => None,
                 _ => ground_at(view, origin, &v),
             };
             if let (Some(g), Some(now)) = (grabbed, ground_at(view, e.position, &v)) {
                 v.pan_x += g.x - now.x;
                 v.pan_z += g.z - now.z;
+                let moved = e.position - v.last;
+                v.follow = Some((e.id, e.position, moved));
+                // The glide: the pan's speed over the last tenth of a second.
+                let (px, pz) = (v.pan_x, v.pan_z);
+                v.trail.push((tick, px, pz));
+                let window = u64::from(HZ / 10).max(1);
+                if let Some(&(t0, x0, z0)) = v.trail.iter().find(|(t, ..)| tick - t <= window) {
+                    if tick > t0 {
+                        let span = (tick - t0) as f32 * dt;
+                        v.vel = Vec2::new(px - x0, pz - z0) / span;
+                    }
+                }
             }
             v.grab = None;
+            v.trail.clear();
         }
         // The ground point grabbed at the press stays under the finger.
-        let drag = input
-            .pointers()
+        let drag = fingers
             .iter()
-            .find(|p| !carrying && p.down && !ended.contains(&p.id) && p.press_origin.distance(p.position) > TAP)
+            .find(|p| fingers.len() == 1 && !ended.contains(&p.id) && (p.press_origin.distance(p.position) > TAP || v.pinched))
             .cloned();
         match drag {
             Some(p) => {
                 if v.grab.map(|(id, _)| id) != Some(p.id) {
-                    v.grab = ground_at(view, p.press_origin, &v).map(|g| (p.id, g));
+                    // After a pinch, the finger left down pans from where it is.
+                    let from = if v.pinched { p.position } else { p.press_origin };
+                    v.grab = ground_at(view, from, &v).map(|g| (p.id, g));
+                    v.last = from;
+                    v.trail.clear();
                 }
                 if let (Some((_, g)), Some(now)) = (v.grab, ground_at(view, p.position, &v)) {
                     v.pan_x += g.x - now.x;
                     v.pan_z += g.z - now.z;
                 }
+                let moved = p.position - v.last;
+                v.last = p.position;
+                v.follow = Some((p.id, p.position, moved));
+                let (px, pz) = (v.pan_x, v.pan_z);
+                v.trail.push((tick, px, pz));
+                let keep = u64::from(HZ / 10).max(1) + 1;
+                v.trail.retain(|(t, ..)| tick - t <= keep);
             }
-            None => v.grab = None,
+            None if fingers.len() < 2 => v.grab = None,
+            None => {}
+        }
+        // The glide after a flick.
+        if !pressed && v.vel != Vec2::ZERO {
+            let step = v.vel * dt;
+            v.pan_x += step.x;
+            v.pan_z += step.y;
+            v.vel *= GLIDE_KEEP;
+            if v.vel.length() < GLIDE_STOP {
+                v.vel = Vec2::ZERO;
+            }
         }
         if wheel != 0.0 {
             v.zoom = (v.zoom * (1.0 + wheel * 0.0015)).clamp(ZOOM_MIN, ZOOM_MAX);
@@ -992,14 +1140,50 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
             let d = target - v.zoom;
             v.zoom = if d.abs() < 0.002 { target } else { v.zoom + d * 0.08 };
         }
-        v.pan_x = v.pan_x.clamp(-PAN_LIMIT, PAN_LIMIT);
-        v.pan_z = v.pan_z.clamp(-PAN_LIMIT, PAN_LIMIT);
+        let (cx, cz) = (v.pan_x.clamp(-PAN_LIMIT, PAN_LIMIT), v.pan_z.clamp(-PAN_LIMIT, PAN_LIMIT));
+        // A glide stops at the edge.
+        if cx != v.pan_x {
+            v.vel.x = 0.0;
+        }
+        if cz != v.pan_z {
+            v.vel.y = 0.0;
+        }
+        v.pan_x = cx;
+        v.pan_z = cz;
         if before == (v.pan_x, v.pan_z, v.zoom, v.fit) {
             return;
         }
-        camera_pose(&v)
+        (camera_pose(&v), (before.3 != v.fit).then_some(v.fit))
     };
+    let (pose, refit) = pose;
+    if let Some(fit) = refit {
+        look::fog_for(w, fit);
+    }
     *w.require_mut::<Transform>("camera") = pose;
+}
+
+/// The camera's `PointerPan` for the drag the latest tick followed: the
+/// renderer adds the finger's newer motion between ticks, through the camera
+/// move per canvas point there (the ground's local mapping), within the pan
+/// limits, so the map stays under the finger at the display's rate.
+pub fn pointer_pan(v: &CamView) -> Option<PointerPan> {
+    let (pointer, position, delta) = v.follow?;
+    let at = ground_at(v.view, position, v)?;
+    let right = ground_at(v.view, position + Vec2::X, v)?;
+    let down = ground_at(v.view, position + Vec2::Y, v)?;
+    let corner = |p: f32| camera_pose(&CamView { pan_x: p, pan_z: p, ..v.clone() }).position;
+    let (lo, hi) = (corner(-PAN_LIMIT), corner(PAN_LIMIT));
+    Some(PointerPan {
+        pointer,
+        position,
+        delta,
+        horizontal: at - right,
+        vertical: at - down,
+        bounds: Some([
+            Vec3::new(lo.x.min(hi.x), f32::NEG_INFINITY, lo.z.min(hi.z)),
+            Vec3::new(lo.x.max(hi.x), f32::INFINITY, lo.z.max(hi.z)),
+        ]),
+    })
 }
 
 /// Presses on buildings: lifts, carries and drops them (see `Lift`). Returns
@@ -1169,6 +1353,10 @@ fn follow(w: &mut World, view: Vec2, at: Vec2) {
 /// Turns pointer taps on the world into tile taps. A press that moved more
 /// than a few pixels is a drag, not a tap.
 fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
+    // The fingers of a pinch are not taps.
+    if w.resource::<CamView>().pinched {
+        return;
+    }
     let view = input.viewport();
     for e in input.pointer_events() {
         if e.phase != PointerPhase::Up || dropped.contains(&e.id) {

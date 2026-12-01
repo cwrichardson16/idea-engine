@@ -321,11 +321,6 @@ test "Check is greyed while the Keep floats over the Mint, and a drag on an unmo
   clock +500
   tap "world" drag 2 0 from 408 206
   clock +300
-  tap "world" drag -70 -66 from 408 206 over 400
-  clock +300
-  expect state hud.has_selected == true
-  tap "world" drag 70 66 from 338 140 over 400
-  clock +300
   tap "move"
   clock +300
   tap "world" drag -70 -66 from 408 206 over 400
@@ -335,6 +330,14 @@ test "Check is greyed while the Keep floats over the Mint, and a drag on an unmo
   tap "cancel"
   clock +300
   expect state hud.moving == ""
+  expect state hud.selected.name == "Keep"
+  // Selected but not moving: a drag on it pans the map (and glides), so the
+  // Keep is no longer under that point.
+  tap "world" drag -200 -60 from 408 206 over 300
+  clock +1500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.has_selected == false
 
 test "The mouse moves the Keep to open ground, and a short press selects it there"
   size 1440x812
@@ -354,3 +357,42 @@ test "The mouse moves the Keep to open ground, and a short press selects it ther
   tap "world" drag 2 0 from 1120 384 mouse
   clock +300
   expect state hud.selected.name == "Keep"
+
+// ROADMAP step 5.2: fits the phone. Every edge control on screen and at
+// least 44 points (Apple's smallest comfortable target), upright and sideways.
+test "An upright phone shows every edge control on screen and finger-sized"
+  size 390x844
+  tap "play"
+  clock +500
+  tap "play-upright"
+  expect layout "hud-res" right <= 390
+  expect layout "hud-res" top >= 0
+  expect layout "hud-profile" left >= 0
+  expect layout "shop-open" right <= 390
+  expect layout "shop-open" bottom <= 844
+  expect layout "raid-open" left >= 0
+  expect layout "raid-open" bottom <= 844
+  expect layout "hud-right" right <= 390
+  expect layout "hud-left" left >= 0
+  expect layout "study" width >= 44
+  expect layout "cloud" height >= 44
+
+test "A sideways phone shows the building card's Move and Upgrade finger-sized and on screen"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect layout "move" width >= 44
+  expect layout "move" height >= 44
+  expect layout "move" bottom <= 390
+  expect layout "upgrade" height >= 44
+  expect layout "close" height >= 44
+  expect layout "selected" bottom <= 390
+  expect layout "selected" right <= layout "shop-open" left
+  expect layout "selected" left >= layout "raid-open" right
+  tap "move"
+  clock +300
+  expect layout "place" width >= 44
+  expect layout "cancel" height >= 44
+  expect layout "placing" bottom <= 390
