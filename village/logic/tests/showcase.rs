@@ -7,20 +7,23 @@ use village_logic::economy::*;
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures/grown-village.txt");
 
-/// A Keep 7 village with every building it may have, packed in from the
-/// middle with a tile between neighbours, all finished at level 6.
+/// A Keep 7 village with every building it may have, kinds mixed, packed in
+/// from the middle with a tile between neighbours, all finished at level 6.
 fn grown() -> Town {
     let mut t = Town::new();
     t.buildings.truncate(1);
     t.buildings[0].level = 7;
     let th = 7;
+    // Round-robin over the kinds, so neighbours differ (a mixed village like
+    // the target, not rows of identical copies).
+    let mut left: Vec<(Kind, usize)> = KINDS.iter().filter(|&&k| k != Kind::TownHall).map(|&k| (k, k.max_count(th))).collect();
     let mut want: Vec<Kind> = Vec::new();
-    for &k in KINDS.iter() {
-        if k == Kind::TownHall {
-            continue;
-        }
-        for _ in 0..k.max_count(th) {
-            want.push(k);
+    while left.iter().any(|&(_, n)| n > 0) {
+        for (k, n) in left.iter_mut() {
+            if *n > 0 {
+                want.push(*k);
+                *n -= 1;
+            }
         }
     }
     let mid = GRID as f32 / 2.0;
