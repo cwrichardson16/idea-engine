@@ -76,14 +76,32 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::GoldStorage, 18, 9),
         ],
     ),
+    (
+        "v7: step 5.4, Clash's numbers on the 44-tile map (same text shape, contract 7)",
+        "1900,1500,40,52,6;1,0,2,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;\
+         5,3,2,25,16,0,0,0,40000#4,3,1,61000#0,0#3,2,0,0#31,7,0,0#20000,260,3,2,0,1,20000,72000000,79200000,5#7,20001",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+        ],
+    ),
 ];
+
+/// The frozen strings written before contract 7 (the 30-tile map): migration
+/// v7 moves their buildings `V7_SHIFT` tiles in, onto the 44-tile map.
+const BEFORE_V7: usize = 7;
 
 #[test]
 fn old_saves_decode() {
-    for (name, text, want) in FROZEN {
+    for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let town = Town::decode(text).unwrap_or_else(|| panic!("{name} no longer decodes"));
         let got: Vec<(Kind, i32, i32)> = town.buildings.iter().map(|b| (b.kind, b.x, b.z)).collect();
-        assert_eq!(&got, want, "{name}");
+        let shift = if i < BEFORE_V7 { V7_SHIFT } else { 0 };
+        let want: Vec<(Kind, i32, i32)> = want.iter().map(|&(k, x, z)| (k, x + shift, z + shift)).collect();
+        assert_eq!(got, want, "{name}");
         // What decodes re-encodes in today's format and reads back the same.
         assert!(town.encode().ends_with(&format!("#{SAVE_CONTRACT},{}", town.camp_day)), "{name}");
         assert_eq!(Town::decode(&town.encode()).as_ref(), Some(&town), "{name}");
@@ -98,6 +116,8 @@ fn old_saves_decode() {
     assert_eq!((v4.stars.clone(), v4.study.reviews, v4.study.last_event, v4.camp_day), (vec![3, 2, 0, 0], 260, 5, 0));
     assert_eq!(Town::decode(FROZEN[5].1).unwrap().camp_day, 20001);
     assert_eq!(Town::decode(FROZEN[6].1).unwrap().camp_day, 20001);
+    // The v6 village migrates to exactly the v7 one (moved in, nothing else changed).
+    assert_eq!(Town::decode(FROZEN[6].1).unwrap().encode(), FROZEN[7].1);
     // And through the page's load path, every one loads into the world.
     for (name, text, want) in FROZEN {
         let mut sim = new_sim();
@@ -130,9 +150,11 @@ fn decode_clamps_not_refuses() {
     // Unversioned (v4): an extra troop count, a missing star, an extra looted
     // mask, a Barracks above the Keep, a busy Keep upgrading past max, an army
     // over its housing, stars over 3.
-    let b = "500,500,50,0,4;1,0,1,13,13,0,0,0,0;2,7,1,5,0,0,0,0,0;3,6,2,10,0,0,0,0,0#30,1,1,9,0#1#7#7,7,7,7,7";
+    // (A Muster Ground over what Keep 1 allows; a Barracks may lead the Keep, as in Clash.)
+    let b = "500,500,50,0,4;1,0,1,13,13,0,0,0,0;2,7,2,5,0,0,0,0,0;3,6,2,10,0,0,0,0,0#30,1,1,9,0#1#7#7,7,7,7,7";
     let t = Town::decode(b).expect("clamped, not refused");
-    assert_eq!(t.get(3).unwrap().level, 1, "no higher than the Keep");
+    assert_eq!(t.get(2).unwrap().level, 1, "no higher than Keep 1 allows");
+    assert_eq!(t.get(3).unwrap().level, 2, "Clash lets a Barracks reach level 3 at Keep 1");
     assert_eq!(t.housing_used(), t.housing_cap());
     assert_eq!(t.army.len(), TROOPS.len());
     assert!(t.queue.is_empty(), "queued troops go first when over housing");
@@ -149,7 +171,7 @@ fn decode_clamps_not_refuses() {
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0",       // 2 sections
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0", // 4 sections
         "500,500,50,0,2;1,0,1,13,13,0,0,x,0",
-        "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#7,0", // a newer contract
+        "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#8,0", // a newer contract
         "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0##0,0,0,0#0,0,0,0#1,2,3,4,5,6,7,8,9#5", // contract without camp_day
     ] {
         assert!(Town::decode(bad).is_none(), "{bad:?}");
@@ -246,4 +268,20 @@ fn failed_load_never_uploads() {
         assert!(!ask(&sim).contains("\tsave\t"), "uploaded over an unreadable cloud save");
     }
     assert!(sim.world().resource::<Cloud>().status.contains("not uploading"));
+}
+
+#[test]
+fn migration_v7_removes_what_clash_allows_fewer_of_and_refunds_it() {
+    // A v6 Keep-1 village with two Ballistas (Clash allows one at Town Hall 1):
+    // the idle one goes and its v6 price (300 gold) comes back; the other,
+    // upgrading, keeps its level, place (moved onto the 44-tile map) and timer.
+    let v6 = "500,500,50,0,4;1,0,1,13,13,0,0,0,0;2,8,1,0,0,0,0,0,0;3,8,1,5,0,90000,1000,0,0#0,0,0,0##0,0,0,0#0,0,0,0\
+              #0,0,0,0,0,0,0,0,0,0#6,0";
+    let t = Town::decode(v6).expect("migrated, not refused");
+    assert_eq!(t.count(Kind::Cannon), 1);
+    let kept = t.get(3).expect("the upgrading Ballista stays");
+    assert_eq!((kept.level, kept.x, kept.z, kept.done_at), (1, 5 + V7_SHIFT, V7_SHIFT, 90000));
+    assert!(t.get(2).is_none());
+    assert_eq!(t.gold, 800, "full refund of the removed Ballista");
+    assert!(t.valid());
 }
