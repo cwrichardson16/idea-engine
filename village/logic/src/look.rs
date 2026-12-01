@@ -14,14 +14,14 @@ pub const RIVER_X: f32 = 17.9;
 pub const SKY: &str = "#a9c4de";
 // Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
 // banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
-const GRASS: &str = "#7fc08e";
-const GRASS_BUILD: &str = "#86c795";
+const GRASS: &str = "#86c896";
+const GRASS_BUILD: &str = "#8ecf9d";
 const GRASS_EDGE: &str = "#7dbb8a";
 const DIRT_TOP: &str = "#8d6a4f";
 const DIRT_LOW: &str = "#765842";
 const BANK: &str = "#c9dfb4";
 const WATER: &str = "#4f9fe0";
-const STONE: &str = "#e7dcc4";
+const STONE: &str = "#efe6d2";
 
 fn turned(t: Transform, yaw: f32) -> Transform {
     let mut t = t;
@@ -54,8 +54,8 @@ pub fn environment(w: &mut World) {
     w.insert_resource(Environment {
         background: None,
         zenith: [0.95, 0.9, 0.82],
-        horizon: [0.1, 0.26, 0.5],
-        ground: [0.68, 0.8, 0.88],
+        horizon: [0.07, 0.3, 0.66],
+        ground: [0.6, 0.79, 0.94],
         ambient: 0.75,
         sun_disc: 0.0,
         exposure: 0.86,
@@ -104,13 +104,13 @@ pub fn island(w: &mut World) {
     w.spawn((Transform::at(0.0, -7.6, 0.0), Mesh::cuboid(Vec3::new(side - 5.0, 1.6, side - 5.0)), Material::hex(DIRT_LOW).rough(1.0)));
     // The buildable plot, ringed by a low cream stone wall with corner posts
     // (the target's walls, at the plot's edge; real wall pieces are step 10).
-    let r = GRID as f32 / 2.0 + 0.35;
+    let r = GRID as f32 / 2.0 + 0.45;
     let stone = Material::hex(STONE).rough(0.95);
-    for (x, z, sx, sz) in [(0.0, -r, 2.0 * r + 0.5, 0.5), (0.0, r, 2.0 * r + 0.5, 0.5), (-r, 0.0, 0.5, 2.0 * r + 0.5), (r, 0.0, 0.5, 2.0 * r + 0.5)] {
-        w.spawn((Transform::at(x, 0.2, z), Mesh::cuboid(Vec3::new(sx, 0.4, sz)), stone.clone()));
+    for (x, z, sx, sz) in [(0.0, -r, 2.0 * r + 0.7, 0.7), (0.0, r, 2.0 * r + 0.7, 0.7), (-r, 0.0, 0.7, 2.0 * r + 0.7), (r, 0.0, 0.7, 2.0 * r + 0.7)] {
+        w.spawn((Transform::at(x, 0.32, z), Mesh::cuboid(Vec3::new(sx, 0.64, sz)), stone.clone()));
     }
     for (x, z) in [(-r, -r), (r, -r), (-r, r), (r, r)] {
-        w.spawn((Transform::at(x, 0.35, z), Mesh::cuboid(Vec3::new(0.9, 0.7, 0.9)), stone.clone()));
+        w.spawn((Transform::at(x, 0.5, z), Mesh::cuboid(Vec3::new(1.2, 1.0, 1.2)), stone.clone()));
     }
     // River: overlapping flat discs along a curve, sandy banks beneath.
     let mut z = -ISLAND;
@@ -142,7 +142,7 @@ fn scenery(w: &mut World) {
     // Walk the border in steps; each step drops a tree clump or a rock.
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let mut tries = 0;
-    while placed.len() < 70 && tries < 4000 {
+    while placed.len() < 50 && tries < 4000 {
         tries += 1;
         let x = dice.range(-outer, outer);
         let z = dice.range(-outer, outer);
@@ -152,15 +152,15 @@ fn scenery(w: &mut World) {
         if (x - river_x(z)).abs() < 2.4 {
             continue;
         }
-        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 1.9) {
+        if placed.iter().any(|&(px, pz)| math::hypot(px - x, pz - z) < 2.3) {
             continue;
         }
         placed.push((x, z));
         let roll = dice.next();
         let yaw = dice.range(0.0, std::f32::consts::TAU);
-        if roll < 0.24 {
+        if roll < 0.3 {
             let name = rocks[(dice.next() * 3.0) as usize % 3];
-            let k = dice.range(1.6, 2.6);
+            let k = dice.range(3.0, 4.4);
             w.spawn((turned(Transform::at(x, 0.0, z), yaw).with_scale(k), Mesh::asset(name)));
         } else {
             let k = dice.range(0.85, 1.25);
@@ -185,7 +185,7 @@ fn scenery(w: &mut World) {
 
 /// A soft round toy tree: a short trunk under one to three leafy balls.
 fn round_tree(w: &mut World, x: f32, z: f32, k: f32, shade: usize, puffs: usize, dice: &mut Dice) {
-    const LEAVES: [&str; 3] = ["#7dbd88", "#88c592", "#73b47f"];
+    const LEAVES: [&str; 3] = ["#9ccf88", "#a8d795", "#90c682"];
     w.spawn((Transform::at(x, 0.45 * k, z), Mesh::cylinder(0.17 * k, 0.9 * k), Material::hex("#8a6a4f").rough(1.0)));
     let leaf = Material::hex(LEAVES[shade % 3]).rough(0.85);
     // A slightly tall, soft crown like the target's toy trees.
