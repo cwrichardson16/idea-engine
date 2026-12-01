@@ -667,3 +667,53 @@ test "The Build list keeps its rows while open when a timer ends"
   expect state hud.jobs.length == 0
   expect tree has "job-done-4"
   expect tree has "buy-goldstorage"
+
+test "Walls: check places one and offers the next, cross stops; Select row then Upgrade row charges once"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  expect text "buy-status-wall" == "0/25 built"
+  tap "buy-wall"
+  clock +300
+  expect state hud.placing == "Wall"
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == "Wall"
+  expect tree has "place-pair"
+  tap "place"
+  clock +300
+  expect state hud.placing == "Wall"
+  tap "cancel"
+  clock +300
+  expect state hud.placing == ""
+  expect tree missing "place-pair"
+  tap "shop-open"
+  expect text "buy-status-wall" == "2/25 built"
+  tap "shop-close"
+  // The view eases out to fit the walls, then a tap on them selects one.
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  expect tree has "info"
+  expect tree has "move"
+  expect tree has "upgrade"
+  expect tree has "select-row"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 2
+  expect tree has "upgrade-row"
+  expect tree has "rotate-row"
+  expect state hud.selected.row_cost == 2000
+  tap "upgrade-row"
+  clock +300
+  expect state hud.gold == 500
+  expect state hud.selected.level == 2

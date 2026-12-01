@@ -64,6 +64,12 @@ shape Selected
   unlocks: string[]
   info_rows: StatRow[]
   blurb: string
+  row: number
+  row_cost: number
+  row_res: string
+  row_short: number
+  row_reason: string
+  rotate_reason: string
 
 shape TrainRow
   key: string
@@ -412,7 +418,7 @@ component Village
   // Upgrade on the card: the confirm window, or the masons dialog if none is free.
   action askUpgrade
     note = ""
-    if hud.builders_free == 0
+    if hud.builders_free == 0 and hud.selected.upgrade_secs > 0
       busyOpen = true
     else
       upOpen = true
@@ -613,7 +619,7 @@ component Village
           // dragged; ✓ places it (greyed while red), ✗ cancels (bottom centre).
           if hud.placing != "" or hud.moving != ""
             column testId="placing" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="50%" transform="translateX(-50%)" width="min(24rem, calc(100% - 220px))" box-sizing="border-box" gap=4 align-items="center" padding=8 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
-              text (hud.moving != "" ? `Moving ${hud.moving}: drag it, then ✓` : `Placing ${hud.placing}: drag it, then ✓`) font-size=14 text-align="center"
+              text (hud.moving != "" ? `Moving ${hud.moving}: drag it, then ✓` : (hud.placing == "Wall" ? "Placing walls: ✓ places one and offers the next, ✗ stops" : `Placing ${hud.placing}: drag it, then ✓`)) font-size=14 text-align="center"
               if hud.place_reason != ""
                 text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
             // ✓ and ✗ float just above the building being placed or moved,
@@ -640,6 +646,13 @@ component Village
                 Tile(tid="train", label="Train", icon="troops", line="", red=false, press=own("train"))
               if hud.selected.action == "army" and hud.selected.level > 0
                 Tile(tid="army", label="Army", icon="troops", line=`${hud.housing_used}/${hud.housing_cap}`, red=false, press=own("army"))
+              // Walls (step 5.5): Select Row picks the straight run; then
+              // Upgrade Row (one price, all at once) and Rotate Row.
+              if hud.selected.action == "wall" and hud.selected.row == 0
+                Tile(tid="select-row", label="Select row", icon="row", line="", red=false, press=send("selectrow"))
+              if hud.selected.action == "wall" and hud.selected.row > 0
+                Tile(tid="upgrade-row", label=`Row ×${hud.selected.row}`, icon="gold", line=(hud.selected.row_reason.startsWith("Needs Keep") ? hud.selected.row_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.row_cost == 0 ? "Max" : (hud.selected.row_short > 0 ? `Need ${fmt(hud.selected.row_short)} more` : fmt(hud.selected.row_cost)))), red=(hud.selected.row_reason != ""), press=send("upgraderow"))
+                Tile(tid="rotate-row", label="Rotate", icon="rotate", line=(hud.selected.rotate_reason == "" ? "" : "Blocked"), red=(hud.selected.rotate_reason != ""), press=send("rotaterow"))
               if hud.selected.left > 0
                 Tile(tid="skip-gems", label="Finish", icon="crown", line=`${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
                 Tile(tid="skip-knowledge", label="Finish", icon="knowledge", line=`${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=send("skip knowledge"))
@@ -947,6 +960,13 @@ component Icon
       image "assets/icons/troop.png" width=size height=size flex-shrink=0 aria-hidden=true
     if name == "move"
       image "assets/icons/move.png" width=size height=size flex-shrink=0 aria-hidden=true
+    // Walls' row tiles: three stones in a line, and a quarter-turn arrow.
+    if name == "row"
+      row width=size height=size align-items="center" justify-content="center" gap=2 flex-shrink=0 aria-hidden=true
+        for i in range(3) key=i
+          box width=(size / 4) height=(size / 3) border-radius=3 background-color="#d8c3a0" border-width=2 border-style="solid" border-color="#7a6a4f"
+    if name == "rotate"
+      text "↻" width=size height=size font-size=(size * 0.9) line-height=1 text-align="center" color="#3a8fd8" flex-shrink=0 aria-hidden=true
     if name == "clock"
       image "assets/icons/clock.png" width=size height=size flex-shrink=0 aria-hidden=true
 // A big square tile in the selected building's row (Info, Move, Upgrade…):

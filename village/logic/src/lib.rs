@@ -2478,7 +2478,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 info_rows: screens::info_rows(b.kind, b.level.max(1)),
                 blurb: screens::blurb(b.kind).into(),
                 left_time: duration(left),
-                upgrade_time: duration(upgrade_secs),
+                upgrade_time: if upgrade_secs == 0 && !maxed && b.kind == Kind::Wall { "Instant".into() } else { duration(upgrade_secs) },
                 id: b.id,
                 name: b.kind.name().into(),
                 level: u32::from(b.level),
