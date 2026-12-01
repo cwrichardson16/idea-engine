@@ -34,7 +34,7 @@ test "Buying then cancelling spends nothing"
   clock +200
   expect text "hud-elixir" == "750"
 
-test "Five taps on the Keep badge unlock the dev shortcuts"
+test "Five taps on the Keep badge unlock nothing for a player"
   size 844x390
   tap "play"
   clock +500
@@ -43,20 +43,25 @@ test "Five taps on the Keep badge unlock the dev shortcuts"
   tap "hud-th"
   tap "hud-th"
   tap "hud-th"
+  clock +200
+  expect tree missing "dev-th"
+  expect tree missing "dev-rich"
+
+test "Dev mode, turned on by the test harness, unlocks the dev shortcuts"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
   clock +200
   tap "dev-th"
   clock +200
   expect text "hud-level" == "2"
 
 test "A raid: pick a camp, drop troops, see the result, go home"
+  stored devHarness true
   size 844x390
   tap "play"
   clock +500
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
   clock +200
   tap "dev-army"
   clock +200
@@ -76,14 +81,10 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "raid-open"
 
 test "The dev review button pays 1 Knowledge"
+  stored devHarness true
   size 844x390
   tap "play"
   clock +500
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
   clock +200
   tap "review"
   tap "review"
@@ -166,14 +167,10 @@ test "The study panel says counted X of Y minutes, the queue and the gap"
 // from the bar's Transform in the world) is its battle.rs HP fraction ±5%
 // (thousandths: lo = hp − 50, hi = hp + 50), and the cannon's shots fly.
 test "A battle shows HP bars that match HP and visible shots"
+  stored devHarness true
   size 844x390
   tap "play"
   clock +500
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
-  tap "hud-th"
   clock +200
   tap "dev-army"
   clock +200
