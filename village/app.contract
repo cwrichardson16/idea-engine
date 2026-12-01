@@ -303,6 +303,12 @@ component Village
       cred = t.slice(5)
     if t.startsWith("kept ")
       village = t.slice(5)
+    // The world says the selection changed, a raid started or a timer ended.
+    if t == "close windows"
+      upOpen = false
+      finishOpen = false
+      infoOpen = false
+      busyOpen = false
 
   action toggleAccount
     accountOpen = not accountOpen

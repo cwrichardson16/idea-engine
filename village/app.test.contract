@@ -586,3 +586,25 @@ test "Every HUD button opens something or says what is coming"
   expect tree has "shop"
   tap "shop-close"
   expect tree missing "shop"
+
+test "A window opened for one building never pops up for the next"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  expect tree has "upgrade-window"
+  tap "world" drag 2 0 from 200 372
+  clock +300
+  expect state hud.has_selected == false
+  expect tree missing "upgrade-window"
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect tree missing "upgrade-window"
+  expect tree missing "finish-window"
+  expect tree missing "busy-window"

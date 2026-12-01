@@ -131,6 +131,10 @@ pub struct Ui {
     /// Raid state last tick, and when it last changed (the cloud wipe).
     pub was_raiding: bool,
     pub wipe_from: u64,
+    /// The selection and whether its timer ran, last tick: when either
+    /// changes (or a raid starts) the page closes its windows.
+    pub last_sel: u32,
+    pub last_sel_busy: bool,
 }
 
 /// One tick of a rolling counter toward `to`: a third of the way, at least 1.
@@ -2111,8 +2115,25 @@ fn draw(w: &mut World) {
     fight::draw_fx(w, facing);
     animation::step(w);
 
-    // Going into a raid or coming home: the cloud wipe starts.
+    // A window the page opened for one building (upgrade confirm, Finish
+    // now?, Info, masons busy) closes when the selection changes, a raid
+    // starts, or the selected building's timer ends.
     let raiding = fight::active(w);
+    let sel = w.resource::<Ui>().selected;
+    let sel_busy = w.resource::<Town>().get(sel).is_some_and(|b| b.busy());
+    let close = {
+        let ui = w.resource::<Ui>();
+        sel != ui.last_sel || (raiding && !ui.was_raiding) || (ui.last_sel_busy && !sel_busy)
+    };
+    if close {
+        w.emit("close windows".to_string());
+    }
+    {
+        let mut ui = w.resource_mut::<Ui>();
+        ui.last_sel = sel;
+        ui.last_sel_busy = sel_busy;
+    }
+    // Going into a raid or coming home: the cloud wipe starts.
     if raiding != w.resource::<Ui>().was_raiding {
         let mut ui = w.resource_mut::<Ui>();
         ui.was_raiding = raiding;
