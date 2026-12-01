@@ -14,11 +14,12 @@ The playtest must answer Conner's question: do students study more and keep comi
 | 4 | Anki link per ANTICHEAT.md (v3: minutes + queue cleared, owner decision 2026-11-28) + measurement (visits, raw daily minutes and counts, playtest_daily view) + add-on packaging/install + periodic re-fetch + chest retune + "counted X of Y minutes" | The hook testers sign up for, and the numbers that answer the question | 5.5 |
 | 4.5 | Look + layout pass (owner direction 2026-11-30): landscape; edge HUD like the picked target (village/reference/chosen-look.png); floating diorama island + dressed edges (trees, rocks, river); warm light, closer camera; collect/bounce/smoke details; never-stuck economy fix (start with Mint + Farm, Keep trickle, free first producer, `never_stuck` test) | Conner: current look "horrible"; he picked the target; new players soft-locked | 2–3 |
 | 5 | Move buildings | Basic base-building expectation | 0.5–1 |
+| 5.5 | Progression Keep 1–5 (owner direction 2026-11-30, PROGRESSION-DRAFT.md): new building/troop/trap unlocks per Keep level, Keep-upgrade gate (everything placed), walls with per-level limits (drag lines, free+instant place, gold upgrades; absorbs step 10 + Ram), traps (hidden, free re-arm), Scholar's Hall research paid in Gold/Grain, Champion's Hall + first champion, Chapel spells; all ground (fliers from Keep 6); character models for new troops | Conner: every building has a purpose; Clash-like progression; testers start on Keep 1–5 | 6–9 |
 | 6 | Lean async PvP with its server work (raids table, trophies, opponent list + top-10 RPCs, skip abandoned accounts, game handles 'raid' events), 10% loot, 8 h shield, revenge, defense log; camps stay the main raid supply | The Clash core | 4–5 |
-| 7 | Trebuchet (splash defense) | Defense variety | 0.5 |
+| 7 | Trebuchet (splash defense) — folded into 5.5 (Keep 3) | Defense variety | 0 |
 | 8 | Full art pass with ONE CC0 set (KayKit): tiered buildings from kit parts, ~5 animations per troop incl. hit/death, team colours, icons rendered from our models, Kenney CC0 sounds/particles | Coherent look, $0 | 6.5–7.5 |
 | 9 | Tutorial + phone layout | Testers play with no help, on phones | 1.5–2 |
-| 10 | Walls (stretch) + Ram if walls ship | Classic Clash, but costly | 2–3 |
+| 10 | Walls — folded into 5.5. Then Keep 6–8 content (fliers + anti-air, rest of PROGRESSION-DRAFT.md) built while testers play Keep 1–5 | Owner: learn from testers on 1–5 while building 6–8 | after P starts |
 | 11 | Ship kit: exit survey, "erase my data", pre-launch wipe script, tester roster, tester guide + invite + screener, verifier on the live link | Clean data, testers' rights; then Conner's final go | 2.5 |
 | P | Run the playtest (7–8 calendar days, see below) | The goal can only be checked while testers play | ~0.5/day |
 

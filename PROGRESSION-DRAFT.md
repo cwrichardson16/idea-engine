@@ -23,7 +23,7 @@ Rules borrowed as patterns (our own names, art and numbers):
 
 Counts of Mints, Farms, storages, Muster Grounds and defences keep rising per level as today (max village ~60 buildings + walls + traps at Keep 8).
 
-Open choices for Conner:
-1. Flying troops and anti-air: leave out for now (simpler, all ground) or include.
-2. Research cost: Knowledge (earned only from Anki study) or Gold/Grain.
-3. Build order: phase it (walls + traps + Scholar's Hall + Lancer/Sapper first, then PvP, then the rest) or build everything before PvP.
+Conner's decisions (2026-11-30):
+1. Fliers: yes, but later — perfect the first levels first. Fliers + anti-air start at Keep 6 (built after testers start), so Keep 1–5 stays all ground.
+2. Research costs Gold/Grain (not Knowledge).
+3. Order: build Keep 1–5 fully, then multiplayer and testers; build Keep 6–8 while learning from testers.
