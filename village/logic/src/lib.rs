@@ -135,6 +135,9 @@ pub struct Ui {
     /// changes (or a raid starts) the page closes its windows.
     pub last_sel: u32,
     pub last_sel_busy: bool,
+    /// The ✓/✗ pair's spot on screen (`Hud::place_x`).
+    pub place_x: u32,
+    pub place_y: u32,
 }
 
 /// One tick of a rolling counter toward `to`: a third of the way, at least 1.
@@ -479,6 +482,10 @@ pub struct Hud {
     pub moving: String,
     /// Why the ghost can't go where it is; empty when it can.
     pub place_reason: String,
+    /// Where the ✓/✗ pair floats: just above the ghost or the moved building
+    /// (CSS pixels, its bottom centre); follows it as it is dragged.
+    pub place_x: u32,
+    pub place_y: u32,
     pub shop: Vec<ShopRow>,
     pub has_selected: bool,
     pub selected: Selected,
@@ -1509,7 +1516,7 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
                 // The second click of a double-click on a camp in the raid list
                 // lands on the battlefield: a raid ignores taps for its first
                 // third of a second, so it never costs a troop.
-                let fresh = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| b.tick < 10);
+                let fresh = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| b.tick + b.scout < 10);
                 if fresh {
                     continue;
                 }
@@ -1690,7 +1697,8 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     // Finished buildings draw their models on a thin dirt yard; ghosts and
     // first builds keep plain shapes on a packed-earth plot.
     // A first build (level 0) shows the real building inside its fence (step 5.3).
-    let models = if ghost.is_none() { pieces(kind, level.max(1), enemy) } else { Vec::new() };
+    // The Shop's ghost is the real building too, lifted (its pad says green or red).
+    let models = pieces(kind, level.max(1), enemy);
     if models.is_empty() {
         let plot = if kind == Kind::TownHall { "#cbbba0" } else { "#d6bb8a" };
         parts.push(w.spawn((
@@ -1799,6 +1807,116 @@ fn site(w: &mut World, parts: &mut Vec<Entity>, cx: f32, cz: f32, s: f32) {
     parts.push(w.spawn((Transform::at(mx, 0.32, mz), Mesh::capsule(0.16, 0.6), Material::hex("#3d6fb6"))));
     parts.push(w.spawn((Transform::at(mx, 0.74, mz), Mesh::sphere(0.14), Material::hex("#f2c9a0"))));
     parts.push(w.spawn((Transform::at(mx, 0.86, mz), Mesh::cone(0.16, 0.16), Material::hex("#f08a2c"))));
+}
+
+/// The top band the HUD covers (CSS pixels from the top) at screen x: the
+/// level ring and trophies on the left, the resource bars on the right, the
+/// shield in the middle.
+fn hud_band(view: Vec2, x: f32) -> f32 {
+    let k = if view.x >= 1100.0 && view.y >= 700.0 { 1.55 } else { 1.0 };
+    if x < 260.0 * k {
+        120.0 * k
+    } else if x > view.x - 200.0 * k {
+        160.0 * k
+    } else {
+        64.0 * k
+    }
+}
+
+/// Screen rectangles (left, top, right, bottom) overlap.
+fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// Each tick: a building's floating label (site timer or name tag) that
+/// would reach under the HUD's top band hangs below the building instead;
+/// a "Z" that would cover a label hides; and the ✓/✗ pair's spot follows
+/// the ghost or the moved building.
+fn place_labels(w: &mut World) {
+    let v = w.resource::<CamView>().clone();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return;
+    }
+    let right = camera_pose(&v).rotation * Vec3::X;
+    // A world-width `wide` at `p` in pixels, and where `p` lands.
+    let px = |p: Vec3, wide: f32| -> Option<(Vec2, f32)> {
+        let a = screen_at(view, p, &v)?;
+        let b = screen_at(view, p + right * wide, &v)?;
+        Some((a, a.distance(b)))
+    };
+    let shown = std::mem::take(&mut w.resource_mut::<Shown>().buildings);
+    let mut labels: Vec<[f32; 4]> = Vec::new();
+    let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
+    for d in &shown {
+        let Some(kind) = w.resource::<Town>().get(d.id).map(|b| b.kind) else { continue };
+        let s = kind.size() as f32;
+        let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
+        for &e in &d.parts {
+            let Some(placed) = w.get::<Placed>(e).map(|p| p.clone()) else { continue };
+            let name = match &placed.child {
+                CanvasChild::Name(n) => n.clone(),
+                _ => continue,
+            };
+            if name.starts_with("z-") {
+                let at = centre + Vec3::new(0.6, label_height(kind) - 0.4, -0.6);
+                if let Some((p, wpx)) = px(at, placed.width) {
+                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2, p.x + wpx / 2.0, p.y]));
+                }
+                continue;
+            }
+            let tall = if name.starts_with("site-") { 0.62 } else { 0.34 };
+            let above = centre + Vec3::new(0.0, label_height(kind), 0.0);
+            let below = centre + Vec3::new(s / 2.0 + 0.2, 0.05, s / 2.0 + 0.2);
+            let Some((p, wpx)) = px(above, placed.width) else { continue };
+            let hpx = wpx * tall;
+            let flip = p.y - hpx < hud_band(view, p.x);
+            let (at, anchor) = if flip { (below, [0.5, 1.0]) } else { (above, [0.5, 0.0]) };
+            if let Some((q, _)) = px(at, placed.width) {
+                labels.push(if flip {
+                    [q.x - wpx / 2.0, q.y, q.x + wpx / 2.0, q.y + hpx]
+                } else {
+                    [q.x - wpx / 2.0, q.y - hpx, q.x + wpx / 2.0, q.y]
+                });
+            }
+            if w.get::<Transform>(e).is_some_and(|t| t.position.distance(at) > 1e-3) {
+                if let Some(mut t) = w.get_mut::<Transform>(e) {
+                    t.position = at;
+                }
+            }
+            if placed.anchor != anchor {
+                if let Some(mut pl) = w.get_mut::<Placed>(e) {
+                    pl.anchor = anchor;
+                }
+            }
+        }
+    }
+    for (e, r) in zs {
+        let hide = labels.iter().any(|l| overlaps(*l, r));
+        if w.get::<Visible>(e).map_or(true, |v| v.0 == hide) {
+            w.insert(e, Visible(!hide));
+        }
+    }
+    // The ✓/✗ pair: above the ghost (placing) or the moved building.
+    let (placing, moving) = {
+        let ui = w.resource::<Ui>();
+        (Kind::from_key(&ui.placing), ui.moving)
+    };
+    let spot = if let Some(kind) = placing {
+        let g = &w.resource::<Shown>().ghost;
+        Some(Vec3::new(g.home.x, label_height(kind) * 0.8, g.home.y) + g.shift)
+    } else if moving != 0 {
+        let kind = w.resource::<Town>().get(moving).map(|b| b.kind);
+        shown.iter().find(|d| d.id == moving).zip(kind).map(|(d, k)| Vec3::new(d.home.x, label_height(k) * 0.8, d.home.y) + d.shift)
+    } else {
+        None
+    };
+    if let Some(p) = spot.and_then(|p| screen_at(view, p, &v)) {
+        let mut ui = w.resource_mut::<Ui>();
+        ui.place_x = p.x.clamp(0.0, view.x) as u32;
+        ui.place_y = p.y.clamp(0.0, view.y) as u32;
+    }
+    w.resource_mut::<Shown>().buildings = shown;
 }
 
 /// How high above the ground a building's floating label sits.
@@ -1947,7 +2065,7 @@ fn draw(w: &mut World) {
             let up = label_height(kind);
             if busy {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
-            } else if id == selected {
+            } else if id == selected && id != moving {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child("sel-tag").width(7.0))));
             }
             if !busy && id != selected && idle.contains(&id) {
@@ -2110,6 +2228,9 @@ fn draw(w: &mut World) {
         }
     }
 
+    if raid.is_none() {
+        place_labels(w);
+    }
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
@@ -2272,6 +2393,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         placing: Kind::from_key(&ui.placing).map(|k| k.name().to_string()).unwrap_or_default(),
         moving: town.get(ui.moving).map(|b| b.kind.name().to_string()).unwrap_or_default(),
         place_reason,
+        place_x: ui.place_x,
+        place_y: ui.place_y,
         shop,
         has_selected: sel.is_some(),
         selected,
