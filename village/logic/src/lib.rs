@@ -120,8 +120,10 @@ impl CamView {
     }
 }
 
-/// A press closer than this to where it went down (CSS pixels) is a tap.
-pub const TAP: f32 = 12.0;
+/// A press that stays within this of where it went down (CSS pixels) is a
+/// tap; past it, the press is decided once: a carry if it began on a
+/// building, else a pan, and it never switches mid-gesture.
+pub const TAP: f32 = 7.0;
 /// How high a carried building floats, in tiles; a blocked one floats higher
 /// so it never hides inside what is in the way.
 pub const CARRY_LIFT: f32 = 0.7;
@@ -1429,11 +1431,19 @@ fn draw(w: &mut World) {
         if id == selected {
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
+            // Selected means ready to drag: the same green footprint a carry
+            // shows, with an arrow out of each side.
             parts.push(w.spawn((
-                Transform::at(cx, 0.02, cz),
-                Mesh::plane(s + 0.3, s + 0.3),
-                Material::hex("#fff59d").emissive(0.8, 0.8, 0.3),
+                Transform::at(cx, 0.03, cz),
+                Mesh::plane(s, s),
+                Material::hex("#7ee787").emissive(0.2, 0.6, 0.2),
             )));
+            for dir in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+                let at = Vec3::new(cx, 0.2, cz) + dir * (s / 2.0 + 0.45);
+                let mut t = Transform::at(at.x, at.y, at.z);
+                t.rotation = Quat::from_rotation_arc(Vec3::Y, dir);
+                parts.push(w.spawn((t, Mesh::cone(0.3, 0.5), Material::hex("#f5fff5").emissive(0.5, 0.7, 0.5))));
+            }
         }
         let (hx, hz) = centre(x, z, kind.size());
         let mut d = Drawn { id, sig, parts, home: Vec2::new(hx, hz), shift: Vec3::ZERO };
@@ -1517,9 +1527,11 @@ fn draw(w: &mut World) {
         (None, None) => None,
     };
     let pad_sig = pad.map(|(k, _, f)| format!("{}{f}", k.size())).unwrap_or_default();
-    let pad_at = pad.map(|(k, (x, z), _)| {
+    // A red one rises to just under the floating building, so what is in
+    // the way can't hide it.
+    let pad_at = pad.map(|(k, (x, z), fits)| {
         let (cx, cz) = centre(x, z, k.size());
-        Vec3::new(cx, 0.04, cz)
+        Vec3::new(cx, if fits { 0.04 } else { BLOCKED_LIFT - 0.05 }, cz)
     });
     let redraw = w.resource::<Shown>().pad_sig != pad_sig;
     if redraw {
