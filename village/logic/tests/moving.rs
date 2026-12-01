@@ -65,6 +65,14 @@ fn drag(sim: &mut Sim<Village>, from: Vec2, to: Vec2, steps: u32, mut during: im
     sim.run(600.0);
 }
 
+/// A short press at `at` (selects what is there).
+fn tap(sim: &mut Sim<Village>, at: Vec2) {
+    send(sim, PointerPhase::Down, at, 0.0);
+    sim.run(34.0);
+    send(sim, PointerPhase::Up, at, 0.0);
+    sim.run(100.0);
+}
+
 fn keep(sim: &Sim<Village>) -> Building {
     sim.world().resource::<Town>().buildings[0].clone()
 }
@@ -137,13 +145,39 @@ fn a_building_mid_upgrade_keeps_its_timer_after_a_move() {
     assert_eq!((done.level, done.busy(), done.x, done.z), (before.level + 1, false, 2, 22));
 }
 
-// ---- The drag ----
+// ---- The drag (owner's flow 2026-12-01: tap, Move, drag, ✓ or ✗) ----
+
+/// Taps the building at tile (x, z) and presses Move.
+fn start_moving(sim: &mut Sim<Village>, x: i32, z: i32) -> u32 {
+    let at = screen_of(sim, x, z);
+    tap(sim, at);
+    let id = sim.world().resource::<Ui>().selected;
+    assert_ne!(id, 0, "the tap selected a building");
+    sim.post("lift");
+    sim.run(100.0);
+    assert_eq!(sim.world().resource::<Ui>().moving, id);
+    id
+}
+
+fn shown(sim: &Sim<Village>, id: u32) -> village_logic::Drawn {
+    sim.world().resource::<Shown>().buildings.iter().find(|d| d.id == id).unwrap().clone()
+}
+
+fn move_tile(sim: &Sim<Village>) -> (i32, i32) {
+    let ui = sim.world().resource::<Ui>();
+    (ui.move_x, ui.move_z)
+}
 
 #[test]
-fn dragging_a_building_carries_it_smoothly_and_drops_it_on_a_free_tile() {
+fn move_lifts_it_a_drag_carries_it_letting_go_keeps_it_floating_and_check_places_it() {
     let mut sim = sim();
     let k = keep(&sim);
     let s = k.kind.size();
+    let id = start_moving(&mut sim, k.x + s / 2, k.z + s / 2);
+    // Move lifts it at once, on a green footprint.
+    sim.run(500.0);
+    assert!(shown(&sim, id).shift.y > 0.3, "lifted: {:?}", shown(&sim, id).shift);
+    assert!(sim.world().resource::<Shown>().pad_sig.ends_with("true"));
     let from = screen_of(&sim, k.x + s / 2, k.z + s / 2);
     let to = screen_of(&sim, k.x + s / 2 - 6, k.z + s / 2 - 6);
     let pan0 = pan(&sim);
@@ -155,34 +189,50 @@ fn dragging_a_building_carries_it_smoothly_and_drops_it_on_a_free_tile() {
         shifts.push(d.shift);
         pads += usize::from(!shown.pad.is_empty() && shown.pad_sig.ends_with("true"));
     });
-    // It lifted and followed the pointer between tiles, not in whole-tile jumps.
+    // It followed the pointer between tiles, not in whole-tile jumps.
     assert!(shifts.iter().all(|s| s.y > 0.0), "carried buildings float: {shifts:?}");
     let between = shifts.iter().filter(|s| s.x.fract().abs() > 0.05 && s.x.fract().abs() < 0.95).count();
     assert!(between >= 4, "only {between} of the carried positions fell between tiles: {shifts:?}");
     assert!(pads >= 10, "a green footprint showed while carrying ({pads})");
-    // Dropped six tiles up and left, the camera unmoved and nothing selected.
+    assert_eq!(pan(&sim), pan0, "the camera held still");
+    // Letting go dropped nothing: the village is unchanged and it still floats there.
+    assert_eq!(keep(&sim), k);
+    assert_eq!(move_tile(&sim), (k.x - 6, k.z - 6));
+    assert!(shown(&sim, id).shift.y > 0.3);
+    // ✓ places it.
+    sim.post("place");
+    sim.run(2000.0);
     let after = keep(&sim);
     assert_eq!((after.x, after.z), (k.x - 6, k.z - 6));
-    assert_eq!(pan(&sim), pan0);
-    assert_eq!(sim.world().resource::<Ui>().selected, 0);
-    // The camera holds still after the drop, so the building stays under the finger.
-    let zoom = sim.world().resource::<CamView>().zoom;
-    sim.run(2000.0);
-    assert_eq!(sim.world().resource::<CamView>().zoom, zoom);
-    // Landed: the parts settle onto the new tile and the footprint goes.
-    let shown = sim.world().resource::<Shown>();
-    let d = shown.buildings.iter().find(|d| d.id == k.id).unwrap();
+    assert_eq!(sim.world().resource::<Ui>().moving, 0);
+    assert_eq!(sim.world().resource::<Ui>().selected, k.id);
+    let d = shown(&sim, id);
     let (cx, cz) = (after.x as f32 + s as f32 / 2.0 - GRID as f32 / 2.0, after.z as f32 + s as f32 / 2.0 - GRID as f32 / 2.0);
-    assert!((d.home.x + d.shift.x - cx).abs() < 0.02 && (d.home.y + d.shift.z - cz).abs() < 0.02 && d.shift.y.abs() < 0.02);
-    assert!(shown.pad.is_empty());
-    drop(shown);
-    // And the save the world writes carries the new place.
+    assert!((d.home.x + d.shift.x - cx).abs() < 0.02 && (d.home.y + d.shift.z - cz).abs() < 0.02 && d.shift.y.abs() < 0.02, "{:?}", d.shift);
+    assert!(sim.world().resource::<Shown>().pad.is_empty());
     let back = Town::decode(&sim.world().resource::<Town>().encode()).unwrap();
     assert_eq!((back.buildings[0].x, back.buildings[0].z), (k.x - 6, k.z - 6));
 }
 
 #[test]
-fn dropping_on_a_blocked_tile_goes_back_and_changes_nothing() {
+fn cross_puts_it_back_and_changes_nothing() {
+    let mut sim = sim();
+    let k = keep(&sim);
+    let id = start_moving(&mut sim, k.x + 1, k.z + 1);
+    let from = screen_of(&sim, k.x + 1, k.z + 1);
+    drag(&mut sim, from, from + Vec2::new(-150.0, 0.0), 8, |_| {});
+    assert_ne!(move_tile(&sim), (k.x, k.z));
+    sim.post("cancel");
+    sim.run(2000.0);
+    assert_eq!(keep(&sim), k);
+    let ui = sim.world().resource::<Ui>();
+    assert_eq!((ui.moving, ui.selected), (0, id), "back, and still selected");
+    drop(ui);
+    assert!(shown(&sim, id).shift.length() < 0.02, "back on its tile");
+}
+
+#[test]
+fn on_a_blocked_tile_it_floats_red_check_is_refused_and_nothing_changes() {
     let mut sim = sim();
     let mut t = Town::bare();
     t.place(Kind::GoldMine, 8, 13, 0).unwrap();
@@ -190,20 +240,21 @@ fn dropping_on_a_blocked_tile_goes_back_and_changes_nothing() {
     sim.run(200.0);
     let before = sim.world().resource::<Town>().clone();
     let (k, mine) = (before.buildings[0].clone(), before.buildings[1].clone());
+    start_moving(&mut sim, k.x + 1, k.z + 1);
     let from = screen_of(&sim, k.x + 1, k.z + 1);
-    // Onto the mine (the Keep's top-left one tile into it).
     let to = screen_of(&sim, mine.x + 1, mine.z + 1);
     let mut red = 0;
     drag(&mut sim, from, to, 10, |sim| {
         red += usize::from(sim.world().resource::<Shown>().pad_sig.ends_with("false"));
     });
     assert!(red > 0, "the footprint turned red over the mine");
+    assert!(sim.world().resource::<Shown>().pad_sig.ends_with("false"), "still red after letting go");
+    assert!(!sim.world().resource::<Shown>().hud.place_reason.is_empty(), "✓ is greyed with a reason");
+    sim.post("place");
+    sim.run(100.0);
     assert_eq!(*sim.world().resource::<Town>(), before);
     assert!(sim.world().resource::<Ui>().toast.starts_with("Can't go there"));
-    // It slid back home.
-    let shown = sim.world().resource::<Shown>();
-    let d = shown.buildings.iter().find(|d| d.id == k.id).unwrap();
-    assert!(d.shift.length() < 0.02, "back on its tile: {:?}", d.shift);
+    assert_ne!(sim.world().resource::<Ui>().moving, 0, "still moving");
 }
 
 #[test]
@@ -213,7 +264,34 @@ fn a_short_press_on_a_building_selects_it_and_moves_nothing() {
     let at = screen_of(&sim, k.x + 1, k.z + 1);
     drag(&mut sim, at, at + Vec2::new(4.0, 3.0), 2, |_| {});
     assert_eq!(sim.world().resource::<Ui>().selected, k.id);
+    assert_eq!(sim.world().resource::<Ui>().moving, 0);
     assert_eq!(keep(&sim), k);
+}
+
+#[test]
+fn a_drag_on_a_building_not_being_moved_pans_the_camera_and_moves_nothing() {
+    let mut sim = sim();
+    let k = keep(&sim);
+    let from = screen_of(&sim, k.x + 1, k.z + 1);
+    // Unselected, then selected (but Move not pressed): both pan.
+    for round in 0..2 {
+        if round == 1 {
+            tap(&mut sim, from);
+            assert_eq!(sim.world().resource::<Ui>().selected, k.id);
+        }
+        let pan0 = pan(&sim);
+        drag(&mut sim, from, from + Vec2::new(-120.0, -40.0), 8, |sim| {
+            assert!(sim.world().resource::<Lift>().pointer.is_none(), "nothing lifted");
+        });
+        assert_ne!(pan(&sim), pan0, "the camera panned");
+        assert_eq!(keep(&sim), k);
+        // Back where it was, for the next round.
+        let mut v = sim.world_mut().resource_mut::<CamView>();
+        v.pan_x = pan0.0;
+        v.pan_z = pan0.1;
+        drop(v);
+        sim.run(100.0);
+    }
 }
 
 #[test]
@@ -228,22 +306,86 @@ fn a_drag_on_empty_ground_still_pans_and_moves_nothing() {
 }
 
 #[test]
-fn a_second_finger_never_pans_while_a_building_is_carried() {
+fn a_second_finger_cancels_the_carry_without_dropping_it() {
     let mut sim = sim();
     let k = keep(&sim);
+    start_moving(&mut sim, k.x + 1, k.z + 1);
     let from = screen_of(&sim, k.x + 1, k.z + 1);
-    let pan0 = pan(&sim);
-    send(&mut sim, PointerPhase::Down, from, 5000.0);
+    send(&mut sim, PointerPhase::Down, from, 0.0);
     sim.run(34.0);
-    send(&mut sim, PointerPhase::Move, from + Vec2::new(-40.0, 0.0), 5034.0);
-    sim.run(34.0);
+    for i in 1..=4 {
+        send(&mut sim, PointerPhase::Move, from + Vec2::new(-30.0 * i as f32, 0.0), 0.0);
+        sim.run(34.0);
+    }
+    assert_ne!(move_tile(&sim), (k.x, k.z), "it was carried");
     let other = screen_of(&sim, 3, 3);
     send_id(&mut sim, 2, PointerPhase::Down, other);
     sim.run(34.0);
-    send_id(&mut sim, 2, PointerPhase::Move, other + Vec2::new(150.0, 80.0));
+    assert!(sim.world().resource::<Lift>().pointer.is_none(), "the carry ended");
+    assert_eq!(move_tile(&sim), (k.x, k.z), "back where it was pressed");
+    // Both fingers move and lift: still nothing placed or carried.
+    send_id(&mut sim, 2, PointerPhase::Move, other + Vec2::new(80.0, 40.0));
+    send(&mut sim, PointerPhase::Move, from + Vec2::new(-200.0, -20.0), 0.0);
     sim.run(34.0);
-    assert_eq!(pan(&sim), pan0);
-    assert_eq!(sim.world().resource::<Lift>().pointer, Some(1));
+    send_id(&mut sim, 2, PointerPhase::Up, other + Vec2::new(80.0, 40.0));
+    send(&mut sim, PointerPhase::Up, from + Vec2::new(-200.0, -20.0), 0.0);
+    sim.run(300.0);
+    assert_eq!(keep(&sim), k);
+    assert_eq!(move_tile(&sim), (k.x, k.z));
+    assert!(sim.world().resource::<Lift>().pointer.is_none());
+}
+
+#[test]
+fn a_cancelled_touch_or_lost_focus_mid_carry_changes_nothing() {
+    for lose_focus in [false, true] {
+        let mut sim = sim();
+        let k = keep(&sim);
+        start_moving(&mut sim, k.x + 1, k.z + 1);
+        let before = sim.world().resource::<Town>().clone();
+        let from = screen_of(&sim, k.x + 1, k.z + 1);
+        send(&mut sim, PointerPhase::Down, from, 0.0);
+        sim.run(34.0);
+        for i in 1..=4 {
+            send(&mut sim, PointerPhase::Move, from + Vec2::new(-30.0 * i as f32, 0.0), 0.0);
+            sim.run(34.0);
+        }
+        assert!(sim.world().resource::<Lift>().lifted);
+        if lose_focus {
+            let at_ms = now(&sim);
+            sim.input(InputEvent::Blur { at_ms, player: 0 });
+        } else {
+            send(&mut sim, PointerPhase::Cancel, from + Vec2::new(-150.0, 0.0), 0.0);
+        }
+        sim.run(300.0);
+        assert!(sim.world().resource::<Lift>().pointer.is_none(), "focus lost {lose_focus}");
+        assert_eq!(*sim.world().resource::<Town>(), before);
+        assert_eq!(move_tile(&sim), (k.x, k.z), "back where it was pressed (focus lost {lose_focus})");
+    }
+}
+
+#[test]
+fn a_village_adopted_mid_carry_ends_the_carry() {
+    let mut sim = sim();
+    let k = keep(&sim);
+    start_moving(&mut sim, k.x + 1, k.z + 1);
+    let from = screen_of(&sim, k.x + 1, k.z + 1);
+    send(&mut sim, PointerPhase::Down, from, 0.0);
+    sim.run(34.0);
+    send(&mut sim, PointerPhase::Move, from + Vec2::new(-60.0, 0.0), 0.0);
+    sim.run(34.0);
+    assert!(sim.world().resource::<Lift>().pointer.is_some());
+    // The cloud's copy arrives (what `adopt` does: load it).
+    let cloud = town_with_mine();
+    sim.post(format!("load 9000 v2|200|{}@9000", cloud.encode()));
+    sim.run(34.0);
+    assert!(sim.world().resource::<Lift>().pointer.is_none());
+    assert_eq!(sim.world().resource::<Ui>().moving, 0);
+    // The finger goes on and lets go: the adopted village is untouched.
+    send(&mut sim, PointerPhase::Move, from + Vec2::new(-160.0, 0.0), 0.0);
+    sim.run(34.0);
+    send(&mut sim, PointerPhase::Up, from + Vec2::new(-160.0, 0.0), 0.0);
+    sim.run(300.0);
+    assert_eq!(sim.world().resource::<Town>().buildings, cloud.buildings);
 }
 
 #[test]

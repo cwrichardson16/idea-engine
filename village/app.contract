@@ -75,6 +75,7 @@ shape Hud
   builders: number
   town_hall: number
   placing: string
+  moving: string
   place_reason: string
   shop: ShopRow[]
   has_selected: bool
@@ -321,7 +322,7 @@ component Village
           // Right side, above Shop: move buildings (coming) and settings (account).
           if hud.placing == "" and not hud.raiding
             column testId="hud-right" position="absolute" bottom=(big ? 156 : 104) right=10 gap=6 scale=k transform-origin="bottom right"
-              button press=showNote("Press and drag any building to move it. Let go on a green spot.") testId="edit-open" aria-label="Move buildings" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button press=showNote("Tap a building, then Move. Drag it to a green spot and tap ✓.") testId="edit-open" aria-label="Move buildings" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="move", size=36)
               button press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="gear", size=36)
@@ -405,26 +406,37 @@ component Village
                 text hud.anki_error testId="anki-error" font-size=12 color="#ff8a80"
               button press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
-          // Placing: a ghost follows taps; confirm or cancel (bottom centre).
-          if hud.placing != ""
+          // Placing a new building or moving one: it floats where it is
+          // dragged; ✓ places it (greyed while red), ✗ cancels (bottom centre).
+          if hud.placing != "" or hud.moving != ""
             column testId="placing" position="absolute" bottom=10 left="50%" transform="translateX(-50%)" width="min(24rem, calc(100% - 24px))" box-sizing="border-box" gap=6 align-items="center" padding=10 border-radius=16 background-color="#26324ae6" border-width=3 border-style="solid" border-color="#f3f6fa"
-              text `Placing ${hud.placing}: tap the ground to move it` font-size=14 text-align="center"
+              text (hud.moving != "" ? `Moving ${hud.moving}: drag it, then ✓` : `Placing ${hud.placing}: drag it, then ✓`) font-size=14 text-align="center"
               if hud.place_reason != ""
                 text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
-              row gap=10
-                button press=send("place") testId="place" disabled=(hud.place_reason != "") padding=10 border-radius=12 background-color=(hud.place_reason == "" ? "#43a047" : "#555555") box-shadow="inset 0 -4px 0 #00000044"
-                  text "✓ Place"
-                button press=send("cancel") testId="cancel" padding=10 border-radius=12 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
-                  text "✕ Cancel"
+              row gap=14
+                button press=send("place") testId="place" aria-label="Place here" disabled=(hud.place_reason != "") width=64 height=64 font-size=30 border-radius=14 background-color=(hud.place_reason == "" ? "#43a047" : "#555555") box-shadow="inset 0 -4px 0 #00000044"
+                  text "✓"
+                button press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
+                  text "✕"
           // Selected building: info, upgrade, collect, speed-ups (bottom centre,
           // between Attack and Shop).
-          if hud.placing == "" and hud.has_selected and not hud.raiding
+          if hud.placing == "" and hud.moving == "" and hud.has_selected and not hud.raiding
             column testId="selected" position="absolute" bottom=10 left="50%" transform="translateX(-50%)" width="min(26rem, calc(100% - 240px))" box-sizing="border-box" gap=6 align-items="center" padding=10 border-radius=16 background-color="#26324ae6" border-width=3 border-style="solid" border-color="#f3f6fa"
               text (hud.selected.level == 0 ? `${hud.selected.name} (building…)` : `${hud.selected.name} · level ${hud.selected.level}`) testId="sel-name" font-size=16
               if hud.selected.left > 0
                 text `⏳ ${hud.selected.left_time} left` testId="sel-timer" font-variant-numeric="tabular-nums" color="#ffd54f" font-size=13
               if hud.selected.res != "" and hud.selected.level > 0
                 text `Ready to collect: ${hud.selected.waiting} ${hud.selected.res == "gold" ? "gold" : "grain"}` testId="sel-waiting" font-size=13
+              row gap=10 justify-content="center"
+                button press=send("lift") testId="move" aria-label="Move" width=64 height=64 border-radius=14 background-color="#3d7fd9" box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=2
+                  text "✥" font-size=24
+                  text "Move" font-size=12
+                if hud.selected.left == 0 and hud.selected.level < hud.selected.max_level
+                  button press=send("upgrade") testId="upgrade" aria-label="Upgrade" disabled=(hud.selected.upgrade_reason != "") min-width=64 height=64 padding="0 8px" border-radius=14 background-color=(hud.selected.upgrade_reason == "" ? "#ef6c00" : "#555555") box-shadow="inset 0 -4px 0 #00000044" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=1
+                    text "⬆ Upgrade" font-size=13
+                    text `${hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"} · ${hud.selected.upgrade_time}` font-size=11
+              if hud.selected.left == 0 and hud.selected.level < hud.selected.max_level and hud.selected.upgrade_reason != ""
+                text hud.selected.upgrade_reason testId="upgrade-reason" color="#ff8a80" font-size=12
               row gap=6 flex-wrap="wrap" justify-content="center"
                 if hud.selected.res != "" and hud.selected.waiting > 0
                   button press=send("collect") testId="collect" padding=8 font-size=13 border-radius=10 background-color="#43a047" box-shadow="inset 0 -3px 0 #00000044"
@@ -434,9 +446,6 @@ component Village
                     text `Finish · 👑 ${hud.selected.skip_gems}`
                   button press=send("skip knowledge") testId="skip-knowledge" disabled=(hud.knowledge < hud.selected.skip_knowledge) padding=8 font-size=13 border-radius=10 background-color="#1f7a4d" box-shadow="inset 0 -3px 0 #00000044"
                     text `Finish · 📜 ${hud.selected.skip_knowledge}`
-                if hud.selected.left == 0 and hud.selected.level < hud.selected.max_level
-                  button press=send("upgrade") testId="upgrade" disabled=(hud.selected.upgrade_reason != "") padding=8 font-size=13 border-radius=10 background-color=(hud.selected.upgrade_reason == "" ? "#ef6c00" : "#555555") box-shadow="inset 0 -3px 0 #00000044"
-                    text (hud.selected.upgrade_reason == "" ? `Upgrade · ${hud.selected.upgrade_cost} ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"} · ${hud.selected.upgrade_time}` : `Upgrade · ${hud.selected.upgrade_reason}`)
                 button press=send("cancel") testId="close" padding=8 font-size=13 border-radius=10 background-color="#455a64" box-shadow="inset 0 -3px 0 #00000044"
                   text "Close"
           if armyOpen and hud.placing == "" and not hud.raiding

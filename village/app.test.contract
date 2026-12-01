@@ -238,7 +238,7 @@ test "Edge buttons say how to move buildings or that a feature is coming, and th
   tap "play"
   clock +500
   tap "edit-open"
-  expect text "note-text" == "Press and drag any building to move it. Let go on a green spot."
+  expect text "note-text" == "Tap a building, then Move. Drag it to a green spot and tap ✓."
   tap "note"
   expect tree missing "note"
   tap "log-open"
@@ -260,31 +260,97 @@ test "An upright phone is asked to turn sideways, and can play on"
   expect layout "hud-res" right <= 390
   expect layout "hud-profile" right <= layout "hud-res" left
 
-// ROADMAP step 5: a finger presses on the Keep (408, 206 at 844x390 in the new
-// village, logic/tests/moving.rs finds such points) and drags it.
-test "A finger drags the Keep onto the Mint and it goes back, then to open ground and it moves"
+// ROADMAP step 5 (owner's flow 2026-12-01): tap the Keep (408, 206 at 844x390
+// in the new village, logic/tests/moving.rs finds such points; 52 34 further
+// is three tiles right, which keeps the reloaded camera's zoom), press Move,
+// drag it; letting go drops nothing; ✓ places it, ✗ puts it back.
+test "Move, drag and check moves the Keep, and it is still there after a reload"
   size 844x390
   tap "play"
   clock +500
-  tap "world" drag -70 -66 from 408 206 over 400
-  clock +300
-  expect state hud.toast == "Can't go there: something is in the way"
-  tap "world" drag 212 -22 from 408 206 over 500
-  clock +800
-  expect state hud.has_selected == false
-  tap "world" drag 2 0 from 620 184
+  tap "world" drag 2 0 from 408 206
   clock +300
   expect state hud.selected.name == "Keep"
+  tap "move"
+  clock +300
+  expect state hud.moving == "Keep"
+  expect enabled "place"
+  tap "world" drag 52 34 from 408 206 over 400
+  clock +800
+  expect state hud.moving == "Keep"
+  tap "place"
+  clock +800
+  expect state hud.moving == ""
+  tap "world" drag 2 0 from 462 220
+  clock +300
+  expect state hud.selected.name == "Keep"
+  reload
+  tap "play"
+  clock +800
   tap "world" drag 2 0 from 408 206
   clock +300
   expect state hud.has_selected == false
+  tap "world" drag 2 0 from 462 220
+  clock +300
+  expect state hud.selected.name == "Keep"
 
-test "The mouse drags the Keep to open ground, and a short press selects it there"
+test "Move, drag and cross leaves the Keep where it was"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "move"
+  clock +300
+  tap "world" drag 212 -22 from 408 206 over 500
+  clock +800
+  tap "cancel"
+  clock +800
+  expect state hud.moving == ""
+  expect state hud.selected.name == "Keep"
+  tap "world" drag 2 0 from 620 184
+  clock +300
+  expect state hud.has_selected == false
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+test "Check is greyed while the Keep floats over the Mint, and a drag on an unmoved building pans"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "world" drag -70 -66 from 408 206 over 400
+  clock +300
+  expect state hud.has_selected == true
+  tap "world" drag 70 66 from 338 140 over 400
+  clock +300
+  tap "move"
+  clock +300
+  tap "world" drag -70 -66 from 408 206 over 400
+  clock +500
+  expect disabled "place"
+  expect text "place-reason" == "Something is in the way"
+  tap "cancel"
+  clock +300
+  expect state hud.moving == ""
+
+test "The mouse moves the Keep to open ground, and a short press selects it there"
   size 1440x812
   tap "play"
   clock +500
+  tap "world" drag 2 0 from 746 426 mouse
+  clock +300
+  tap "move"
+  clock +300
   tap "world" drag 374 -42 from 746 426 over 500 mouse
   clock +800
+  tap "place"
+  clock +800
+  tap "world" drag 2 0 from 746 426 mouse
+  clock +300
+  expect state hud.has_selected == false
   tap "world" drag 2 0 from 1120 384 mouse
   clock +300
   expect state hud.selected.name == "Keep"

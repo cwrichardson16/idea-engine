@@ -83,6 +83,12 @@ pub struct Ui {
     pub ghost_z: i32,
     /// The selected building's id; 0 for none.
     pub selected: u32,
+    /// The building being moved (Move pressed; owner's flow 2026-12-01): it
+    /// floats over (move_x, move_z) until ✓ places it there or ✗ puts it
+    /// back. Letting go of a drag never drops it. 0 when not moving.
+    pub moving: u32,
+    pub move_x: i32,
+    pub move_z: i32,
     pub toast: String,
     pub toast_until: u64,
     /// True once the page has sent what it kept (or that it kept nothing);
@@ -148,6 +154,8 @@ pub struct Lift {
     /// The tile it would land on, and whether it fits there.
     pub tile: (i32, i32),
     pub fits: bool,
+    /// The footprint's tile when pressed: a cancelled carry puts it back here.
+    pub from: (i32, i32),
 }
 
 /// The closest a village's own zoom gets (a new village), and the furthest
@@ -341,6 +349,8 @@ pub struct Hud {
     pub town_hall: u32,
     /// The name of what is being placed; empty when not placing.
     pub placing: String,
+    /// The name of the building being moved; empty when not moving.
+    pub moving: String,
     /// Why the ghost can't go where it is; empty when it can.
     pub place_reason: String,
     pub shop: Vec<ShopRow>,
@@ -594,7 +604,12 @@ pub fn load(w: &mut World, text: &str) -> bool {
     }
     let mut ui = w.resource_mut::<Ui>();
     ui.selected = 0;
+    ui.moving = 0;
     ui.placing.clear();
+    drop(ui);
+    // A village that arrives mid-carry (the cloud's copy adopted) drops
+    // nothing: what was carried may not exist in it.
+    *w.resource_mut::<Lift>() = Lift::default();
     true
 }
 
@@ -688,6 +703,7 @@ pub fn command(w: &mut World, cmd: &str) {
             let mut ui = w.resource_mut::<Ui>();
             ui.placing.clear();
             ui.selected = 0;
+            ui.moving = 0;
             drop(ui);
             *w.resource_mut::<Lift>() = Lift::default();
             return;
@@ -724,6 +740,38 @@ pub fn command(w: &mut World, cmd: &str) {
             ui.ghost_x = x;
             ui.ghost_z = z;
             ui.selected = 0;
+            ui.moving = 0;
+            drop(ui);
+            *w.resource_mut::<Lift>() = Lift::default();
+        }
+        // The Move button: the selected building lifts where it stands.
+        "lift" => {
+            let at = w.resource::<Town>().get(selected).map(|b| (b.x, b.z));
+            let placing = !w.resource::<Ui>().placing.is_empty();
+            if let (Some((x, z)), false) = (at, placing) {
+                let mut ui = w.resource_mut::<Ui>();
+                ui.moving = selected;
+                ui.move_x = x;
+                ui.move_z = z;
+            }
+        }
+        // ✓ while moving: the building lands where it floats, if it fits.
+        "place" if w.resource::<Ui>().moving != 0 => {
+            let (id, x, z) = {
+                let ui = w.resource::<Ui>();
+                (ui.moving, ui.move_x, ui.move_z)
+            };
+            let moved = w.resource_mut::<Town>().move_to(id, x, z);
+            match moved {
+                Ok(()) => {
+                    w.resource_mut::<Ui>().moving = 0;
+                    *w.resource_mut::<Lift>() = Lift::default();
+                    // The view stays put under the player's hand: a village
+                    // rearranged by hand no longer eases its zoom to fit.
+                    w.resource_mut::<CamView>().auto = false;
+                }
+                Err(why) => toast(w, format!("Can't go there: {}", why.to_lowercase())),
+            }
         }
         "place" => {
             let (key, x, z) = {
@@ -740,6 +788,8 @@ pub fn command(w: &mut World, cmd: &str) {
                     // Place can't land on "Finish now" and spend gems.
                     let _ = id;
                     ui.selected = 0;
+                    drop(ui);
+                    *w.resource_mut::<Lift>() = Lift::default();
                 }
                 Err(why) => toast(w, why),
             }
@@ -755,10 +805,17 @@ pub fn command(w: &mut World, cmd: &str) {
                 }
             }
         }
+        // ✗ while moving: it goes back where it stands, still selected.
+        "cancel" if w.resource::<Ui>().moving != 0 => {
+            w.resource_mut::<Ui>().moving = 0;
+            *w.resource_mut::<Lift>() = Lift::default();
+        }
         "cancel" => {
             let mut ui = w.resource_mut::<Ui>();
             ui.placing.clear();
             ui.selected = 0;
+            drop(ui);
+            *w.resource_mut::<Lift>() = Lift::default();
         }
         "upgrade" => {
             let done = w.resource_mut::<Town>().upgrade(selected, now);
@@ -831,6 +888,15 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
         let mut ui = w.resource_mut::<Ui>();
         ui.ghost_x = (x - s / 2).clamp(0, GRID - s);
         ui.ghost_z = (z - s / 2).clamp(0, GRID - s);
+        return;
+    }
+    // Moving: a tap on the ground moves the floating building there too.
+    let moving = w.resource::<Ui>().moving;
+    if let Some(kind) = w.resource::<Town>().get(moving).map(|b| b.kind) {
+        let s = kind.size();
+        let mut ui = w.resource_mut::<Ui>();
+        ui.move_x = (x - s / 2).clamp(0, GRID - s);
+        ui.move_z = (z - s / 2).clamp(0, GRID - s);
         return;
     }
     let hit = w.resource::<Town>().at(x, z).map(|b| b.id).unwrap_or(0);
@@ -951,9 +1017,14 @@ fn carry(w: &mut World, input: &Input) -> (Vec<u64>, Vec<u64>) {
         match e.phase {
             PointerPhase::Down => {
                 // One finger carries. A finger that joins another (a pinch)
-                // never starts a carry, and a carry ignores a second finger.
+                // never starts a carry, and a second finger cancels a carry:
+                // nothing drops, the building goes back, and the two fingers
+                // pinch the camera instead.
                 let others = input.pointers().iter().any(|p| p.down && p.id != e.id);
-                if w.resource::<Lift>().pointer.is_none() && !others {
+                let held = w.resource::<Lift>().pointer;
+                if held.is_some_and(|id| id != e.id) {
+                    cancel_carry(w);
+                } else if held.is_none() && !others {
                     press(w, view, e.id, e.position);
                 }
             }
@@ -963,14 +1034,20 @@ fn carry(w: &mut World, input: &Input) -> (Vec<u64>, Vec<u64>) {
                 }
                 owned.push(e.id);
                 let moved = w.resource::<Lift>().lifted || origin_of(e.id, e.position).distance(e.position) > TAP;
+                // Letting go never drops it: it floats where it was let go
+                // until ✓ or ✗.
                 if moved && e.phase == PointerPhase::Up {
                     follow(w, view, e.position);
-                    land(w);
                 }
                 if moved {
                     dropped.push(e.id);
                 }
-                *w.resource_mut::<Lift>() = Lift::default();
+                if e.phase == PointerPhase::Cancel {
+                    // The system took the touch: as if it never moved.
+                    cancel_carry(w);
+                } else {
+                    *w.resource_mut::<Lift>() = Lift::default();
+                }
             }
             PointerPhase::Move => {}
         }
@@ -986,7 +1063,7 @@ fn carry(w: &mut World, input: &Input) -> (Vec<u64>, Vec<u64>) {
                 }
             }
             // The contact went away without an edge (focus lost): put it back.
-            None => *w.resource_mut::<Lift>() = Lift::default(),
+            None => cancel_carry(w),
         }
     }
     (owned, dropped)
@@ -1011,7 +1088,13 @@ fn press(w: &mut World, view: Vec2, pointer: u64, at: Vec2) {
                 let on = (ui.ghost_x..ui.ghost_x + s).contains(&tile.0) && (ui.ghost_z..ui.ghost_z + s).contains(&tile.1);
                 on.then_some((0, ui.ghost_x, ui.ghost_z))
             }
-            None => w.resource::<Town>().at(tile.0, tile.1).map(|b| (b.id, b.x, b.z)),
+            // Only a building being moved (Move pressed) can be dragged; a
+            // drag that starts anywhere else, on a building or not, pans.
+            None => w.resource::<Town>().get(ui.moving).and_then(|b| {
+                let s = b.kind.size();
+                let on = (ui.move_x..ui.move_x + s).contains(&tile.0) && (ui.move_z..ui.move_z + s).contains(&tile.1);
+                on.then_some((b.id, ui.move_x, ui.move_z))
+            }),
         }
     };
     let Some((id, x, z)) = held else { return };
@@ -1024,7 +1107,24 @@ fn press(w: &mut World, view: Vec2, pointer: u64, at: Vec2) {
         at: Vec2::new(x as f32, z as f32),
         tile: (x, z),
         fits: true,
+        from: (x, z),
     };
+}
+
+/// Drops nothing: the carried building goes back to where it was pressed
+/// (a Shop ghost back to its tile too), and the carry ends.
+fn cancel_carry(w: &mut World) {
+    let l = std::mem::take(&mut *w.resource_mut::<Lift>());
+    if l.pointer.is_some() {
+        let mut ui = w.resource_mut::<Ui>();
+        if l.id == 0 {
+            ui.ghost_x = l.from.0;
+            ui.ghost_z = l.from.1;
+        } else if ui.moving == l.id {
+            ui.move_x = l.from.0;
+            ui.move_z = l.from.1;
+        }
+    }
 }
 
 /// Moves the carried building under the pointer at `at`: smoothly between
@@ -1049,37 +1149,21 @@ fn follow(w: &mut World, view: Vec2, at: Vec2) {
         let town = w.resource::<Town>();
         if id == 0 { town.can_place(kind, tile.0, tile.1) } else { town.can_move(id, tile.0, tile.1) }.is_ok()
     };
-    if id == 0 {
+    {
         let mut ui = w.resource_mut::<Ui>();
-        ui.ghost_x = tile.0;
-        ui.ghost_z = tile.1;
+        if id == 0 {
+            ui.ghost_x = tile.0;
+            ui.ghost_z = tile.1;
+        } else if ui.moving == id {
+            ui.move_x = tile.0;
+            ui.move_z = tile.1;
+        }
     }
     let mut l = w.resource_mut::<Lift>();
     l.lifted = true;
     l.at = spot;
     l.tile = tile;
     l.fits = fits;
-}
-
-/// Lets go of the carried building: it lands on its tile if it fits there;
-/// if not it goes back and nothing changes. A new building's ghost stays
-/// where it was let go (red if blocked) until Place or Cancel.
-fn land(w: &mut World) {
-    let (id, (x, z)) = {
-        let l = w.resource::<Lift>();
-        (l.id, l.tile)
-    };
-    if id == 0 {
-        return;
-    }
-    let moved = w.resource_mut::<Town>().move_to(id, x, z);
-    match moved {
-        // The view stays put under the player's hand: a village rearranged
-        // by hand no longer eases its zoom to fit (the building just let go
-        // would slide away from the finger).
-        Ok(()) => w.resource_mut::<CamView>().auto = false,
-        Err(why) => toast(w, format!("Can't go there: {}", why.to_lowercase())),
-    }
 }
 
 /// Turns pointer taps on the world into tile taps. A press that moved more
@@ -1350,12 +1434,21 @@ fn draw(w: &mut World) {
         let ui = w.resource::<Ui>();
         (ui.selected, ui.placing.clone(), ui.ghost_x, ui.ghost_z)
     };
+    let (moving, mx, mz) = {
+        let ui = w.resource::<Ui>();
+        (ui.moving, ui.move_x, ui.move_z)
+    };
+    let move_reason = if moving == 0 {
+        String::new()
+    } else {
+        w.resource::<Town>().can_move(moving, mx, mz).err().unwrap_or_default()
+    };
     let (carried, lift_at, lift_tile, lift_fits) = {
         let l = w.resource::<Lift>();
         (if l.pointer.is_some() && l.lifted { Some(l.id) } else { None }, l.at, l.tile, l.fits)
     };
     // Visibility is saved state: write it only when placing or carrying starts or stops.
-    let lines = !placing.is_empty() || carried.is_some();
+    let lines = !placing.is_empty() || carried.is_some() || moving != 0;
     if w.resource::<Shown>().grid_lines != lines {
         w.resource_mut::<Shown>().grid_lines = lines;
         *w.require_mut::<Visible>("grid") = Visible(lines);
@@ -1384,7 +1477,8 @@ fn draw(w: &mut World) {
                     .kind
                     .production(b.level)
                     .is_some_and(|(_, _, holds)| u64::from(b.waiting_in(now, w.resource::<Town>().power())) * 10 >= holds);
-                let sig = format!("{:?}{}{}{}{}", b.kind, b.level, b.busy(), ready, b.id == selected);
+                let mark = if b.id == moving { 2 } else { u8::from(b.id == selected) };
+                let sig = format!("{:?}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark);
                 (b.id, sig, b.kind, b.x, b.z, b.level, b.busy(), ready)
             })
             .collect(),
@@ -1428,16 +1522,21 @@ fn draw(w: &mut World) {
         } else {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
-        if id == selected {
+        if id == selected && id != moving {
+            // Selected: a soft light footprint under it.
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
-            // Selected means ready to drag: the same green footprint a carry
-            // shows, with an arrow out of each side.
             parts.push(w.spawn((
                 Transform::at(cx, 0.03, cz),
                 Mesh::plane(s, s),
-                Material::hex("#7ee787").emissive(0.2, 0.6, 0.2),
+                Material::hex("#f5fff5").emissive(0.35, 0.4, 0.35),
             )));
+        }
+        if id == moving {
+            // Being moved: it floats with an arrow out of each side (the
+            // green or red footprint on the ground is the pad below).
+            let (cx, cz) = centre(x, z, kind.size());
+            let s = kind.size() as f32;
             for dir in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
                 let at = Vec3::new(cx, 0.2, cz) + dir * (s / 2.0 + 0.45);
                 let mut t = Transform::at(at.x, at.y, at.z);
@@ -1465,6 +1564,12 @@ fn draw(w: &mut World) {
                 let lift = if lift_fits { CARRY_LIFT } else { BLOCKED_LIFT };
                 let to = Vec3::new(lift_at.x + s / 2.0 - half, 0.0, lift_at.y + s / 2.0 - half) - home;
                 Vec3::new(to.x, ease(d.shift.y, lift), to.z)
+            } else if d.id == moving {
+                // Let go, or never dragged: it floats over its pending tile.
+                let lift = if move_reason.is_empty() { CARRY_LIFT } else { BLOCKED_LIFT };
+                let (cx, cz) = centre(mx, mz, kind.size());
+                let to = Vec3::new(cx, 0.0, cz) - home;
+                Vec3::new(ease(d.shift.x, to.x), ease(d.shift.y, lift), ease(d.shift.z, to.z))
             } else {
                 let (cx, cz) = centre(bx, bz, kind.size());
                 let to = Vec3::new(cx, 0.0, cz) - home;
@@ -1478,11 +1583,13 @@ fn draw(w: &mut World) {
     // The ghost of what's being placed: green where it fits, red (floating
     // above what's in the way) where it doesn't. Redrawn only when that
     // changes; otherwise it slides like a carried building.
-    let place_reason = match Kind::from_key(&placing) {
+    let ghost_reason = match Kind::from_key(&placing) {
         Some(kind) => w.resource::<Town>().can_place(kind, gx, gz).err().unwrap_or_default(),
         None => String::new(),
     };
-    let fits = place_reason.is_empty();
+    let fits = ghost_reason.is_empty();
+    // ✓ is greyed with the reason while the ghost or the moved building is red.
+    let place_reason = if moving != 0 { move_reason.clone() } else { ghost_reason };
     let ghost_sig = format!("{placing}{fits}");
     let mut ghost = std::mem::take(&mut w.resource_mut::<Shown>().ghost);
     if w.resource::<Shown>().ghost_sig != ghost_sig {
@@ -1506,7 +1613,8 @@ fn draw(w: &mut World) {
         let home = Vec3::new(ghost.home.x, 0.0, ghost.home.y);
         let s = kind.size() as f32;
         let half = GRID as f32 / 2.0;
-        let lift = if fits { 0.0 } else { BLOCKED_LIFT };
+        // A new building waits lifted, like one being moved, until ✓.
+        let lift = if fits { CARRY_LIFT } else { BLOCKED_LIFT };
         let want = if carried == Some(0) {
             let to = Vec3::new(lift_at.x + s / 2.0 - half, 0.0, lift_at.y + s / 2.0 - half) - home;
             Vec3::new(to.x, ease(ghost.shift.y, lift.max(CARRY_LIFT)), to.z)
@@ -1523,6 +1631,7 @@ fn draw(w: &mut World) {
     // a carried building. Green fits, red doesn't.
     let pad = match (Kind::from_key(&placing), carried) {
         (Some(kind), _) => Some((kind, (gx, gz), fits)),
+        (None, _) if moving != 0 => w.resource::<Town>().get(moving).map(|b| (b.kind, (mx, mz), move_reason.is_empty())),
         (None, Some(id)) => w.resource::<Town>().get(id).map(|b| (b.kind, lift_tile, lift_fits)),
         (None, None) => None,
     };
@@ -1683,6 +1792,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         builders: town.builders() as u32,
         town_hall: u32::from(th),
         placing: Kind::from_key(&ui.placing).map(|k| k.name().to_string()).unwrap_or_default(),
+        moving: town.get(ui.moving).map(|b| b.kind.name().to_string()).unwrap_or_default(),
         place_reason,
         shop,
         has_selected: sel.is_some(),
