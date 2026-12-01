@@ -87,6 +87,7 @@ Every step also needs: `bun exact.mjs test-rust` green, `contract build --json` 
 
 **Step 5: move buildings**
 - Owner feedback 2026-11-30 (iPhone): camera pan feels smooth, but placing/moving a building is choppy and tap-only. Done means: press-and-drag a building (or a new one from the shop) with a finger, it follows the finger smoothly with a green/red footprint, release to drop; same in Chrome with the mouse. Checked on Conner's iPhone.
+- OWNER FLOW 2026-12-01 (replaces free press-and-drag): tap building → Move + Upgrade buttons; Move → building lifts at once, green/red footprint; drag it; ✓ places (disabled on red), ✗ returns it; lifting the finger never drops it; Shop buildings arrive lifted with ✓ (buy+place) / ✗ (no charge); dragging an unselected building pans.
 - Tests: move to a free tile succeeds; to a blocked tile is refused; save round trip keeps the new x/z; a building mid-upgrade keeps its timer after a move.
 - Chrome screenshots before/after a move, and after reload.
 
