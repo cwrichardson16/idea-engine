@@ -142,7 +142,10 @@ fn decode_clamps_not_refuses() {
     let (gc, ec) = t.caps();
     assert_eq!((t.gold, t.elixir), (gc, ec));
     let (_, _, holds) = Kind::GoldMine.production(1).unwrap();
-    assert_eq!(t.get(2).unwrap().banked_milli, holds * 2000, "a power hour's doubled holds at most");
+    // A pre-v7 save: migration v7 moves output over the holds into storage
+    // (and what doesn't fit into Crowns) instead of trimming it.
+    assert_eq!(t.get(2).unwrap().banked_milli, holds * 1000, "the holds, the rest paid out");
+    assert!(t.gems > 50, "what didn't fit came as Crowns");
     assert_eq!(t.army, vec![3, 0, 0]);
     assert_eq!(t.queue, vec![Troop::Fighter]);
     assert_eq!(t.stars, vec![3, 1, 0, 0]);
@@ -284,4 +287,58 @@ fn migration_v7_removes_what_clash_allows_fewer_of_and_refunds_it() {
     assert!(t.get(2).is_none());
     assert_eq!(t.gold, 800, "full refund of the removed Ballista");
     assert!(t.valid());
+}
+
+/// Value the migration hands back that no longer fits the storage comes as
+/// Crowns at Clash's resource price; none of it is lost.
+#[test]
+fn migration_v7_pays_a_refund_over_the_cap_in_crowns() {
+    // Keep 1 with a Treasury (cap 1,000 + 1,500) and 2,400 gold; the extra
+    // Ballista's 300 gold makes 2,700: 2,500 fits, 200 comes as Crowns.
+    let v6 = "2400,500,50,0,5;1,0,1,13,13,0,0,0,0;2,8,1,0,0,0,0,0,0;3,8,1,5,0,0,0,0,0;4,3,1,20,20,0,0,0,0\
+              #0,0,0,0##0,0,0,0#0,0,0,0#0,0,0,0,0,0,0,0,0,0#6,0";
+    let t = Town::decode(v6).expect("migrated");
+    assert_eq!(t.count(Kind::Cannon), 1);
+    assert_eq!(t.caps().0, 2500);
+    assert_eq!(t.gold, 2500);
+    assert_eq!(t.gems, 50 + gems_for_resources(2700 - 2500));
+    assert_eq!(gems_for_resources(200), 1);
+    assert!(t.valid());
+}
+
+#[test]
+fn migration_v7_refunds_levels_and_upgrades_over_the_keep_limit() {
+    // Keep 7 allows Muster Grounds to level 6. One is at 6 upgrading to 7
+    // (v6 price 34,000 grain); one is idle at 8 (v6 L7 34,000 + L8 70,000).
+    let v6 = "1000,0,50,0,4;1,0,7,13,13,0,0,0,0;2,7,6,0,0,90000,1000,0,0;3,7,8,0,6,0,0,0,0\
+              #0,0,0,0##0,0,0,0#0,0,0,0#0,0,0,0,0,0,0,0,0,0#6,0";
+    let t = Town::decode(v6).expect("migrated");
+    let (a, b) = (t.get(2).unwrap(), t.get(3).unwrap());
+    assert_eq!((a.level, a.busy(), b.level), (6, false, 6));
+    assert_eq!(t.elixir, 34_000 + 34_000 + 70_000, "every v6 level paid for comes back");
+    assert_eq!(t.gold, 1000);
+    assert_eq!(t.gems, 50);
+    assert!(t.valid());
+}
+
+#[test]
+fn migration_v7_moves_output_over_the_new_holds_into_storage() {
+    // A full v6 level-1 Mint held 2,500; Clash's holds 1,000. The other 1,500
+    // goes to storage (500 + 1,500 = 2,000 gold, cap 1,000) and the 1,000 that
+    // still doesn't fit comes as Crowns.
+    let v6 = "500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,1,1,0,0,0,0,2500000,0\
+              #0,0,0,0##0,0,0,0#0,0,0,0#0,0,0,0,0,0,0,0,0,0#6,0";
+    let t = Town::decode(v6).expect("migrated");
+    assert_eq!(t.get(2).unwrap().banked_milli, 1_000_000);
+    assert_eq!(t.gold, 1000);
+    assert_eq!(t.gems, 50 + gems_for_resources(1000));
+    assert_eq!(gems_for_resources(1000), 5);
+    assert!(t.valid());
+}
+
+#[test]
+fn clash_resource_price_matches_its_anchors() {
+    for (n, g) in [(0, 0), (1, 1), (100, 1), (1_000, 5), (10_000, 25), (100_000, 125), (1_000_000, 600), (10_000_000, 3_000), (550, 3)] {
+        assert_eq!(gems_for_resources(n), g, "{n}");
+    }
 }
