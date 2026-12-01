@@ -1409,8 +1409,12 @@ impl Town {
         for r in back {
             self.refund(r);
         }
-        // Whatever no longer fits the (new) storage is paid in Crowns at
-        // Clash's resource price, never lost.
+        self.overflow_to_crowns();
+    }
+
+    /// Whatever no longer fits storage is paid in Crowns at Clash's resource
+    /// price, never lost (migration v7 and over-limit refunds).
+    fn overflow_to_crowns(&mut self) {
         let (gc, ec) = self.caps();
         let (gc, ec) = (gc.max(START_GOLD), ec.max(START_ELIXIR));
         let over = u64::from(self.gold.saturating_sub(gc));
@@ -1444,6 +1448,7 @@ impl Town {
         let th = self.town_hall_level();
         // More walls, traps or Trebuchets than this Keep allows: the newest
         // go, and what they cost comes back (walls were free).
+        let mut trimmed = false;
         for kind in KINDS.into_iter().filter(|k| k.keep_limited()) {
             let allowed = kind.max_count(th);
             while self.count(kind) > allowed {
@@ -1455,6 +1460,7 @@ impl Town {
                 for level in 1..=top.min(kind.max_level()) {
                     self.refund(kind.cost(level));
                 }
+                trimmed = true;
             }
         }
         // Only standing traps can be sprung, each once.
@@ -1508,6 +1514,10 @@ impl Town {
         }
         if self.queue.is_empty() {
             self.queue_start = 0;
+        }
+        if trimmed {
+            // A refund over storage is paid in Crowns, like migration v7.
+            self.overflow_to_crowns();
         }
         let (gc, ec) = self.caps();
         self.gold = self.gold.min(gc.max(START_GOLD));

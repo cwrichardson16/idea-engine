@@ -284,6 +284,27 @@ fn decode_clamps_traps_and_trebuchets_to_the_keep_and_refunds_them() {
 }
 
 #[test]
+fn a_trim_refund_over_storage_is_paid_in_crowns_not_lost() {
+    // Load once so the storages sit at what Keep 3 allows.
+    let mut t = Town::decode(&town_at(3).encode()).unwrap();
+    // Two Trebuchets where Keep 3 allows one, with Gold 1,000 short of full.
+    for x in [20, 25] {
+        t.buildings.push(Building { id: t.next_id, kind: Kind::Mortar, level: 1, x, z: 30, ..Building::default() });
+        t.next_id += 1;
+    }
+    let cap = t.caps().0;
+    t.gold = cap - 1000;
+    let gems = t.gems;
+    let read = Town::decode(&t.encode()).expect("clamped, not refused");
+    assert_eq!(read.count(Kind::Mortar), 1);
+    assert_eq!(read.gold, cap, "storage fills first");
+    // The other 4,000 of the 5,000 refund comes back as Crowns.
+    assert_eq!(read.gems, gems + gems_for_resources(4000));
+    assert!(gems_for_resources(4000) > 0);
+    assert!(read.valid());
+}
+
+#[test]
 fn camps_get_a_trebuchet_and_traps_by_their_keep_without_overlaps() {
     for keep in 1..=8u8 {
         for camp in 0..CAMPS.len() {
