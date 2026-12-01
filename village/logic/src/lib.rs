@@ -122,9 +122,7 @@ impl CamView {
 /// The closest a village's own zoom gets (a new village), and the furthest
 /// (buildings out to the plot's edge).
 pub const ZOOM_SMALL: f32 = 0.55;
-pub const ZOOM_GROWN: f32 = 0.64;
-/// The closest a raid frames a camp.
-pub const RAID_ZOOM_MIN: f32 = 0.55;
+pub const ZOOM_GROWN: f32 = 0.92;
 
 /// The home zoom for a village: framed on how far its buildings reach from
 /// the plot's centre, so a small village fills the screen like a grown one.
@@ -143,18 +141,23 @@ pub fn zoom_to_fit(parts: impl Iterator<Item = (i32, i32, i32)>) -> f32 {
             x0.abs().max((x0 + s).abs()).max(z0.abs()).max((z0 + s).abs())
         })
         .fold(0.0f32, f32::max);
-    (ZOOM_GROWN * (reach + 1.5) / (half + 1.5)).clamp(ZOOM_SMALL, ZOOM_GROWN)
+    // A new village (reach 7) is framed close; from there the view eases out
+    // until buildings at the plot's edge still fit, walls and all.
+    let t = ((reach - 7.0) / (half - 7.0)).clamp(0.0, 1.0);
+    ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
 }
 
 pub const PAN_LIMIT: f32 = 12.0;
 pub const ZOOM_MIN: f32 = 0.45;
-pub const ZOOM_MAX: f32 = 1.35;
+pub const ZOOM_MAX: f32 = 1.2;
 
 /// The camera's pose for a view.
 pub fn camera_pose(v: &CamView) -> Transform {
-    // Closer in, the look point slides toward the camera so a village framed
-    // tight sits in the middle of the screen, not off its bottom.
-    let slide = (1.0 - v.zoom).max(0.0) * 4.0;
+    // Seen at 40° down, the ground runs much further up the screen than down
+    // it, so the look point slides toward the camera in step with the zoom:
+    // the plot (walls, near corner and all) then sits mid-screen at any zoom
+    // (measured: tests/sim.rs, the_whole_village_fits_the_screen_at_home_zoom).
+    let slide = (9.5 * v.zoom - 3.7).max(0.0);
     let look = Vec3::new(LOOK.x + slide + v.pan_x, 0.0, LOOK.z + slide + v.pan_z);
     let fit = if v.fit > 0.0 { v.fit } else { 1.0 };
     let eye = look + (EYE - LOOK) * v.zoom * fit;
@@ -318,6 +321,9 @@ pub struct Hud {
     pub raid_stars: u32,
     pub raid_gold: u32,
     pub raid_elixir: u32,
+    /// Loot still standing in the camp (not yet taken, not looted before).
+    pub raid_left_gold: u32,
+    pub raid_left_elixir: u32,
     pub deploy: Vec<DeployRow>,
     pub has_result: bool,
     pub result_stars: u32,
@@ -366,8 +372,10 @@ pub const HZ: u32 = 30;
 pub const EYE: Vec3 = Vec3::new(-1.5 + 32.0, 38.0, -1.5 + 32.0);
 pub const LOOK: Vec3 = Vec3::new(-1.5, 0.0, -1.5);
 pub const FOV_Y: f32 = 30.0;
-/// The widest screen the home view is framed for; narrower ones step back.
-pub const FRAME_ASPECT: f32 = 2.2;
+/// The screen shape the home view is framed for: a village seen corner-on is
+/// about 1.6 times as wide as tall on screen, so wider screens are framed by
+/// height (the same at any width) and only narrower ones step back.
+pub const FRAME_ASPECT: f32 = 1.6;
 
 /// The camera's lens; the drawn camera and picking share it.
 pub fn lens() -> Camera {
@@ -786,16 +794,8 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
 fn steer(w: &mut World, input: &Input) {
     let view = input.viewport();
     let wheel = input.wheel().y;
-    let camp = w
-        .resource::<fight::Fight>()
-        .battle
-        .as_ref()
-        .map(|b| zoom_to_fit(b.targets.iter().map(|t| (t.x, t.z, t.kind.size()))));
-    let target = match camp {
-        // A raid stays back far enough to see round the camp to drop troops.
-        Some(z) if fight::active(w) => z.max(RAID_ZOOM_MIN),
-        _ => zoom_for(&w.resource::<Town>()),
-    };
+    // A raid shows the whole camp's plot, so every side is in reach to drop troops.
+    let target = if fight::active(w) { ZOOM_GROWN } else { zoom_for(&w.resource::<Town>()) };
     let pressed = input.pointers().iter().any(|p| p.down);
     let pose = {
         let mut v = w.resource_mut::<CamView>();
@@ -1029,7 +1029,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     };
     // A blocked ghost floats above whatever is in the way, so it can't hide inside it.
     let lift = if ghost == Some(false) { 2.8 } else { 0.0 };
-    // Finished buildings draw their models straight on the grass; ghosts and
+    // Finished buildings draw their models on a thin dirt yard; ghosts and
     // first builds keep plain shapes on a packed-earth plot.
     let models = if ghost.is_none() && level > 0 { pieces(kind, level, enemy) } else { Vec::new() };
     if models.is_empty() {
@@ -1039,10 +1039,23 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
             Mesh::cuboid(Vec3::new(s - 0.25, 0.1, s - 0.25)),
             Material::hex(&tint(plot)).rough(1.0),
         )));
+    } else {
+        // A thin dirt yard just under the model, a little past its walls.
+        parts.push(w.spawn((
+            Transform::at(cx, 0.006, cz),
+            Mesh::cuboid(Vec3::new(s - 0.1, 0.012, s - 0.1)),
+            Material::hex("#d9b77a").rough(1.0),
+        )));
     }
     if !models.is_empty() {
         for (name, dx, dz, k, yaw) in models {
-            let mut t = Transform::at(cx + dx, 0.01, cz + dz).with_scale(k);
+            // Towers and the castle drawn squatter (and the castle wider), like the target.
+            let (wide, tall) = match kind {
+                Kind::TownHall => (1.08, 0.75),
+                Kind::ArcherTower => (1.0, 0.75),
+                _ => (1.0, 1.0),
+            };
+            let mut t = Transform::at(cx + dx, 0.012, cz + dz).with_scale(Vec3::new(k * wide, k * tall, k * wide));
             t.rotation = Quat::from_rotation_y(yaw);
             parts.push(w.spawn((t, Mesh::asset(name))));
         }
@@ -1388,6 +1401,8 @@ fn raid_hud(w: &World) -> Hud {
         raid_stars: u32::from(b.stars()),
         raid_gold: b.gold,
         raid_elixir: b.elixir,
+        raid_left_gold: b.targets.iter().filter(|t| t.alive() && !t.spent).map(|t| t.gold).sum(),
+        raid_left_elixir: b.targets.iter().filter(|t| t.alive() && !t.spent).map(|t| t.elixir).sum(),
         deploy: TROOPS
             .iter()
             .map(|&t| DeployRow {

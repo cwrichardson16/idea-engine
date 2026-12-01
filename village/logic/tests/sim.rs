@@ -346,14 +346,15 @@ fn knowledge_only_comes_from_reviews_and_dev_needs_the_switch() {
 #[test]
 fn picking_finds_the_tile_under_the_middle_of_the_screen() {
     let view = Vec2::new(1440.0, 756.0);
-    // The camera looks at LOOK, the screen's centre: x=-1.5, z=-1.5 → tile (13, 13).
-    assert_eq!(tile_at(view, view / 2.0, &CamView::home()), Some((13, 13)));
+    // The camera looks at LOOK slid toward it by 9.5 × zoom - 3.7 tiles (camera_pose),
+    // the screen's centre: at zoom 1, x = z = -1.5 + 5.8 = 4.3 → tile (19, 19).
+    assert_eq!(tile_at(view, view / 2.0, &CamView::home()), Some((19, 19)));
     // Corner-on view: left of centre is lower x; lower on screen is nearer the camera (higher x and z).
     let (lx, _) = tile_at(view, Vec2::new(500.0, 378.0), &CamView::home()).unwrap();
-    assert!(lx < 13);
+    assert!(lx < 19);
     let (nx, nz) = tile_at(view, Vec2::new(720.0, 600.0), &CamView::home()).unwrap();
-    assert!(nx > 13 && nz > 13);
-    // The sky is not a tile.
+    assert!(nx > 19 && nz > 19);
+    // Ground past the plot (the far forest) is not a tile.
     assert_eq!(tile_at(view, Vec2::new(720.0, 2.0), &CamView::home()), None);
 }
 
@@ -508,22 +509,23 @@ fn picking_follows_the_camera_when_panned_and_zoomed() {
     let home = tile_at(view, view / 2.0, &CamView::home()).unwrap();
     let panned = CamView { pan_x: 5.0, pan_z: -3.0, ..CamView::home() };
     assert_eq!(tile_at(view, view / 2.0, &panned), Some((home.0 + 5, home.1 - 3)));
-    // Zoomed in, the look point slides toward the camera ((1 - zoom) * 4
-    // tiles on each axis: about 2 at ZOOM_MIN) and picking follows it.
+    // The look point slides with the zoom (9.5 tiles per unit on each axis:
+    // about five tiles back at ZOOM_MIN) and picking follows it.
     let close = CamView { zoom: ZOOM_MIN, ..CamView::home() };
-    assert_eq!(tile_at(view, view / 2.0, &close), Some((home.0 + 2, home.1 + 2)));
+    assert_eq!(tile_at(view, view / 2.0, &close), Some((home.0 - 5, home.1 - 5)));
     // Zoomed in, the same screen offset covers fewer tiles.
     let off = Vec2::new(900.0, 378.0);
     let far_x = tile_at(view, off, &CamView::home()).unwrap().0 - home.0;
-    let near_x = tile_at(view, off, &close).unwrap().0 - (home.0 + 2);
+    let near_x = tile_at(view, off, &close).unwrap().0 - (home.0 - 5);
     assert!(near_x < far_x, "{near_x} < {far_x}");
 }
 
 #[test]
 fn the_whole_village_fits_the_screen_at_home_zoom() {
     let view = Vec2::new(1440.0, 810.0);
-    // The fit the game gives this screen's shape (steer: narrower than FRAME_ASPECT steps back).
-    let v = CamView { fit: FRAME_ASPECT / (1440.0 / 810.0), ..CamView::home() };
+    // A grown village's home view, with the fit the game gives this screen's
+    // shape (steer: narrower than FRAME_ASPECT steps back, wider never closer).
+    let v = CamView { zoom: ZOOM_GROWN, fit: (FRAME_ASPECT / (1440.0 / 810.0)).max(1.0), ..CamView::home() };
     // A point just inside each grid corner is on screen: walk the screen and find all four.
     let mut seen = [false; 4];
     for sy in (0..810).step_by(6) {
