@@ -291,3 +291,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-01 17:45 OWNER (live): tapping the short Confirm / red 'Need N more' does nothing — must open buy popup (sent to 5.6a writer incl. page test); mason stands still — must walk around the site and hammer at 3–4 spots (sent).
 - 12-01 17:55 OWNER: troops should idle/walk around the Muster Ground (shows army full) — art 8 (or small drawing-only chunk sooner); doesn't love current soldier design → art 8 troop redesign, owner picks from concepts.
 - 12-01 18:00 OWNER bug: Select row → Move moves only one wall; must move the whole row (sent to 5.6a writer, own commit + tests).
+- 12-01 18:10 OWNER: in-game buildings don't match the Build-list pictures; likes the pictures more → art 8 target = icons; propose moving art 8 (buildings) right after 5.6.
