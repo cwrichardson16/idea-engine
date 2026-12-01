@@ -3,7 +3,8 @@ use village_logic::battle::*;
 use village_logic::economy::*;
 
 fn run(b: &mut Battle) -> End {
-    for _ in 0..=SCOUT_TICKS + BATTLE_TICKS {
+    // (Campaign levels have no clock: room for a long fight.)
+    for _ in 0..=4 * (SCOUT_TICKS + BATTLE_TICKS) {
         if let Some(end) = b.step() {
             return end;
         }
@@ -17,28 +18,27 @@ fn plan(kind: Kind, x: i32, z: i32) -> Plan {
 
 #[test]
 fn fighters_clear_the_bandit_camp_and_take_all_its_loot() {
-    let mut b = Battle::new(0, vec![6, 0, 0], 0);
-    for i in 0..6 {
-        b.deploy(Troop::Fighter, 2 + i, 2).unwrap();
+    let mut b = Battle::new(0, vec![12, 0, 0], 0);
+    for i in 0..12 {
+        b.deploy(Troop::Fighter, 0, 16 + i).unwrap();
     }
     assert_eq!(run(&mut b), End::Destroyed);
     assert_eq!((b.percent(), b.stars()), (100, 3));
-    let (gold, elixir) = camp_plan(0, 1).iter().fold((0, 0), |(g, e), p| (g + p.gold, e + p.elixir));
+    let (gold, elixir) = level_plan(0).iter().fold((0, 0), |(g, e), p| (g + p.gold, e + p.elixir));
     assert_eq!((b.gold, b.elixir), (gold, elixir));
-    assert_eq!((gold, elixir), GOBLIN_LOOT[0], "Clash's first goblin level");
-    assert_eq!(b.looted_now(), 0b11111);
+    assert_eq!((gold, elixir), (CAMPAIGN[0].gold, CAMPAIGN[0].grain), "Clash's first goblin level");
 }
 
 #[test]
 fn a_replay_gives_no_loot_from_buildings_already_looted() {
-    let mut b = Battle::new(0, vec![6, 0, 0], 0b00011);
-    for i in 0..6 {
-        b.deploy(Troop::Fighter, 2 + i, 2).unwrap();
+    // The Keep and the first store (the plan's first two holders) spent.
+    let mut b = Battle::new(0, vec![12, 0, 0], 0b011);
+    for i in 0..12 {
+        b.deploy(Troop::Fighter, 0, 16 + i).unwrap();
     }
     run(&mut b);
-    let rest = camp_plan(0, 1)[2..].iter().fold(0, |g, p| g + p.gold + p.elixir);
+    let rest = level_plan(0)[2..].iter().fold(0, |g, p| g + p.gold + p.elixir);
     assert_eq!(b.gold + b.elixir, rest);
-    assert_eq!(b.looted_now(), 0b11100);
 }
 
 #[test]
@@ -76,7 +76,14 @@ fn a_brute_goes_for_defenses_first() {
 
 #[test]
 fn stars_and_percent_follow_what_is_destroyed() {
-    let mut b = Battle::new(0, vec![0, 0, 0], 0);
+    let five = [
+        plan(Kind::TownHall, 20, 20),
+        plan(Kind::GoldMine, 5, 5),
+        plan(Kind::ElixirCollector, 10, 5),
+        plan(Kind::GoldStorage, 15, 5),
+        plan(Kind::ElixirStorage, 30, 5),
+    ];
+    let mut b = Battle::on(&five, vec![0, 0, 0], 0);
     assert_eq!((b.percent(), b.stars()), (0, 0));
     b.targets[1].hp = 0;
     b.targets[2].hp = 0;
@@ -97,7 +104,8 @@ fn stars_and_percent_follow_what_is_destroyed() {
 
 #[test]
 fn the_clock_waits_30_seconds_for_the_first_drop() {
-    let mut b = Battle::new(0, vec![1, 0, 0], 0);
+    // (A raid between players; single-player levels have no clock.)
+    let mut b = Battle::on(&[plan(Kind::Cannon, 20, 20)], vec![1, 0, 0], 0);
     for _ in 0..TPS * 10 {
         b.step();
     }
@@ -108,7 +116,7 @@ fn the_clock_waits_30_seconds_for_the_first_drop() {
     assert!(!b.scouting());
     assert_eq!(b.ticks_left(), BATTLE_TICKS - 1, "the 3 minutes start at the first drop");
     // Nothing dropped: the 3 minutes start when the 30 s run out.
-    let mut b = Battle::new(0, vec![1, 0, 0], 0);
+    let mut b = Battle::on(&[plan(Kind::Cannon, 20, 20)], vec![1, 0, 0], 0);
     for _ in 0..SCOUT_TICKS {
         b.step();
     }
@@ -162,7 +170,8 @@ fn the_same_drops_give_the_same_fight() {
 
 #[test]
 fn every_battle_ends_in_time_even_with_nothing_dropped() {
-    let mut b = Battle::new(3, vec![5, 5, 1], 0);
+    // A raid between players (timed): the clock ends it.
+    let mut b = Battle::on(&level_plan(3), vec![5, 5, 1], 0);
     assert_eq!(run(&mut b), End::Time);
     assert_eq!(b.tick, BATTLE_TICKS);
 }
@@ -205,27 +214,29 @@ fn a_player_village_becomes_a_raidable_layout() {
 fn raids_keep_best_stars_mark_loot_and_cap_it_by_storage() {
     let mut t = Town::bare();
     t.gold = 900; // the starting cap is 1000
-    let kept = t.record_raid(1, 2, 0b101, 500, 50);
+    let kept = t.record_raid(1, 2, 500, 50);
     assert_eq!(kept, (100, 50), "only what fits is kept");
-    assert_eq!((t.gold, t.stars[1], t.looted[1]), (1000, 2, 0b101));
-    t.record_raid(1, 1, 0b010, 0, 0);
-    assert_eq!((t.stars[1], t.looted[1]), (2, 0b111), "best stars stay, masks add up");
+    // What didn't fit is lost, but the level still gave it up (Clash).
+    assert_eq!((t.gold, t.stars[1], t.taken_gold[1], t.taken_grain[1]), (1000, 2, 500, 50));
+    t.record_raid(1, 1, 0, 30);
+    assert_eq!((t.stars[1], t.taken_grain[1]), (2, 80), "best stars stay, taken loot adds up");
 }
 
 #[test]
 fn the_campaign_round_trips_and_an_army_era_save_still_loads() {
     let mut t = Town::bare();
-    t.record_raid(0, 3, 0b11111, 0, 0);
+    t.record_raid(0, 3, 100, 0);
     let back = Town::decode(&t.encode()).unwrap();
     assert_eq!(back, t);
     // A save from before the campaign existed (army sections only).
     let army_era = "500,500,50,0,2;1,0,1,13,13,0,0,0,0#0,0,0,0#";
     let old = Town::decode(army_era).unwrap();
-    assert_eq!((old.stars, old.looted), (vec![0; CAMP_COUNT], vec![0; CAMP_COUNT]));
+    assert_eq!((old.stars, old.taken_gold), (vec![0; CAMP_COUNT], vec![0; CAMP_COUNT]));
     // Too many stars are clamped to 3 (step 1: clamp, never refuse); a stray
     // extra section is not a village.
     let mut bad = t.encode();
-    bad = bad.replacen("#3,0,0,0#", "#4,0,0,0#", 1);
+    assert!(bad.contains("#3,0,0,"));
+    bad = bad.replacen("#3,0,0,", "#4,0,0,", 1);
     assert_eq!(Town::decode(&bad).unwrap().stars[0], 3);
     assert!(Town::decode(&format!("{}#1", t.encode())).is_none());
 }

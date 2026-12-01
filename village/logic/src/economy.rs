@@ -59,8 +59,12 @@ const HOUR_MS: u64 = 3_600_000;
 /// v11 = step 5.6 masons live in Lodges (Clash's Builder's Huts): the Keep
 /// no longer houses a mason, a village may have 5 Lodges (was 4), and new
 /// villages start with 1 (the 2nd is free). An older village gets one Lodge for the Keep's
-/// mason, on a free tile, so it keeps every mason it had.
-pub const SAVE_CONTRACT: u32 = 11;
+/// mason, on a free tile, so it keeps every mason it had;
+/// v12 = step 5.6 chunk B, the single-player map: 42 levels (was 4 camps),
+/// loot paid once and taken as holders are damaged (`taken_gold` and
+/// `taken_grain` per level, written "gold.grain" where the looted masks
+/// were). Old camp stars carry to levels 1 to 4; loot starts fresh.
+pub const SAVE_CONTRACT: u32 = 12;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -639,13 +643,16 @@ pub struct Town {
     pub queue: Vec<Troop>,
     /// When the first troop in the queue started training; 0 when the queue is empty.
     pub queue_start: u64,
-    /// Best stars (0 to 3) won at each campaign camp.
+    /// Best stars (0 to 3) won at each single-player level.
     pub stars: Vec<u8>,
-    /// Per campaign camp, a bitmask of its buildings already looted.
-    pub looted: Vec<u32>,
+    /// Per level, the Gold and Grain already taken (Clash: a level's loot
+    /// pays once, as its holders are damaged; what was taken stays taken).
+    pub taken_gold: Vec<u32>,
+    pub taken_grain: Vec<u32>,
     /// Today's studying, the streak and the power hour (SPEC-3 T2).
     pub study: Study,
-    /// The review day (4 am rollover) the campaign camps last refilled their loot.
+    /// The review day camps last refilled (v5 to v11). Since v12 camp loot
+    /// pays once (Clash): kept in the save, never read.
     pub camp_day: u32,
     /// Traps (by building id) that fired in a raid on this village and wait
     /// to be re-armed (free, Clash's "Rearm all"); they don't fire till then.
@@ -659,8 +666,8 @@ pub struct Town {
     pub research_done: u64,
 }
 
-/// How many campaign camps there are (battle::CAMPS).
-pub const CAMP_COUNT: usize = 4;
+/// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
+pub const CAMP_COUNT: usize = 42;
 
 /// How a timer gets skipped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -695,7 +702,8 @@ impl Town {
             queue: Vec::new(),
             queue_start: 0,
             stars: vec![0; CAMP_COUNT],
-            looted: vec![0; CAMP_COUNT],
+            taken_gold: vec![0; CAMP_COUNT],
+            taken_grain: vec![0; CAMP_COUNT],
             study: Study::default(),
             camp_day: 0,
             sprung: Vec::new(),
@@ -756,26 +764,42 @@ impl Town {
         self.earn(Res::Elixir, n);
     }
 
-    /// Camps refill their loot once per review day (rolls at 4 am local, like
-    /// Anki). Best stars stay. Returns whether they refilled.
-    pub fn refill_camps(&mut self, day: u32) -> bool {
-        if day <= self.camp_day {
-            return false;
-        }
-        self.camp_day = day;
-        self.looted.iter_mut().for_each(|m| *m = 0);
-        true
+    /// Level `n` is open to attack: the first, any already won, or the one
+    /// after a won level (Clash; the Keep is only a recommendation).
+    pub fn unlocked(&self, n: usize) -> bool {
+        let won = |i: usize| self.stars.get(i).is_some_and(|&s| s > 0);
+        n < CAMP_COUNT && (n == 0 || won(n) || won(n - 1))
     }
 
-    /// The end of a raid on campaign camp `camp`: keep the best stars, mark
-    /// what was looted, and credit the loot up to the storage caps (what
-    /// doesn't fit is lost). Returns the (gold, elixir) actually kept.
-    pub fn record_raid(&mut self, camp: usize, stars: u8, looted_now: u32, gold: u32, elixir: u32) -> (u32, u32) {
-        if let Some(best) = self.stars.get_mut(camp) {
+    /// The level to play next: the first open one not yet won (the last
+    /// when all are won).
+    pub fn next_level(&self) -> usize {
+        (0..CAMP_COUNT).find(|&n| self.unlocked(n) && self.stars.get(n).copied().unwrap_or(0) == 0).unwrap_or(CAMP_COUNT - 1)
+    }
+
+    /// (Gold, Grain) of level `n`'s loot not yet taken.
+    pub fn loot_left(&self, n: usize) -> (u32, u32) {
+        let Some(l) = crate::battle::CAMPAIGN.get(n) else { return (0, 0) };
+        let tg = self.taken_gold.get(n).copied().unwrap_or(0);
+        let te = self.taken_grain.get(n).copied().unwrap_or(0);
+        (l.gold.saturating_sub(tg), l.grain.saturating_sub(te))
+    }
+
+    /// The end of a raid on level `n`: keep the best stars, count what was
+    /// taken from the level (never past its loot: it pays once), and credit
+    /// the loot up to the storage caps (what doesn't fit is lost, as in
+    /// Clash, but still counts as taken). Returns the (gold, grain) kept.
+    pub fn record_raid(&mut self, n: usize, stars: u8, gold: u32, elixir: u32) -> (u32, u32) {
+        let (gl, el) = self.loot_left(n);
+        let (gold, elixir) = (gold.min(gl), elixir.min(el));
+        if let Some(best) = self.stars.get_mut(n) {
             *best = (*best).max(stars.min(3));
         }
-        if let Some(mask) = self.looted.get_mut(camp) {
-            *mask |= looted_now;
+        if let Some(t) = self.taken_gold.get_mut(n) {
+            *t += gold;
+        }
+        if let Some(t) = self.taken_grain.get_mut(n) {
+            *t += elixir;
         }
         (self.earn(Res::Gold, gold), self.earn(Res::Elixir, elixir))
     }
@@ -1454,10 +1478,11 @@ impl Town {
         let army: Vec<String> = self.army.iter().map(|n| n.to_string()).collect();
         let queue: Vec<String> = self.queue.iter().map(|t| t.index().to_string()).collect();
         out += &format!("#{},{}#{}", army.join(","), self.queue_start, queue.join(","));
-        // Since the campaign: "#best stars per camp#looted masks per camp".
+        // Since the campaign: "#best stars per camp#looted masks per camp";
+        // since v12 the second part is "gold.grain" taken per level.
         let stars: Vec<String> = self.stars.iter().map(|n| n.to_string()).collect();
-        let looted: Vec<String> = self.looted.iter().map(|n| n.to_string()).collect();
-        out += &format!("#{}#{}", stars.join(","), looted.join(","));
+        let taken: Vec<String> = self.taken_gold.iter().zip(&self.taken_grain).map(|(g, e)| format!("{g}.{e}")).collect();
+        out += &format!("#{}#{}", stars.join(","), taken.join(","));
         // Since study (SPEC-3 T2): "#day,reviews,chests,power_today,toward,streak,streak_day,power_from,power_until,last_event".
         let s = &self.study;
         out += &format!(
@@ -1507,7 +1532,7 @@ impl Town {
         let (version, camp_day) = match sections.get(6) {
             None => (4, 0),
             Some(c) => match nums(c)?[..] {
-                [v @ (5..=11), day] => (v as u32, small(day)?),
+                [v @ (5..=12), day] => (v as u32, small(day)?),
                 _ => return None,
             },
         };
@@ -1534,13 +1559,29 @@ impl Town {
                 }
             }
         };
-        // An army-era village has no campaign part.
-        let (stars, looted) = match (sections.get(3), sections.get(4)) {
-            (Some(st), Some(lo)) => (
-                nums(st)?.into_iter().map(|n| n.min(3) as u8).collect(),
-                nums(lo)?.into_iter().map(small).collect::<Option<Vec<u32>>>()?,
-            ),
-            _ => (vec![0; CAMP_COUNT], vec![0; CAMP_COUNT]),
+        // An army-era village has no campaign part. Through v11 the second
+        // part is looted masks over the old 4 camps' layouts (read, then
+        // dropped by `migrate`); since v12 it is "gold.grain" taken per level.
+        let (stars, taken_gold, taken_grain) = match (sections.get(3), sections.get(4)) {
+            (Some(st), Some(lo)) => {
+                let stars: Vec<u8> = nums(st)?.into_iter().map(|n| n.min(3) as u8).collect();
+                // ("gold.grain" pairs have a dot; old masks never do.)
+                if lo.contains('.') {
+                    let pairs = lo
+                        .split(',')
+                        .map(|p| {
+                            let (g, e) = p.split_once('.')?;
+                            Some((small(g.parse().ok()?)?, small(e.parse().ok()?)?))
+                        })
+                        .collect::<Option<Vec<(u32, u32)>>>()?;
+                    (stars, pairs.iter().map(|p| p.0).collect(), pairs.iter().map(|p| p.1).collect())
+                } else {
+                    let masks = nums(lo)?.into_iter().map(small).collect::<Option<Vec<u32>>>()?;
+                    let n = masks.len();
+                    (stars, vec![0; n], vec![0; n])
+                }
+            }
+            _ => (vec![0; CAMP_COUNT], vec![0; CAMP_COUNT], vec![0; CAMP_COUNT]),
         };
         let (army, queue_start, queue) = match (sections.get(1), sections.get(2)) {
             (Some(a), Some(q)) => {
@@ -1653,7 +1694,8 @@ impl Town {
             queue,
             queue_start,
             stars,
-            looted,
+            taken_gold,
+            taken_grain,
             study,
             camp_day,
             sprung,
@@ -1696,6 +1738,16 @@ impl Town {
         }
         if from < 11 {
             self.migrate_v11();
+        }
+        if from < 12 {
+            // v11 → v12 (step 5.6 chunk B): the 4 camps became the first 4 of
+            // 42 single-player levels with the same names, so their stars
+            // carry straight across (`clamp` pads the list to 42). The old
+            // looted masks indexed the old layouts: loot starts fresh, so
+            // nobody loses any (at most levels 1 to 4's 5,000 + 5,000 again).
+            // Loot pays once now; `camp_day` stays in the save, unread.
+            self.taken_gold = vec![0; CAMP_COUNT];
+            self.taken_grain = vec![0; CAMP_COUNT];
         }
     }
 
@@ -1891,9 +1943,15 @@ impl Town {
         }
         self.army.resize(TROOPS.len(), 0);
         self.stars.resize(CAMP_COUNT, 0);
-        self.looted.resize(CAMP_COUNT, 0);
+        self.taken_gold.resize(CAMP_COUNT, 0);
+        self.taken_grain.resize(CAMP_COUNT, 0);
         for s in &mut self.stars {
             *s = (*s).min(3);
+        }
+        // Never more taken than a level holds.
+        for (n, l) in crate::battle::CAMPAIGN.iter().enumerate() {
+            self.taken_gold[n] = self.taken_gold[n].min(l.gold);
+            self.taken_grain[n] = self.taken_grain[n].min(l.grain);
         }
         self.queue.truncate(QUEUE_MAX);
         // An army over its housing: drop queued troops from the back, then
@@ -1972,7 +2030,8 @@ impl Town {
             && TROOPS.iter().all(|t| (1..=t.top_with_hall(self.hall_level())).contains(&self.troop_level(*t)))
             && self.stars.len() == CAMP_COUNT
             && self.stars.iter().all(|&s| s <= 3)
-            && self.looted.len() == CAMP_COUNT
+            && self.taken_gold.len() == CAMP_COUNT
+            && self.taken_grain.len() == CAMP_COUNT
             && self.queue.len() <= QUEUE_MAX
             && self.housing_used() <= self.housing_cap()
             && self.next_id < u32::MAX

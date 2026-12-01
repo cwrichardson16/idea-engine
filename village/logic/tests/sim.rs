@@ -805,7 +805,7 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     assert_eq!((r.stars, r.percent, r.used), (3, 100, 8));
     let town = sim.world().resource::<Town>();
     assert_eq!(town.gold, gold_before + r.gold);
-    assert_eq!((town.stars[0], town.looted[0]), (3, 0b11111));
+    assert_eq!((town.stars[0], town.taken_gold[0], town.taken_grain[0]), (3, 500, 500));
     drop(town);
     let hud = hud(sim.world(), now_ms(sim.world()), String::new());
     assert!(hud.has_result && hud.result_stars == 3);
@@ -846,7 +846,7 @@ fn hud_after(sim: &Sim<Village>) -> Hud {
 #[test]
 fn surrender_ends_the_raid_with_what_was_won() {
     let mut sim = raid_world();
-    command(sim.world_mut(), "attack 1");
+    command(sim.world_mut(), "attack 0");
     command(sim.world_mut(), "tap 0 0");
     command(sim.world_mut(), "surrender");
     sim.run(100.0);
@@ -1448,15 +1448,15 @@ fn durations_read_as_people_say_them() {
 #[test]
 fn damaged_things_show_hp_bars_and_ranged_hits_fly() {
     let mut sim = raid_world();
-    // Raider Outpost has a cannon at (13, 9): Spearmen north of it, Archers west.
+    // The Bandit Camp has one Ballista: Spearmen and Archers from all four sides.
     sim.world_mut().resource_mut::<Town>().army = vec![5, 4, 0];
-    command(sim.world_mut(), "attack 1");
-    for x in 12..17 {
-        command(sim.world_mut(), &format!("tap {x} 4"));
+    command(sim.world_mut(), "attack 0");
+    for (x, z) in [(0, 22), (43, 22), (22, 0), (22, 43), (0, 10)] {
+        command(sim.world_mut(), &format!("tap {x} {z}"));
     }
     command(sim.world_mut(), "troop 1");
-    for z in 4..8 {
-        command(sim.world_mut(), &format!("tap 3 {z}"));
+    for (x, z) in [(0, 30), (43, 30), (30, 0), (30, 43)] {
+        command(sim.world_mut(), &format!("tap {x} {z}"));
     }
     let (mut balls, mut arrows, mut checked) = (0, 0, 0);
     for _ in 0..240 {

@@ -216,11 +216,15 @@ pub fn active(w: &World) -> bool {
 
 /// Why a raid on `camp` can't start now; Ok when it can.
 pub fn can_attack(w: &World, camp: usize) -> Result<(), String> {
-    if camp >= CAMPS.len() {
+    if camp >= CAMPAIGN.len() {
         return Err("No such camp".into());
     }
     if active(w) {
         return Err("Already raiding".into());
+    }
+    // Win the level before (Clash); the Keep is only a recommendation.
+    if !w.resource::<Town>().unlocked(camp) {
+        return Err(format!("Win {} first", CAMPAIGN[camp - 1].name));
     }
     if w.resource::<Town>().army.iter().all(|&n| n == 0) {
         return Err("Train some troops first".into());
@@ -237,14 +241,17 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             can_attack(w, camp)?;
             let town = w.resource::<Town>();
             let reserve = town.army.clone();
-            let looted = town.looted.get(camp).copied().unwrap_or(0);
+            let taken = (
+                town.taken_gold.get(camp).copied().unwrap_or(0),
+                town.taken_grain.get(camp).copied().unwrap_or(0),
+            );
             // Each troop fights at its level researched in the Scholar's Hall
-            // (the camp's defences keep their own levels).
-            let (keep, levels) = (town.town_hall_level(), town.army_levels());
+            // (the level's defences keep their own levels).
+            let levels = town.army_levels();
             let first = reserve.iter().position(|&n| n > 0).unwrap_or(0) as u32;
             drop(town);
             let mut f = w.resource_mut::<Fight>();
-            f.battle = Some(Battle::camp_levels(camp, keep, levels, reserve, looted));
+            f.battle = Some(Battle::level(camp, taken, levels, reserve));
             f.troop = first;
             f.result = None;
             f.shots_drawn = 0;
@@ -310,17 +317,9 @@ pub fn step(w: &mut World) {
         w.busy("battle");
         return;
     }
-    let (camp, stars, percent, looted, gold, elixir, used) = (
-        b.camp,
-        b.stars(),
-        b.percent(),
-        b.looted_now(),
-        b.gold,
-        b.elixir,
-        b.deployed,
-    );
+    let (camp, stars, percent, gold, elixir, used) = (b.camp, b.stars(), b.percent(), b.gold, b.elixir, b.deployed);
     drop(f);
-    let (gold, elixir) = w.resource_mut::<Town>().record_raid(camp as usize, stars, looted, gold, elixir);
+    let (gold, elixir) = w.resource_mut::<Town>().record_raid(camp as usize, stars, gold, elixir);
     w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used });
 }
 

@@ -160,6 +160,29 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v12: step 5.6 chunk B, 42 single-player levels; #stars then gold.grain taken per level",
+        "1900,1500,40,52,16;1,0,4,20,20,0,0,0,0;2,6,2,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0#4,3,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,\
+         0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,\
+         0,1,20000,72000000,79200000,5#12,20001#9.10.30.1,10.11.30.2#12#2,1,1;1,60000,3660000",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 11: migration v11 adds one
@@ -196,7 +219,7 @@ fn old_saves_decode() {
     let army = Town::decode(FROZEN[1].1).unwrap();
     assert_eq!((army.army.clone(), army.queue.clone()), (vec![3, 2, 0], vec![Troop::Fighter, Troop::Archer]));
     let v4 = Town::decode(FROZEN[4].1).unwrap();
-    assert_eq!((v4.stars.clone(), v4.study.reviews, v4.study.last_event, v4.camp_day), (vec![3, 2, 0, 0], 260, 5, 0));
+    assert_eq!((v4.stars[..4].to_vec(), v4.study.reviews, v4.study.last_event, v4.camp_day), (vec![3, 2, 0, 0], 260, 5, 0));
     assert_eq!(Town::decode(FROZEN[5].1).unwrap().camp_day, 20001);
     assert_eq!(Town::decode(FROZEN[6].1).unwrap().camp_day, 20001);
     // The v6 village migrates to exactly the v7 one (moved in, nothing else changed).
@@ -227,14 +250,31 @@ fn old_saves_decode() {
     let v10 = Town::decode(FROZEN[10].1).unwrap();
     assert_eq!((v10.hall_level(), v10.troop_levels.clone(), v10.research), (2, vec![2, 1, 1], Some(Troop::Archer)));
     assert_eq!((v10.research_start, v10.research_done), (60_000, 3_660_000));
+    // v11 → v12: the 4 camps' stars carry to levels 1 to 4 (same names), 42
+    // levels in all, and loot starts fresh (old masks indexed old layouts).
+    let v11 = Town::decode(FROZEN[11].1).unwrap();
+    assert_eq!(v11.stars.len(), CAMP_COUNT);
+    assert_eq!(v11.stars[..4], [3, 2, 0, 0]);
+    assert!(v11.stars[4..].iter().all(|&s| s == 0));
+    assert_eq!((v11.taken_gold.clone(), v11.taken_grain.clone()), (vec![0; CAMP_COUNT], vec![0; CAMP_COUNT]));
+    assert!(v11.unlocked(0) && v11.unlocked(1) && v11.unlocked(2) && !v11.unlocked(3), "won 1 and 2: 3 opens");
+    // The v12 village keeps what was taken: level 1 bare, level 2 part-looted.
+    let v12 = Town::decode(FROZEN[12].1).unwrap();
+    assert_eq!((v12.loot_left(0), v12.loot_left(1), v12.loot_left(2)), ((0, 0), (250, 400), (1500, 1500)));
+    // Nothing besides the campaign changed from v11 to v12.
+    let mut same = v12.clone();
+    same.stars = v11.stars.clone();
+    same.taken_gold = v11.taken_gold.clone();
+    same.taken_grain = v11.taken_grain.clone();
+    assert_eq!(same, v11);
     // And through the page's load path, every one loads into the world.
-    for (name, text, want) in FROZEN {
+    for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();
         sim.post(format!("load 9000 v2|5000|{text}@9000"));
         sim.run(100.0);
         let w = sim.world();
         assert!(!w.resource::<Ui>().load_failed, "{name}");
-        let added = usize::from(name.as_bytes() != FROZEN.last().unwrap().0.as_bytes());
+        let added = usize::from(i < BEFORE_V11);
         assert_eq!(w.resource::<Town>().buildings.len(), want.len() + added, "{name}");
     }
 }
@@ -258,8 +298,10 @@ fn decode_clamps_not_refuses() {
     assert!(t.gems > 50, "what didn't fit came as Crowns");
     assert_eq!(t.army, vec![3, 0, 0]);
     assert_eq!(t.queue, vec![Troop::Fighter]);
-    assert_eq!(t.stars, vec![3, 1, 0, 0]);
-    assert_eq!(t.looted, vec![1, 2, 3, 0]);
+    // (Stars pad to the 42 levels; old looted masks start fresh: v12.)
+    assert_eq!(t.stars[..4], [3, 1, 0, 0]);
+    assert_eq!(t.stars.len(), CAMP_COUNT);
+    assert_eq!(t.taken_gold, vec![0; CAMP_COUNT]);
     // Unversioned (v4): an extra troop count, a missing star, an extra looted
     // mask, a Barracks above the Keep, a busy Keep upgrading past max, an army
     // over its housing, stars over 3.
@@ -271,8 +313,8 @@ fn decode_clamps_not_refuses() {
     assert_eq!(t.housing_used(), t.housing_cap());
     assert_eq!(t.army.len(), TROOPS.len());
     assert!(t.queue.is_empty(), "queued troops go first when over housing");
-    assert_eq!(t.stars, vec![3, 0, 0, 0]);
-    assert_eq!(t.looted, vec![7, 7, 7, 7]);
+    assert_eq!(t.stars[..4], [3, 0, 0, 0]);
+    assert_eq!((t.taken_gold.len(), t.taken_grain.iter().sum::<u32>()), (CAMP_COUNT, 0));
     let busy_max = "500,500,50,0,2;1,0,8,13,13,99000,1000,0,0";
     let t = Town::decode(busy_max).expect("clamped, not refused");
     assert_eq!((t.town_hall_level(), t.buildings[0].busy()), (MAX_LEVEL, false));

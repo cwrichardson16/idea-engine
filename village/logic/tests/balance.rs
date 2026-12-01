@@ -53,41 +53,14 @@ fn building_hp_grows_every_level_as_in_clash() {
 }
 
 #[test]
-fn camps_scale_with_the_keep_and_refill_once_per_anki_day() {
-    // At Keep 1 a camp is its plan; at Keep 5 every building is 4 levels up
-    // (as far as Keep 5 allows). Loot is Clash's goblin levels: camp i at
-    // Keep k pays level GOBLIN_FIRST[k - 1] + i, shared over its buildings.
-    let one = camp_plan(3, 1);
-    let five = camp_plan(3, 5);
-    for (a, (b, plan)) in one.iter().zip(five.iter().zip(CAMPS[3].1)) {
-        assert_eq!(a.level, plan.level);
-        assert_eq!(b.level, (plan.level + 4).min(plan.kind.max_level_at(5)));
-        assert!(b.gold >= a.gold && b.elixir >= a.elixir);
-    }
-    let total = |p: &[Plan]| p.iter().fold((0, 0), |(g, e), b| (g + b.gold, e + b.elixir));
-    assert_eq!(total(&one), GOBLIN_LOOT[3], "Keep 1, camp 4 = goblin level 4");
-    assert_eq!(total(&five), GOBLIN_LOOT[14], "Keep 5, camp 4 = goblin level 15");
-    assert_eq!(camp_loot(0, 1), (500, 500));
-    // 4 am local rollover, here in UTC-7 (4 am local = 11:00 UTC).
+fn the_review_day_rolls_at_4_am_local() {
+    // 4 am local rollover, here in UTC-7 (4 am local = 11:00 UTC). (Camps
+    // refilled on it until v12; their loot pays once now: campaign.rs.)
     let midnight = 1_764_288_000_000u64; // 2025-11-28 00:00 UTC
     let tz = -420;
     let before = review_day(midnight + 11 * H - 60_000, tz); // 03:59 local
     let after = review_day(midnight + 11 * H, tz); // 04:00 local
     assert_eq!(before + 1, after);
-    let mut t = Town::bare();
-    assert!(t.refill_camps(before));
-    t.record_raid(0, 3, 0b11111, 0, 0);
-    // Later the same Anki day (still before 4 am): no refill.
-    assert!(!t.refill_camps(before));
-    assert_eq!(t.looted[0], 0b11111);
-    // 4 am: refilled once, best stars kept; again that day does nothing.
-    assert!(t.refill_camps(after));
-    assert_eq!((t.looted[0], t.stars[0]), (0, 3));
-    t.record_raid(0, 3, 0b00001, 0, 0);
-    assert!(!t.refill_camps(after));
-    assert_eq!(t.looted[0], 0b00001);
-    // The refill day survives a save.
-    assert_eq!(Town::decode(&t.encode()).unwrap().camp_day, after);
 }
 
 #[test]
@@ -112,12 +85,15 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 /// (re-pinned at step 5.5: Rebel Fort is walled now, 712 → 940 ticks; and
 /// at 5.5 chunk 2: its Keep 3 has a Trebuchet and 2 Powder Kegs, 940 → 899
 /// ticks, one more troop lost).
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 899, 3, 100, 3000, 3000, 28);
+/// Re-pinned at 5.6 chunk B: Rebel Fort is now level 3 of the map (its own
+/// layout at Keep 2, loot 1,500 + 1,500 paid as holders are hurt): 824 ticks.
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 824, 3, 100, 1500, 1500, 33);
 
 // ---- The fixed strategy ----
 
 fn run(b: &mut Battle) -> End {
-    for _ in 0..=BATTLE_TICKS {
+    // (Single-player levels have no clock: room for a long fight.)
+    for _ in 0..=4 * BATTLE_TICKS {
         if let Some(end) = b.step() {
             return end;
         }
@@ -256,9 +232,6 @@ fn week(study: bool) -> (Town, Log) {
             let now = u64::from(day) * DAY_MS + (hour - 8) * H;
             note_keep(&t, now, &mut log);
             t.settle(now);
-            if hour == 8 {
-                t.refill_camps(day + 1);
-            }
             t.collect_all(now);
             if study && hour == 20 {
                 credit_30_minutes(&mut t, now);
@@ -393,25 +366,19 @@ fn raid(t: &mut Town, now: u64, seed: u64, log: &mut Log) {
     if cap == 0 || !t.queue.is_empty() || t.housing_used() < cap {
         return;
     }
-    let keep = t.town_hall_level();
-    let left = |c: usize| -> u32 {
-        camp_plan(c, keep)
-            .iter()
-            .enumerate()
-            .filter(|(i, p)| p.kind.scores() && (*i >= 32 || t.looted[c] & (1 << i) == 0))
-            .map(|(_, p)| p.gold + p.elixir)
-            .sum()
-    };
-    let Some(camp) = (0..CAMP_COUNT).filter(|&c| left(c) > 0).max_by_key(|&c| (left(c), c)) else { return };
+    // The easiest open level not yet won or with loot left (Clash's map:
+    // loot pays once; winning opens the next).
+    let left = |c: usize| t.loot_left(c).0 + t.loot_left(c).1;
+    let Some(camp) = (0..CAMP_COUNT).find(|&c| t.unlocked(c) && (t.stars[c] == 0 || left(c) > 0)) else { return };
     let army = [t.trained(Troop::Fighter), t.trained(Troop::Archer), t.trained(Troop::Brute)];
     // Troop levels come from research (not built yet): level 1, as in the game.
-    let mut b = Battle::camp(camp, keep, 1, army.to_vec(), t.looted[camp]);
+    let mut b = Battle::level(camp, (t.taken_gold[camp], t.taken_grain[camp]), vec![1; 3], army.to_vec());
     drop_in_groups(&mut b, army, seed);
     for tr in TROOPS {
         t.take_troops(tr, army[tr.index()]);
     }
     run(&mut b);
-    t.record_raid(camp, b.stars(), b.looted_now(), b.gold, b.elixir);
+    t.record_raid(camp, b.stars(), b.gold, b.elixir);
     log.raids += 1;
     log.raid_stars += u32::from(b.stars());
 }

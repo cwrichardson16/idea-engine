@@ -305,45 +305,32 @@ fn a_trim_refund_over_storage_is_paid_in_crowns_not_lost() {
 }
 
 #[test]
-fn camps_get_a_trebuchet_and_traps_by_their_keep_without_overlaps() {
-    for keep in 1..=8u8 {
-        for camp in 0..CAMPS.len() {
-            let plan = camp_plan(camp, keep);
-            let camp_keep = plan.iter().find(|p| p.kind == Kind::TownHall).unwrap().level;
-            for kind in [Kind::Mortar, Kind::Bomb, Kind::SpringTrap, Kind::GiantBomb] {
-                let n = plan.iter().filter(|p| p.kind == kind).count();
-                assert_eq!(n, kind.max_count(camp_keep), "camp {camp} raider Keep {keep}: {kind:?}");
-                assert!(plan.iter().filter(|p| p.kind == kind).all(|p| p.level >= 1 && p.level <= kind.max_level_at(camp_keep)));
-            }
-            // Nothing overlaps; buildings come first, then walls, then traps.
-            for (i, a) in plan.iter().enumerate() {
-                for b in &plan[..i] {
-                    let (sa, sb) = (a.kind.size(), b.kind.size());
-                    let hit = a.x < b.x + sb && b.x < a.x + sa && a.z < b.z + sb && b.z < a.z + sa;
-                    assert!(!hit, "camp {camp} Keep {keep}: {:?} on {:?}", a.kind, b.kind);
-                }
-            }
-            let order: Vec<u8> = plan.iter().map(|p| if p.kind.scores() { 0 } else if p.kind == Kind::Wall { 1 } else { 2 }).collect();
-            assert!(order.windows(2).all(|w| w[0] <= w[1]), "camp {camp} Keep {keep} order");
+fn levels_get_their_trebuchets_and_traps_at_their_own_keep() {
+    // (Overlaps and order for all 42: campaign.rs every_layout_is_valid.)
+    for n in 0..CAMPAIGN.len() {
+        let keep = CAMPAIGN[n].keep;
+        for p in level_plan(n).iter().filter(|p| p.kind.is_trap() || p.kind == Kind::Mortar) {
+            assert!(p.level >= 1 && p.level <= p.kind.max_level_at(keep).max(1), "level {}: {:?} L{}", n + 1, p.kind, p.level);
         }
     }
-    // A Keep 3 raider meets the Citadel at its Keep 5: a Trebuchet, 4 Kegs, 2 Snares.
-    let c = camp_plan(3, 3);
-    assert_eq!([Kind::Mortar, Kind::Bomb, Kind::SpringTrap].map(|k| c.iter().filter(|p| p.kind == k).count()), [1, 4, 2]);
-    // Keep 1's first camp is still bare.
-    assert!(camp_plan(0, 1).iter().all(|p| !p.kind.is_trap() && p.kind != Kind::Mortar));
+    // Stonethrower's Yard (13): 2 Trebuchets, 4 Kegs, 2 Snares (Clash's M is for Mortar).
+    let c = level_plan(12);
+    assert_eq!([Kind::Mortar, Kind::Bomb, Kind::SpringTrap].map(|k| c.iter().filter(|p| p.kind == k).count()), [2, 4, 2]);
+    // The first level is still bare.
+    assert!(level_plan(0).iter().all(|p| !p.kind.is_trap() && p.kind != Kind::Mortar));
 }
 
 #[test]
 fn a_battle_with_traps_and_a_trebuchet_replays_exactly() {
     let go = || {
-        let mut b = Battle::camp(3, 4, 1, vec![30, 30, 4], 0);
+        // Stonethrower's Yard: 2 Trebuchets, Powder Kegs and Snares.
+        let mut b = Battle::camp(12, 5, 1, vec![30, 30, 4], 0);
         for i in 0..30 {
-            let _ = b.deploy(Troop::Fighter, 2 + i % 10, 2);
-            let _ = b.deploy(Troop::Archer, 2, 3 + i % 10);
+            let _ = b.deploy(Troop::Fighter, 0, 12 + i % 20);
+            let _ = b.deploy(Troop::Archer, 12 + i % 20, 0);
         }
         for i in 0..4 {
-            let _ = b.deploy(Troop::Brute, 20 + i, 1);
+            let _ = b.deploy(Troop::Brute, 0, 20 + i);
         }
         let mut log = Vec::new();
         for _ in 0..BATTLE_TICKS {

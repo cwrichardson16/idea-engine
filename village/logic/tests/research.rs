@@ -171,9 +171,9 @@ fn raids_use_researched_levels_and_camps_keep_theirs() {
     assert_eq!(b.targets.iter().map(|t| (t.kind, t.level, t.max_hp)).collect::<Vec<_>>(), plain.targets.iter().map(|t| (t.kind, t.level, t.max_hp)).collect::<Vec<_>>());
     // A stronger army does better than the same army at level 1 (same drops).
     let go = |levels: Vec<u8>| {
-        let mut b = Battle::camp_levels(1, 3, levels, vec![12, 0, 0], 0);
+        let mut b = Battle::level(1, (0, 0), levels, vec![12, 0, 0]);
         for i in 0..12 {
-            let _ = b.deploy(Troop::Fighter, 2 + i % 10, 2);
+            let _ = b.deploy(Troop::Fighter, 0, 16 + i % 10);
         }
         for _ in 0..BATTLE_TICKS {
             if b.step().is_some() {
@@ -246,9 +246,9 @@ fn a_v9_village_fights_exactly_as_strong_after_migration() {
     // The same raid, before (level 1 as v9 fought) and after: identical.
     let run = |b: &mut Battle| {
         for i in 0..4 {
-            let _ = b.deploy(Troop::Fighter, 2 + i, 2);
+            let _ = b.deploy(Troop::Fighter, 0, 18 + i);
         }
-        let _ = b.deploy(Troop::Archer, 2, 5);
+        let _ = b.deploy(Troop::Archer, 0, 24);
         for _ in 0..BATTLE_TICKS {
             if b.step().is_some() {
                 break;
@@ -258,6 +258,6 @@ fn a_v9_village_fights_exactly_as_strong_after_migration() {
     };
     let keep = t.town_hall_level();
     let before = run(&mut Battle::camp(1, keep, 1, t.army.clone(), 0));
-    let after = run(&mut Battle::camp_levels(1, keep, t.army_levels(), t.army.clone(), 0));
+    let after = run(&mut Battle::level(1, (0, 0), t.army_levels(), t.army.clone()));
     assert_eq!(before, after);
 }

@@ -254,9 +254,9 @@ fn destruction_ignores_walls() {
     let b = Battle::on(&walled(None), vec![1, 0, 0], 0);
     assert!(b.can_deploy(Troop::Fighter, 18, 15).is_ok());
     assert!(b.can_deploy(Troop::Fighter, 18, 16).is_err());
-    // The walled camps: Rebel Fort and the Citadel ring their Keep.
-    assert!(camp_plan(2, 2).iter().any(|p| p.kind == Kind::Wall));
-    assert!(camp_plan(0, 2).iter().all(|p| p.kind != Kind::Wall));
+    // Raider Outpost rings its Keep; the Bandit Camp is open.
+    assert!(level_plan(1).iter().any(|p| p.kind == Kind::Wall));
+    assert!(level_plan(0).iter().all(|p| p.kind != Kind::Wall));
 }
 
 #[test]

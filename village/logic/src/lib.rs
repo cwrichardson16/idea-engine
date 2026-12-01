@@ -459,6 +459,17 @@ pub struct CampRow {
     pub defenses: u32,
     /// Why it can't be attacked now; empty when it can.
     pub reason: String,
+    /// The Keep recommended for it (never required).
+    pub keep: u32,
+    /// Loot not yet taken (0 and 0 once all of it is).
+    pub gold: u32,
+    pub grain: u32,
+    /// Padlocked: the level before isn't won yet.
+    pub locked: bool,
+    /// The level to play next (the map's banner).
+    pub next: bool,
+    /// The map label it sits under.
+    pub region: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -535,6 +546,13 @@ pub struct Hud {
     /// The name of the troop training now; empty when none.
     pub training: String,
     pub campaign: Vec<CampRow>,
+    /// Stars won on the single-player map, of 3 a level.
+    pub campaign_stars: u32,
+    pub campaign_stars_max: u32,
+    /// The level to play next (0-based): the map opens on it.
+    pub campaign_next: u32,
+    /// The level being raided (0-based), during a raid and its result.
+    pub raid_level: u32,
     /// In a raid (including its result screen).
     pub raiding: bool,
     pub raid_camp: String,
@@ -774,7 +792,6 @@ impl Game for Village {
                 command(w, &cmd);
             }
         }
-        refill_camps(w);
         let (owned, dropped) = carry(w, input);
         steer(w, input, &owned);
         taps(w, input, &dropped);
@@ -890,18 +907,6 @@ pub fn read_kept(kept: &str) -> Option<(u64, f64, Town)> {
         return None;
     };
     Some((then.parse::<u64>().ok()?, wall_then.parse::<f64>().ok()?, Town::decode(town)?))
-}
-
-/// Camps refill once per review day (4 am local), once the real clock is known.
-fn refill_camps(w: &mut World) {
-    let wall = wall_ms(w);
-    if wall == 0 || !w.resource::<Ui>().loaded {
-        return;
-    }
-    let day = economy::review_day(wall, w.resource::<Tz>().0);
-    if w.resource::<Town>().camp_day < day {
-        w.resource_mut::<Town>().refill_camps(day);
-    }
 }
 
 /// A later session's wall clock, ahead of what this world believes, is time away.
@@ -3487,17 +3492,29 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         training: town.queue.first().map(|t| t.name().to_string()).unwrap_or_default(),
         training_time: duration(town.training_left(now)),
         power_time: duration(town.study.power_until.saturating_sub(now) / 1000),
-        campaign: battle::CAMPS
+        campaign: battle::CAMPAIGN
             .iter()
             .enumerate()
-            .map(|(i, (name, plan))| CampRow {
-                index: i as u32,
-                name: (*name).into(),
-                stars: u32::from(town.stars.get(i).copied().unwrap_or(0)),
-                defenses: plan.iter().filter(|p| p.kind.is_defense()).count() as u32,
-                reason: fight::can_attack(w, i).err().unwrap_or_default(),
+            .map(|(i, l)| {
+                let (gold, grain) = town.loot_left(i);
+                CampRow {
+                    index: i as u32,
+                    name: l.name.into(),
+                    stars: u32::from(town.stars.get(i).copied().unwrap_or(0)),
+                    defenses: battle::level_defenses(i) as u32,
+                    reason: fight::can_attack(w, i).err().unwrap_or_default(),
+                    keep: u32::from(l.keep),
+                    gold,
+                    grain,
+                    locked: !town.unlocked(i),
+                    next: town.next_level() == i,
+                    region: l.region.into(),
+                }
             })
             .collect(),
+        campaign_stars: town.stars.iter().map(|&s| u32::from(s)).sum(),
+        campaign_stars_max: 3 * economy::CAMP_COUNT as u32,
+        campaign_next: town.next_level() as u32,
         jobs: screens::jobs(&town, now),
         soonest: screens::jobs(&town, now).into_iter().next().unwrap_or_default(),
         ready: town
@@ -3604,7 +3621,8 @@ fn raid_hud(w: &World) -> Hud {
     let r = f.result.clone().unwrap_or_default();
     Hud {
         raiding: true,
-        raid_camp: battle::CAMPS[(b.camp as usize).min(battle::CAMPS.len() - 1)].0.into(),
+        raid_camp: battle::CAMPAIGN[(b.camp as usize).min(battle::CAMPAIGN.len() - 1)].name.into(),
+        raid_level: b.camp,
         raid_scouting: b.scouting(),
         raid_secs: b.ticks_left().div_ceil(battle::TPS),
         raid_time: duration(u64::from(b.ticks_left().div_ceil(battle::TPS))),
@@ -3612,8 +3630,8 @@ fn raid_hud(w: &World) -> Hud {
         raid_stars: u32::from(b.stars()),
         raid_gold: b.gold,
         raid_elixir: b.elixir,
-        raid_left_gold: b.targets.iter().filter(|t| t.alive() && !t.spent).map(|t| t.gold).sum(),
-        raid_left_elixir: b.targets.iter().filter(|t| t.alive() && !t.spent).map(|t| t.elixir).sum(),
+        raid_left_gold: b.loot_left().0,
+        raid_left_elixir: b.loot_left().1,
         deploy: TROOPS
             .iter()
             .map(|&t| DeployRow {
