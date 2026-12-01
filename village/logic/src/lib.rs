@@ -108,12 +108,39 @@ pub struct CamView {
     pub fit: f32,
     /// While dragging: the pointer and the ground point it grabbed.
     pub grab: Option<(u64, Vec3)>,
+    /// The zoom follows the village's size (close for a small village, easing
+    /// out as it grows) until the player zooms by hand.
+    pub auto: bool,
 }
 
 impl CamView {
     pub fn home() -> Self {
-        CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, fit: 1.0, grab: None }
+        CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, fit: 1.0, grab: None, auto: true }
     }
+}
+
+/// The zoom a small village starts at, and the one a grown village (or a
+/// raid on a full camp) eases out to.
+pub const ZOOM_SMALL: f32 = 0.8;
+pub const ZOOM_GROWN: f32 = 1.0;
+
+/// The home zoom for a village: how far its buildings reach from the plot's
+/// centre (tiles) picks a zoom between ZOOM_SMALL (reach 5 or less) and
+/// ZOOM_GROWN (reach 13 or more).
+pub fn zoom_for(town: &Town) -> f32 {
+    let half = GRID as f32 / 2.0;
+    let reach = town
+        .buildings
+        .iter()
+        .map(|b| {
+            let s = b.kind.size() as f32;
+            let (x0, z0) = (b.x as f32 - half, b.z as f32 - half);
+            x0.abs().max((x0 + s).abs()).max(z0.abs()).max((z0 + s).abs())
+        })
+        .fold(0.0f32, f32::max);
+    let t = ((reach - 5.0) / 8.0).clamp(0.0, 1.0);
+    let t = t * t * (3.0 - 2.0 * t);
+    ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
 }
 
 pub const PAN_LIMIT: f32 = 12.0;
@@ -326,9 +353,12 @@ pub fn duration(secs: u64) -> String {
 pub const HZ: u32 = 30;
 /// Where the camera sits and looks; picking uses the same numbers.
 /// A corner-on ("diamond") view like the target: 40° down, 45° round, a 30°
-/// lens, close enough that the island fills a landscape phone at zoom 1.
-pub const EYE: Vec3 = Vec3::new(3.6 + 33.0, 39.2, 3.6 + 33.0);
-pub const LOOK: Vec3 = Vec3::new(3.6, 0.0, 3.6);
+/// lens. At zoom 1 the island spans the screen's width with its left and
+/// right corners just in frame; the look point sits behind the plot's centre,
+/// so the centre is a little below the screen's and the near corner (and the
+/// river's end) runs off the bottom, as in the target.
+pub const EYE: Vec3 = Vec3::new(-1.5 + 32.0, 38.0, -1.5 + 32.0);
+pub const LOOK: Vec3 = Vec3::new(-1.5, 0.0, -1.5);
 pub const FOV_Y: f32 = 30.0;
 /// The widest screen the home view is framed for; narrower ones step back.
 pub const FRAME_ASPECT: f32 = 2.2;
@@ -374,17 +404,19 @@ impl Game for Village {
                 look::grid_look(false),
             ),
         );
+        let town = Town::new();
+        let start = CamView { zoom: zoom_for(&town), ..CamView::home() };
         w.spawn_named(
             "camera",
             (
-                camera_pose(&CamView::home()),
+                camera_pose(&start),
                 lens(),
             ),
         );
-        w.insert_resource(Town::new());
+        w.insert_resource(town);
         w.insert_resource(Clock::default());
         w.insert_resource(Ui::default());
-        w.insert_resource(CamView::home());
+        w.insert_resource(start);
         w.insert_resource(Shown::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
@@ -748,6 +780,8 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
 fn steer(w: &mut World, input: &Input) {
     let view = input.viewport();
     let wheel = input.wheel().y;
+    let target = if fight::active(w) { ZOOM_GROWN } else { zoom_for(&w.resource::<Town>()) };
+    let pressed = input.pointers().iter().any(|p| p.down);
     let pose = {
         let mut v = w.resource_mut::<CamView>();
         let before = (v.pan_x, v.pan_z, v.zoom, v.fit);
@@ -801,6 +835,11 @@ fn steer(w: &mut World, input: &Input) {
         }
         if wheel != 0.0 {
             v.zoom = (v.zoom * (1.0 + wheel * 0.0015)).clamp(ZOOM_MIN, ZOOM_MAX);
+            v.auto = false;
+        } else if v.auto && !pressed && v.grab.is_none() && v.zoom != target {
+            // Ease (about a second) toward the village's own zoom.
+            let d = target - v.zoom;
+            v.zoom = if d.abs() < 0.002 { target } else { v.zoom + d * 0.08 };
         }
         v.pan_x = v.pan_x.clamp(-PAN_LIMIT, PAN_LIMIT);
         v.pan_z = v.pan_z.clamp(-PAN_LIMIT, PAN_LIMIT);

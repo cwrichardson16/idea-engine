@@ -346,13 +346,13 @@ fn knowledge_only_comes_from_reviews_and_dev_needs_the_switch() {
 #[test]
 fn picking_finds_the_tile_under_the_middle_of_the_screen() {
     let view = Vec2::new(1440.0, 756.0);
-    // The camera looks at LOOK, the screen's centre: x=3, z=3 → tile (18, 18).
-    assert_eq!(tile_at(view, view / 2.0, &CamView::home()), Some((18, 18)));
+    // The camera looks at LOOK, the screen's centre: x=-1.5, z=-1.5 → tile (13, 13).
+    assert_eq!(tile_at(view, view / 2.0, &CamView::home()), Some((13, 13)));
     // Corner-on view: left of centre is lower x; lower on screen is nearer the camera (higher x and z).
     let (lx, _) = tile_at(view, Vec2::new(500.0, 378.0), &CamView::home()).unwrap();
-    assert!(lx < 18);
+    assert!(lx < 13);
     let (nx, nz) = tile_at(view, Vec2::new(720.0, 600.0), &CamView::home()).unwrap();
-    assert!(nx > 18 && nz > 18);
+    assert!(nx > 13 && nz > 13);
     // The sky is not a tile.
     assert_eq!(tile_at(view, Vec2::new(720.0, 2.0), &CamView::home()), None);
 }
@@ -520,7 +520,8 @@ fn picking_follows_the_camera_when_panned_and_zoomed() {
 #[test]
 fn the_whole_village_fits_the_screen_at_home_zoom() {
     let view = Vec2::new(1440.0, 810.0);
-    let v = CamView::home();
+    // The fit the game gives this screen's shape (steer: narrower than FRAME_ASPECT steps back).
+    let v = CamView { fit: FRAME_ASPECT / (1440.0 / 810.0), ..CamView::home() };
     // A point just inside each grid corner is on screen: walk the screen and find all four.
     let mut seen = [false; 4];
     for sy in (0..810).step_by(6) {
@@ -535,6 +536,39 @@ fn the_whole_village_fits_the_screen_at_home_zoom() {
         }
     }
     assert_eq!(seen, [true; 4]);
+}
+
+#[test]
+fn the_camera_starts_close_and_eases_out_as_the_village_grows() {
+    // A new village (Keep, Mint, Farm near the middle) starts close.
+    let start = zoom_for(&Town::new());
+    assert!(start < 0.85, "a new village starts close: {start}");
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    sim.viewport(1440.0, 810.0);
+    sim.run(100.0);
+    assert_eq!(sim.world().resource::<CamView>().zoom, start);
+    // Buildings out by the plot's edges: the camera eases out to the grown view.
+    {
+        let world = sim.world_mut();
+        let mut town = world.resource_mut::<Town>();
+        let far = Building { id: 90, kind: Kind::GoldMine, level: 1, x: 0, z: 0, ..Building::default() };
+        town.buildings.push(far);
+        let grown = zoom_for(&town);
+        assert_eq!(grown, ZOOM_GROWN);
+    }
+    sim.run(300.0);
+    let mid = sim.world().resource::<CamView>().zoom;
+    assert!(mid > start && mid < ZOOM_GROWN, "easing, not a jump: {mid}");
+    sim.run(3000.0);
+    assert_eq!(sim.world().resource::<CamView>().zoom, ZOOM_GROWN);
+    // Once the player zooms by hand, the camera stops following.
+    sim.input(InputEvent::Wheel { dx: 0.0, dy: -100.0, at_ms: 3410.0, player: 0 });
+    sim.run(100.0);
+    let hand = sim.world().resource::<CamView>().zoom;
+    assert!(hand != ZOOM_GROWN, "the wheel zoomed: {hand}");
+    assert!(!sim.world().resource::<CamView>().auto);
+    sim.run(1000.0);
+    assert_eq!(sim.world().resource::<CamView>().zoom, hand);
 }
 
 #[test]
