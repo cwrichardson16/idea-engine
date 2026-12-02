@@ -295,7 +295,7 @@ fn a_raid_sapper_from_the_left_edge_opens_warlords_citadel() {
     let t = Town::decode(KEEP3_SAPPERS).expect("a village");
     // Contract 14, read through the v14 -> v15 migration (see above).
     assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
-    assert_eq!((t.army.clone(), t.next_level()), (vec![10, 0, 0, 0, 4, 0], 3));
+    assert_eq!((t.army.clone(), t.next_level()), (vec![10, 0, 0, 0, 4, 0, 0], 3));
     // What the page test does: attack the level the map opens on, pick the
     // Sapper (deploy row 4) and drop one on tile (0, 10) (Dev edge): it
     // runs for the wall in front of the camp's north-west huts.
@@ -328,7 +328,7 @@ fn army_with_sappers(keep: u8, sappers: u32) -> Vec<u32> {
     let rest = housing - brutes * Troop::Brute.housing();
     let archers = rest / 2;
     let fighters = rest - archers - sappers * Troop::Sapper.housing();
-    vec![fighters, archers, brutes, 0, sappers, 0]
+    vec![fighters, archers, brutes, 0, sappers, 0, 0]
 }
 
 /// The army in three groups along one edge (0 left, 1 top, 2 right, 3

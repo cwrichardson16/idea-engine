@@ -254,6 +254,32 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v16: Keep 2-5 pack piece 4, the Wizard and the Mage Tower: 7 troop counts and levels, kind 17",
+        "1900,1500,40,52,18;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000#4,3,1,2,0,1,1,6100\
+         0#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,\
+         0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.\
+         0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#16,20001#9.10.30.1,1\
+         0.11.30.2#12#2,1,1,1,1,1,1;1,60000,3660000",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 11: migration v11 adds one
@@ -288,7 +314,7 @@ fn old_saves_decode() {
     assert_eq!(Town::decode(newest).unwrap().encode(), newest, "add a frozen string for SAVE_CONTRACT {SAVE_CONTRACT}");
     // Old details survive: the army-era queue, campaign stars, study counts.
     let army = Town::decode(FROZEN[1].1).unwrap();
-    assert_eq!((army.army.clone(), army.queue.clone()), (vec![3, 2, 0, 0, 0, 0], vec![Troop::Fighter, Troop::Archer]));
+    assert_eq!((army.army.clone(), army.queue.clone()), (vec![3, 2, 0, 0, 0, 0, 0], vec![Troop::Fighter, Troop::Archer]));
     let v4 = Town::decode(FROZEN[4].1).unwrap();
     assert_eq!((v4.stars[..4].to_vec(), v4.study.reviews, v4.study.last_event, v4.camp_day), (vec![3, 2, 0, 0], 260, 5, 0));
     assert_eq!(Town::decode(FROZEN[5].1).unwrap().camp_day, 20001);
@@ -317,9 +343,9 @@ fn old_saves_decode() {
     assert_eq!(v9.get(12).map(|b| b.level), Some(2));
     // The v9 village reads with every troop at level 1 (as it fought) and
     // no research; the v10 one keeps its Hall, levels and running research.
-    assert_eq!((v9.troop_levels.clone(), v9.research), (vec![1, 1, 1, 1, 1, 1], None));
+    assert_eq!((v9.troop_levels.clone(), v9.research), (vec![1, 1, 1, 1, 1, 1, 1], None));
     let v10 = Town::decode(FROZEN[10].1).unwrap();
-    assert_eq!((v10.hall_level(), v10.troop_levels.clone(), v10.research), (2, vec![2, 1, 1, 1, 1, 1], Some(Troop::Archer)));
+    assert_eq!((v10.hall_level(), v10.troop_levels.clone(), v10.research), (2, vec![2, 1, 1, 1, 1, 1, 1], Some(Troop::Archer)));
     assert_eq!((v10.research_start, v10.research_done), (60_000, 3_660_000));
     // v11 → v12: the 4 camps' stars carry to levels 1 to 4 (same names), 42
     // levels in all, and loot starts fresh (old masks indexed old layouts).
@@ -341,7 +367,7 @@ fn old_saves_decode() {
     // v12 → v13: the Cutpurse joined. The v12 army (4 Spearmen, 3 Bowmen,
     // 1 Lancer) and its research stay; the new 4th troop starts at 0 trained,
     // level 1.
-    assert_eq!((v12.army.clone(), v12.troop_levels.clone()), (vec![4, 3, 1, 0, 0, 0], vec![2, 1, 1, 1, 1, 1]));
+    assert_eq!((v12.army.clone(), v12.troop_levels.clone()), (vec![4, 3, 1, 0, 0, 0, 0], vec![2, 1, 1, 1, 1, 1, 1]));
     assert_eq!((v12.queue.clone(), v12.research), (vec![Troop::Fighter, Troop::Fighter], Some(Troop::Archer)));
     let v13 = Town::decode(FROZEN[13].1).unwrap();
     assert_eq!(v13.barracks_level(), 4);
@@ -352,10 +378,10 @@ fn old_saves_decode() {
     assert_eq!(same, v12);
     // v13 → v14: the Sapper joined. The v13 army (4, 3, 1, 2) and its
     // research stay; the new 5th troop starts at 0 trained, level 1.
-    assert_eq!((v13.army.clone(), v13.troop_levels.clone()), (vec![4, 3, 1, 2, 0, 0], vec![2, 1, 1, 1, 1, 1]));
+    assert_eq!((v13.army.clone(), v13.troop_levels.clone()), (vec![4, 3, 1, 2, 0, 0, 0], vec![2, 1, 1, 1, 1, 1, 1]));
     assert_eq!((v13.queue.clone(), v13.research), (vec![Troop::Fighter, Troop::Fighter], Some(Troop::Archer)));
     let v14 = Town::decode(FROZEN[14].1).unwrap();
-    assert_eq!((v14.army.clone(), v14.troop_levels.clone()), (vec![4, 3, 1, 2, 3, 0], vec![2, 1, 1, 1, 1, 1]));
+    assert_eq!((v14.army.clone(), v14.troop_levels.clone()), (vec![4, 3, 1, 2, 3, 0, 0], vec![2, 1, 1, 1, 1, 1, 1]));
     assert_eq!(v14.barracks_level(), 5);
     // Nothing besides the Barracks and the Sappers changed from v13 to v14.
     let mut same = v14.clone();
@@ -365,11 +391,11 @@ fn old_saves_decode() {
     // v14 → v15: the Balloonist joined. The v14 army (4, 3, 1, 2, 3) and its
     // research stay; the new 6th troop starts at 0 trained, level 1, and
     // the village has no Skyguard (a new kind).
-    assert_eq!((v14.army.clone(), v14.troop_levels.clone()), (vec![4, 3, 1, 2, 3, 0], vec![2, 1, 1, 1, 1, 1]));
+    assert_eq!((v14.army.clone(), v14.troop_levels.clone()), (vec![4, 3, 1, 2, 3, 0, 0], vec![2, 1, 1, 1, 1, 1, 1]));
     assert_eq!((v14.queue.clone(), v14.research), (vec![Troop::Fighter, Troop::Fighter], Some(Troop::Archer)));
     assert_eq!(v14.count(Kind::AirDefense), 0);
     let v15 = Town::decode(FROZEN[15].1).unwrap();
-    assert_eq!((v15.army.clone(), v15.troop_levels.clone()), (vec![4, 3, 1, 2, 3, 1], vec![2, 1, 1, 1, 1, 1]));
+    assert_eq!((v15.army.clone(), v15.troop_levels.clone()), (vec![4, 3, 1, 2, 3, 1, 0], vec![2, 1, 1, 1, 1, 1, 1]));
     assert_eq!((v15.barracks_level(), v15.count(Kind::AirDefense)), (6, 1));
     // Nothing besides the Barracks, the Balloonist and the Skyguard changed from v14 to v15.
     let mut same = v15.clone();
@@ -378,6 +404,23 @@ fn old_saves_decode() {
     same.buildings.retain(|b| b.kind != Kind::AirDefense);
     same.next_id = v14.next_id;
     assert_eq!(same, v14);
+    // v15 → v16: the Wizard joined. The v15 army (4, 3, 1, 2, 3, 1) and its
+    // research stay; the new 7th troop starts at 0 trained, level 1, and
+    // the village has no Mage Tower (a new kind).
+    assert_eq!(v15.count(Kind::MageTower), 0);
+    let v16 = Town::decode(FROZEN[16].1).unwrap();
+    assert_eq!((v16.army.clone(), v16.troop_levels.clone()), (vec![4, 3, 1, 2, 0, 1, 1], vec![2, 1, 1, 1, 1, 1, 1]));
+    assert_eq!((v16.town_hall_level(), v16.barracks_level(), v16.count(Kind::MageTower)), (5, 7, 1));
+    // Nothing besides the Keep, the Barracks, the army (3 Sappers made way
+    // for a Wizard, inside the 30 spaces) and the Mage Tower changed from v15 to v16.
+    let mut same = v16.clone();
+    same.army[Troop::Wizard.index()] = 0;
+    same.army[Troop::Sapper.index()] = 3;
+    same.buildings[0].level = 4;
+    same.buildings[1].level = 6;
+    same.buildings.retain(|b| b.kind != Kind::MageTower);
+    same.next_id = v15.next_id;
+    assert_eq!(same, v15);
     // And through the page's load path, every one loads into the world.
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();
@@ -407,7 +450,7 @@ fn decode_clamps_not_refuses() {
     // (and what doesn't fit into Crowns) instead of trimming it.
     assert_eq!(t.get(2).unwrap().banked_milli, holds * 1000, "the holds, the rest paid out");
     assert!(t.gems > 50, "what didn't fit came as Crowns");
-    assert_eq!(t.army, vec![3, 0, 0, 0, 0, 0]);
+    assert_eq!(t.army, vec![3, 0, 0, 0, 0, 0, 0]);
     assert_eq!(t.queue, vec![Troop::Fighter]);
     // (Stars pad to the 42 levels; old looted masks start fresh: v12.)
     assert_eq!(t.stars[..4], [3, 1, 0, 0]);

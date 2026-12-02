@@ -85,7 +85,7 @@ fn research_costs_times_and_hall_levels_are_clashs() {
 #[test]
 fn research_runs_one_at_a_time_on_its_own_timer() {
     let mut t = town_at(4, 2);
-    assert_eq!(t.army_levels(), [1, 1, 1, 1, 1, 1]);
+    assert_eq!(t.army_levels(), [1, 1, 1, 1, 1, 1, 1]);
     // Not a mason's job: with every mason busy, research still starts.
     let barracks = t.buildings.iter().find(|b| b.kind == Kind::Barracks).unwrap().id;
     t.upgrade(barracks, 0).unwrap();
@@ -162,7 +162,7 @@ fn raids_use_researched_levels_and_camps_keep_theirs() {
     command(sim.world_mut(), "tap 0 0");
     let f = sim.world().resource::<fight::Fight>();
     let b = f.battle.as_ref().expect("raiding");
-    assert_eq!(b.troop_levels, [3, 2, 1, 1, 1, 1]);
+    assert_eq!(b.troop_levels, [3, 2, 1, 1, 1, 1, 1]);
     assert_eq!((b.level_of(Troop::Fighter), b.level_of(Troop::Archer), b.level_of(Troop::Brute)), (3, 2, 1));
     assert_eq!(b.units[0].hp, troop_stats(Troop::Fighter, 3).0, "a level-3 Spearman: 65 hit points");
     assert_eq!(troop_stats(Troop::Fighter, 3).0, 65 * HP);
@@ -212,20 +212,20 @@ fn the_world_starts_finishes_and_cancels_research() {
 #[test]
 fn the_save_keeps_research_and_old_saves_keep_their_strength() {
     let mut t = town_at(4, 2);
-    t.troop_levels = vec![2, 1, 1, 1, 1, 1];
+    t.troop_levels = vec![2, 1, 1, 1, 1, 1, 1];
     t.start_research(Troop::Brute, 5_000).unwrap();
     let text = t.encode();
-    assert!(text.ends_with("#2,1,1,1,1,1;2,5000,7205000"), "{text}");
+    assert!(text.ends_with("#2,1,1,1,1,1,1;2,5000,7205000"), "{text}");
     let back = Town::decode(&text).expect("reads back");
     assert_eq!(back, t);
     assert_eq!(back.encode(), text);
     // Levels over what the Hall allows are clamped (Hall 2: Spearman 2,
-    // Lancer 2, Cutpurse 2, Sapper 2, Balloonist 2), never refused; a level 0 reads as 1.
-    let over = text.replace("#2,1,1,1,1,1;2,5000,7205000", "#5,0,9,7,8,9");
+    // Lancer 2, Cutpurse 2, Sapper 2, Balloonist 2; Wizard 1: its first research needs Hall 3), never refused; a level 0 reads as 1.
+    let over = text.replace("#2,1,1,1,1,1,1;2,5000,7205000", "#5,0,9,7,8,9,9");
     let c = Town::decode(&over).expect("clamped, not refused");
-    assert_eq!(c.troop_levels, [2, 1, 2, 2, 2, 2]);
+    assert_eq!(c.troop_levels, [2, 1, 2, 2, 2, 2, 1]);
     // Research the Hall can't do (Lancer already at its top) is dropped and refunded in full.
-    let stuck = text.replace("#2,1,1,1,1,1;2,5000,7205000", "#2,1,2,1,1,1;2,5000,7205000");
+    let stuck = text.replace("#2,1,1,1,1,1,1;2,5000,7205000", "#2,1,2,1,1,1,1;2,5000,7205000");
     let s = Town::decode(&stuck).expect("reads");
     assert_eq!((s.research, s.elixir), (None, t.elixir + 40_000));
     // A research section, or a Hall, in a save from before contract 10 isn't a village.
@@ -242,7 +242,7 @@ fn a_v9_village_fights_exactly_as_strong_after_migration() {
               5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000#4,3,1,61000#0,0#3,2,0,0#31,7,0,0\
               #20000,260,3,2,0,1,20000,72000000,79200000,5#9,20001#9.10.30.1,10.11.30.2#12";
     let t = Town::decode(v9).expect("v9 reads");
-    assert_eq!((t.army_levels(), t.research, t.hall_level()), (vec![1, 1, 1, 1, 1, 1], None, 0));
+    assert_eq!((t.army_levels(), t.research, t.hall_level()), (vec![1, 1, 1, 1, 1, 1, 1], None, 0));
     // The same raid, before (level 1 as v9 fought) and after: identical.
     let run = |b: &mut Battle| {
         for i in 0..4 {

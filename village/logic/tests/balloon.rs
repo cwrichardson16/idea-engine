@@ -44,7 +44,7 @@ fn reserve(t: Troop, n: u32) -> Vec<u32> {
 fn the_balloonist_unlocks_at_barracks_6_like_clashs_balloon() {
     let order: Vec<(Troop, u8)> = TROOPS.iter().map(|&t| (t, t.barracks_level())).collect();
     assert_eq!(order[5], (Troop::Balloon, 6));
-    assert_eq!(TROOPS.len(), 6, "new troops only ever go at the end");
+    assert!(TROOPS.len() >= 6, "new troops only ever go at the end");
     // Barracks 6 is Keep 4's top (Clash TH4).
     assert_eq!(Kind::Barracks.max_level_at(3), 5);
     assert_eq!(Kind::Barracks.max_level_at(4), 6);
@@ -53,7 +53,7 @@ fn the_balloonist_unlocks_at_barracks_6_like_clashs_balloon() {
     assert!(keep3.can_train(Troop::Sapper).is_ok());
     let keep4 = town_with_barracks(4, 6);
     let ok: Vec<Troop> = TROOPS.into_iter().filter(|&k| keep4.can_train(k).is_ok()).collect();
-    assert_eq!(ok, TROOPS.to_vec(), "all six at Barracks 6");
+    assert_eq!(ok, TROOPS[..6].to_vec(), "all six up to the Balloonist at Barracks 6");
     assert!(screens::unlocks(Kind::Barracks, 5).iter().any(|g| g == "New troop: Balloonist"), "{:?}", screens::unlocks(Kind::Barracks, 5));
 }
 
@@ -99,7 +99,7 @@ fn the_skyguard_has_clashs_air_defense_numbers() {
     let per_keep = |f: &dyn Fn(u8) -> usize| (1..=8).map(f).collect::<Vec<_>>();
     let k = Kind::AirDefense;
     assert_eq!((k.key(), k.name(), k.size()), ("skyguard", "Skyguard", 3));
-    assert_eq!(KINDS.last(), Some(&k), "new kinds only ever go at the end");
+    assert_eq!(KINDS[16], k, "new kinds only ever go at the end");
     assert_eq!(per_keep(&|th| k.max_count(th)), [0, 0, 0, 1, 1, 2, 3, 3]);
     assert_eq!(per_keep(&|th| k.max_level_at(th) as usize), [0, 0, 0, 2, 3, 4, 5, 6]);
     assert_eq!(k.unlocks_at(), 4);
@@ -203,7 +203,7 @@ fn ground_defences_and_traps_never_touch_a_balloonist() {
         plan(Kind::GiantBomb, 3, 14, 20),
         plan(Kind::BuilderHut, 1, 20, 20),
     ];
-    let mut b = Battle::on(&layout, vec![0, 0, 0, 0, 0, 1], 0);
+    let mut b = Battle::on(&layout, vec![0, 0, 0, 0, 0, 1, 0], 0);
     b.deploy(Troop::Balloon, 0, 21).unwrap();
     let full = b.units[0].hp;
     for _ in 0..40 * TPS {
@@ -215,7 +215,7 @@ fn ground_defences_and_traps_never_touch_a_balloonist() {
     }
     assert_eq!(b.targets[0].aim, 0, "the Ballista never aimed at it");
     // A Spearman walking the same line sets them off (they're real traps).
-    let mut b = Battle::on(&layout, vec![1, 0, 0, 0, 0, 0], 0);
+    let mut b = Battle::on(&layout, vec![1, 0, 0, 0, 0, 0, 0], 0);
     b.deploy(Troop::Fighter, 0, 21).unwrap();
     for _ in 0..20 * TPS {
         b.step();
@@ -238,7 +238,7 @@ fn the_watchtower_and_the_skyguard_shoot_it_down() {
     // A level 1 Skyguard: 80 a second, two shots and a bit kill a level 1
     // Balloonist (150).
     let layout = [plan(Kind::AirDefense, 1, 20, 20), plan(Kind::BuilderHut, 1, 40, 40)];
-    let mut b = Battle::on(&layout, vec![1, 0, 0, 0, 0, 1], 0);
+    let mut b = Battle::on(&layout, vec![1, 0, 0, 0, 0, 1, 0], 0);
     b.deploy(Troop::Balloon, 12, 21).unwrap();
     b.deploy(Troop::Fighter, 13, 25).unwrap();
     let mut air_shots = 0;
@@ -328,7 +328,11 @@ fn loaded(save: &str) -> Sim<Village> {
 fn the_page_tests_village_is_keep_4_with_barracks_6() {
     let t = Town::decode(KEEP4_BARRACKS6).expect("a village");
     assert_eq!((t.town_hall_level(), t.barracks_level(), t.housing_cap()), (4, 6, 30));
-    assert_eq!(t.encode(), KEEP4_BARRACKS6, "today's format, nothing clamped");
+    // Written in contract 15; since piece 4 (v16) it reads through the
+    // v15 -> v16 migration (no Wizards) and round-trips in today's format.
+    assert!(KEEP4_BARRACKS6.ends_with("#15,0###1,1,1,1,1,1"));
+    assert_eq!(t.army, vec![0; TROOPS.len()]);
+    assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
     let mut sim = loaded(KEEP4_BARRACKS6);
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
@@ -348,8 +352,9 @@ pub const KEEP4_BALLOONS: &str = "3000,8000,500,0,7;1,0,4,20,20,0,0,0,0;2,6,6,7,
 #[test]
 fn a_raid_balloonist_flies_over_warlords_citadels_walls() {
     let t = Town::decode(KEEP4_BALLOONS).expect("a village");
-    assert_eq!(t.encode(), KEEP4_BALLOONS, "today's format, nothing clamped");
-    assert_eq!((t.army.clone(), t.next_level()), (vec![0, 0, 0, 0, 0, 4], 3));
+    // Contract 15, read through the v15 -> v16 migration (see above).
+    assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
+    assert_eq!((t.army.clone(), t.next_level()), (vec![0, 0, 0, 0, 0, 4, 0], 3));
     // What the page test does: attack level 4, pick the Balloonist (row 5)
     // and drop one at the left edge (Dev edge, tile 0,10).
     let mut sim = loaded(KEEP4_BALLOONS);

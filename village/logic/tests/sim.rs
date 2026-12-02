@@ -672,7 +672,7 @@ fn a_slice_one_save_still_loads_with_an_empty_army() {
     assert_eq!(town.buildings.len(), 3);
     assert_eq!(town.buildings[1].kind, Kind::GoldMine);
     assert_eq!(town.buildings[2].kind, Kind::BuilderHut);
-    assert_eq!(town.army, vec![0, 0, 0, 0, 0, 0]);
+    assert_eq!(town.army, vec![0, 0, 0, 0, 0, 0, 0]);
     assert!(town.queue.is_empty());
 }
 
@@ -809,8 +809,8 @@ fn the_army_round_trips_through_the_save_text() {
     for bad in ["#0,0,0,0#7", "#0,x,0,0#", "#0,0,0,0#0,9"] {
         assert!(Town::decode(&format!("{head}{bad}")).is_none(), "{bad}");
     }
-    assert_eq!(Town::decode(&format!("{head}#1,2#0")).unwrap().army, vec![1, 0, 0, 0, 0, 0]);
-    assert_eq!(Town::decode(&format!("{head}#1,1,1,4,2,0,3,5#0")).unwrap().army, vec![1, 1, 1, 4, 2, 0]);
+    assert_eq!(Town::decode(&format!("{head}#1,2#0")).unwrap().army, vec![1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(Town::decode(&format!("{head}#1,1,1,4,2,0,0,3,5#0")).unwrap().army, vec![1, 1, 1, 4, 2, 0, 0]);
     let over = Town::decode(&format!("{head}#99,0,0,0#")).unwrap();
     assert_eq!((over.army[0], over.housing_used()), (20, 20));
 }
