@@ -328,3 +328,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-02 07:00 OWNER: 'go' Gemini art round now for the 7 new pieces + core troop redesign (sheets 15–22 → village/artifacts/design-sheets/pack/, owner approves each before Blender). Admitted: overnight pieces used stand-ins, not Gemini. Sheet helper running in its own Chrome tab.
 - 12-02 07:05 OWNER: standing deploy permission (ROADMAP end).
 - 12-02 07:15 Piece 5 built on claude/pack-5-spells (Chapel, Thunderbolt, Sky Keg; SAVE 17; raid bar one scrolling row; 5/5 page tests). Open for owner: Lightning vs walls (no now), names, classic brew cost/time. Skeptic running in worktree.
+- 12-02 07:35 Piece 5 skeptic SHIP with 1 confirmed low bug: brew cancel refunds at current level price (profit after research). Sent back to the piece-5 writer to fix (store price paid + regression test). Then merge after piece 4 verifier, then verifier on piece 5.
