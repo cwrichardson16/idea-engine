@@ -11,8 +11,10 @@ Exact bake accepts, keeping only what the game draws.
       (every other held item is dropped), moves the embedded texture to
       art/textures/, and repacks the buffer so dropped data is gone.
       --props SLOT:KIND,.. adds a simple held item the pack lacks to a hand
-      slot node (KIND bow, lance, sack, knife or keg, made of boxes textured from the
-      character's own atlas), e.g. --props handslot.l:bow.
+      slot node (KIND bow, lance, sack, knife, keg, staff or hat, made of boxes
+      textured from the character's own atlas), e.g. --props handslot.l:bow.
+      A source already imported (its texture in art/textures/) is fine too:
+      art/wizard.glb is art/knight.glb with --props handslot.r:staff,head:hat.
 
 Then run tools/add_outline.py on OUT.glb. Pure Python, no dependencies; it
 only reads the source files, never runs anything from them.
@@ -158,6 +160,8 @@ def building(src, dst):
 # Atlas spots (u, v) on the Adventurers texture: a warm wood brown, a pale
 # cord and a dark steel grey.
 WOOD, CORD, STEEL = (0.81, 0.12), (0.19, 0.30), (0.56, 0.12)
+# A near-black slate (the Wizard's hat) and a gold (its staff's orb).
+SLATE, GOLD = (0.31, 0.06), (0.53, 0.35)
 
 
 def _sub(a, b):
@@ -238,6 +242,18 @@ def _prop(kind):
         parts.append(_beam([0, 0.1, 0], [0, 0.15, 0], 0.46, 0.46, STEEL))
         parts.append(_beam([0, 0.35, 0], [0, 0.4, 0], 0.46, 0.46, STEEL))
         parts.append(_beam([0.06, 0.5, 0], [0.1, 0.66, 0], 0.035, 0.035, CORD, tip=True))
+    elif kind == 'staff':
+        # A tall staff held near its middle, a gold knob at the top.
+        parts.append(_beam([0, -0.55, 0], [0, 0.85, 0], 0.07, 0.07, WOOD))
+        parts.append(_beam([0, 0.82, 0], [0, 0.88, 0], 0.13, 0.13, STEEL))
+        parts.append(_beam([0, 0.88, 0], [0, 1.08, 0], 0.2, 0.2, GOLD))
+        parts.append(_beam([0, 1.08, 0], [0, 1.18, 0], 0.12, 0.12, GOLD, tip=True))
+    elif kind == 'hat':
+        # A wizard's hat on the head node: a wide brim and a tall point.
+        parts.append(_beam([0, 0.92, 0], [0, 0.98, 0], 1.25, 1.25, SLATE))
+        parts.append(_beam([0, 0.98, 0], [0, 1.3, 0], 0.78, 0.78, SLATE))
+        parts.append(_beam([0, 1.3, 0], [0.12, 1.95, -0.06], 0.78, 0.78, SLATE, tip=True))
+        parts.append(_beam([0, 0.98, 0], [0, 1.06, 0], 0.82, 0.82, GOLD))
     else:
         raise SystemExit('unknown prop ' + kind)
     # The bow stands upright in the left hand of the ranged poses, bulging
@@ -305,6 +321,10 @@ def character(src, dst, clips, meshes, texture, props=()):
     # The embedded texture moves to art/textures/ (shared, baked once).
     assert len(doc.get('images', [])) == 1, 'one texture expected'
     img = doc['images'][0]
+    if 'uri' in img:
+        # Already imported: the texture is in art/textures/ (keep it there).
+        write_glb(dst, doc, binary)
+        return
     v = doc['bufferViews'][img.pop('bufferView')]
     png = bytes(binary[v['byteOffset']:v['byteOffset'] + v['byteLength']])
     assert png[:8] == b'\x89PNG\r\n\x1a\n', 'PNG expected'
