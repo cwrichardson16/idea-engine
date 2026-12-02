@@ -77,8 +77,14 @@ const HOUR_MS: u64 = 3_600_000;
 /// grow from 5 to 6, and a new building kind, the Skyguard (Clash's Air
 /// Defense: 1 at Keep 4-5, 2 at Keep 6, 3 at Keep 7-8), so the kind list
 /// grows to 17. An older village has neither (0 Balloonists, level 1; no
-/// Skyguards) and keeps everything it had.
-pub const SAVE_CONTRACT: u32 = 15;
+/// Skyguards) and keeps everything it had;
+/// v16 = Keep 2-5 pack piece 4: a 7th troop, the Wizard (Clash's Wizard,
+/// Barracks level 7, housing 4), so the army and troop-level lists grow
+/// from 6 to 7, and a new building kind, the Mage Tower (Clash's Wizard
+/// Tower: 1 at Keep 5, 2 at Keep 6-7, 3 at Keep 8), so the kind list grows
+/// to 18. An older village has neither (0 Wizards, level 1; no Mage
+/// Towers) and keeps everything it had.
+pub const SAVE_CONTRACT: u32 = 16;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -233,19 +239,27 @@ const AIR_COUNT: [usize; 8] = [0, 0, 0, 1, 1, 2, 3, 3];
 const AIR_COST: [u32; 6] = [22000, 90000, 210000, 500000, 800000, 1000000];
 const AIR_SECS: [u64; 6] = [3600, 7200, 21600, 43200, 64800, 86400];
 const AIR_TOP: [u8; 8] = [0, 0, 0, 2, 3, 4, 5, 6];
+/// Wizard Tower = Mage Tower (CLASH-NUMBERS-COMBAT.md 3.2, 3.3, Wizard_Tower
+/// rev 2026-11-21): splash at ground and air, Gold, from Keep 5.
+const MAGE_COUNT: [usize; 8] = [0, 0, 0, 0, 1, 2, 2, 3];
+const MAGE_COST: [u32; 6] = [100000, 150000, 250000, 400000, 550000, 660000];
+const MAGE_SECS: [u64; 6] = [3600, 5400, 14400, 28800, 36000, 43200];
+const MAGE_TOP: [u8; 8] = [0, 0, 0, 0, 2, 3, 4, 6];
 /// The highest troop level research reaches (Clash's at Laboratory 6).
 pub const TROOP_TOP: u8 = 5;
 /// Research to troop level 2 to 5 (CLASH-NUMBERS-COMBAT.md 1.4): Grain
 /// cost, seconds, and the Hall level it needs. Barbarian, Archer, Giant,
 /// Goblin (CLASH-NUMBERS-ECONOMY.md 8, Goblin rev 626272), Wall Breaker
-/// (Wall_Breaker rev 626721), Balloon (Balloon rev 626276).
-const RESEARCH: [[(u32, u64, u8); 4]; 6] = [
+/// (Wall_Breaker rev 626721), Balloon (Balloon rev 626276), Wizard
+/// (CLASH-NUMBERS-COMBAT.md 1.4, Wizard rev 2026-11-16).
+const RESEARCH: [[(u32, u64, u8); 4]; 7] = [
     [(10_000, 1800, 1), (50_000, 3600, 3), (130_000, 7200, 5), (300_000, 14_400, 6)],
     [(20_000, 3600, 1), (80_000, 7200, 3), (200_000, 10_800, 5), (500_000, 28_800, 6)],
     [(40_000, 7200, 2), (150_000, 14_400, 4), (400_000, 21_600, 5), (800_000, 43_200, 6)],
     [(45_000, 7200, 1), (100_000, 10_800, 3), (500_000, 21_600, 5), (700_000, 43_200, 6)],
     [(80_000, 10_800, 2), (200_000, 14_400, 4), (450_000, 43_200, 5), (1_000_000, 57_600, 6)],
     [(100_000, 14_400, 2), (400_000, 21_600, 4), (720_000, 64_800, 5), (1_300_000, 86_400, 6)],
+    [(120_000, 14_400, 3), (300_000, 18_000, 4), (600_000, 43_200, 5), (1_200_000, 64_800, 6)],
 ];
 
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
@@ -278,6 +292,8 @@ pub enum Kind {
     Lab,
     // Keep 2-5 pack piece 3: the Skyguard (Clash's Air Defense).
     AirDefense,
+    // Keep 2-5 pack piece 4: the Mage Tower (Clash's Wizard Tower).
+    MageTower,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,7 +304,7 @@ pub enum Res {
     Gems,
 }
 
-pub const KINDS: [Kind; 17] = [
+pub const KINDS: [Kind; 18] = [
     Kind::TownHall,
     Kind::GoldMine,
     Kind::ElixirCollector,
@@ -306,6 +322,7 @@ pub const KINDS: [Kind; 17] = [
     Kind::GiantBomb,
     Kind::Lab,
     Kind::AirDefense,
+    Kind::MageTower,
 ];
 
 impl Kind {
@@ -328,6 +345,7 @@ impl Kind {
             Kind::GiantBomb => "greatkeg",
             Kind::Lab => "scholarshall",
             Kind::AirDefense => "skyguard",
+            Kind::MageTower => "magetower",
         }
     }
     pub fn from_key(key: &str) -> Option<Kind> {
@@ -352,6 +370,7 @@ impl Kind {
             Kind::GiantBomb => "Great Keg",
             Kind::Lab => "Scholar's Hall",
             Kind::AirDefense => "Skyguard",
+            Kind::MageTower => "Mage Tower",
         }
     }
     /// Footprint, in tiles per side.
@@ -386,6 +405,7 @@ impl Kind {
             Kind::GiantBomb => lv(&GIANT_TOP, th),
             Kind::Lab => lv(&LAB_TOP, th),
             Kind::AirDefense => lv(&AIR_TOP, th),
+            Kind::MageTower => lv(&MAGE_TOP, th),
         }
     }
     /// The Keep level that first allows `level`.
@@ -412,6 +432,7 @@ impl Kind {
             Kind::GiantBomb => (Res::Gold, lv(&GIANT_COST, level)),
             Kind::Lab => (Res::Elixir, lv(&LAB_COST, level)),
             Kind::AirDefense => (Res::Gold, lv(&AIR_COST, level)),
+            Kind::MageTower => (Res::Gold, lv(&MAGE_COST, level)),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
@@ -432,6 +453,7 @@ impl Kind {
             Kind::GiantBomb => lv(&GIANT_SECS, level),
             Kind::Lab => lv(&LAB_SECS, level),
             Kind::AirDefense => lv(&AIR_SECS, level),
+            Kind::MageTower => lv(&MAGE_SECS, level),
         }
     }
     /// What a mine or collector makes: (resource, per HOUR, holds).
@@ -480,6 +502,7 @@ impl Kind {
             Kind::GiantBomb => GIANT_COUNT[i],
             Kind::Lab => LAB_COUNT[i],
             Kind::AirDefense => AIR_COUNT[i],
+            Kind::MageTower => MAGE_COUNT[i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -494,12 +517,12 @@ impl Kind {
         }
     }
     pub fn is_defense(self) -> bool {
-        matches!(self, Kind::Cannon | Kind::ArcherTower | Kind::Mortar | Kind::AirDefense)
+        matches!(self, Kind::Cannon | Kind::ArcherTower | Kind::Mortar | Kind::AirDefense | Kind::MageTower)
     }
-    /// A defence that shoots flying troops (Clash: the Archer Tower and the
-    /// Air Defense; the Cannon and the Mortar can't).
+    /// A defence that shoots flying troops (Clash: the Archer Tower, the
+    /// Air Defense and the Wizard Tower; the Cannon and the Mortar can't).
     pub fn hits_air(self) -> bool {
-        matches!(self, Kind::ArcherTower | Kind::AirDefense)
+        matches!(self, Kind::ArcherTower | Kind::AirDefense | Kind::MageTower)
     }
     /// A defence that shoots troops on the ground (all but the Air Defense).
     pub fn hits_ground(self) -> bool {
@@ -523,7 +546,7 @@ impl Kind {
     /// Kinds whose count the Keep limits at every level (a save over the
     /// limit loses the newest extras, refunded; walls were free).
     pub fn keep_limited(self) -> bool {
-        matches!(self, Kind::Wall | Kind::Mortar | Kind::AirDefense) || self.is_trap()
+        matches!(self, Kind::Wall | Kind::Mortar | Kind::AirDefense | Kind::MageTower) || self.is_trap()
     }
 }
 
@@ -547,10 +570,13 @@ pub enum Troop {
     /// to the defences and drops bombs on them; only the Watchtower and the
     /// Skyguard can hit it.
     Balloon,
+    /// The Wizard (Clash's Wizard): a ranged fireball every 1.5 s that
+    /// splashes the buildings and walls round where it lands.
+    Wizard,
 }
 
 /// Every troop, in save order (new troops only ever go at the end).
-pub const TROOPS: [Troop; 6] = [Troop::Fighter, Troop::Archer, Troop::Brute, Troop::Looter, Troop::Sapper, Troop::Balloon];
+pub const TROOPS: [Troop; 7] = [Troop::Fighter, Troop::Archer, Troop::Brute, Troop::Looter, Troop::Sapper, Troop::Balloon, Troop::Wizard];
 
 impl Troop {
     pub fn key(self) -> &'static str {
@@ -561,6 +587,7 @@ impl Troop {
             Troop::Looter => "looter",
             Troop::Sapper => "sapper",
             Troop::Balloon => "balloon",
+            Troop::Wizard => "wizard",
         }
     }
     pub fn from_key(key: &str) -> Option<Troop> {
@@ -574,6 +601,7 @@ impl Troop {
             Troop::Looter => "Cutpurse",
             Troop::Sapper => "Sapper",
             Troop::Balloon => "Balloonist",
+            Troop::Wizard => "Wizard",
         }
     }
     /// The player-visible plural ("No Bowmen left").
@@ -585,6 +613,7 @@ impl Troop {
             Troop::Looter => "Cutpurses",
             Troop::Sapper => "Sappers",
             Troop::Balloon => "Balloonists",
+            Troop::Wizard => "Wizards",
         }
     }
     pub fn index(self) -> usize {
@@ -600,6 +629,7 @@ impl Troop {
         match self {
             Troop::Brute | Troop::Balloon => 5,
             Troop::Sapper => 2,
+            Troop::Wizard => 4,
             _ => 1,
         }
     }
@@ -611,7 +641,8 @@ impl Troop {
     /// 2016 (a 2014 guide says 1,000; Clash cut it again in Oct 2018 without
     /// numbers; CLASH-NUMBERS-COMBAT.md 1.2). Balloon 2,000 and 8 min:
     /// classic level 1 (Pocket Gamer's 2014 Balloon page; the fandom wiki
-    /// refused fetches on 2026-12-02).
+    /// refused fetches on 2026-12-02). Wizard 1,500 and 8 min: classic level
+    /// 1 (Pocket Gamer's Wizard page, 25 Jun 2014; same caveat).
     pub fn cost(self) -> u32 {
         match self {
             Troop::Fighter => 15,
@@ -620,6 +651,7 @@ impl Troop {
             Troop::Looter => 25,
             Troop::Sapper => 500,
             Troop::Balloon => 2000,
+            Troop::Wizard => 1500,
         }
     }
     /// Classic training times: Barbarian 20 s, Archer 24 s, Giant 2 min,
@@ -633,6 +665,7 @@ impl Troop {
             Troop::Looter => 30,
             Troop::Sapper => 60,
             Troop::Balloon => 480,
+            Troop::Wizard => 480,
         }
     }
     /// Researching it to `level` (2 to `TROOP_TOP`): (Grain, seconds,
@@ -649,7 +682,7 @@ impl Troop {
     /// Giant 3, Goblin 4; CLASH-NUMBERS-ECONOMY.md 6). The Barracks reaches
     /// 3, 4, 5 ... 10 at Keep 1 to 8, so the Cutpurse comes at Keep 2 and
     /// the Sapper (Wall Breaker, 5) at Keep 3 and the Balloonist (Balloon,
-    /// 6) at Keep 4.
+    /// 6) at Keep 4 and the Wizard (7) at Keep 5.
     pub fn barracks_level(self) -> u8 {
         match self {
             Troop::Fighter => 1,
@@ -658,6 +691,7 @@ impl Troop {
             Troop::Looter => 4,
             Troop::Sapper => 5,
             Troop::Balloon => 6,
+            Troop::Wizard => 7,
         }
     }
 }
@@ -1913,6 +1947,13 @@ impl Town {
             self.army.resize(TROOPS.len(), 0);
             self.troop_levels.resize(TROOPS.len(), 1);
         }
+        if from < 16 {
+            // v15 → v16: the Wizard joined as the 7th troop, the same way.
+            // The Mage Tower is a new kind at the end of `KINDS`: an older
+            // village has none (nothing to change).
+            self.army.resize(TROOPS.len(), 0);
+            self.troop_levels.resize(TROOPS.len(), 1);
+        }
     }
 
     /// v10 → v11 (step 5.6): masons live in Mason's Lodges. Through v10 the
@@ -2471,6 +2512,6 @@ fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
         Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
         Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
         Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
-        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense => (Res::Gold, 0),
+        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower => (Res::Gold, 0),
     }
 }

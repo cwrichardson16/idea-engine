@@ -205,6 +205,12 @@ pub const SAPPER_MODEL: &str = "sapper.model";
 /// wicker basket under a red balloon drawn from shapes, `balloon_parts`)
 /// until its Gemini sheet.
 pub const BALLOONIST_MODEL: &str = CUTPURSE_MODEL;
+/// The Wizard: a stand-in (the Knight bare-headed in its cape, a pointed
+/// hat and a staff with a gold orb, tools/import_kaykit.py --props) until
+/// its Gemini sheet.
+pub const WIZARD_MODEL: &str = "wizard.model";
+/// Where a Mage Tower's orb glows (its bolts leave from there).
+pub const MAGE_ORB_Y: f32 = 3.55;
 /// How high a flying troop is drawn (world units; drawing only: the
 /// battle's numbers never see it), and where arrows at it aim.
 pub const FLY_HEIGHT: f32 = 2.6;
@@ -222,6 +228,8 @@ pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
         Troop::Sapper => (SAPPER_MODEL, 0.65, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
         // It stands in its basket while it drifts; drops a bomb with a swing.
         Troop::Balloon => (BALLOONIST_MODEL, 0.6, ["Idle", "Idle", "1H_Melee_Attack_Stab", "Death_A"]),
+        // It casts with a thrust of its staff.
+        Troop::Wizard => (WIZARD_MODEL, 0.8, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
     }
 }
 
@@ -561,6 +569,8 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
                 Troop::Sapper => 2.1,
                 // Over its balloon.
                 Troop::Balloon => FLY_HEIGHT + BALLOON_UP * 0.6 + BALLOON_R + 0.5,
+                // Over its hat.
+                Troop::Wizard => 3.0,
             };
             out.push((true, i as u32, Vec3::new(x, top, z), BAR_W_TROOP, BAR_H_TROOP, u.hp as f32 / max as f32));
         }
@@ -689,7 +699,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
                     let dir = Vec3::new(tx - t.pivot.x, 0.0, tz - t.pivot.z).normalize_or_zero();
                     t.pivot + dir * t.reach + Vec3::Y * t.height
                 }
-                None => Vec3::new(fx, if s.lob { 2.6 } else { 1.3 }, fz),
+                None => Vec3::new(fx, if s.lob { 2.6 } else if s.magic == 1 { MAGE_ORB_Y } else { 1.3 }, fz),
             };
             // An arrow at a flyer climbs up to its basket.
             let to = Vec3::new(tx, if s.lob { 0.2 } else if s.air { FLY_HEIGHT + 0.3 } else { 0.9 }, tz);
@@ -700,6 +710,10 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
             let ticks = if s.lob { s.ticks.max(1) } else { ((from.distance(to) / speed * TPS as f32) as u32).clamp(3, 40) };
             let entity = if s.lob {
                 w.spawn((Transform::at(from.x, from.y, from.z), Mesh::sphere(0.5), Material::hex("#4a4540").emissive(0.6, 0.35, 0.1)))
+            } else if s.magic > 0 {
+                // A Mage Tower's violet bolt; a Wizard's fireball.
+                let look = if s.magic == 1 { Material::hex("#c89bff").emissive(1.4, 0.7, 2.2) } else { Material::hex("#ffb347").emissive(2.2, 0.9, 0.2) };
+                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::sphere(if s.magic == 1 { 0.32 } else { 0.24 }), look))
             } else if s.ball {
                 w.spawn((Transform::at(from.x, from.y, from.z), Mesh::cuboid(Vec3::new(0.09, 0.09, 1.1)), matte("#7a4a22")))
             } else {
@@ -802,8 +816,13 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
     if fresh {
         for b in &new_blasts {
             let (x, z) = world_xz(b.x, b.z);
-            let colour = if b.kind == Kind::SpringTrap { "#d7ccc8" } else { "#ff9100" };
-            let e = w.spawn((Transform::at(x, 0.3, z).with_scale(0.2), Mesh::sphere(1.0), Material::hex(colour).emissive(1.6, 0.7, 0.1)));
+            let colour = match b.kind {
+                Kind::SpringTrap => "#d7ccc8",
+                // A Mage Tower's bolt bursts violet.
+                Kind::MageTower => "#b388ff",
+                _ => "#ff9100",
+            };
+            let e = w.spawn((Transform::at(x, 0.3, z).with_scale(0.2), Mesh::sphere(1.0), if b.kind == Kind::MageTower { Material::hex(colour).emissive(1.2, 0.6, 2.0) } else { Material::hex(colour).emissive(1.6, 0.7, 0.1) }));
             booms.push((e, tick, (b.radius as f32 / MILLI as f32).max(0.6)));
             new_booms += 1;
         }

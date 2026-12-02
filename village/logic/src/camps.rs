@@ -5,7 +5,8 @@
 //!
 //! Legend: K Keep (2 x 2 cells), G Treasury, E Granary (the only loot
 //! holders besides the Keep), B Ballista, A Watchtower, M Trebuchet, W a
-//! Wizard Tower (a Trebuchet until the Mage Tower), T a Hidden Tesla (a
+//! Wizard Tower (the Mage Tower since Keep 2-5 pack piece 4; a Trebuchet
+//! before), T a Hidden Tesla (a
 //! Ballista with a Great Keg beside it), D an Air Defense (the Skyguard,
 //! air only, since Keep 2-5 pack piece 3; a hut before), H a hut (filler),
 //! # wall, x Powder Keg, s Snare.

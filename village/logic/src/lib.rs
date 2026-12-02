@@ -2134,7 +2134,7 @@ pub const MODELS: &[&str] = &[
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
 /// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model"];
+pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 /// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
 pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
@@ -2144,6 +2144,8 @@ pub const LANCER_CLIPS: &[&str] = &["2H_Melee_Idle", "Walking_A", "2H_Melee_Atta
 pub const CUTPURSE_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 /// The Sapper (the Knight small and bare-headed, a powder keg): it runs.
 pub const SAPPER_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// The Wizard (the Knight bare-headed in its cape, a pointed hat and a staff): it walks.
+pub const WIZARD_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
 /// centre in tiles, scale, yaw).
@@ -2170,8 +2172,9 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
-        // The Scholar's Hall too (`spawn_hall`), and the Skyguard (`spawn_skyguard`).
-        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense => return Vec::new(),
+        // The Scholar's Hall too (`spawn_hall`), the Skyguard (`spawn_skyguard`)
+        // and the Mage Tower (`spawn_mage_tower`).
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -2194,6 +2197,7 @@ fn colour(kind: Kind) -> &'static str {
         Kind::SpringTrap => "#9e9e9e",
         Kind::Lab => "#3f6fb5",
         Kind::AirDefense => "#2f5d8a",
+        Kind::MageTower => "#6a3fa0",
     }
 }
 
@@ -2266,6 +2270,41 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
     scope.rotation = Quat::from_rotation_x(-0.6);
     parts.push(w.spawn((scope, Mesh::cylinder(0.08, 0.7), Material::hex("#c9a23a").rough(0.3))));
     parts.push(w.spawn((Transform::at(cx - 0.35, 0.95, cz + 1.16), Mesh::cuboid(Vec3::new(0.4, 0.5, 0.04)), Material::hex("#ffd36b").emissive(1.2, 0.9, 0.3))));
+    if busy {
+        site(w, &mut parts, cx, cz, 3.0);
+    }
+    parts
+}
+
+/// The Mage Tower (Clash's Wizard Tower) from shapes until the art pass:
+/// a stone footing, a squat dark-stone tower narrowing to a violet-trimmed
+/// parapet, a pointed violet roof on four posts, and under it a glowing orb
+/// its bolts fly from (`fight::MAGE_ORB_Y`). Higher levels raise a gold band.
+fn spawn_mage_tower(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<Entity> {
+    let stone = "#5b5866";
+    let trim = colour(Kind::MageTower);
+    let orb = fight::MAGE_ORB_Y;
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.2, cz), Mesh::cylinder(1.35, 0.4), Material::hex("#7d7a84").rough(0.95))),
+        // The tower: a wide base, a narrower shaft, a parapet ring.
+        w.spawn((Transform::at(cx, 1.0, cz), Mesh::cylinder(1.05, 1.3), Material::hex(stone).rough(0.9))),
+        w.spawn((Transform::at(cx, 2.1, cz), Mesh::cylinder(0.85, 0.95), Material::hex("#4c4957").rough(0.9))),
+        w.spawn((Transform::at(cx, 2.66, cz), Mesh::cylinder(1.0, 0.18), Material::hex(trim).rough(0.6))),
+        // A lit arrow slit facing the camera.
+        w.spawn((Transform::at(cx, 1.3, cz + 1.04), Mesh::cuboid(Vec3::new(0.16, 0.5, 0.04)), Material::hex("#d1a8ff").emissive(1.0, 0.6, 1.8))),
+        // The roof on its posts, and the orb under it.
+        w.spawn((Transform::at(cx, 4.35, cz), Mesh::cone(0.95, 1.1), Material::hex(trim).rough(0.55))),
+        w.spawn((Transform::at(cx, 3.82, cz), Mesh::cylinder(1.0, 0.1), Material::hex("#3d2a5c").rough(0.7))),
+        w.spawn((Transform::at(cx, orb, cz), Mesh::sphere(0.34), Material::hex("#c89bff").emissive(1.3, 0.7, 2.2))),
+    ];
+    for (dx, dz) in [(0.7f32, 0.7f32), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7)] {
+        parts.push(w.spawn((Transform::at(cx + dx, 3.25, cz + dz), Mesh::cuboid(Vec3::new(0.14, 1.1, 0.14)), Material::hex("#4c4957").rough(0.9))));
+    }
+    if level >= 3 {
+        // A gold band round the shaft from level 3.
+        parts.push(w.spawn((Transform::at(cx, 1.7, cz), Mesh::torus(0.9, 0.06), Material::hex("#f2c94c").rough(0.4))));
+    }
     if busy {
         site(w, &mut parts, cx, cz, 3.0);
     }
@@ -2400,6 +2439,9 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     }
     if kind == Kind::AirDefense {
         return spawn_skyguard(w, cx, cz, level, busy, None);
+    }
+    if kind == Kind::MageTower {
+        return spawn_mage_tower(w, cx, cz, level, busy);
     }
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
@@ -3010,6 +3052,7 @@ fn label_height(kind: Kind) -> f32 {
         Kind::GiantBomb => 1.6,
         Kind::Mortar => 3.2,
         Kind::Lab | Kind::AirDefense => 3.4,
+        Kind::MageTower => 4.3,
         _ => 2.6,
     }
 }
