@@ -6,6 +6,7 @@ pub mod battle;
 pub mod camps;
 pub mod economy;
 pub mod fight;
+pub mod referee;
 pub mod cloud;
 pub mod look;
 pub mod screens;
