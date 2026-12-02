@@ -94,14 +94,15 @@ fn hash(plan: &[Plan]) -> u64 {
 /// One hash per level: a layout change shows up here (then re-pin on purpose).
 // Re-pinned 2026-12-02: camps copy Clash layouts (owner 2026-12-02; camps.rs sketches).
 // Re-pinned 2026-12-02 (pack piece 3): every D is a 3x3 Skyguard, placed with the defences; Blackstone Spire's right AD box a row taller.
+// Re-pinned 2026-12-02 (pack piece 4): every W is a Mage Tower (was a Trebuchet); only levels 27, 29, 34-36, 38, 40-42 moved.
 const LAYOUTS: [u64; 42] = [
     0x9ff98985e27b0a67, 0x7bdc689ef8ff5ee6, 0x71b3f615ca16f4dd, 0xb9a17c78780dfd7d, 0x51e11d86b706317f, 0x5b1ac60be6eadde1,
     0x57194be1af0f4b7c, 0x657bd0195ee2af32, 0xea54d81ac0800496, 0x72bf4d04f083c1e7, 0xdb5e742a85475723, 0x34cefd2e4560fd2c,
     0x4f128116bc32513c, 0x76632acadb31e5b5, 0x1028a28854eabe3c, 0xb5df839a7bbcd149, 0xf20318fb361d0bad, 0x839cab78a5cab901,
     0x50ca9a637edf913b, 0x5c90eeade4cd79cc, 0x3c5635638c89504a, 0x4b9316757834cabd, 0x1ccadd2a400c2c08, 0xa77d03afd5701a21,
-    0xf1f18fe61031ec99, 0xc37821c44c74a650, 0x8820d3ab27256d33, 0x703a395451971312, 0x24c7db67e8433b42, 0xa48998cb6905ee96,
-    0x7c891a30a265a3f0, 0xb9a676737ed6fd6c, 0xcf155f006e0e753d, 0x5690721a992879c, 0xb3b3fdb64863cab, 0x89e9685c34c727de,
-    0x7febd5315916d645, 0x8007422bbed1eece, 0xd5791a2fa6fa38db, 0x61f6bb08acc5f393, 0x16c6af1a7aca13d2, 0x65ccd3da9ea27cbd,
+    0xf1f18fe61031ec99, 0xc37821c44c74a650, 0x8cd7db74fbcdae73, 0x703a395451971312, 0x95ad01dd8f2f0e82, 0xa48998cb6905ee96,
+    0x7c891a30a265a3f0, 0xb9a676737ed6fd6c, 0xcf155f006e0e753d, 0x48e11c45440c8e1c, 0xd5250719d8417df1, 0xc785eb60e8255544,
+    0x7febd5315916d645, 0x23e037643edb4654, 0xd5791a2fa6fa38db, 0xe980da80779fd989, 0x4b902baacd9daf48, 0x347839ae58c8ae27,
 ];
 
 #[test]
@@ -433,6 +434,7 @@ fn draw_every_layout() {
                 Kind::SpringTrap => b's',
                 Kind::GiantBomb => b'g',
                 Kind::AirDefense => b'D',
+                Kind::MageTower => b'W',
                 _ => b'?',
             };
             for z in p.z..p.z + p.kind.size() {

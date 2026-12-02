@@ -1357,9 +1357,10 @@ component Village
                 text `${hud.raid_percent}%` testId="raid-percent" font-variant-numeric="tabular-nums"
                 text `⭐ ${hud.raid_stars}` testId="raid-stars"
               text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-size=14 font-variant-numeric="tabular-nums"
-            column testId="deploy" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="calc(env(safe-area-inset-left) + 12px)" gap=6 padding=10 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
+            // Stops short of Surrender; past 6 troops the buttons wrap on a phone (pack piece 4).
+            column testId="deploy" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="calc(env(safe-area-inset-left) + 12px)" max-width="calc(100% - 170px)" gap=6 padding=10 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
               text "Tap outside the red border to drop" font-size=17
-              row gap=6
+              row gap=6 flex-wrap="wrap"
                 for d in hud.deploy key=d.index
                   button class=Press min-height=44 press=send(`troop ${d.index}`) testId=`troop-${d.index}` aria-pressed=d.selected disabled=(d.count == 0) padding=10 font-size=18 border-radius=10 background-color=(d.selected ? "#ea7a3c" : "#3e4f5c")
                     text `${d.name} ×${d.count}`

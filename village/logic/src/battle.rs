@@ -61,7 +61,7 @@ const fn lvl(
     Level { name, keep, gold, grain, region, def, wall, traps }
 }
 
-use Kind::{AirDefense as Air, ArcherTower as Tower, Cannon as Bal, Mortar as Treb};
+use Kind::{AirDefense as Air, ArcherTower as Tower, Cannon as Bal, MageTower as Mage, Mortar as Treb};
 
 const VALE: &str = "Millbrook Vale";
 const MOOR: &str = "Greystone Moor";
@@ -110,14 +110,15 @@ pub const CAMPAIGN: [Level; 42] = [
     lvl("The Duchess's Ploy", 7, 90000, 90000, MERE, None, 0, None),
     lvl("Open Field", 7, 50000, 140000, MERE, None, 0, None),
     lvl("Boarhide Barracks", 7, 150000, 50000, MERE, None, 0, None),
-    // Clash's wiki gives this level's defence levels outright.
+    // Clash's wiki gives this level's defence levels outright (its three
+    // Wizard Towers at level 2 are Mage Towers since pack piece 4).
     lvl(
         "Leaning Towers",
         8,
         110000,
         110000,
         CRAG,
-        Some(&[(Bal, 8), (Bal, 8), (Bal, 8), (Tower, 6), (Tower, 6), (Treb, 5), (Treb, 2), (Treb, 2), (Treb, 2), (Air, 3)]),
+        Some(&[(Bal, 8), (Bal, 8), (Bal, 8), (Tower, 6), (Tower, 6), (Treb, 5), (Mage, 2), (Mage, 2), (Mage, 2), (Air, 3)]),
         0,
         None,
     ),
@@ -341,7 +342,9 @@ fn kind_of(letter: u8) -> Option<Kind> {
         b'E' => Kind::ElixirStorage,
         b'B' | b'T' => Kind::Cannon,
         b'A' => Kind::ArcherTower,
-        b'M' | b'W' => Kind::Mortar,
+        b'M' => Kind::Mortar,
+        // Wizard Towers: the Mage Tower (Keep 2-5 pack piece 4; a Trebuchet before).
+        b'W' => Kind::MageTower,
         // Air Defenses: the Skyguard (Keep 2-5 pack piece 3; a hut before).
         b'D' => Kind::AirDefense,
         b'H' => Kind::BuilderHut,
@@ -536,6 +539,15 @@ const MORTAR_HIT: [i32; 6] = [200, 250, 300, 350, 450, 550];
 /// points, and damage per shot in tenths (a shot a second, air only).
 const AIR_HP: [i32; 6] = [800, 850, 900, 950, 1000, 1050];
 const AIR_SHOT: [i32; 6] = [800, 1100, 1400, 1600, 1900, 2300];
+/// Clash's Wizard Tower = the Mage Tower (CLASH-NUMBERS-COMBAT.md 3.3,
+/// rev 2026-11-21): hit points, and damage per shot in tenths (14.3 ...),
+/// a shot every 1.3 s that hurts every troop, ground or air, within 1 tile.
+const MAGE_HP: [i32; 6] = [620, 650, 680, 730, 840, 960];
+const MAGE_SHOT: [i32; 6] = [143, 169, 208, 260, 312, 416];
+pub const MAGE_SPLASH: i64 = 1000;
+pub const MAGE_RANGE: i64 = 7 * MILLI;
+/// 1.3 s between shots.
+pub const MAGE_EVERY: u32 = TPS * 13 / 10;
 /// The Trebuchet can't hit inside 4 tiles, reaches 11, fires every 5 s,
 /// and its stone hurts every ground troop within 1.5 tiles of where it lands.
 pub const MORTAR_MIN: i64 = 4 * MILLI;
@@ -586,6 +598,14 @@ const BALLOON_DEATH: [i32; 5] = [25, 32, 48, 72, 108];
 /// The Balloonist's bombs splash 1.2 tiles (Balloon: ground only, so
 /// buildings and walls, never troops), milli-tiles.
 pub const BALLOON_SPLASH: i64 = 1200;
+/// Clash's Wizard (CLASH-NUMBERS-COMBAT.md 1.4, rev 2026-11-16): hit points
+/// (whole units) and damage per fireball in TENTHS (75, 105, 135, 187.5,
+/// 255), a fireball every 1.5 s, 3 tiles' reach, 2 tiles a second.
+const WIZ_HP: [i32; 5] = [75, 90, 108, 135, 165];
+const WIZ_HIT: [i32; 5] = [750, 1050, 1350, 1875, 2550];
+/// The Wizard's fireball splashes 0.3 tiles round where it lands (Clash:
+/// splash 0.3 tiles), buildings and walls.
+pub const WIZARD_SPLASH: i64 = 300;
 
 /// The Balloonist's bomb (tenths) as it falls (Balloon's "Damage Upon Death").
 pub fn balloon_death_hit(level: u8) -> i32 {
@@ -616,6 +636,7 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::Wall => at_level(&WALL_HP, level),
         Kind::Mortar => at_level(&MORTAR_HP, level),
         Kind::AirDefense => at_level(&AIR_HP, level),
+        Kind::MageTower => at_level(&MAGE_HP, level),
         // A trap has no hit points: "alive" means armed and still hidden.
         Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => 1,
         // Clash's Laboratory: 500 to 750.
@@ -646,6 +667,7 @@ pub fn trap(kind: Kind, level: u8) -> Option<(i64, i64, i32, u32)> {
 pub fn reach(kind: Kind) -> (i64, i64) {
     match kind {
         Kind::Mortar => (MORTAR_MIN, MORTAR_SPLASH),
+        Kind::MageTower => (0, MAGE_SPLASH),
         _ => (0, 0),
     }
 }
@@ -653,7 +675,8 @@ pub fn reach(kind: Kind) -> (i64, i64) {
 /// A defense's (range from its centre in milli-tiles, damage per shot in
 /// tenths, ticks between shots): Clash's Cannon 9 tiles every 0.8 s,
 /// Archer Tower 10 tiles every 0.5 s and Mortar 11 tiles every 5 s (blind
-/// inside 4, splash: `reach`), Air Defense 10 tiles every 1 s. Who each
+/// inside 4, splash: `reach`), Air Defense 10 tiles every 1 s, Wizard
+/// Tower 7 tiles every 1.3 s (splash 1 tile, at once: `reach`). Who each
 /// can hit: `Kind::hits_air`, `Kind::hits_ground`.
 pub fn defense(kind: Kind, level: u8) -> Option<(i64, i32, u32)> {
     match kind {
@@ -661,6 +684,7 @@ pub fn defense(kind: Kind, level: u8) -> Option<(i64, i32, u32)> {
         Kind::ArcherTower => Some((10 * MILLI, at_level(&TOWER_SHOT, level), TPS / 2)),
         Kind::Mortar => Some((11 * MILLI, at_level(&MORTAR_HIT, level), 5 * TPS)),
         Kind::AirDefense => Some((10 * MILLI, at_level(&AIR_SHOT, level), TPS)),
+        Kind::MageTower => Some((MAGE_RANGE, at_level(&MAGE_SHOT, level), MAGE_EVERY)),
         _ => None,
     }
 }
@@ -691,8 +715,12 @@ pub fn troop_stats(t: Troop, level: u8) -> (i32, i32, u32, i64, i64) {
         Troop::Sapper => (at_level(&SAP_HP, level), at_level(&SAP_HIT, level), TPS, 3000, 1000),
         // Balloon: 1.25 tiles a second (10 in-game), a bomb every 3 s, 0.5 tile reach.
         Troop::Balloon => (at_level(&BALLOON_HP, level), at_level(&BALLOON_HIT, level), 3 * TPS, 1250, 500),
+        // Wizard: 2 tiles a second (16 in-game), a fireball every 1.5 s, 3
+        // tiles' reach; its damage table is in tenths already.
+        Troop::Wizard => (at_level(&WIZ_HP, level), at_level(&WIZ_HIT, level), TPS * 3 / 2, 2000, 3000),
     };
-    (hp * HP, damage * HP, every, per_sec / i64::from(TPS), reach)
+    let damage = if t == Troop::Wizard { damage } else { damage * HP };
+    (hp * HP, damage, every, per_sec / i64::from(TPS), reach)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -778,6 +806,8 @@ pub struct Shot {
     pub ticks: u32,
     /// At a flying troop (drawing: the arrow climbs to it).
     pub air: bool,
+    /// Magic, for drawing: 1 a Mage Tower's bolt, 2 a Wizard's fireball.
+    pub magic: u8,
 }
 
 /// A Trebuchet stone in the air: it lands on (x, z) at battle tick `land`
@@ -1125,6 +1155,18 @@ impl Battle {
                 continue;
             }
             u.cooldown = every;
+            if u.troop == Troop::Wizard {
+                // A fireball: it lands on the target's nearest edge and
+                // splashes 0.3 tiles round there (buildings and walls).
+                let (wx, wz) = (u.x, u.z);
+                let t = &self.targets[ti];
+                let (x0, z0) = (i64::from(t.x) * MILLI, i64::from(t.z) * MILLI);
+                let size = i64::from(t.kind.size()) * MILLI;
+                let (hx, hz) = (wx.clamp(x0, x0 + size), wz.clamp(z0, z0 + size));
+                self.shots.push(Shot { from_x: wx, from_z: wz, to_x: cx, to_z: cz, magic: 2, ..Shot::default() });
+                self.splash(hx, hz, damage, WIZARD_SPLASH);
+                continue;
+            }
             if ranged {
                 self.shots.push(Shot { from_x: u.x, from_z: u.z, to_x: cx, to_z: cz, ..Shot::default() });
             }
@@ -1171,7 +1213,7 @@ impl Battle {
                 continue;
             }
             let (cx, cz, aimed, ball) = (b.centre().0, b.centre().1, b.aim, b.kind == Kind::Cannon);
-            let (air, ground) = (b.kind.hits_air(), b.kind.hits_ground());
+            let (air, ground, mage) = (b.kind.hits_air(), b.kind.hits_ground(), b.kind == Kind::MageTower);
             let (min, splash) = reach(b.kind);
             // Ballista and Trebuchet: ground only; Skyguard: air only;
             // Watchtower: both (Clash's Cannon, Mortar, Air Defense, Archer Tower).
@@ -1192,11 +1234,20 @@ impl Battle {
             self.targets[bi].aim = aim.map_or(0, |i| i as u32 + 1);
             if let Some(ui) = aim {
                 let (ux, uz) = (self.units[ui].x, self.units[ui].z);
-                if splash > 0 {
+                if mage {
+                    // A magic bolt: at once, every troop (ground or air)
+                    // within 1 tile of the one it aims at (Clash's Wizard Tower).
+                    for u in self.units.iter_mut().filter(|u| u.alive() && d2(u.x, u.z, ux, uz) <= splash * splash) {
+                        u.hp = (u.hp - damage).max(0);
+                    }
+                    let air = self.units[ui].troop.flies();
+                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, air, magic: 1, ..Shot::default() });
+                    self.blasts.push(Blast { kind: Kind::MageTower, x: ux, z: uz, radius: splash });
+                } else if splash > 0 {
                     // A lobbed stone: it lands where the troop stood, later.
                     let ticks = lob_ticks(d2(ux, uz, cx, cz).isqrt());
                     self.shells.push(Shell { x: ux, z: uz, land: self.tick + ticks, damage, splash });
-                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball: true, lob: true, ticks, air: false });
+                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball: true, lob: true, ticks, air: false, magic: 0 });
                 } else {
                     let u = &mut self.units[ui];
                     u.hp = (u.hp - damage).max(0);
@@ -1232,7 +1283,7 @@ impl Battle {
         }
     }
 
-    /// A Balloonist's bomb at (x, z): every standing building and wall whose
+    /// A Balloonist's bomb (or a Wizard's fireball) at (x, z): every standing building and wall whose
     /// footprint is within `radius` takes `damage` (Clash's Balloon: splash,
     /// ground targets only; it never hurts troops).
     fn splash(&mut self, x: i64, z: i64, damage: i32, radius: i64) {
@@ -1671,7 +1722,7 @@ pub fn plans_from_town(town: &Town) -> Vec<Plan> {
 }
 
 /// Sanity: the battle knows every troop kind the army has.
-const _: () = assert!(TROOPS.len() == 6 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
+const _: () = assert!(TROOPS.len() == 7 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
 
 /// Where level `n` sits across the parchment map, 12 to 88 (% of its
 /// width): a path winding left and right as it climbs.
