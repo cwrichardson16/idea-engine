@@ -198,3 +198,6 @@ Source of counts: village/CAMPAIGN-HARDER.md (Clash TH1–8 tables vs ours). Ord
 
 ### Owner decision 2026-12-02 ~07:05: standing deploy permission
 "deploy permission is always ok": deploy to the private test link (stonehaven-spike) whenever a build has skeptic SHIP + verifier PASS — no need to ask, any time of day. Still never share the link; once testers have the link, confirm with the owner before the first redeploy during the playtest (GOAL-LOOP rule) unless he says this covers it. Production DB schema/DDL still asks.
+
+### Owner decision 2026-12-02 ~09:40: classic training and brewing stay
+"lets keep it for now": troops and spells keep the classic way (Grain cost + training/brewing time, with Finish-now), not current Clash's free/instant. Revisit later only if the owner raises it.
