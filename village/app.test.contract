@@ -1333,3 +1333,50 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
   expect text "camp-loot" == "All loot taken"
   // Every troop was used: no Attack until the army is trained again.
   expect text "camp-reason" == "Train some troops first"
+
+// Keep 2-5 pack piece 1: troops unlock one per Barracks level (Clash), the
+// Cutpurse (Clash's Goblin) at Barracks level 4. The saves: Keep 1 with a
+// Barracks at 3, and Keep 2 with a Barracks at 4 (logic/tests/cutpurse.rs
+// KEEP2_BARRACKS4 checks the second decodes as that).
+test "Train panel: the Cutpurse is greyed with Barracks level 4 at Keep 1"
+  stored village "v2|5000|3000,1400,500,0,7;1,0,1,20,20,0,0,0,0;2,6,3,7,7,0,0,0,0;3,7,1,12,7,0,0,0,0;4,4,1,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree has "army"
+  expect tree has "train-fighter"
+  expect tree missing "locked-fighter"
+  expect tree missing "locked-brute"
+  expect text "locked-looter" == "Barracks level 4"
+  expect disabled "train-looter"
+  expect enabled "train-brute"
+  clock +300
+  screenshot "artifacts/pack-1/train-locked-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-1/train-locked-1440.png"
+
+test "Train panel: at Barracks level 4 the Cutpurse trains"
+  stored village "v2|5000|3000,8000,500,0,7;1,0,2,20,20,0,0,0,0;2,6,4,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree missing "locked-looter"
+  expect enabled "train-looter"
+  tap "train-looter"
+  tap "train-looter"
+  clock +300
+  expect state hud.queue.length == 2
+  expect state hud.queue.0 == "Cutpurse"
+  expect state hud.training == "Cutpurse"
+  clock +300
+  screenshot "artifacts/pack-1/train-unlocked-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-1/train-unlocked-1440.png"
+  // 30 s each (Goblin, classic): both done after a minute.
+  clock +61000
+  expect state hud.army.3.count == 2
+  expect state hud.army_ready == 2

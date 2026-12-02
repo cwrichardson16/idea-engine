@@ -377,7 +377,8 @@ fn raid(t: &mut Town, now: u64, seed: u64, log: &mut Log) {
     // Troop levels come from research (not built yet): level 1, as in the game.
     let mut b = Battle::level(camp, (t.taken_gold[camp], t.taken_grain[camp]), vec![1; 3], army.to_vec());
     drop_in_groups(&mut b, army, seed);
-    for tr in TROOPS {
+    // (The bot's army is Spearmen, Bowmen and Lancers: no Cutpurses.)
+    for tr in [Troop::Fighter, Troop::Archer, Troop::Brute] {
         t.take_troops(tr, army[tr.index()]);
     }
     run(&mut b);

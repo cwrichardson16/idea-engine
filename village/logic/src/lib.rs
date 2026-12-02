@@ -449,6 +449,10 @@ pub struct TrainRow {
     pub reason: String,
     /// `secs` for people.
     pub time: String,
+    /// Not yet unlocked: the Barracks is below `unlock` (Clash greys it out
+    /// with the level that brings it).
+    pub locked: bool,
+    pub unlock: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -2125,12 +2129,14 @@ pub const MODELS: &[&str] = &[
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
 /// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model"];
+pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 /// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
 pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
 /// The Lancer (the Knight with helmet, cape and a lance).
 pub const LANCER_CLIPS: &[&str] = &["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// The Cutpurse (the Knight small and bare-headed, a sack and a knife): it runs.
+pub const CUTPURSE_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
 /// centre in tiles, scale, yaw).
@@ -3568,6 +3574,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 count: town.trained(t),
                 reason: town.can_train(t).err().unwrap_or_default(),
                 time: duration(t.train_secs()),
+                locked: town.barracks_level() < t.barracks_level(),
+                unlock: u32::from(t.barracks_level()),
             })
             .collect(),
         housing_used: town.housing_used(),
