@@ -1202,11 +1202,12 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
   expect tree missing "camp-lock-0"
   tap "camp-node-12"
   expect text "camp-name" == "13. Stonethrower's Yard"
-  expect text "camp-loot" == "Available loot: 14 000 gold · 14 000 grain"
+  expect text "camp-loot" == "14 000 gold · 14 000 grain"
   expect text "camp-recommend" == "Keep 5 or higher is recommended for this fight."
   expect tree missing "camp-attack"
+  expect text "camp-locked" == "Win Mudbury first"
   tap "camp-node-0"
-  expect text "camp-loot" == "Available loot: 500 gold · 500 grain"
+  expect text "camp-loot" == "500 gold · 500 grain"
   expect tree missing "camp-recommend"
   tap "camp-attack"
   clock +300
@@ -1244,6 +1245,6 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
   expect tree has "camp-lock-2"
   expect text "camp-name" == "2. Raider Outpost"
   tap "camp-node-0"
-  expect text "camp-loot" == "Available loot: 0 gold · 0 grain"
+  expect text "camp-loot" == "All loot taken"
   // Every troop was used: no Attack until the army is trained again.
   expect text "camp-reason" == "Train some troops first"
