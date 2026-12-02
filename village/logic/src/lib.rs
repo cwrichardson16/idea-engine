@@ -9,6 +9,8 @@ pub mod fight;
 pub mod referee;
 pub mod cloud;
 pub mod look;
+pub mod levels;
+pub mod art_table;
 pub mod screens;
 
 /// Dev shortcuts (`dev …`, the test `review`) only work after a `devmode on`
@@ -826,6 +828,7 @@ impl Game for Village {
         w.insert_resource(Ui::default());
         w.insert_resource(start);
         w.insert_resource(Shown::default());
+        w.insert_resource(levels::Looks::default());
         w.insert_resource(Lift::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
@@ -1431,6 +1434,19 @@ pub fn command(w: &mut World, cmd: &str) {
             "bowmen" => w.resource_mut::<Town>().dev_bowmen(now),
             "mixed" => w.resource_mut::<Town>().dev_mixed(now),
             "every" => w.resource_mut::<Town>().dev_every(now),
+            // Every building (not the Keep) at a level of its own, for a
+            // mixed-level screenshot.
+            "shuffle" => {
+                for b in w.resource_mut::<Town>().buildings.iter_mut().filter(|b| b.kind != Kind::TownHall) {
+                    b.level = 1 + ((b.id * 7 + b.x as u32) % u32::from(b.kind.max_level())) as u8;
+                }
+            }
+            // `dev levels <kind key>`: the level showcase village (contact sheets).
+            "levels" => {
+                if let Some(kind) = words.next().and_then(Kind::from_key) {
+                    w.insert_resource(Town::dev_levels(kind));
+                }
+            }
             _ => {}
         },
         "away" => {
@@ -2248,6 +2264,16 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
 
+/// The models a kind is drawn with at a level (empty for one drawn from
+/// shapes): what its level look recolours (`levels::signature`).
+pub fn level_models(kind: Kind, level: u8) -> Vec<&'static str> {
+    match kind {
+        Kind::Wall => vec!["wall_post.model", "wall_straight.model"],
+        Kind::AirDefense => vec!["skyguard.model", "skyguard_turret.model"],
+        _ => pieces(kind, level.max(1), false).into_iter().map(|p| p.0).collect(),
+    }
+}
+
 fn colour(kind: Kind) -> &'static str {
     match kind {
         Kind::TownHall => "#b5651d",
@@ -2275,13 +2301,15 @@ fn colour(kind: Kind) -> &'static str {
 /// The Trebuchet from shapes until it has a model (art pass): a stone
 /// footing, a timber A-frame, the throwing arm cocked back with its
 /// counterweight, and a stone in the sling.
-fn spawn_trebuchet(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
-    let wood = "#7b5230";
+fn spawn_trebuchet(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<Entity> {
+    let lk = levels::look(Kind::Mortar, level);
+    let wood = levels::roof_hex(&lk, 1, "#7b5230");
     let mut parts = vec![
         w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.25, cz), Mesh::cuboid(Vec3::new(2.4, 0.5, 2.4)), Material::hex("#8d8a84").rough(0.95))),
-        w.spawn((Transform::at(cx, 0.56, cz), Mesh::cuboid(Vec3::new(2.0, 0.12, 2.0)), Material::hex("#a39f97").rough(0.95))),
+        w.spawn((Transform::at(cx, 0.25, cz), Mesh::cuboid(Vec3::new(2.4, 0.5, 2.4)), Material::hex(levels::stone_hex(&lk, 1, "#8d8a84")).rough(0.95))),
+        w.spawn((Transform::at(cx, 0.56, cz), Mesh::cuboid(Vec3::new(2.0, 0.12, 2.0)), Material::hex(levels::stone_hex(&lk, 0, "#a39f97")).rough(0.95))),
     ];
+    parts.extend(levels::spawn_parts(w, &lk, cx, cz, 3.0, None));
     // Two A-frames, one each side of the arm.
     for dx in [-0.55f32, 0.55] {
         for dz in [-0.45f32, 0.45] {
@@ -2320,13 +2348,14 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
         None => hex.to_string(),
     };
     let up = 0.12 * f32::from(level.clamp(1, 6) - 1);
+    let lk = levels::look(Kind::Lab, level);
     let mut parts = vec![
         w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.6, 0.3, 2.6)), Material::hex(&tint("#8d8a84")).rough(0.95))),
+        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.6, 0.3, 2.6)), Material::hex(&tint(levels::stone_hex(&lk, 1, "#8d8a84"))).rough(0.95))),
         // The hall: pale stone walls, a dark slate roof.
-        w.spawn((Transform::at(cx - 0.35, 0.85, cz + 0.3), Mesh::cuboid(Vec3::new(1.7, 1.1, 1.7)), Material::hex(&tint("#e6dcc4")).rough(0.9))),
+        w.spawn((Transform::at(cx - 0.35, 0.85, cz + 0.3), Mesh::cuboid(Vec3::new(1.7, 1.1, 1.7)), Material::hex(&tint(levels::stone_hex(&lk, 0, "#e6dcc4"))).rough(0.9))),
         // The study tower.
-        w.spawn((Transform::at(cx + 0.55, 1.2 + up / 2.0, cz - 0.55), Mesh::cylinder(0.62, 2.1 + up), Material::hex(&tint("#d8ccb0")).rough(0.9))),
+        w.spawn((Transform::at(cx + 0.55, 1.2 + up / 2.0, cz - 0.55), Mesh::cylinder(0.62, 2.1 + up), Material::hex(&tint(levels::stone_hex(&lk, 2, "#d8ccb0"))).rough(0.9))),
         w.spawn((Transform::at(cx + 0.55, 2.3 + up, cz - 0.55), Mesh::cylinder(0.7, 0.12), Material::hex(&tint("#8d8a84")))),
         w.spawn((Transform::at(cx + 0.55, 2.4 + up, cz - 0.55), Mesh::sphere(0.58), Material::hex(&tint(colour(Kind::Lab))).rough(0.4))),
     ];
@@ -2334,7 +2363,10 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
     for (dx, tilt) in [(-0.42f32, 0.55f32), (0.42, -0.55)] {
         let mut roof = Transform::at(cx - 0.35 + dx, 1.66, cz + 0.3);
         roof.rotation = Quat::from_rotation_z(tilt);
-        parts.push(w.spawn((roof, Mesh::cuboid(Vec3::new(1.1, 0.1, 1.9)), Material::hex(&tint("#4a5a73")).rough(0.8))));
+        parts.push(w.spawn((roof, Mesh::cuboid(Vec3::new(1.1, 0.1, 1.9)), Material::hex(&tint(levels::roof_hex(&lk, 1, "#4a5a73"))).rough(0.8))));
+    }
+    if ghost.is_none() {
+        parts.extend(levels::spawn_parts(w, &lk, cx, cz, 3.0, Some(Vec3::new(0.55, 2.98 + up, -0.55))));
     }
     // A brass telescope out of the dome, and a lit window.
     let mut scope = Transform::at(cx + 0.85, 2.75 + up, cz - 0.85);
@@ -2358,10 +2390,11 @@ const SKYGUARD_REST: f32 = std::f32::consts::FRAC_PI_4;
 /// and on top `skyguard_turret.model`, three harpoon tubes raised at the sky
 /// (`skyguard_bow`, last, so a raid can turn it).
 fn spawn_skyguard(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, _ghost: Option<bool>) -> Vec<Entity> {
-    let mut parts = vec![
-        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.012, cz), Mesh::asset("skyguard.model"))),
-    ];
+    let lk = levels::look(Kind::AirDefense, level);
+    let base = w.spawn((Transform::at(cx, 0.012, cz), Mesh::asset("skyguard.model")));
+    levels::remember(w, base, "skyguard.model", &lk);
+    let mut parts = vec![w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))), base];
+    parts.extend(levels::spawn_parts(w, &lk, cx, cz, 3.0, None));
     for (e, ..) in skyguard_bow(w, cx, cz, level, SKYGUARD_REST) {
         parts.push(e);
     }
@@ -2383,21 +2416,25 @@ fn skyguard_bow(w: &mut World, cx: f32, cz: f32, level: u8, yaw: f32) -> Vec<(En
     let pivot = Vec3::new(cx, SKYGUARD_DECK + skyguard_rise(level), cz);
     let mut t = Transform::at(pivot.x, pivot.y, pivot.z);
     t.rotation = Quat::from_rotation_y(yaw);
-    vec![(w.spawn((t, Mesh::asset("skyguard_turret.model"))), Vec3::ZERO, Quat::IDENTITY)]
+    let e = w.spawn((t, Mesh::asset("skyguard_turret.model")));
+    levels::remember(w, e, "skyguard_turret.model", &levels::look(Kind::AirDefense, level));
+    vec![(e, Vec3::ZERO, Quat::IDENTITY)]
 }
 const SKYGUARD_BOW_PARTS: usize = 1;
 
 /// A trap from shapes. Armed (the owner's small marker): a Powder Keg is a
 /// little banded barrel with a fuse, a Great Keg a big one, a Snare a steel
 /// plate with its coiled spring. Sprung: a scorch mark, or the spring loose.
-fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, armed: bool, busy: bool) -> Vec<Entity> {
+fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, level: u8, armed: bool, busy: bool) -> Vec<Entity> {
     let mut parts = Vec::new();
+    let (band, glow) = levels::trap_band(level);
+    let band_look = Material::hex(band).rough(0.4).emissive(glow[0], glow[1], glow[2]);
     match (kind, armed) {
         (Kind::SpringTrap, _) => {
             parts.push(w.spawn((Transform::at(cx, 0.03, cz), Mesh::cylinder(0.38, 0.06), Material::hex("#8f8f8f").rough(0.5))));
             let y = if armed { 0.1 } else { 0.32 };
             for k in 0..3 {
-                parts.push(w.spawn((Transform::at(cx, y + k as f32 * if armed { 0.04 } else { 0.12 }, cz), Mesh::torus(0.2, 0.04), Material::hex("#cfcfcf").rough(0.3))));
+                parts.push(w.spawn((Transform::at(cx, y + k as f32 * if armed { 0.04 } else { 0.12 }, cz), Mesh::torus(0.2, 0.04), band_look.clone())));
             }
             if armed {
                 parts.push(w.spawn((Transform::at(cx, 0.2, cz), Mesh::cylinder(0.16, 0.03), Material::hex("#7b5230"))));
@@ -2408,7 +2445,7 @@ fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, armed: bool, busy: bo
             // Air Bomb hangs in the air).
             parts.push(w.spawn((Transform::at(cx, 0.35, cz), Mesh::cylinder(0.04, 0.7), Material::hex("#7b5230"))));
             parts.push(w.spawn((Transform::at(cx, 0.8, cz), Mesh::cylinder(0.2, 0.3), Material::hex("#6d4325").rough(0.85))));
-            parts.push(w.spawn((Transform::at(cx, 0.8, cz), Mesh::torus(0.2, 0.03), Material::hex("#3b3b3b"))));
+            parts.push(w.spawn((Transform::at(cx, 0.8, cz), Mesh::torus(0.2, 0.03), band_look.clone())));
             let mut kite = Transform::at(cx, 1.3, cz);
             kite.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_4);
             parts.push(w.spawn((kite, Mesh::cuboid(Vec3::new(0.36, 0.36, 0.04)), Material::hex(colour(Kind::AirBomb)).rough(0.6))));
@@ -2417,7 +2454,7 @@ fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, armed: bool, busy: bo
             let (r, h) = if kind == Kind::GiantBomb { (0.55, 0.75) } else { (0.24, 0.4) };
             parts.push(w.spawn((Transform::at(cx, h / 2.0, cz), Mesh::cylinder(r, h), Material::hex("#6d4325").rough(0.85))));
             for y in [h * 0.25, h * 0.75] {
-                parts.push(w.spawn((Transform::at(cx, y, cz), Mesh::torus(r, 0.035), Material::hex("#3b3b3b"))));
+                parts.push(w.spawn((Transform::at(cx, y, cz), Mesh::torus(r, 0.035), band_look.clone())));
             }
             parts.push(w.spawn((Transform::at(cx, h + 0.1, cz), Mesh::cylinder(0.03, 0.2), Material::hex("#e8d9b0"))));
         }
@@ -2443,7 +2480,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
         return new_site(w, cx, cz, s);
     }
     if kind == Kind::Mortar {
-        return spawn_trebuchet(w, cx, cz, busy);
+        return spawn_trebuchet(w, cx, cz, level, busy);
     }
     if kind == Kind::Lab {
         // Like the other buildings, its ghost is the real thing (the pad says green or red).
@@ -2455,7 +2492,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
         // is called directly for sprung ones).
-        return spawn_trap(w, kind, cx, cz, true, busy);
+        return spawn_trap(w, kind, cx, cz, level, true, busy);
     }
     let mut parts = Vec::new();
     let tint = |hex: &str| match ghost {
@@ -2486,6 +2523,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
         )));
     }
     if !models.is_empty() {
+        let lk = levels::look(kind, level.max(1));
         for (name, dx, dz, k, yaw) in models {
             // Towers and the castle drawn squatter (and the castle wider), like the target.
             let (wide, tall) = match kind {
@@ -2493,9 +2531,19 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
                 Kind::ArcherTower => (1.0, 0.75),
                 _ => (1.0, 1.0),
             };
-            let mut t = Transform::at(cx + dx, 0.012, cz + dz).with_scale(Vec3::new(k * wide, k * tall, k * wide));
+            // Milestone levels stand taller (not the Watchtower: its archer
+            // stands on a deck of fixed height; nor the Ballista, which turns).
+            let rise = if matches!(kind, Kind::ArcherTower | Kind::Cannon) { 1.0 } else { lk.tall };
+            let scale = Vec3::new(k * wide, k * tall * rise, k * wide);
+            let mut t = Transform::at(cx + dx, 0.012, cz + dz).with_scale(scale);
             t.rotation = Quat::from_rotation_y(yaw);
-            parts.push(w.spawn((t, Mesh::asset(name))));
+            let e = w.spawn((t, Mesh::asset(name)));
+            if ghost.is_none() {
+                levels::remember(w, e, name, &lk);
+                let top = levels::model_art(name).map(|(_, p)| Vec3::new(p[0] * scale.x + dx, p[1] * scale.y, p[2] * scale.z + dz));
+                parts.extend(levels::spawn_parts(w, &lk, cx, cz, s, top));
+            }
+            parts.push(e);
         }
         if kind == Kind::ArcherTower {
             // An archer on the deck, bow in hand (turns to its target in a raid).
@@ -2572,20 +2620,30 @@ fn joins(walls: &[(i32, i32)], x: i32, z: i32) -> u8 {
 /// straight section from its centre to each neighbour on +x and +z (each
 /// neighbour on -x or -z draws the section back to it). The set's
 /// `wall_straight` runs along x; turned a quarter it runs along z.
-fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
+fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8, level: u8) -> Vec<Entity> {
     let (cx, cz) = centre(x, z, 1);
+    let lk = levels::look(Kind::Wall, level);
     let mut parts = Vec::new();
     let through = joins == 0b0011 || joins == 0b1100;
     if !through {
-        parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset("wall_post.model"))));
+        let e = w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset("wall_post.model")));
+        levels::remember(w, e, "wall_post.model", &lk);
+        parts.push(e);
+        parts.extend(levels::wall_spikes(w, lk.spikes, cx, cz, None));
     }
     if joins & 1 != 0 {
-        parts.push(w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset("wall_straight.model"))));
+        let e = w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset("wall_straight.model")));
+        levels::remember(w, e, "wall_straight.model", &lk);
+        parts.push(e);
+        parts.extend(levels::wall_spikes(w, lk.spikes, cx + 0.5, cz, Some(true)));
     }
     if joins & 4 != 0 {
         let mut t = Transform::at(cx, 0.0, cz + 0.5);
         t.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
-        parts.push(w.spawn((t, Mesh::asset("wall_straight.model"))));
+        let e = w.spawn((t, Mesh::asset("wall_straight.model")));
+        levels::remember(w, e, "wall_straight.model", &lk);
+        parts.push(e);
+        parts.extend(levels::wall_spikes(w, lk.spikes, cx, cz + 0.5, Some(false)));
     }
     parts
 }
@@ -3196,9 +3254,9 @@ fn draw(w: &mut World) {
             let s = kind.size() as f32;
             let mut parts = if kind.is_trap() {
                 // Hidden from the attacker until it fires; then what is left.
-                if ready { Vec::new() } else { spawn_trap(w, kind, cx, cz, false, false) }
+                if ready { Vec::new() } else { spawn_trap(w, kind, cx, cz, level, false, false) }
             } else if ready && kind == Kind::Wall {
-                spawn_wall(w, x, z, joins(&wall_tiles, x, z))
+                spawn_wall(w, x, z, joins(&wall_tiles, x, z), level)
             } else if ready && kind == Kind::Cannon {
                 // The Ballista turns to its target (the whole model: one mesh).
                 let parts = spawn_building(w, kind, x, z, level, false, false, None, true);
@@ -3255,11 +3313,11 @@ fn draw(w: &mut World) {
             parts
         } else if kind == Kind::Wall {
             let j = if is_lifted(id) { 0 } else { joins(&wall_tiles, x, z) };
-            spawn_wall(w, x, z, j)
+            spawn_wall(w, x, z, j, level)
         } else if kind.is_trap() {
             // `ready` carries "sprung" for a village trap.
             let (cx, cz) = centre(x, z, kind.size());
-            spawn_trap(w, kind, cx, cz, !ready, busy)
+            spawn_trap(w, kind, cx, cz, level, !ready, busy)
         } else {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
@@ -3369,7 +3427,7 @@ fn draw(w: &mut World) {
         if let Some(kind) = Kind::from_key(&placing) {
             let (hx, hz) = centre(gx, gz, kind.size());
             ghost.parts = if kind == Kind::Wall {
-                spawn_wall(w, gx, gz, 0)
+                spawn_wall(w, gx, gz, 0, 1)
             } else {
                 spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false)
             };

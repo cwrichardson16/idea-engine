@@ -415,12 +415,18 @@ pub fn muted(model: &str) -> Vec<MaterialOverride> {
         .collect()
 }
 
-/// `Game::present`: mutes every roof and gold on the set's models.
+/// `Game::present`: mutes every roof and gold on the set's models, then
+/// lays each model's level recolours (`levels::Looks`) over that.
 pub fn present(p: &mut Present<'_>) {
+    let looks = p.resource::<crate::levels::Looks>().map(|l| l.0.clone()).unwrap_or_default();
     let mut models = Vec::new();
     p.for_each::<Mesh>(|e, m| {
         if let Mesh::Asset(name) = m {
-            let o = muted(name);
+            let mut o = muted(name);
+            if let Some((_, level)) = looks.iter().find(|(x, _)| *x == e) {
+                o.retain(|m| !level.iter().any(|l| l.material == m.material));
+                o.extend(level.iter().cloned());
+            }
             if !o.is_empty() {
                 models.push((e, o));
             }

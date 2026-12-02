@@ -1562,6 +1562,42 @@ impl Town {
         }
         self.army[Troop::Fighter.index()] += n - used;
     }
+    /// Dev only: a showcase village with `kind` at every level it reaches, in
+    /// rows (walls as short runs), the Keep at its top level in a corner, for
+    /// the level contact sheets (artifacts/art-pack/levels). It may break the
+    /// count rules, so it is never a real village: dev mode only.
+    pub fn dev_levels(kind: Kind) -> Town {
+        let mut t = Town::new();
+        t.buildings.truncate(1);
+        let s = kind.size();
+        let top = kind.max_level();
+        // Levels run left to right in rows round the plot's middle (so the
+        // camera frames them close), the Keep just behind the first row.
+        let (per_row, step_x, step_z) = if kind == Kind::Wall { (4, 5, 3) } else { (6, s + 1, s + 2) };
+        let rows = (i32::from(top) + per_row - 1) / per_row;
+        let cols = i32::from(top).min(per_row);
+        let (x0, z0) = ((GRID - cols * step_x) / 2, (GRID - rows * step_z) / 2 + 2);
+        let keep = &mut t.buildings[0];
+        (keep.level, keep.x, keep.z) = (MAX_LEVEL, x0 - 6, z0 - 6);
+        let mut id = 2;
+        for level in 1..=top {
+            let i = i32::from(level - 1);
+            let (col, row) = (i % per_row, i / per_row);
+            let (x, z) = (x0 + col * step_x, z0 + row * step_z);
+            if kind == Kind::Wall {
+                for k in 0..3 {
+                    t.buildings.push(Building { id, kind, level, x: x + k, z, ..Building::default() });
+                    id += 1;
+                }
+            } else if !(kind == Kind::TownHall && level == MAX_LEVEL) {
+                t.buildings.push(Building { id, kind, level, x, z, ..Building::default() });
+                id += 1;
+            }
+        }
+        t.next_id = id;
+        t.dev_rich();
+        t
+    }
     /// Dev only: open every single-player level (a star on each unwon one).
     pub fn dev_camps(&mut self) {
         for s in self.stars.iter_mut().filter(|s| **s == 0) {

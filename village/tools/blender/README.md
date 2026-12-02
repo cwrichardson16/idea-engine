@@ -42,9 +42,11 @@ Idle, Walk, Attack, Death written into the glb (no skin; `--only=a,b`, `--no-ren
 ```
 blender -b -P tools/blender/pack.py -- [--only=chapel]
 blender -b -P tools/blender/troops.py -- [--only=wizard] [--no-render]
+python3 -I tools/art_table.py   # regenerates logic/src/art_table.rs (material names + top point per model)
 ```
 
-All art is our own
+Re-run `art_table.py` after any building or wall export: level looks (`logic/src/levels.rs`) recolour
+materials by name, and `logic/tests/levels.rs` checks the table matches the files. All art is our own
 (no third-party packs; `logic/tests/assets.rs` `no_third_party_models_ship`).
 
 ## Conventions
