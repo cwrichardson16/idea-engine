@@ -362,3 +362,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-02 18:00 Owner: email login (Resend, nudge Keep 3), sheets approved, names kept, lightning hits walls. Art step started.
 - 12-02 19:10 Camps-full built (claude/camps-full 4e0dba8): 42 camps exact vs campaign data (+wiki fixes), 6 layout styles, 268 rust, 4 page tests. Sim untuned: best side 3-stars all 42; camp 25 holds 2★ 67%. Skeptic running.
 - 12-02 19:40 Network outage killed 3 agents (S1b, art, camps skeptic). Resumed S1b + art (art worktree had staged deletions of art/*.glb — told to verify/restore); camps skeptic relaunched.
+- 12-02 21:00 Disk was full (1.5 GB). Owner OK'd cleanup: removed 15 finished worktrees (all clean+pushed), docker prune running → 67 GB free. Camps skeptic SHIP (table byte-identical, test checks built board, saves fine). Merged camps-full → c06c872. Verifier running (full test-rust incl path_cache, camps page tests, live attack on camps 3/14/42).
