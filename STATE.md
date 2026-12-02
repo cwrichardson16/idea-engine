@@ -359,3 +359,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-02 16:50 Owner: bots untagged; camps = full Clash counts per Keep. Defence stats spot-checked vs wiki in Chrome: all match (x10 fixed-point damage).
 - 12-02 17:10 Camps: 42 camps = Clash campaign maps 1–42 already (CLASH-CAMPAIGN.md). Wiki gives exact defences+levels only for maps 1–14 and 35; no walls/traps. Builder stopped (claude/camps-full WIP dc36036, unpushed, not to merge). Asked owner: screenshots vs count-from-wiki-images vs both (rec both).
 - 12-02 17:40 Exact campaign data for maps 1–42 found (emulator NPC level files, ~2017–19; reference numbers only) → village/campaign-npc-data.md (uncommitted). Camp builder resumed on claude/camps-full: exact counts/levels, own layouts, wiki wins on maps 1–14/35, substitutions listed.
+- 12-02 18:00 Owner: email login (Resend, nudge Keep 3), sheets approved, names kept, lightning hits walls. Art step started.
