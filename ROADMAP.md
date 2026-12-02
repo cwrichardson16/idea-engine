@@ -104,7 +104,7 @@ Every step also needs: `bun exact.mjs test-rust` green, `contract build --json` 
 - Rust test: data/src/lib.rs passes `raid` events (today it drops everything but `review`); applying the same raid id twice changes loot once.
 - SQL as user B: can read only display name + layout of opponents through the RPC, never A's save text, events, pairing or raids; loot changes only via the raid RPC.
 - Test `small_pool_has_targets`: 10 players all shielded, each still has ≥ 3 targets with loot (camps count).
-- Chrome, two profiles: A raids B; B sees "you were raided", an 8 h shield and the loot loss once, within 90 s without reload; revenge works; defense log lists the raid; top-10 shows both trophies.
+- Chrome, two profiles: A raids B; B sees "you were raided", a 12/14/16 h shield (by destruction %, Clash classic per MULTIPLAYER-SPEC) and the loot loss once, within 90 s without reload; revenge works; defense log lists the raid; top-10 shows both trophies.
 
 **Step 7: trebuchet**
 - Test: one shot damages ≥ 2 troops inside its splash radius and none outside; `seven_day_sim` still passes. Chrome screenshot.
