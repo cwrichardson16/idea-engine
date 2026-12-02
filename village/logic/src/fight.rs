@@ -323,6 +323,21 @@ pub fn step(w: &mut World) {
     w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used });
 }
 
+/// An arrow (a Bowman's or a Watchtower's), pointing down +Z like the bolt:
+/// a wooden shaft, a dark iron head and pale fletching, the head and the
+/// feathers parented to the shaft so they turn with it along the flight.
+fn spawn_arrow(w: &mut World, from: Vec3) -> Entity {
+    let shaft = w.spawn((Transform::at(from.x, from.y, from.z), Mesh::cuboid(Vec3::new(0.06, 0.06, 0.8)), matte("#8b5a2b")));
+    // A cone runs along Y: a quarter turn about X points it down +Z.
+    let mut head = Transform::at(0.0, 0.0, 0.47);
+    head.rotation = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    w.spawn((head, Mesh::cone(0.075, 0.2), matte("#3a3a3e"), Parent(shaft)));
+    for size in [Vec3::new(0.2, 0.02, 0.2), Vec3::new(0.02, 0.2, 0.2)] {
+        w.spawn((Transform::at(0.0, 0.0, -0.33), Mesh::cuboid(size), matte("#f2ece0"), Parent(shaft)));
+    }
+    shaft
+}
+
 fn troop_colour(t: Troop) -> &'static str {
     match t {
         Troop::Fighter => "#ffb74d",
@@ -620,7 +635,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
             } else if s.ball {
                 w.spawn((Transform::at(from.x, from.y, from.z), Mesh::cuboid(Vec3::new(0.09, 0.09, 1.1)), matte("#7a4a22")))
             } else {
-                w.spawn((Transform::at(from.x, from.y, from.z), Mesh::cuboid(Vec3::new(0.05, 0.05, 0.7)), matte("#e8d6a8")))
+                spawn_arrow(w, from)
             };
             flying.push(Flying { entity, from, to, born: tick, ticks, ball: s.ball, lob: s.lob });
             drawn += 1;
@@ -628,7 +643,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
     }
     let arc = |fly: &Flying, k: f32| {
         // A Trebuchet stone climbs high over walls before it drops; bolts fly flat.
-        let lift = if fly.lob { 6.0 } else if fly.ball { 0.35 } else { 0.5 } * 4.0 * k * (1.0 - k);
+        let lift = if fly.lob { 6.0 } else if fly.ball { 0.35 } else { 0.6 } * 4.0 * k * (1.0 - k);
         fly.from.lerp(fly.to, k) + Vec3::Y * lift
     };
     let mut landed = Vec::new();

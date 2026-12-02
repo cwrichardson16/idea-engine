@@ -1041,6 +1041,12 @@ impl Town {
         self.army[Troop::Fighter.index()] += room;
     }
 
+    /// Dev only: fill the army's free room with Bowmen (to watch arrows fly).
+    pub fn dev_bowmen(&mut self, now: u64) {
+        self.dev_army(now);
+        let n = std::mem::take(&mut self.army[Troop::Fighter.index()]);
+        self.army[Troop::Archer.index()] += n / Troop::Archer.housing().max(1);
+    }
     /// Dev only: open every single-player level (a star on each unwon one).
     pub fn dev_camps(&mut self) {
         for s in self.stars.iter_mut().filter(|s| **s == 0) {
