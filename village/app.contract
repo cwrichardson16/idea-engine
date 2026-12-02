@@ -100,6 +100,8 @@ shape TrainRow
   count: number
   reason: string
   time: string
+  locked: bool
+  unlock: number
 
 // A troop in the Scholar's Hall's Research window (step 5.5).
 shape ResearchRow
@@ -965,10 +967,14 @@ component Village
                     Icon(name="grain", size=20)
                     text (hud.last_army_reason == "" ? fmt(hud.last_army_cost) : hud.last_army_reason) font-size=14 color=(hud.last_army_reason == "" ? "#ffffff" : "#ff8a80")
               for r in hud.army key=r.key
-                button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
+                // A troop the Barracks hasn't reached yet: greyed, with the level that unlocks it (Clash).
+                button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`)) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left" opacity=(r.locked ? 0.55 : 1)
                   column gap=2
-                    text `${r.name} ×${r.count}` font-size=15
-                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+                    text (r.locked ? r.name : `${r.name} ×${r.count}`) font-size=15 color=(r.locked ? "#b0b8c0" : "#ffffff")
+                    if r.locked
+                      text `Barracks level ${r.unlock}` testId=`locked-${r.key}` font-size=13 color="#cfd8dc"
+                    else
+                      text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               button class=Press min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // The single-player map (step 5.6b, Clash's goblin map, our own

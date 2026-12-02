@@ -556,6 +556,12 @@ const BOW_HP: [i32; 5] = [22, 26, 29, 33, 40];
 const BOW_HIT: [i32; 5] = [8, 10, 13, 16, 20];
 const LANCE_HP: [i32; 5] = [400, 500, 600, 700, 900];
 const LANCE_HIT: [i32; 5] = [24, 30, 40, 48, 62];
+/// Clash's Goblin (CLASH-NUMBERS-COMBAT.md 1.4, rev 2026-11-16): hit points
+/// and damage per hit (a hit a second); twice that on resource buildings.
+const LOOT_HP: [i32; 5] = [25, 30, 36, 50, 65];
+const LOOT_HIT: [i32; 5] = [11, 14, 19, 24, 32];
+/// How much harder the Cutpurse hits a resource building (Clash's Goblin: 2x).
+pub const LOOTER_BONUS: i32 = 2;
 
 fn at_level<const N: usize>(table: &[i32; N], level: u8) -> i32 {
     table[usize::from(level.clamp(1, N as u8)) - 1]
@@ -634,13 +640,15 @@ pub fn stats(t: Troop) -> (i32, i32, u32, i64, i64) {
 }
 
 /// A troop's stats at troop `level` (Clash's tables; hit points and damage
-/// in tenths). Speed: Barbarian 2.2, Archer 3.0, Giant 1.5 tiles a second;
-/// range 0.4, 3.5 and 1 tile; a hit every 1, 1 and 2 seconds.
+/// in tenths). Speed: Barbarian 2.2, Archer 3.0, Giant 1.5, Goblin 4.0
+/// tiles a second; range 0.4, 3.5, 1 and 0.4 tile; a hit every 1, 1, 2 and
+/// 1 seconds (CLASH-NUMBERS-COMBAT.md 1.1).
 pub fn troop_stats(t: Troop, level: u8) -> (i32, i32, u32, i64, i64) {
     let (hp, damage, every, per_sec, reach) = match t {
         Troop::Fighter => (at_level(&SPEAR_HP, level), at_level(&SPEAR_HIT, level), TPS, 2200, 400),
         Troop::Archer => (at_level(&BOW_HP, level), at_level(&BOW_HIT, level), TPS, 3000, 3500),
         Troop::Brute => (at_level(&LANCE_HP, level), at_level(&LANCE_HIT, level), 2 * TPS, 1500, 1000),
+        Troop::Looter => (at_level(&LOOT_HP, level), at_level(&LOOT_HIT, level), TPS, 4000, 400),
     };
     (hp * HP, damage * HP, every, per_sec / i64::from(TPS), reach)
 }
@@ -950,14 +958,20 @@ impl Battle {
         Ok(())
     }
 
-    /// The nearest living building this troop wants.
+    /// The nearest living building this troop wants: the Lancer goes for
+    /// defences and the Cutpurse for resource buildings while any stand
+    /// (Clash's Giant and Goblin), then for anything.
     fn pick(&self, u: &Unit) -> Option<usize> {
-        let wants_defense = u.troop == Troop::Brute
-            && self.targets.iter().any(|t| t.alive() && t.kind.is_defense());
+        let favourite = |k: Kind| match u.troop {
+            Troop::Brute => k.is_defense(),
+            Troop::Looter => k.is_resource(),
+            _ => true,
+        };
+        let choosy = self.targets.iter().any(|t| t.alive() && t.kind.scores() && favourite(t.kind));
         self.targets
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.alive() && t.kind.scores() && (!wants_defense || t.kind.is_defense()))
+            .filter(|(_, t)| t.alive() && t.kind.scores() && (!choosy || favourite(t.kind)))
             .min_by_key(|(i, t)| {
                 let (cx, cz) = t.centre();
                 (d2(u.x, u.z, cx, cz), *i)
@@ -1060,6 +1074,8 @@ impl Battle {
             if ranged {
                 self.shots.push(Shot { from_x: u.x, from_z: u.z, to_x: cx, to_z: cz, ..Shot::default() });
             }
+            let looter = u.troop == Troop::Looter;
+            let damage = if looter && self.targets[ti].kind.is_resource() { damage * LOOTER_BONUS } else { damage };
             self.hurt(ti, damage);
         }
         self.traps();
@@ -1387,7 +1403,7 @@ pub fn plans_from_town(town: &Town) -> Vec<Plan> {
 }
 
 /// Sanity: the battle knows every troop kind the army has.
-const _: () = assert!(TROOPS.len() == 3 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
+const _: () = assert!(TROOPS.len() == 4 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
 
 /// Where level `n` sits across the parchment map, 12 to 88 (% of its
 /// width): a path winding left and right as it climbs.

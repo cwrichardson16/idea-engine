@@ -192,6 +192,9 @@ pub enum Act {
 pub const SPEARMAN_MODEL: &str = "knight.model";
 pub const BOWMAN_MODEL: &str = "bowman.model";
 pub const LANCER_MODEL: &str = "lancer.model";
+/// The Cutpurse: a stand-in (the Knight bare-headed and small, a loot sack
+/// in the left hand and a short knife in the right) until its Gemini sheet.
+pub const CUTPURSE_MODEL: &str = "cutpurse.model";
 
 /// A troop's model, drawn scale and clip names (idle, walk, attack, die).
 pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
@@ -199,6 +202,7 @@ pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
         Troop::Fighter => (SPEARMAN_MODEL, 0.9, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
         Troop::Archer => (BOWMAN_MODEL, 0.85, ["Idle", "Walking_A", "2H_Ranged_Shoot", "Death_A"]),
         Troop::Brute => (LANCER_MODEL, 1.15, ["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Death_A"]),
+        Troop::Looter => (CUTPURSE_MODEL, 0.7, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
     }
 }
 
@@ -490,6 +494,7 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
                 Troop::Brute => 3.5,
                 Troop::Fighter => 2.9,
                 Troop::Archer => 2.6,
+                Troop::Looter => 2.2,
             };
             out.push((true, i as u32, Vec3::new(x, top, z), BAR_W_TROOP, BAR_H_TROOP, u.hp as f32 / max as f32));
         }

@@ -37,7 +37,7 @@ for it. Clash unlock level is the Town Hall where it first appears.
 | Barbarian | TH1 | Spearman (`Troop::Fighter`) | 1 | yes |
 | Archer | TH1 | Bowman (`Troop::Archer`) | 1 | yes |
 | Giant | TH1 (Barracks 3; in practice TH2, see note) | Lancer (`Troop::Brute`) | 2 | yes |
-| Goblin | TH2 | Raider | 4 | draft |
+| Goblin | TH2 | Cutpurse (`Troop::Looter`; was drafted as Raider) | 2 | yes (Keep 2-5 pack piece 1) |
 | Wall Breaker | TH3 | Sapper | 3 | draft |
 | Balloon | TH4 | None (fliers start at Keep 6) | - | no |
 | Wizard | TH5 | Battlemage | 5 | draft |

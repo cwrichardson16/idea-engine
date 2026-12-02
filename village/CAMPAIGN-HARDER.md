@@ -129,7 +129,7 @@ Clash unlocks one troop per Barracks level. The Barracks' top level per TH is 3,
 | 7 | + Dragon (flyer) | Minion (flyer), Hog Rider | - | + Rage | |
 | 8 | + P.E.K.K.A | + Valkyrie, Golem | Barch Squad | + Poison, Earthquake (Dark Spell Factory) | Archer Queen (Hero Hall 2) |
 
-Ours: Spearman (Barbarian), Bowman (Archer) and Lancer (Giant), all unlocked by Barracks levels 1 to 3, all reachable at Keep 1. Nothing new unlocks from Keep 2 to Keep 8. We have no spells, no heroes and **no wall-breaking troop** (Clash gives Wall Breakers at TH3). That last point matters for the plan below: harder walls hit us harder than they hit a Clash player.
+Ours: Spearman (Barbarian), Bowman (Archer) and Lancer (Giant), all unlocked by Barracks levels 1 to 3, all reachable at Keep 1. Nothing new unlocks from Keep 2 to Keep 8. Update (Keep 2-5 pack piece 1, 2026-12-02): the Cutpurse (placeholder name; Clash's Goblin) unlocks at Barracks level 4, Keep 2, with the Goblin's stats, research, resource preference and 2x damage to resource buildings. We have no spells, no heroes and **no wall-breaking troop** (Clash gives Wall Breakers at TH3). That last point matters for the plan below: harder walls hit us harder than they hit a Clash player.
 
 ---
 
