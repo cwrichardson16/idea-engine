@@ -327,3 +327,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-02 06:30 DEPLOYED piece 3 (overnight auth): live v=bf4069433a03e788 (village = a8f5d6c; Balloonist + Skyguard, SAVE 15). Verifier PASS 59/59 test web, camp 14 Balloonist raid, v14 save, caps. Merged piece 4 (Mage Tower + Wizard) into working branch; verifier next.
 - 12-02 07:00 OWNER: 'go' Gemini art round now for the 7 new pieces + core troop redesign (sheets 15–22 → village/artifacts/design-sheets/pack/, owner approves each before Blender). Admitted: overnight pieces used stand-ins, not Gemini. Sheet helper running in its own Chrome tab.
 - 12-02 07:05 OWNER: standing deploy permission (ROADMAP end).
+- 12-02 07:15 Piece 5 built on claude/pack-5-spells (Chapel, Thunderbolt, Sky Keg; SAVE 17; raid bar one scrolling row; 5/5 page tests). Open for owner: Lightning vs walls (no now), names, classic brew cost/time. Skeptic running in worktree.
