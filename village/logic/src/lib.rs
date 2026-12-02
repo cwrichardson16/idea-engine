@@ -583,6 +583,10 @@ pub struct Hud {
     /// `power_secs`, `training_left` and `raid_secs` for people.
     pub power_time: String,
     pub training_time: String,
+    /// Crowns (or Knowledge) to finish the whole training queue now (0: none).
+    pub train_gems: u32,
+    /// Time until the whole queue is trained.
+    pub train_left: String,
     pub raid_time: String,
     /// Step 3's readable battle, for page tests: HP bars shown; for the first
     /// one, its battle.rs HP fraction and the drawn fill's width (both in
@@ -1296,6 +1300,12 @@ pub fn command(w: &mut World, cmd: &str) {
                 toast(w, why);
             }
         }
+        // Finish the whole training queue now: `trainfinish gems|knowledge`.
+        "trainfinish" => {
+            let done = w.resource_mut::<Town>().finish_training(now, pay_of(arg));
+            if let Err(why) = done {
+                toast(w, why);
+            }
         }
         "researchfinish" => {
             let done = w.resource_mut::<Town>().finish_research_with(now, pay_of(arg));
@@ -3500,6 +3510,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         training_left: town.training_left(now) as u32,
         training: town.queue.first().map(|t| t.name().to_string()).unwrap_or_default(),
         training_time: duration(town.training_left(now)),
+        train_gems: town.train_skip_cost(now).unwrap_or(0),
+        train_left: duration(town.queue_left(now)),
         power_time: duration(town.study.power_until.saturating_sub(now) / 1000),
         campaign: battle::CAMPAIGN
             .iter()

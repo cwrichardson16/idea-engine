@@ -690,6 +690,42 @@ fn training_needs_a_barracks_costs_elixir_and_takes_time() {
     t.gold = 0;
 }
 
+/// Hurry training (owner 2026-12-02): "Finish now" trains the whole queue at
+/// once for Crowns or Knowledge, on the buildings' finish-now curve.
+#[test]
+fn finish_now_trains_the_whole_queue_for_crowns_or_knowledge() {
+    let mut t = army_town();
+    assert_eq!(t.train_skip_cost(0), None, "nothing queued, nothing to finish");
+    assert_eq!(t.finish_training(0, Pay::Gems), Err("Nothing training".into()));
+    for _ in 0..20 {
+        t.train(Troop::Fighter, 0).unwrap();
+    }
+    // 20 Spearmen × 20 s = 400 s; 5 s in, 395 s are left.
+    assert_eq!(t.queue_left(5_000), 395);
+    assert_eq!(t.train_skip_cost(5_000), Some(gems_for(395)));
+    let price = gems_for(395);
+    assert!(price >= 2, "past 246 s it costs more than 1");
+    // Too few Crowns: refused, nothing changes.
+    t.gems = price - 1;
+    t.knowledge = 0;
+    assert_eq!(t.finish_training(5_000, Pay::Gems), Err(format!("Need {price} Crowns")));
+    assert_eq!(t.finish_training(5_000, Pay::Knowledge), Err(format!("Need {price} Knowledge")));
+    assert_eq!(t.queue.len(), 20);
+    // With Knowledge: every queued troop joins the army now.
+    t.knowledge = price + 3;
+    t.finish_training(5_000, Pay::Knowledge).unwrap();
+    assert_eq!((t.knowledge, t.gems), (3, price - 1));
+    assert_eq!(t.trained(Troop::Fighter), 20);
+    assert!(t.queue.is_empty());
+    assert_eq!(t.queue_left(5_000), 0);
+    // One troop left: the 1-Crown floor, paid in Crowns.
+    t.army = vec![19, 0, 0];
+    t.train(Troop::Fighter, 10_000).unwrap();
+    assert_eq!(t.train_skip_cost(10_000), Some(1));
+    t.finish_training(10_000, Pay::Gems).unwrap();
+    assert_eq!((t.gems, t.trained(Troop::Fighter)), (price - 2, 20));
+}
+
 #[test]
 fn housing_counts_queued_troops_and_cancelling_refunds_in_full() {
     let mut t = army_town();

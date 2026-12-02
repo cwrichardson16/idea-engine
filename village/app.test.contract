@@ -1182,6 +1182,62 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   expect tree missing "army-short"
   expect text "army-training" == "(2 training)"
 
+test "Hurry training: Finish now trains the whole queue for Crowns"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-barracks"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +11000
+  tap "dev-army"
+  clock +300
+  // Use 3 Spearmen on a raid, then queue 3 more.
+  tap "raid-open"
+  tap "camp-attack"
+  clock +300
+  tap "dev-drop"
+  clock +200
+  tap "dev-drop"
+  clock +200
+  tap "dev-drop"
+  clock +200
+  tap "surrender"
+  clock +300
+  tap "home"
+  clock +1200
+  tap "campaign-close"
+  tap "army-open"
+  tap "train-fighter"
+  tap "train-fighter"
+  tap "train-fighter"
+  clock +300
+  expect state hud.army_training == 3
+  expect tree has "train-finish"
+  // 3 Spearmen × 20 s: under 246 s, Clash's 1-Crown floor.
+  expect text "train-finish-price" == "1"
+  expect state hud.train_gems == 1
+  expect tree missing "train-finish-window"
+  tap "train-finish"
+  expect tree has "train-finish-window"
+  expect tree has "train-finish-knowledge"
+  tap "train-finish-no"
+  expect tree missing "train-finish-window"
+  expect state hud.army_training == 3
+  tap "train-finish"
+  tap "train-finish-confirm"
+  clock +300
+  expect state hud.army_training == 0
+  expect state hud.queue.length == 0
+  expect state hud.army_ready == 20
+  expect tree missing "train-finish"
+
 // Step 5.6b: the single-player map (Clash's goblin map).
 test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Home lands on the map"
   stored devHarness true

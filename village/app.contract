@@ -212,6 +212,8 @@ shape Hud
   result_used: number
   power_time: string
   training_time: string
+  train_gems: number
+  train_left: string
   raid_time: string
   raid_bars: number
   raid_bar_hp: number
@@ -364,6 +366,8 @@ component Village
   // and "Stop research?" confirms.
   state researchOpen = false
   state resFinishOpen = false
+  // The army window's "Finish now" confirm (hurry the whole training queue).
+  state trainFinishOpen = false
   state resCancelOpen = false
   // The Build list keeps the rows it opened with while it is open (a timer
   // ending must not slide a row under a finger): jobs and Suggested keys.
@@ -667,6 +671,13 @@ component Village
   action startResearch(key: string)
     postMessage(`research ${key}`, "world")
 
+  action askTrainFinish
+    trainFinishOpen = not trainFinishOpen
+
+  action confirmTrainFinish(pay: string)
+    trainFinishOpen = false
+    postMessage(`trainfinish ${pay}`, "world")
+
   action askResearchFinish
     resCancelOpen = false
     resFinishOpen = not resFinishOpen
@@ -923,6 +934,26 @@ component Village
                     text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               if hud.queue.length > 0
                 text `Training ${hud.training} · ${hud.training_time} · ${hud.queue.length} queued` testId="training" color="#ffd54f"
+                // Hurry the whole queue (Clash's finish-now price on the time left).
+                button class=Press press=askTrainFinish testId="train-finish" aria-label=`Finish training now for ${hud.train_gems} ${hud.train_gems == 1 ? "Crown" : "Crowns"} or Knowledge` aria-expanded=trainFinishOpen min-height=48 padding="4px 12px" border-radius=12 background-color=((hud.gems >= hud.train_gems or hud.knowledge >= hud.train_gems) ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="space-between" gap=6
+                  text `Finish now · ${hud.train_left}` font-size=16
+                  row gap=4 align-items="center"
+                    Icon(name="crown", size=22)
+                    text `${hud.train_gems}` testId="train-finish-price" font-size=17 color=((hud.gems >= hud.train_gems or hud.knowledge >= hud.train_gems) ? "#ffffff" : "#ff8a80")
+                if trainFinishOpen and hud.train_gems > 0
+                  column testId="train-finish-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#3d6fb6" align-items="center"
+                    text `Finish all ${hud.queue.length} ${hud.queue.length == 1 ? "troop" : "troops"} now? (${hud.train_left} left)` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                    row gap=8 flex-wrap="wrap" justify-content="center"
+                      button class=Press press=askTrainFinish testId="train-finish-no" min-height=48 min-width=80 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                        text "Cancel" font-size=17
+                      button class=Press press=confirmTrainFinish("gems") testId="train-finish-confirm" aria-label=`Finish for ${hud.train_gems} ${hud.train_gems == 1 ? "Crown" : "Crowns"}` disabled=(hud.gems < hud.train_gems) min-height=48 min-width=88 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.train_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                        Icon(name="crown", size=24)
+                        text `${hud.train_gems}` font-size=18 color=(hud.gems >= hud.train_gems ? "#ffffff" : "#ffcdd2")
+                      button class=Press press=confirmTrainFinish("knowledge") testId="train-finish-knowledge" aria-label=`Finish for ${hud.train_gems} Knowledge` disabled=(hud.knowledge < hud.train_gems) min-height=48 min-width=88 padding="6px 12px" border-radius=12 background-color=(hud.knowledge >= hud.train_gems ? "#3d6fb6" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                        Icon(name="knowledge", size=24)
+                        text `${hud.train_gems}` font-size=18 color=(hud.knowledge >= hud.train_gems ? "#ffffff" : "#ffcdd2")
+                    if hud.gems < hud.train_gems and hud.knowledge < hud.train_gems
+                      text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"} and ${hud.knowledge} Knowledge.` testId="train-finish-short" font-size=13 color="#c62828" text-shadow="none"
                 button class=Press min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
                   text "✕ Cancel first (refund)"
               button class=Press min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
@@ -1324,7 +1355,7 @@ component Village
               text "🏳 Surrender"
             // Dev only: drop one of the selected troop beside level 1's Ballista (page tests, screenshots).
             if hud.dev
-              button class=Press press=send("tap 30 25") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("tap 22 21") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).

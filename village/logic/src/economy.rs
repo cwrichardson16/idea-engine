@@ -892,6 +892,31 @@ impl Town {
             self.queue_start = if self.queue.is_empty() { 0 } else { done };
         }
     }
+    /// Seconds until the whole training queue is done (rounded up; 0 when empty).
+    pub fn queue_left(&self, now: u64) -> u64 {
+        let mut start = self.queue_start;
+        for &t in &self.queue {
+            start += self.train_ms(t, start);
+        }
+        if self.queue.is_empty() { 0 } else { start.saturating_sub(now).div_ceil(1000) }
+    }
+    /// Crowns (or Knowledge, the same) to finish the whole queue now: Clash's
+    /// finish-now curve on the time left, as for buildings and research.
+    pub fn train_skip_cost(&self, now: u64) -> Option<u32> {
+        let left = self.queue_left(now);
+        (left > 0).then(|| gems_for(left).max(1))
+    }
+    /// Finishes every queued troop now, paying Crowns or Knowledge.
+    pub fn finish_training(&mut self, now: u64, pay: Pay) -> Result<(), String> {
+        self.settle_training(now);
+        let cost = self.train_skip_cost(now).ok_or("Nothing training")?;
+        self.charge(pay, cost)?;
+        for t in std::mem::take(&mut self.queue) {
+            self.army[t.index()] += 1;
+        }
+        self.queue_start = 0;
+        Ok(())
+    }
     /// Takes `n` of a trained troop out of the army (they go to battle).
     pub fn take_troops(&mut self, t: Troop, n: u32) -> u32 {
         let have = self.trained(t);
