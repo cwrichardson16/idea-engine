@@ -28,7 +28,7 @@ Reading the tables
 | Barracks | Barracks | yes |
 | Army Camp | Muster Ground | yes |
 | Laboratory | Scholar's Hall | no (planned Keep 3) |
-| Spell Factory | Chapel | no (planned Keep 5) |
+| Spell Factory | Chapel | yes, Keep 5 (Keep 2-5 pack piece 5; Lightning is our Thunderbolt) |
 | Hero Hall | Champion's Hall | no (planned Keep 4) |
 | Wall | Wall | no (planned Keep 2) |
 | Clan Castle | (no name yet) | no |

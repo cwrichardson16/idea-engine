@@ -80,7 +80,7 @@ Note on the Hero Hall: the page's Army Buildings table gives 1 Hero Hall from TH
 | Army Camp | Muster Ground | 1, 1, 2, 2, 3, 3, 4, 4 | yes | |
 | Barracks | Barracks | 1 each | yes | |
 | Laboratory | Scholar's Hall | 0, 0, 1, 1, 1, 1, 1, 1 | yes | |
-| Spell Factory | Chapel (planned name) | 0 | | **missing** (Keep 5+: 1) |
+| Spell Factory | Chapel | 0, 0, 0, 0, 1, 1, 1, 1 | yes (piece 5) | |
 | Hero Hall | Champion's Hall (planned name) | 0 | | **missing** (Keep 4+: 1) |
 | Dark Barracks | none | 0 | | **missing** (Keep 7+: 1) |
 | Dark Spell Factory | none | 0 | | **missing** (Keep 8: 1) |
@@ -98,7 +98,7 @@ Note on the Hero Hall: the page's Army Buildings table gives 1 Hero Hall from TH
 | Bomb | Powder Keg | 0, 0, 2, 2, 4, 4, 6, 6 | yes | |
 | Spring Trap | Snare | 0, 0, 0, 2, 2, 4, 4, 6 | yes | |
 | Giant Bomb | Great Keg | 0, 0, 0, 0, 0, 1, 2, 3 | yes | |
-| Air Bomb | none | 0 | | **missing** (Keep 5+: 2, Keep 8: 4) |
+| Air Bomb | Sky Keg (placeholder name) | 0, 0, 0, 0, 2, 2, 2, 4 | yes (piece 5) | |
 | Seeking Air Mine | none | 0 | | **missing** (Keep 7: 1, Keep 8: 2) |
 | Skeleton Trap | none | 0 | | **missing** (Keep 8: 2) |
 
@@ -289,7 +289,7 @@ Simpler: keep today's generator and just raise every camp's defences, wall level
 | Air Sweeper | none | 6 | Deals no damage; pushes air troops back in a 90-degree arc | **Yes**, air only |
 | Hidden Tesla | Arcane Spire | 7 | Hidden until a troop comes within 6 tiles, then pops up; fast single-target at ground and air, range 7 | **No.** Works on ground troops; the surprise suits camps (Clash's level 30 hides 4 in a flower bed) |
 | Bomb Tower | Powder Tower | 8 | Ground splash, range 6, and a big blast when destroyed | **No.** Ground only; punishes troops that crowd round it |
-| Air Bomb | none | 5 | Hidden, splash, air only | **Yes** |
+| Air Bomb | Sky Keg (piece 5) | 5 | Hidden, splash, air only | done |
 | Seeking Air Mine | none | 7 | Hidden, one big hit (1,500) on a single flyer | **Yes** |
 | Skeleton Trap | none | 8 | Hidden; spawns 2 to 3 Skeletons that fight ground troops (can be set to air) | **No.** Works on ground troops; a good distraction trap |
 

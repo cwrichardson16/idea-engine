@@ -50,7 +50,7 @@ for it. Clash unlock level is the Town Hall where it first appears.
 | Golem | TH8 (Dark Barracks) | None | - | no |
 | Barbarian King | TH4 limited, TH7 full | first champion (Champion's Hall) | 4 | draft |
 | Archer Queen | TH8 (Hero Hall 2) | 2nd champion | 8 | draft |
-| Lightning Spell | TH5 | Thunderbolt | 5 | draft |
+| Lightning Spell | TH5 | Thunderbolt (`Spell::Lightning`) | 5 | yes (Keep 2-5 pack piece 5) |
 | Healing Spell | TH6 | Mending | 6 | draft |
 | Rage Spell | TH7 | Fury | 7 | draft |
 | Poison / Earthquake | TH8 (Dark Spell Factory) | None | - | no |
@@ -64,14 +64,14 @@ for it. Clash unlock level is the Town Hall where it first appears.
 | Bomb Tower | TH8 | Powder Tower | 8 | draft |
 | Bomb | TH3 | Powder Keg | 3 | draft |
 | Spring Trap | TH4 | Snare | 4 | draft |
-| Air Bomb | TH5 | None | - | no |
+| Air Bomb | TH5 | Sky Keg (`Kind::AirBomb`, placeholder name) | 5 | yes (Keep 2-5 pack piece 5) |
 | Giant Bomb | TH6 | Great Keg | 6 | draft |
 | Seeking Air Mine | TH7 | None | - | no |
 | Skeleton Trap | TH8 | None | - | no |
 | Wall | TH2 | walls (ROADMAP 5.5) | 2 | draft |
 | Clan Castle | TH2 (rebuild) | None | - | no |
 | Laboratory | TH3 | Scholar's Hall | 3 | draft |
-| Spell Factory | TH5 | Chapel | 5 | draft |
+| Spell Factory | TH5 | Chapel (`Kind::Chapel`) | 5 | yes (Keep 2-5 pack piece 5) |
 | Goblin campaign | TH1 | campaign camps (`battle::CAMPS`) | 1 | yes (4 camps) |
 
 Differences in unlock order worth a decision later (not ours to settle here):
@@ -235,6 +235,50 @@ How Clash's Wizard and Wizard Tower map to ours (`logic/src/battle.rs`,
   pointed hat and a gold-knobbed staff (import_kaykit.py --props
   handslot.r:staff,head:hat); the Mage Tower is a dark stone tower with a
   violet roof and a glowing orb (shapes), both until the art pass.
+
+### 1.1d Our Chapel, Thunderbolt and Sky Keg (Keep 2-5 pack piece 5, 2026-12-02)
+
+How Clash's Spell Factory, Lightning Spell and Air Bomb map to ours
+(`logic/src/economy.rs`, `battle.rs`, `fight.rs`; tests in
+`logic/tests/spells.rs`):
+- Chapel (Spell Factory, ECONOMY 9, Spell_Factory rev 626592): 3x3, one
+  from Keep 5, top level per Keep 0,0,0,0,1,2,3,3; 150,000 / 300,000 /
+  600,000 Grain, 6h / 12h / 1d, hit points 425 / 470 / 520, spell space
+  2 / 4 / 6. A building that scores (counts toward %), not a defence.
+- Thunderbolt (Lightning, section 6 here): 1 space, damage per spell
+  150/180/210/240/270 (Lightning_Spell/Home_Village rev 2026-11-25),
+  radius 2 tiles. Delivered as 6 bolts 0.4 s apart (classic: "six
+  lightning strikes", Pocket Gamer's Lightning Spell guide, 11 Jul 2014,
+  https://www.pocketgamer.com/clash-of-clans/lightning-spell/), so 25 to
+  45 a bolt. Each bolt hurts every scoring building whose footprint edge
+  is within 2 tiles of the spot: not walls (our choice, open for the
+  owner: one public guide says Lightning leaves walls alone and the wiki
+  page lists no wall damage) and not hidden traps. Troops aren't hit (we
+  have no defending troops). Stun of defences not modelled.
+- Brewing (classic, like troop training, owner 2026-12-01): 15,000 /
+  16,500 / 18,000 / 20,000 / 22,000 Grain by level, 30 min (Pocket Gamer
+  2014, above). The queue, Finish-now (Clash's gem curve on the time left,
+  Crowns or Knowledge), cancel with a full refund and the power hour's
+  halving work as in the Barracks. Today's Clash brews free and instant.
+- Research: 50,000 / 2h / Hall 1, 100,000 / 4h / 2, 200,000 / 6h / 3,
+  600,000 / 1d / 6 (ECONOMY 8). One research at a time, troops and spells
+  together; it needs a Chapel. Keep 5's Hall (3) reaches level 4.
+- In a raid: the spell button sits after the troops in one row that
+  scrolls sideways and stops short of Surrender. Pick it, tap a spot:
+  that spell is spent (it leaves the Chapel). Casting ends scouting; a
+  raid doesn't end while spells are left. Works in camps and raids.
+- Sky Keg (Air Bomb, placeholder name, Keg family): 1x1 hidden trap,
+  goes off when a flyer comes within 4 tiles, blast 3 tiles, 100 / 120 /
+  144 damage to flyers only; ground troops never set it off. Gold 4,000 /
+  20,000 / 75,000, 0 / 30m / 1h (Air_Bomb rev 2026-11-30); count per Keep
+  0,0,0,0,2,2,2,4, top level 0,0,0,0,2,2,3,3 (3.2). Re-armed like the
+  other traps.
+- Camps: CAMPAIGN-LAYOUTS lists no Air Bombs in any level (Clash's goblin
+  maps have none), so no camp changed; loot and winnability unchanged. No
+  camp holds spells.
+- Stand-in looks (shapes): the Chapel is a stone nave and bell tower with
+  a blue spire and a glowing round window; the Sky Keg is a keg on a post
+  with a little kite. A bolt is a tall white-blue shaft with a flash.
 
 ### 1.2 Training: [now] free and instant
 

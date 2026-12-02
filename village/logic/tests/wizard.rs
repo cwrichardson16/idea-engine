@@ -107,7 +107,8 @@ fn the_mage_tower_has_clashs_wizard_tower_numbers() {
     let per_keep = |f: &dyn Fn(u8) -> usize| (1..=8).map(f).collect::<Vec<_>>();
     let k = Kind::MageTower;
     assert_eq!((k.key(), k.name(), k.size()), ("magetower", "Mage Tower", 3));
-    assert_eq!(KINDS.last(), Some(&k), "new kinds only ever go at the end");
+    // New kinds only ever go at the end (the Chapel and Sky Keg came after it in piece 5).
+    assert_eq!(KINDS[17], k, "new kinds only ever go at the end");
     // Clash: 1 at TH5, 2 at TH6-7, 3 at TH8; top level 2, 3, 4, 6.
     assert_eq!(per_keep(&|th| k.max_count(th)), [0, 0, 0, 0, 1, 2, 2, 3]);
     assert_eq!(per_keep(&|th| k.max_level_at(th) as usize), [0, 0, 0, 0, 2, 3, 4, 6]);
@@ -362,6 +363,12 @@ fn the_camps_mage_towers_stand_where_clashs_wizard_towers_are() {
 /// Granary and a Treasury: the page tests' train-panel save (v16).
 pub const KEEP5_BARRACKS7: &str = "3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1";
 
+/// A contract 16 save as contract 17 writes it back: the same, with no
+/// spells (Keep 2-5 pack piece 5).
+fn v17(save: &str) -> String {
+    format!("{}#0;0;;1", save.replacen("#16,0#", "#17,0#", 1))
+}
+
 fn loaded(save: &str) -> Sim<Village> {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
     sim.post(format!("load 9000 v2|5000|{save}@9000"));
@@ -373,7 +380,7 @@ fn loaded(save: &str) -> Sim<Village> {
 fn the_page_tests_village_is_keep_5_with_barracks_7() {
     let t = Town::decode(KEEP5_BARRACKS7).expect("a village");
     assert_eq!((t.town_hall_level(), t.barracks_level(), t.housing_cap()), (5, 7, 30));
-    assert_eq!(t.encode(), KEEP5_BARRACKS7, "today's format, nothing clamped");
+    assert_eq!(t.encode(), v17(KEEP5_BARRACKS7), "nothing clamped (contract 17 adds no spells)");
     let mut sim = loaded(KEEP5_BARRACKS7);
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
@@ -393,7 +400,7 @@ pub const KEEP5_WIZARDS: &str = "3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7
 #[test]
 fn a_raid_with_wizards_burns_through_warlords_citadel() {
     let t = Town::decode(KEEP5_WIZARDS).expect("a village");
-    assert_eq!(t.encode(), KEEP5_WIZARDS, "today's format, nothing clamped");
+    assert_eq!(t.encode(), v17(KEEP5_WIZARDS), "nothing clamped (contract 17 adds no spells)");
     assert_eq!((t.army.clone(), t.next_level()), (vec![0, 0, 0, 0, 0, 0, 4], 3));
     // What the page test does: attack level 4, pick the Wizard (row 6)
     // and drop all four at the left edge (Dev edge, tile 0,10).

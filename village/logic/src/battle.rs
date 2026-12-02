@@ -2,7 +2,7 @@
 //! same drops always give the same fight and tests can replay it. Positions
 //! are in thousandths of a tile; time is in ticks of the village's 30 Hz.
 
-use crate::economy::{Kind, Town, Troop, GRID, TROOPS};
+use crate::economy::{Kind, Spell, Town, Troop, GRID, TROOPS};
 use exact_game::*;
 
 /// Ticks per second (the village's HZ).
@@ -558,6 +558,27 @@ const GIANT_HIT: [i32; 3] = [175, 200, 225];
 const GIANT_RADIUS: [i64; 3] = [3000, 3500, 3500];
 const SPRING_CAPACITY: [u32; 3] = [10, 12, 14];
 const SPRING_HIT: [i32; 3] = [0, 250, 300];
+/// Clash's Air Bomb = the Sky Keg (CLASH-NUMBERS-COMBAT.md 4, Air_Bomb rev
+/// 2026-11-30): damage per level; it goes off when a flyer comes within 4
+/// tiles and hurts every flyer within 3.
+const AIRBOMB_HIT: [i32; 3] = [100, 120, 144];
+pub const AIRBOMB_TRIGGER: i64 = 4000;
+pub const AIRBOMB_RADIUS: i64 = 3000;
+/// Clash's Lightning Spell = the Thunderbolt (CLASH-NUMBERS-COMBAT.md 2,
+/// Lightning_Spell/Home_Village rev 2026-11-25): its damage per level,
+/// whole units, dealt as `BOLTS` equal bolts (Clash's classic Lightning
+/// struck 6 times 0.4 s apart: Pocket Gamer, 2014), each hurting every
+/// building within 2 tiles of the spot. Walls and hidden traps take none.
+const LIGHTNING_HIT: [i32; 5] = [150, 180, 210, 240, 270];
+pub const BOLTS: u32 = 6;
+pub const BOLT_EVERY: u32 = TPS * 4 / 10;
+pub const LIGHTNING_RADIUS: i64 = 2000;
+
+/// One Thunderbolt bolt's damage in tenths at spell `level` (a sixth of
+/// Clash's per-spell damage: 25, 30, 35, 40, 45).
+pub fn bolt_hit(level: u8) -> i32 {
+    HP * at_level(&LIGHTNING_HIT, level) / BOLTS as i32
+}
 /// Clash's Wall hit points by level (CLASH-NUMBERS-COMBAT.md section 5).
 pub const WALL_HP: [i32; 8] = [100, 200, 400, 800, 1200, 1800, 2400, 3000];
 /// A ground troop goes round walls when the way round is at most this many
@@ -638,7 +659,9 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::AirDefense => at_level(&AIR_HP, level),
         Kind::MageTower => at_level(&MAGE_HP, level),
         // A trap has no hit points: "alive" means armed and still hidden.
-        Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => 1,
+        Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::AirBomb => 1,
+        // Clash's Spell Factory: 425, 470, 520.
+        Kind::Chapel => at_level(&[425, 470, 520], level),
         // Clash's Laboratory: 500 to 750.
         Kind::Lab => at_level(&[500, 550, 600, 650, 700, 750], level),
     }
@@ -659,6 +682,7 @@ pub fn trap(kind: Kind, level: u8) -> Option<(i64, i64, i32, u32)> {
             let cap = SPRING_CAPACITY[usize::from(level.clamp(1, 3)) - 1];
             Some((1000, 0, HP * at_level(&SPRING_HIT, level), cap))
         }
+        Kind::AirBomb => Some((AIRBOMB_TRIGGER, AIRBOMB_RADIUS, HP * at_level(&AIRBOMB_HIT, level), 0)),
         _ => None,
     }
 }
@@ -831,6 +855,16 @@ pub struct Blast {
     pub radius: i64,
 }
 
+/// A Thunderbolt bolt waiting to strike (x, z) at battle tick `land` for
+/// `damage` tenths (Keep 2-5 pack piece 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Bolt {
+    pub x: i64,
+    pub z: i64,
+    pub land: u32,
+    pub damage: i32,
+}
+
 /// Reach beyond which a troop's hit is a shot, not a swing (milli-tiles).
 pub const MELEE_REACH: i64 = 1000;
 
@@ -868,6 +902,12 @@ pub struct Battle {
     /// A single-player level (Clash): no scouting, no clock; it ends at
     /// 100%, when every troop is down, or on End Battle.
     pub untimed: bool,
+    /// Spells still to cast, per `SPELLS` index, and their levels.
+    pub spells: Vec<u32>,
+    pub spell_levels: Vec<u8>,
+    /// Spells cast so far, and their bolts still to strike.
+    pub cast: u32,
+    pub bolts: Vec<Bolt>,
 }
 
 /// Distance squared, in milli-tiles squared.
@@ -901,6 +941,72 @@ impl Battle {
     fn level_on(camp: usize, plan: &[Plan], levels: Vec<u8>, reserve: Vec<u32>, looted: u32) -> Battle {
         let camp = camp.min(CAMPAIGN.len() - 1) as u32;
         Battle { camp, troop_levels: levels, untimed: true, ..Battle::on(plan, reserve, looted) }
+    }
+
+    /// The same battle with `spells` to cast (per `SPELLS` index) at `levels`.
+    pub fn with_spells(mut self, spells: Vec<u32>, levels: Vec<u8>) -> Battle {
+        self.spells = spells;
+        self.spell_levels = levels;
+        self
+    }
+
+    /// The level spell `s` is cast at in this battle.
+    pub fn spell_level_of(&self, s: Spell) -> u8 {
+        self.spell_levels.get(s.index()).copied().unwrap_or(1).max(1)
+    }
+
+    /// Why spell `s` can't be cast on (x, z): over, off the map, none left.
+    /// A spell may land anywhere on the map, buildings and all (Clash).
+    pub fn can_cast(&self, s: Spell, x: i32, z: i32) -> Result<(), String> {
+        if self.over {
+            return Err("The battle is over".into());
+        }
+        if !(0..GRID).contains(&x) || !(0..GRID).contains(&z) {
+            return Err("Off the map".into());
+        }
+        if self.spells.get(s.index()).copied().unwrap_or(0) == 0 {
+            return Err(format!("No {} left", s.plural()));
+        }
+        Ok(())
+    }
+
+    /// Casts spell `s` on the middle of tile (x, z): a Thunderbolt's six
+    /// bolts strike there 0.4 s apart, the first on the next tick.
+    pub fn cast(&mut self, s: Spell, x: i32, z: i32) -> Result<(), String> {
+        self.can_cast(s, x, z)?;
+        self.spells[s.index()] -= 1;
+        let (cx, cz) = (i64::from(x) * MILLI + MILLI / 2, i64::from(z) * MILLI + MILLI / 2);
+        let damage = bolt_hit(self.spell_level_of(s));
+        for i in 0..BOLTS {
+            self.bolts.push(Bolt { x: cx, z: cz, land: self.tick + 1 + i * BOLT_EVERY, damage });
+        }
+        self.cast += 1;
+        Ok(())
+    }
+
+    /// Bolts due this tick strike: every standing building (not a wall,
+    /// not a hidden trap) whose footprint is within 2 tiles takes the bolt.
+    fn strike(&mut self) {
+        let tick = self.tick;
+        let due: Vec<Bolt> = self.bolts.iter().copied().filter(|b| b.land <= tick).collect();
+        self.bolts.retain(|b| b.land > tick);
+        for b in due {
+            for ti in 0..self.targets.len() {
+                let t = &self.targets[ti];
+                if !t.alive() || !t.kind.scores() {
+                    continue;
+                }
+                let (x0, z0) = (i64::from(t.x) * MILLI, i64::from(t.z) * MILLI);
+                let size = i64::from(t.kind.size()) * MILLI;
+                let dx = (x0 - b.x).max(b.x - (x0 + size)).max(0);
+                let dz = (z0 - b.z).max(b.z - (z0 + size)).max(0);
+                if dx * dx + dz * dz <= LIGHTNING_RADIUS * LIGHTNING_RADIUS {
+                    self.hurt(ti, b.damage);
+                }
+            }
+            // Drawing: a bolt from the sky onto the spot.
+            self.shots.push(Shot { from_x: b.x, from_z: b.z, to_x: b.x, to_z: b.z, magic: 3, ..Shot::default() });
+        }
     }
 
     /// The level troop `t` fights at in this battle.
@@ -938,7 +1044,7 @@ impl Battle {
     /// Still scouting: nothing dropped and the 30 s not run out (never on
     /// a single-player level).
     pub fn scouting(&self) -> bool {
-        !self.untimed && self.deployed == 0 && self.scout < SCOUT_TICKS
+        !self.untimed && self.deployed == 0 && self.cast == 0 && self.scout < SCOUT_TICKS
     }
     /// Ticks left on the clock shown: scouting time first, then the battle's.
     pub fn ticks_left(&self) -> u32 {
@@ -1074,6 +1180,8 @@ impl Battle {
             return None;
         }
         self.tick += 1;
+        // Thunderbolts due now strike first (Keep 2-5 pack piece 5).
+        self.strike();
         // Standing walls by tile (target index + 1), and each target's way
         // in, worked out once a tick when some troop needs it.
         let walls = self.wall_grid();
@@ -1385,9 +1493,12 @@ impl Battle {
             }
             let Some((trigger, radius, damage, capacity)) = trap(t.kind, t.level) else { continue };
             let (cx, cz) = t.centre();
-            // Our traps are all ground traps: a flying troop never sets one
-            // off nor is hurt by one (Clash's Bomb, Spring Trap, Giant Bomb).
-            let near = |u: &Unit, r: i64| u.alive() && !u.troop.flies() && d2(u.x, u.z, cx, cz) <= r * r;
+            // A Sky Keg (Clash's Air Bomb) is set off by flyers and hurts
+            // only flyers; every other trap is a ground trap: a flying troop
+            // never sets one off nor is hurt by one (Clash's Bomb, Spring
+            // Trap, Giant Bomb).
+            let air = t.kind.air_trap();
+            let near = |u: &Unit, r: i64| u.alive() && u.troop.flies() == air && d2(u.x, u.z, cx, cz) <= r * r;
             if !self.units.iter().any(|u| near(u, trigger)) {
                 continue;
             }
@@ -1462,9 +1573,12 @@ impl Battle {
             Some(End::Destroyed)
         } else if !self.untimed && self.tick >= BATTLE_TICKS {
             Some(End::Time)
-        } else if self.deployed > 0
+        } else if (self.deployed > 0 || self.cast > 0)
             && self.units.iter().all(|u| !u.alive())
             && self.reserve.iter().all(|&n| n == 0)
+            // Clash: a spell still to cast (or still striking) keeps it going.
+            && self.spells.iter().all(|&n| n == 0)
+            && self.bolts.is_empty()
         {
             Some(End::Wiped)
         } else {

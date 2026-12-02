@@ -280,6 +280,36 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v17: Keep 2-5 pack piece 5, the Chapel, the Sky Keg and spells: kinds 18 and 19, a spells section",
+        "1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,4\
+         0000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\
+         ,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20\
+         000,260,3,2,0,1,20000,72000000,79200000,5#17,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5\
+         000;0.15000;1",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Chapel, 2, 2),
+            (Kind::AirBomb, 5, 40),
+            (Kind::AirBomb, 7, 40),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 11: migration v11 adds one
@@ -421,6 +451,27 @@ fn old_saves_decode() {
     same.buildings.retain(|b| b.kind != Kind::MageTower);
     same.next_id = v15.next_id;
     assert_eq!(same, v15);
+    // v16 → v17: spells arrived. The v16 village has no Chapel, no Sky Keg,
+    // no spells brewed or brewing, every spell at level 1, no spell research;
+    // its troops and their research stay.
+    assert_eq!((v16.count(Kind::Chapel), v16.count(Kind::AirBomb)), (0, 0));
+    assert_eq!((v16.spells.clone(), v16.spell_queue.clone(), v16.spell_levels.clone(), v16.research_spell), (vec![0], vec![], vec![1], None));
+    assert_eq!(v16.research, Some(Troop::Archer));
+    let v17 = Town::decode(FROZEN[17].1).unwrap();
+    assert_eq!((v17.chapel_level(), v17.spell_cap(), v17.count(Kind::AirBomb)), (1, 2, 2));
+    assert_eq!((v17.spells.clone(), v17.spell_queue.clone(), v17.spell_start), (vec![1], vec![Spell::Lightning], 5000));
+    assert_eq!(v17.spell_paid, vec![15_000], "what the queued spell cost, refunded on a cancel");
+    assert_eq!(v17.sprung, vec![12, 19], "a sprung Sky Keg waits to be re-armed like the others");
+    // Nothing besides the Chapel, the Sky Kegs, the spells and the sprung keg changed from v16 to v17.
+    let mut same = v17.clone();
+    same.buildings.retain(|b| b.kind != Kind::Chapel && b.kind != Kind::AirBomb);
+    same.next_id = v16.next_id;
+    same.spells = vec![0];
+    same.spell_queue.clear();
+    same.spell_paid.clear();
+    same.spell_start = 0;
+    same.sprung = vec![12];
+    assert_eq!(same, v16);
     // And through the page's load path, every one loads into the world.
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();
