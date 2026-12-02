@@ -181,3 +181,11 @@ Owner (2026-12-01): the in-game buildings "look nothing like" the Build-list pic
 Owner (2026-12-01), art step 8: 8 looks per building, each level a visible step in a story (e.g. Mint: pile of coins → wishing well → … → a gold works). Method: Gemini makes ONE sheet per building with all 8 levels side by side in the painted icon style (one image keeps style consistent), 2–3 sheet options per building; owner picks; the chosen sheet becomes the target for 8 icons + 8 models (shared parts so the download stays small); side-by-side check per level. Start with the buildings seen most (Keep, Mint, Farm, Lodge, Barracks, Ballista).
 ORDER (owner, 2026-12-01): finish 5.6 chunk A → 5.6 chunk B (obstacles + parchment single-player map) → step 6 multiplayer (classic PvP) → art step 8 (icons as target, 8-level story sheets, troops).
 Owner (2026-12-01): single-player camp loot pays ONCE like Clash (replaces the daily-refill done-check; owner told). Partial loot as damage + unlock by winning (Keep is a recommendation) = Clash per 'match exactly'.
+
+### Owner decision 2026-12-01 (late): copy Clash's building counts per Keep — ORDER
+Source of counts: village/CAMPAIGN-HARDER.md (Clash TH1–8 tables vs ours). Order agreed:
+1. NOW: map polish (full screen, road, forts) + hurry troop training with Crowns/Knowledge + real Bowman arrows + harder camps (walls from camp 2, traps from 4, something new every 2–3 camps; walls kept beatable without a wall breaker).
+2. KEEP 2–5 PACK (before multiplayer): Goblin-style looter troop (Keep 2), Wall Breaker (Keep 3), first flying troop + Air Defense (Keep 4), Mage Tower + Wizard troop (Keep 5), Spell Factory + Lightning (Keep 5), air bombs (Keep 5). Troops unlock per Barracks level like Clash. Then raise camp walls to the full plan.
+3. Step 6 MULTIPLAYER.
+4. KEEP 6–8 PACK with the art step: Hidden Spire (Tesla), Powder Tower (Bomb Tower), Air Sweeper, Healer, Dragon, Skeleton trap, seeking air mine, 3rd resource + its barracks.
+5. LATER: heroes (Hero Hall), Clan Castle (needs clans), squads/Blacksmith.
