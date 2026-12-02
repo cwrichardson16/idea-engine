@@ -195,3 +195,6 @@ Source of counts: village/CAMPAIGN-HARDER.md (Clash TH1–8 tables vs ours). Ord
 - Mac stays awake (owner handles it).
 - Gemini OK for the new Keep 2–5 pack pieces (design sheet in Gemini → Blender model, painted target style). Big re-art of existing buildings/troops stays in the art step (owner unsure; recommendation given: hold, do new pieces in the target style).
 - Overnight order: finish 5.6c (+ troop models, collect bubble) → owner checks live → Keep 2–5 pack piece by piece (Goblin looter K2, Wall Breaker K3, flyer + Air Defense K4 → real AD in camps 14+, Mage Tower + Wizard K5 → real towers in camps, Spell Factory + Lightning + air bombs K5) → multiplayer if time.
+
+### Owner decision 2026-12-02 ~07:05: standing deploy permission
+"deploy permission is always ok": deploy to the private test link (stonehaven-spike) whenever a build has skeptic SHIP + verifier PASS — no need to ask, any time of day. Still never share the link; once testers have the link, confirm with the owner before the first redeploy during the playtest (GOAL-LOOP rule) unless he says this covers it. Production DB schema/DDL still asks.
