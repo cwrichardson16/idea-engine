@@ -329,3 +329,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-02 07:05 OWNER: standing deploy permission (ROADMAP end).
 - 12-02 07:15 Piece 5 built on claude/pack-5-spells (Chapel, Thunderbolt, Sky Keg; SAVE 17; raid bar one scrolling row; 5/5 page tests). Open for owner: Lightning vs walls (no now), names, classic brew cost/time. Skeptic running in worktree.
 - 12-02 07:35 Piece 5 skeptic SHIP with 1 confirmed low bug: brew cancel refunds at current level price (profit after research). Sent back to the piece-5 writer to fix (store price paid + regression test). Then merge after piece 4 verifier, then verifier on piece 5.
+- 12-02 07:50 DEPLOYED piece 4 (standing permission): live v=eaf954805d87bd8c (Mage Tower + Wizard, SAVE 16). Verifier PASS 63/63 test web, camp 27 raid, v15 save, Keep 5/6 caps. Notes: phone troop bar 2 rows (~184px) — piece 5 makes it one scrolling row. Piece 5 waiting on refund fix.
