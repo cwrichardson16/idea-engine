@@ -710,6 +710,7 @@ def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False,
                               export_extras=False, export_cameras=False, export_lights=False)
     quantize_glb(tmp)
+    glow_glb(tmp)
     # atomic swap, so a concurrent bake never reads a half-written file
     os.replace(tmp, path)
     size = os.path.getsize(path)
@@ -975,3 +976,61 @@ def probe(path, cam, probes):
                 out.append(int(round(max(0, min(1, v)) * 255)))
             sug = f" -> {matname} base {'#%02x%02x%02x' % tuple(out)} (now {PALETTE[matname]})"
         print(f"PROBE {label:16s} got {got} want {want}{sug}")
+
+
+# ---------------------------------------------------------------- glow (troops.py, pack.py)
+
+# Glowing materials: (r, g, b) emissive factor and its strength, by material name. The glb is
+# post-processed (glow_glb): emissiveFactor and KHR_materials_emissive_strength are what the
+# exact2 bake takes.
+GLOW = {
+    "glow_flame": (1.0, 0.55, 0.12, 3.0),
+    "glow_spark": (1.0, 0.92, 0.5, 3.0),
+    "glow_violet": (0.75, 0.4, 1.0, 2.5),
+    "glow_teal": (0.3, 1.0, 0.85, 2.5),
+    "glow_warm": (1.0, 0.78, 0.4, 2.0),
+}
+PALETTE.update({
+    "glow_flame": "#ffb347",
+    "glow_spark": "#fff2a8",
+    "glow_violet": "#c48cff",
+    "glow_teal": "#5ef0dc",
+    "glow_warm": "#ffd27a",
+})
+
+
+def read_glb(path):
+    import json
+    import struct
+    raw = open(path, "rb").read()
+    jl = struct.unpack_from("<I", raw, 12)[0]
+    gl = json.loads(raw[20:20 + jl])
+    bl = struct.unpack_from("<I", raw, 20 + jl)[0]
+    return gl, bytearray(raw[28 + jl:28 + jl + bl])
+
+
+def write_glb(path, gl, binb):
+    import json
+    import struct
+    while len(binb) % 4:
+        binb.append(0)
+    gl["buffers"] = [{"byteLength": len(binb)}]
+    js = json.dumps(gl, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    total = 12 + 8 + len(js) + 8 + len(binb)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total))
+        f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
+        f.write(struct.pack("<II", len(binb), 0x004E4942) + bytes(binb))
+
+
+def glow_glb(path):
+    """Give every GLOW material in a written glb its emission."""
+    gl, binb = read_glb(path)
+    for m in gl.get("materials", []):
+        if m.get("name") in GLOW:
+            r, g, b, k = GLOW[m["name"]]
+            m["emissiveFactor"] = [r, g, b]
+            m.setdefault("extensions", {})["KHR_materials_emissive_strength"] = {"emissiveStrength": k}
+            gl["extensionsUsed"] = sorted(set(gl.get("extensionsUsed", [])) | {"KHR_materials_emissive_strength"})
+    write_glb(path, gl, binb)

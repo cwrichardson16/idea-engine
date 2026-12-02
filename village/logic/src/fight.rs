@@ -191,77 +191,55 @@ pub enum Act {
     Dead,
 }
 
-/// The troops' models (KayKit Adventurers Knight, CC0, imported by
-/// tools/import_kaykit.py with five clips each; art/LICENSE-kaykit-adventurers.txt):
-/// the Spearman with sword and shield, the bare-headed Bowman with a bow, the
-/// helmeted, caped Lancer with a lance. About 1 m tall at scale 1, chunky and
-/// big-headed; scaled by role, drawing only (the battle's numbers never see it).
-pub const SPEARMAN_MODEL: &str = "knight.model";
+/// The troops' models (tools/blender/troops.py, after design sheets 15-18
+/// and 22): chunky big-headed toy figures about 1 unit tall at scale 1,
+/// facing +Z, each with the clips `TROOP_CLIPS`. Scaled by role, drawing only
+/// (the battle's numbers never see it).
+pub const SPEARMAN_MODEL: &str = "spearman.model";
 pub const BOWMAN_MODEL: &str = "bowman.model";
 pub const LANCER_MODEL: &str = "lancer.model";
-/// The Cutpurse: a stand-in (the Knight bare-headed and small, a loot sack
-/// in the left hand and a short knife in the right) until its Gemini sheet.
+/// The Cutpurse: fox-eared hood, bandit mask and a huge loot sack.
 pub const CUTPURSE_MODEL: &str = "cutpurse.model";
-/// The Sapper: a stand-in (the Knight bare-headed and small, a powder keg
-/// held up in the right hand) until its Gemini sheet.
+/// The Sapper: a miner with a candle on his helmet, a barrel held overhead.
 pub const SAPPER_MODEL: &str = "sapper.model";
-/// The Balloonist: a stand-in (the Cutpurse, with its sack of bombs, in a
-/// wicker basket under a red balloon drawn from shapes, `balloon_parts`)
-/// until its Gemini sheet.
-pub const BALLOONIST_MODEL: &str = CUTPURSE_MODEL;
-/// The Wizard: a stand-in (the Knight bare-headed in its cape, a pointed
-/// hat and a staff with a gold orb, tools/import_kaykit.py --props) until
-/// its Gemini sheet.
+/// The Balloonist: a pilot in a half-barrel gondola under a patchwork
+/// balloon (all in the model; `balloon_parts` adds only its shadow).
+pub const BALLOONIST_MODEL: &str = "balloonist.model";
+/// The Wizard: cream and rust hooded robe, a lantern staff, flame in hand.
 pub const WIZARD_MODEL: &str = "wizard.model";
-/// Where a Mage Tower's orb glows (its bolts leave from there).
-pub const MAGE_ORB_Y: f32 = 3.55;
+/// Where a Mage Tower's crystal floats (its bolts leave from there;
+/// tools/blender/pack.py `CRYSTAL_Z`).
+pub const MAGE_ORB_Y: f32 = 3.05;
 /// How high a flying troop is drawn (world units; drawing only: the
 /// battle's numbers never see it), and where arrows at it aim.
 pub const FLY_HEIGHT: f32 = 2.6;
-/// Where the Balloonist's balloon sits above its basket, and its size.
-const BALLOON_UP: f32 = 1.75;
+/// Where the Balloonist's balloon sits above its gondola, and its size
+/// (balloonist.model at scale 1).
+const BALLOON_UP: f32 = 1.55;
 const BALLOON_R: f32 = 0.78;
 
 /// A troop's model, drawn scale and clip names (idle, walk, attack, die).
 pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
+    let clips = ["Idle", "Walk", "Attack", "Death"];
     match t {
-        Troop::Fighter => (SPEARMAN_MODEL, 0.9, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
-        Troop::Archer => (BOWMAN_MODEL, 0.85, ["Idle", "Walking_A", "2H_Ranged_Shoot", "Death_A"]),
-        Troop::Brute => (LANCER_MODEL, 1.15, ["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Death_A"]),
-        Troop::Looter => (CUTPURSE_MODEL, 0.7, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
-        Troop::Sapper => (SAPPER_MODEL, 0.65, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
-        // It stands in its basket while it drifts; drops a bomb with a swing.
-        Troop::Balloon => (BALLOONIST_MODEL, 0.6, ["Idle", "Idle", "1H_Melee_Attack_Stab", "Death_A"]),
-        // It casts with a thrust of its staff.
-        Troop::Wizard => (WIZARD_MODEL, 0.8, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
+        Troop::Fighter => (SPEARMAN_MODEL, 0.95, clips),
+        Troop::Archer => (BOWMAN_MODEL, 0.92, clips),
+        Troop::Brute => (LANCER_MODEL, 1.12, clips),
+        Troop::Looter => (CUTPURSE_MODEL, 0.82, clips),
+        Troop::Sapper => (SAPPER_MODEL, 0.8, clips),
+        // It drifts in its gondola (its walk is a sway); it throws a fire-pot.
+        Troop::Balloon => (BALLOONIST_MODEL, 1.0, clips),
+        // It casts with a thrust of its flaming hand.
+        Troop::Wizard => (WIZARD_MODEL, 0.9, clips),
     }
 }
 
-/// A flyer's balloon, basket, ropes, burner and ground shadow, as children
-/// of its model (`scale` its drawn scale, `height` how high it flies), so
-/// they move and turn with it.
+/// A flyer's soft ground shadow, a child of its model (`scale` its drawn
+/// scale, `height` how high it flies), so it moves with it.
 fn balloon_parts(w: &mut World, parent: Entity, scale: f32, height: f32) {
     let k = 1.0 / scale;
-    let at = |x: f32, y: f32, z: f32| Transform::at(x * k, y * k, z * k).with_scale(k);
-    let parts: Vec<(Transform, Mesh, Material)> = vec![
-        // The wicker basket round its legs.
-        (at(0.0, 0.22, 0.0), Mesh::cuboid(Vec3::new(0.75, 0.45, 0.75)), Material::hex("#a0702a").rough(0.95)),
-        (at(0.0, 0.46, 0.0), Mesh::torus(0.42, 0.05), Material::hex("#6d4c1d").rough(0.9)),
-        // The balloon: red with a gold band, and its burner glowing under it.
-        (at(0.0, BALLOON_UP, 0.0), Mesh::sphere(BALLOON_R), Material::hex("#c62828").rough(0.6)),
-        (at(0.0, BALLOON_UP, 0.0), Mesh::torus(BALLOON_R, 0.07), Material::hex("#f2c94c").rough(0.5)),
-        (at(0.0, BALLOON_UP - BALLOON_R + 0.05, 0.0), Mesh::cone(0.3, 0.3), Material::hex("#8e1b1b").rough(0.7)),
-        (at(0.0, 0.95, 0.0), Mesh::sphere(0.1), Material::hex("#ffb74d").emissive(1.8, 0.9, 0.2)),
-        // A soft shadow on the ground under it.
-        (at(0.0, 0.03 - height, 0.0), Mesh::cylinder(0.65, 0.02), Material { roughness: 1.0, ..Material::hex("#000000") }.alpha(0.3)),
-    ];
-    for (t, mesh, look) in parts {
-        w.spawn((t, mesh, look, Parent(parent)));
-    }
-    // Four ropes, basket corners to the balloon.
-    for (x, z) in [(0.33f32, 0.33f32), (-0.33, 0.33), (0.33, -0.33), (-0.33, -0.33)] {
-        w.spawn((at(x, 0.95, z), Mesh::cuboid(Vec3::new(0.03, 0.95, 0.03)), Material::hex("#5d4037"), Parent(parent)));
-    }
+    let t = Transform::at(0.0, (0.03 - height) * k, 0.0).with_scale(k);
+    w.spawn((t, Mesh::cylinder(0.65, 0.02), Material { roughness: 1.0, ..Material::hex("#000000") }.alpha(0.3), Parent(parent)));
 }
 
 fn clip(troop: Troop, act: Act) -> Animation {
@@ -612,7 +590,7 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
                 Troop::Looter => 2.2,
                 Troop::Sapper => 2.1,
                 // Over its balloon.
-                Troop::Balloon => FLY_HEIGHT + BALLOON_UP * 0.6 + BALLOON_R + 0.5,
+                Troop::Balloon => FLY_HEIGHT + BALLOON_UP + BALLOON_R + 0.4,
                 // Over its hat.
                 Troop::Wizard => 3.0,
             };

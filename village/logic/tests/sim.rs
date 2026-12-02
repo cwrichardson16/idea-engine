@@ -879,9 +879,9 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     assert_eq!(hud_after(&sim).campaign[0].stars, 3);
 }
 
-/// The Spearman is the animated Knight: it walks to its target, then stabs.
+/// The Spearman is an animated model: it walks to its target, then attacks.
 #[test]
-fn a_dropped_spearman_is_the_knight_walking_then_stabbing() {
+fn a_dropped_spearman_walks_then_attacks() {
     let mut sim = raid_world();
     command(sim.world_mut(), "attack 0");
     command(sim.world_mut(), "tap 0 0");
@@ -892,11 +892,11 @@ fn a_dropped_spearman_is_the_knight_walking_then_stabbing() {
         assert_eq!(w.get::<Mesh>(e).map(|m| m.clone()), Some(Mesh::asset(fight::SPEARMAN_MODEL)));
         w.get::<Animation>(e).map(|a| a.clip.clone()).unwrap_or_default()
     };
-    assert_eq!(clip_of(&sim), "Walking_A");
+    assert_eq!(clip_of(&sim), "Walk");
     let mut seen_stab = false;
     for _ in 0..120 {
         sim.run(500.0);
-        if clip_of(&sim) == "1H_Melee_Attack_Stab" {
+        if clip_of(&sim) == "Attack" {
             seen_stab = true;
             break;
         }
