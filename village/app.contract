@@ -201,6 +201,7 @@ shape Hud
   raid_scouting: bool
   raid_secs: number
   raid_percent: number
+  raid_walls_down: number
   raid_stars: number
   raid_gold: number
   raid_elixir: number
@@ -1367,6 +1368,9 @@ component Village
             if hud.dev
               button class=Press press=send("tap 22 21") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
+              // Dev only: drop one on the map's left edge (free on every level).
+              button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=120 right=12 padding=8 border-radius=10 background-color="#5d4037"
+                text "Dev edge"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
           if hud.raiding and hud.star_word != ""

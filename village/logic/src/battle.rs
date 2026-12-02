@@ -562,6 +562,22 @@ const LOOT_HP: [i32; 5] = [25, 30, 36, 50, 65];
 const LOOT_HIT: [i32; 5] = [11, 14, 19, 24, 32];
 /// How much harder the Cutpurse hits a resource building (Clash's Goblin: 2x).
 pub const LOOTER_BONUS: i32 = 2;
+/// Clash's Wall Breaker (CLASH-NUMBERS-COMBAT.md 1.4, rev 2026-11-21): hit
+/// points, its blast's damage on contact and when shot down first.
+const SAP_HP: [i32; 5] = [20, 24, 29, 35, 53];
+const SAP_HIT: [i32; 5] = [10, 20, 25, 30, 43];
+const SAP_DEATH: [i32; 5] = [6, 9, 13, 16, 23];
+/// How much harder the Sapper's blast hits a wall (Wall Breaker: 40x,
+/// "Damage vs. Walls" = 40 x "Damage" in its table).
+pub const SAPPER_WALL_BONUS: i32 = 40;
+/// The Sapper's blast radius (Wall Breaker: splash, 2 tiles), milli-tiles.
+pub const SAPPER_SPLASH: i64 = 2000;
+
+/// The Sapper's blast damage (tenths) when it is shot down before it
+/// reaches a wall (Wall Breaker's "Damage when destroyed"; 40x on walls too).
+pub fn sapper_death_hit(level: u8) -> i32 {
+    at_level(&SAP_DEATH, level) * HP
+}
 
 fn at_level<const N: usize>(table: &[i32; N], level: u8) -> i32 {
     table[usize::from(level.clamp(1, N as u8)) - 1]
@@ -649,6 +665,8 @@ pub fn troop_stats(t: Troop, level: u8) -> (i32, i32, u32, i64, i64) {
         Troop::Archer => (at_level(&BOW_HP, level), at_level(&BOW_HIT, level), TPS, 3000, 3500),
         Troop::Brute => (at_level(&LANCE_HP, level), at_level(&LANCE_HIT, level), 2 * TPS, 1500, 1000),
         Troop::Looter => (at_level(&LOOT_HP, level), at_level(&LOOT_HIT, level), TPS, 4000, 400),
+        // Wall Breaker: 3 tiles a second (24 in-game), 1 tile reach.
+        Troop::Sapper => (at_level(&SAP_HP, level), at_level(&SAP_HIT, level), TPS, 3000, 1000),
     };
     (hp * HP, damage * HP, every, per_sec / i64::from(TPS), reach)
 }
@@ -708,6 +726,8 @@ pub struct Unit {
     pub wall: Option<u32>,
     /// The battle tick a Snare flung it off the map (0: never); drawing only.
     pub flung: u32,
+    /// A Sapper that has blown up (on contact, or as it fell): once only.
+    pub blew: bool,
 }
 
 impl Unit {
@@ -953,6 +973,7 @@ impl Battle {
             cooldown: 0,
             wall: None,
             flung: 0,
+            blew: false,
         });
         self.deployed += 1;
         Ok(())
@@ -962,6 +983,11 @@ impl Battle {
     /// defences and the Cutpurse for resource buildings while any stand
     /// (Clash's Giant and Goblin), then for anything.
     fn pick(&self, u: &Unit) -> Option<usize> {
+        if u.troop == Troop::Sapper {
+            if let Some(w) = self.sapper_wall(u) {
+                return Some(w);
+            }
+        }
         let favourite = |k: Kind| match u.troop {
             Troop::Brute => k.is_defense(),
             Troop::Looter => k.is_resource(),
@@ -1074,6 +1100,14 @@ impl Battle {
             if ranged {
                 self.shots.push(Shot { from_x: u.x, from_z: u.z, to_x: cx, to_z: cz, ..Shot::default() });
             }
+            if u.troop == Troop::Sapper {
+                // It blows up where it stands (Clash's Wall Breaker).
+                let (x, z) = (u.x, u.z);
+                u.hp = 0;
+                u.blew = true;
+                self.blast(x, z, damage);
+                continue;
+            }
             let looter = u.troop == Troop::Looter;
             let damage = if looter && self.targets[ti].kind.is_resource() { damage * LOOTER_BONUS } else { damage };
             self.hurt(ti, damage);
@@ -1089,6 +1123,7 @@ impl Battle {
             }
             self.blasts.push(Blast { kind: Kind::Mortar, x: s.x, z: s.z, radius: s.splash });
         }
+        self.sapper_deaths();
         // Defenses.
         for bi in 0..self.targets.len() {
             let b = &self.targets[bi];
@@ -1132,7 +1167,92 @@ impl Battle {
                 self.targets[bi].cooldown = every;
             }
         }
+        self.sapper_deaths();
         self.check_end()
+    }
+
+    /// A Sapper shot down (or blown up by a trap or a stone) before it
+    /// reached its wall still goes off, weaker (Wall Breaker's "Damage when
+    /// destroyed"). One flung off the map by a Snare is gone without a bang.
+    fn sapper_deaths(&mut self) {
+        for i in 0..self.units.len() {
+            let u = &self.units[i];
+            if u.troop != Troop::Sapper || u.alive() || u.blew || u.flung != 0 {
+                continue;
+            }
+            let (x, z, level) = (u.x, u.z, self.level_of(Troop::Sapper));
+            self.units[i].blew = true;
+            self.blast(x, z, sapper_death_hit(level));
+        }
+    }
+
+    /// A Sapper's blast at (x, z): every standing building and wall whose
+    /// footprint is within `SAPPER_SPLASH` takes `damage`, walls 40x (Clash's
+    /// Wall Breaker: area damage, ground only; it never hurts troops).
+    fn blast(&mut self, x: i64, z: i64, damage: i32) {
+        for ti in 0..self.targets.len() {
+            let t = &self.targets[ti];
+            if !t.alive() || t.kind.is_trap() {
+                continue;
+            }
+            let (x0, z0) = (i64::from(t.x) * MILLI, i64::from(t.z) * MILLI);
+            let size = i64::from(t.kind.size()) * MILLI;
+            let dx = (x0 - x).max(x - (x0 + size)).max(0);
+            let dz = (z0 - z).max(z - (z0 + size)).max(0);
+            if dx * dx + dz * dz > SAPPER_SPLASH * SAPPER_SPLASH {
+                continue;
+            }
+            let hit = if t.kind == Kind::Wall { damage * SAPPER_WALL_BONUS } else { damage };
+            self.hurt(ti, hit);
+        }
+        self.blasts.push(Blast { kind: Kind::Bomb, x, z, radius: SAPPER_SPLASH });
+    }
+
+    /// The wall a Sapper runs for (Clash's Wall Breaker): the wall in the
+    /// way to the nearest building (the first one the cheapest way in from
+    /// here crosses); when the way in needs no wall, the nearest standing
+    /// wall that closes in a building (it borders a walled-off area, one a
+    /// troop can't walk into from the map's edge, with a building standing
+    /// in it); with none, the nearest wall of any kind; with no walls left,
+    /// `None` (it goes for the nearest building).
+    pub fn sapper_wall(&self, u: &Unit) -> Option<usize> {
+        let walls = self.wall_grid();
+        let standing: Vec<usize> = (0..self.targets.len()).filter(|&i| self.targets[i].kind == Kind::Wall && self.targets[i].alive()).collect();
+        if standing.is_empty() {
+            return None;
+        }
+        // The wall a troop walking from here to the nearest building would
+        // have to break (the way in costs a wall's crossing, as for every
+        // troop): open that one.
+        let building = self
+            .targets
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.alive() && t.kind.scores())
+            .min_by_key(|(i, t)| {
+                let (cx, cz) = t.centre();
+                (d2(u.x, u.z, cx, cz), *i)
+            })
+            .map(|(i, _)| i);
+        if let Some(bi) = building {
+            let field = way_in(&walls, &self.targets[bi]);
+            let (mut x, mut z) = (u.x, u.z);
+            for _ in 0..4 * GRID {
+                match next_tile(&walls, &field, x, z) {
+                    Some(Step::Wall(w)) => return Some(w as usize),
+                    Some(Step::Walk(nx, nz)) => (x, z) = (nx, nz),
+                    None => break,
+                }
+            }
+        }
+        let closing = closing_walls(&walls, &self.targets);
+        let nearest = |list: &mut dyn Iterator<Item = usize>| {
+            list.min_by_key(|&i| {
+                let (cx, cz) = self.targets[i].centre();
+                (d2(u.x, u.z, cx, cz), i)
+            })
+        };
+        nearest(&mut standing.iter().copied().filter(|&i| closing[i])).or_else(|| nearest(&mut standing.iter().copied()))
     }
 
     /// Armed traps fire on the first troop to come within their trigger
@@ -1258,6 +1378,86 @@ impl Battle {
         }
         g
     }
+}
+
+/// Per target: a standing wall that borders a walled-off area (tiles no
+/// troop can reach from the map's edge without crossing a wall, side to
+/// side) holding a standing building, i.e. a wall a Sapper should open.
+pub fn closing_walls(walls: &[u32], targets: &[Target]) -> Vec<bool> {
+    let g = i64::from(GRID);
+    let n = (g * g) as usize;
+    // Areas: 0 = the outside (reached from the edge), else 1 + an
+    // enclosed area's number; walls are u32::MAX.
+    let mut area = vec![u32::MAX - 1; n];
+    for (i, w) in walls.iter().enumerate() {
+        if *w != 0 {
+            area[i] = u32::MAX;
+        }
+    }
+    let fill = |area: &mut Vec<u32>, start: usize, label: u32| {
+        let mut stack = vec![start];
+        area[start] = label;
+        while let Some(at) = stack.pop() {
+            let (x, z) = (at as i64 % g, at as i64 / g);
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, nz) = (x + dx, z + dz);
+                if (0..g).contains(&nx) && (0..g).contains(&nz) {
+                    let k = (nz * g + nx) as usize;
+                    if area[k] == u32::MAX - 1 {
+                        area[k] = label;
+                        stack.push(k);
+                    }
+                }
+            }
+        }
+    };
+    for i in 0..g {
+        for (x, z) in [(i, 0), (i, g - 1), (0, i), (g - 1, i)] {
+            let k = (z * g + x) as usize;
+            if area[k] == u32::MAX - 1 {
+                fill(&mut area, k, 0);
+            }
+        }
+    }
+    let mut next = 1;
+    for k in 0..n {
+        if area[k] == u32::MAX - 1 {
+            fill(&mut area, k, next);
+            next += 1;
+        }
+    }
+    // Which enclosed areas hold a standing building.
+    let mut held = vec![false; next as usize];
+    for t in targets.iter().filter(|t| t.alive() && t.kind.scores()) {
+        let s = i64::from(t.kind.size());
+        for z in i64::from(t.z)..i64::from(t.z) + s {
+            for x in i64::from(t.x)..i64::from(t.x) + s {
+                if (0..g).contains(&x) && (0..g).contains(&z) {
+                    let a = area[(z * g + x) as usize];
+                    if a != 0 && a != u32::MAX {
+                        held[a as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    targets
+        .iter()
+        .map(|t| {
+            if t.kind != Kind::Wall || !t.alive() {
+                return false;
+            }
+            let (x, z) = (i64::from(t.x), i64::from(t.z));
+            [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+                let (nx, nz) = (x + dx, z + dz);
+                if !(0..g).contains(&nx) || !(0..g).contains(&nz) {
+                    return false;
+                }
+                let a = area[(nz * g + nx) as usize];
+                a != 0 && a != u32::MAX && held[a as usize]
+            })
+        })
+        .collect()
 }
 
 /// The standing wall on tile (x, z), if any (target index + 1).
@@ -1403,7 +1603,7 @@ pub fn plans_from_town(town: &Town) -> Vec<Plan> {
 }
 
 /// Sanity: the battle knows every troop kind the army has.
-const _: () = assert!(TROOPS.len() == 4 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
+const _: () = assert!(TROOPS.len() == 5 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
 
 /// Where level `n` sits across the parchment map, 12 to 88 (% of its
 /// width): a path winding left and right as it climbs.

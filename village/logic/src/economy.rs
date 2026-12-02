@@ -67,8 +67,12 @@ const HOUR_MS: u64 = 3_600_000;
 /// v13 = Keep 2-5 pack piece 1: a 4th troop, the Cutpurse (Clash's
 /// Goblin, Barracks level 4), so the army and troop-level lists grow from
 /// 3 to 4. An older village has no Cutpurses (0 trained, level 1) and keeps
-/// every troop it had.
-pub const SAVE_CONTRACT: u32 = 13;
+/// every troop it had;
+/// v14 = Keep 2-5 pack piece 2: a 5th troop, the Sapper (Clash's Wall
+/// Breaker, Barracks level 5, housing 2), so the army and troop-level lists
+/// grow from 4 to 5. An older village has no Sappers (0 trained, level 1)
+/// and keeps every troop it had.
+pub const SAVE_CONTRACT: u32 = 14;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -221,12 +225,14 @@ const LAB_TOP: [u8; 8] = [0, 0, 1, 2, 3, 4, 5, 6];
 pub const TROOP_TOP: u8 = 5;
 /// Research to troop level 2 to 5 (CLASH-NUMBERS-COMBAT.md 1.4): Grain
 /// cost, seconds, and the Hall level it needs. Barbarian, Archer, Giant,
-/// Goblin (CLASH-NUMBERS-ECONOMY.md 8, Goblin rev 626272).
-const RESEARCH: [[(u32, u64, u8); 4]; 4] = [
+/// Goblin (CLASH-NUMBERS-ECONOMY.md 8, Goblin rev 626272), Wall Breaker
+/// (Wall_Breaker rev 626721).
+const RESEARCH: [[(u32, u64, u8); 4]; 5] = [
     [(10_000, 1800, 1), (50_000, 3600, 3), (130_000, 7200, 5), (300_000, 14_400, 6)],
     [(20_000, 3600, 1), (80_000, 7200, 3), (200_000, 10_800, 5), (500_000, 28_800, 6)],
     [(40_000, 7200, 2), (150_000, 14_400, 4), (400_000, 21_600, 5), (800_000, 43_200, 6)],
     [(45_000, 7200, 1), (100_000, 10_800, 3), (500_000, 21_600, 5), (700_000, 43_200, 6)],
+    [(80_000, 10_800, 2), (200_000, 14_400, 4), (450_000, 43_200, 5), (1_000_000, 57_600, 6)],
 ];
 
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
@@ -503,10 +509,13 @@ pub enum Troop {
     /// The Cutpurse (placeholder name; Clash's Goblin): fast and fragile,
     /// goes for loot holders and hits them twice as hard.
     Looter,
+    /// The Sapper (placeholder name; Clash's Wall Breaker): runs for the
+    /// nearest wall round a building and blows up on it, 40x on walls.
+    Sapper,
 }
 
 /// Every troop, in save order (new troops only ever go at the end).
-pub const TROOPS: [Troop; 4] = [Troop::Fighter, Troop::Archer, Troop::Brute, Troop::Looter];
+pub const TROOPS: [Troop; 5] = [Troop::Fighter, Troop::Archer, Troop::Brute, Troop::Looter, Troop::Sapper];
 
 impl Troop {
     pub fn key(self) -> &'static str {
@@ -515,6 +524,7 @@ impl Troop {
             Troop::Archer => "archer",
             Troop::Brute => "brute",
             Troop::Looter => "looter",
+            Troop::Sapper => "sapper",
         }
     }
     pub fn from_key(key: &str) -> Option<Troop> {
@@ -526,6 +536,7 @@ impl Troop {
             Troop::Archer => "Bowman",
             Troop::Brute => "Lancer",
             Troop::Looter => "Cutpurse",
+            Troop::Sapper => "Sapper",
         }
     }
     /// The player-visible plural ("No Bowmen left").
@@ -535,6 +546,7 @@ impl Troop {
             Troop::Archer => "Bowmen",
             Troop::Brute => "Lancers",
             Troop::Looter => "Cutpurses",
+            Troop::Sapper => "Sappers",
         }
     }
     pub fn index(self) -> usize {
@@ -544,29 +556,36 @@ impl Troop {
     pub fn housing(self) -> u32 {
         match self {
             Troop::Brute => 5,
+            Troop::Sapper => 2,
             _ => 1,
         }
     }
     /// Grain to train one: classic Clash (Barbarian 15, Archer 30, Giant 150
     /// at level 1, CLASH-NUMBERS-COMBAT.md 1.2; owner 2026-12-01: training
     /// stays classic). Goblin 25: classic level-1 cost, not in the notes
-    /// (the wiki's history wasn't reachable on 2026-12-02; check it).
+    /// (the wiki's history wasn't reachable on 2026-12-02; a 2014 guide
+    /// agrees: 25 Elixir, 30 s). Wall Breaker 500: classic level 1 after
+    /// 2016 (a 2014 guide says 1,000; Clash cut it again in Oct 2018 without
+    /// numbers; CLASH-NUMBERS-COMBAT.md 1.2).
     pub fn cost(self) -> u32 {
         match self {
             Troop::Fighter => 15,
             Troop::Archer => 30,
             Troop::Brute => 150,
             Troop::Looter => 25,
+            Troop::Sapper => 500,
         }
     }
     /// Classic training times: Barbarian 20 s, Archer 24 s, Giant 2 min,
-    /// Goblin 30 s (classic, same caveat as its cost).
+    /// Goblin 30 s (classic, same caveat as its cost), Wall Breaker 1 min
+    /// (2 min until Clash's May 2016 update).
     pub fn train_secs(self) -> u64 {
         match self {
             Troop::Fighter => 20,
             Troop::Archer => 24,
             Troop::Brute => 120,
             Troop::Looter => 30,
+            Troop::Sapper => 60,
         }
     }
     /// Researching it to `level` (2 to `TROOP_TOP`): (Grain, seconds,
@@ -581,13 +600,15 @@ impl Troop {
     }
     /// The barracks level that unlocks it (Clash: Barbarian 1, Archer 2,
     /// Giant 3, Goblin 4; CLASH-NUMBERS-ECONOMY.md 6). The Barracks reaches
-    /// 3, 4, 5 ... 10 at Keep 1 to 8, so the Cutpurse comes at Keep 2.
+    /// 3, 4, 5 ... 10 at Keep 1 to 8, so the Cutpurse comes at Keep 2 and
+    /// the Sapper (Wall Breaker, 5) at Keep 3.
     pub fn barracks_level(self) -> u8 {
         match self {
             Troop::Fighter => 1,
             Troop::Archer => 2,
             Troop::Brute => 3,
             Troop::Looter => 4,
+            Troop::Sapper => 5,
         }
     }
 }
@@ -1828,6 +1849,11 @@ impl Town {
             // v12 → v13: the Cutpurse joined as the 4th troop. Older lists
             // have 3 entries: none trained, level 1 (every troop the village
             // had, trained, queued or researched, stays as it was).
+            self.army.resize(TROOPS.len(), 0);
+            self.troop_levels.resize(TROOPS.len(), 1);
+        }
+        if from < 14 {
+            // v13 → v14: the Sapper joined as the 5th troop, the same way.
             self.army.resize(TROOPS.len(), 0);
             self.troop_levels.resize(TROOPS.len(), 1);
         }

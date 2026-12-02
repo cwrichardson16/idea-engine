@@ -38,7 +38,7 @@ for it. Clash unlock level is the Town Hall where it first appears.
 | Archer | TH1 | Bowman (`Troop::Archer`) | 1 | yes |
 | Giant | TH1 (Barracks 3; in practice TH2, see note) | Lancer (`Troop::Brute`) | 2 | yes |
 | Goblin | TH2 | Cutpurse (`Troop::Looter`; was drafted as Raider) | 2 | yes (Keep 2-5 pack piece 1) |
-| Wall Breaker | TH3 | Sapper | 3 | draft |
+| Wall Breaker | TH3 | Sapper (`Troop::Sapper`, placeholder name) | 3 | yes (Keep 2-5 pack piece 2) |
 | Balloon | TH4 | None (fliers start at Keep 6) | - | no |
 | Wizard | TH5 | Battlemage | 5 | draft |
 | Healer | TH6 | Priest (heals ground; Clash Healer flies) | 6 | draft |
@@ -121,6 +121,53 @@ Extra rules from the same pages:
   6th 40%, 7th 10%, 8th+ 0%) (Healer page).
 - Golem: on death deals the "Damage Upon Death" in 1.5 tiles and spawns
   Golemites (count in its table).
+
+### 1.1a Our Sapper (Keep 2-5 pack piece 2, 2026-12-02)
+
+How Clash's Wall Breaker maps to our Sapper (`logic/src/battle.rs`,
+`economy.rs`; tests in `logic/tests/sapper.rs`):
+- Unlock: Barracks level 5 (ECONOMY 6), which is Keep 3's top Barracks.
+- Per level 1-5 from the table in 1.4: hit points 20/24/29/35/53, blast
+  damage 10/20/25/30/43, "when destroyed" 6/9/13/16/23; walls take 40x
+  (the table's "vs. Walls" column is exactly 40x: 400/800/1,000/1,200/1,720).
+- 3 tiles/s, 1 tile reach, blast radius 2 tiles, housing 2 (1.1). The blast
+  hurts every building and wall whose footprint is within 2 tiles of the
+  Sapper (buildings at plain damage); it never hurts troops. One shot
+  down (or caught by a Powder Keg or a stone) still goes off at the
+  "when destroyed" damage; one flung by a Snare doesn't.
+- Target: the wall in the way to the nearest building (the first wall the
+  cheapest way in crosses, the same wall a Spearman would hack); when the
+  way in needs no wall, the nearest standing wall that borders a walled-off
+  area with a standing building in it (an area no troop reaches from the
+  map's edge without crossing a wall); with none, the nearest wall; with
+  no walls, the nearest building. Simplification: the "runs of two or more
+  pieces" rule is not modelled (our camps have no single spikes).
+- What it buys today (logic/tests/sapper.rs): on Warlord's Citadel (Keep 3,
+  90 level-2 pieces) a full Keep 3 army with 2 Sappers in place of 4
+  Spearmen wins all four sides sooner in total (2,196 vs 2,298 ticks). On
+  the Keep 4 camps it doesn't pay yet: their walls are low and gapped
+  (kept beatable without a breaker) and troops walk round through gaps, so
+  Sappers cost more Spearmen than they save. That changes when camp walls
+  rise to the full plan (CAMPAIGN-HARDER.md).
+- Research: 80,000 / 3h / Hall 2, 200,000 / 4h / 4, 450,000 / 12h / 5,
+  1,000,000 / 16h / 6 (ECONOMY 8).
+- Training (Clash has none since 2025; we keep classic, owner 2026-12-01):
+  500 Grain, 1 min. Sources disagree, and the fandom wiki refused the
+  fetch on 2026-12-02 (HTTP 402), so these come from secondary sources:
+  Pocket Gamer (Jun 2014,
+  https://www.pocketgamer.com/clash-of-clans/wall-breaker-soldier-stats-and-troop-tactics-in-clash-of-clans)
+  gives L1 1,000 Elixir and 2 min; a Feb 2016 guide
+  (https://beastcocguides.blogspot.com/2016/02/clash-of-clans-wall-breaker-unit-guide.html)
+  gives L1 500 Elixir; the 4 May 2016 update cut training 2 min to 1 min
+  (Hungarian fandom wiki history, seen as a search snippet); the Oct 2018
+  update "reduced training costs" for Wall Breakers without numbers
+  (https://supercell.com/en/games/clashofclans/blog/news/october-2018-update-patch-notes).
+  We use 500 / 1 min; check against the English wiki history when it loads.
+- The Cutpurse's 25 Grain / 30 s: Pocket Gamer's Goblin page (Jun 2014,
+  https://www.pocketgamer.com/clash-of-clans/goblin-soldier-stats-and-troop-tactics-in-clash-of-clans)
+  says L1 25 Elixir, 30 s, matching what piece 1 used from memory. The
+  Oct 2018 cost cuts did not list the Goblin. (Same caveat: later history
+  not checked against the English wiki.)
 
 ### 1.2 Training: [now] free and instant
 
@@ -222,7 +269,7 @@ Source: https://clashofclans.fandom.com/wiki/Giant (revision 2026-11-16)
 
 Source: https://clashofclans.fandom.com/wiki/Goblin (revision 2026-11-16)
 
-#### Wall Breaker (ours: Sapper, draft)
+#### Wall Breaker (ours: Sapper)
 | Level | Damage | Damage when destroyed | Damage vs. Walls | Damage when destroyed vs. Walls | Hitpoints | Research Cost | Research Time | Laboratory Level Required |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 10 | 6 | 400 | 240 | 20 | N/A | N/A | N/A |

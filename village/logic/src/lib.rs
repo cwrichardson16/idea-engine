@@ -573,6 +573,8 @@ pub struct Hud {
     pub raid_scouting: bool,
     pub raid_secs: u32,
     pub raid_percent: u32,
+    /// Wall pieces down in this raid (a Sapper's work; page tests read it).
+    pub raid_walls_down: u32,
     pub raid_stars: u32,
     pub raid_gold: u32,
     pub raid_elixir: u32,
@@ -2129,7 +2131,7 @@ pub const MODELS: &[&str] = &[
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
 /// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model"];
+pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 /// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
 pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
@@ -2137,6 +2139,8 @@ pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit
 pub const LANCER_CLIPS: &[&str] = &["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 /// The Cutpurse (the Knight small and bare-headed, a sack and a knife): it runs.
 pub const CUTPURSE_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// The Sapper (the Knight small and bare-headed, a powder keg): it runs.
+pub const SAPPER_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
 /// centre in tiles, scale, yaw).
@@ -3727,6 +3731,7 @@ fn raid_hud(w: &World) -> Hud {
         raid_secs: b.ticks_left().div_ceil(battle::TPS),
         raid_time: duration(u64::from(b.ticks_left().div_ceil(battle::TPS))),
         raid_percent: b.percent(),
+        raid_walls_down: b.targets.iter().filter(|t| t.kind == economy::Kind::Wall && !t.alive()).count() as u32,
         raid_stars: u32::from(b.stars()),
         raid_gold: b.gold,
         raid_elixir: b.elixir,

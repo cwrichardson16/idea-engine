@@ -11,7 +11,7 @@ Exact bake accepts, keeping only what the game draws.
       (every other held item is dropped), moves the embedded texture to
       art/textures/, and repacks the buffer so dropped data is gone.
       --props SLOT:KIND,.. adds a simple held item the pack lacks to a hand
-      slot node (KIND bow, lance, sack or knife, made of boxes textured from the
+      slot node (KIND bow, lance, sack, knife or keg, made of boxes textured from the
       character's own atlas), e.g. --props handslot.l:bow.
 
 Then run tools/add_outline.py on OUT.glb. Pure Python, no dependencies; it
@@ -229,6 +229,15 @@ def _prop(kind):
         parts.append(_beam([0, -0.08, 0], [0, 0.06, 0], 0.06, 0.06, WOOD))
         parts.append(_beam([0, 0.06, 0], [0, 0.09, 0], 0.13, 0.05, STEEL))
         parts.append(_beam([0, 0.09, 0], [0, 0.32, 0], 0.07, 0.02, STEEL, tip=True))
+    elif kind == 'keg':
+        # A powder keg held up by its base: wooden staves bulging in the
+        # middle, two iron hoops, and a short fuse out of the lid.
+        parts.append(_beam([0, 0.0, 0], [0, 0.12, 0], 0.36, 0.36, WOOD))
+        parts.append(_beam([0, 0.12, 0], [0, 0.38, 0], 0.44, 0.44, WOOD))
+        parts.append(_beam([0, 0.38, 0], [0, 0.5, 0], 0.36, 0.36, WOOD))
+        parts.append(_beam([0, 0.1, 0], [0, 0.15, 0], 0.46, 0.46, STEEL))
+        parts.append(_beam([0, 0.35, 0], [0, 0.4, 0], 0.46, 0.46, STEEL))
+        parts.append(_beam([0.06, 0.5, 0], [0.1, 0.66, 0], 0.035, 0.035, CORD, tip=True))
     else:
         raise SystemExit('unknown prop ' + kind)
     # The bow stands upright in the left hand of the ranged poses, bulging
