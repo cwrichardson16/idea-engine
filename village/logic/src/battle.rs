@@ -176,7 +176,8 @@ fn count_cells(n: usize, letters: &[u8]) -> usize {
 
 /// Level `n`'s wall tiles, drawn along its sketch's wall lines: a wall cell
 /// is one tile, joined to the next wall cell across, down or (when nothing
-/// joins them square) diagonally, so the lines stay one tile thick and shut.
+/// joins them square) diagonally as a staircase, so the lines stay one tile
+/// thick and shut.
 /// Two wall lines side by side stay two lines (not a solid block), and a
 /// letter on a line leaves a door in it. Reading order: deterministic.
 pub fn walls_of(n: usize) -> Vec<(i32, i32)> {
@@ -189,13 +190,23 @@ pub fn walls_of(n: usize) -> Vec<(i32, i32)> {
     let across = |c: i32, r: i32| block(c, r) && rows_run(c, r) && !cols_run(c, r);
     let down = |c: i32, r: i32| block(c, r) && cols_run(c, r) && !rows_run(c, r);
     let mut grid = vec![false; (GRID * GRID) as usize];
-    // A wall cell's tile, and the tiles on the straight line to the next.
+    // A wall cell's tile, and the tiles on the line to the next, stepped
+    // square (a diagonal run is a staircase) so every piece joins the next
+    // side to side, as walls are drawn.
     let mut join = |c0: i32, r0: i32, c1: i32, r1: i32| {
         let (x0, z0, x1, z1) = (tile(c0), tile(r0), tile(c1), tile(r1));
         let steps = (x1 - x0).abs().max((z1 - z0).abs()).max(1);
+        let mut last = (x0, z0);
         for k in 0..steps {
             let (x, z) = (x0 + (x1 - x0) * k / steps, z0 + (z1 - z0) * k / steps);
+            if x != last.0 && z != last.1 {
+                grid[(last.1 * GRID + x) as usize] = true;
+            }
             grid[(z * GRID + x) as usize] = true;
+            last = (x, z);
+        }
+        if x1 != last.0 && z1 != last.1 {
+            grid[(last.1 * GRID + x1) as usize] = true;
         }
     };
     for r in 0..SKETCH_CELLS {

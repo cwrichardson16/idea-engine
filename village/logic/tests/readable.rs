@@ -96,12 +96,13 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
 /// step 5.6 chunk B: the four camps became the single-player map's first four
 /// levels (new layouts, edge drops, no clock, loot taken as holders are hurt).
 /// Re-captured 2026-12-02: camps copy Clash layouts (owner 2026-12-02),
-/// so these four levels have Clash's buildings, walls and spots.
+/// so these four levels have Clash's buildings, walls and spots (wall
+/// diagonals stepped square: fort and citadel traces).
 const BEFORE: [(&str, &str); 5] = [
     ("bandit", "Destroyed trace=0x172af5c9793331b1 stars=3 pct=100 gold=500 elixir=500 looted=0b11 tick=518"),
     ("outpost", "Destroyed trace=0x6bb460737beef869 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=698"),
-    ("fort", "Destroyed trace=0x5f091b6b6745291 stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=959"),
-    ("citadel", "Destroyed trace=0x2db80fe5bc1a84d stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=879"),
+    ("fort", "Destroyed trace=0x8dc922e80ea823c9 stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=959"),
+    ("citadel", "Destroyed trace=0xba660e1a1fd28dd5 stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=879"),
     ("outpost-big", "Destroyed trace=0x7f2f616836d34b03 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=280"),
 ];
 
