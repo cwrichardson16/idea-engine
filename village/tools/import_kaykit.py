@@ -10,13 +10,16 @@ Exact bake accepts, keeping only what the game draws.
       An Adventurers character. Keeps only the named clips and mesh nodes
       (every other held item is dropped), moves the embedded texture to
       art/textures/, and repacks the buffer so dropped data is gone.
+      --props SLOT:KIND,.. adds a simple held item the pack lacks to a hand
+      slot node (KIND bow or lance, made of boxes textured from the
+      character's own atlas), e.g. --props handslot.l:bow.
 
 Then run tools/add_outline.py on OUT.glb. Pure Python, no dependencies; it
 only reads the source files, never runs anything from them.
 
 usage: python3 -I tools/import_kaykit.py building|character SRC OUT [options]
 """
-import json, os, struct, sys
+import json, math, os, struct, sys
 
 
 def read_glb(path):
@@ -152,8 +155,122 @@ def building(src, dst):
     write_glb(dst, doc, binary)
 
 
-def character(src, dst, clips, meshes, texture):
+# Atlas spots (u, v) on the Adventurers texture: a warm wood brown, a pale
+# cord and a dark steel grey.
+WOOD, CORD, STEEL = (0.81, 0.12), (0.19, 0.30), (0.56, 0.12)
+
+
+def _sub(a, b):
+    return [a[i] - b[i] for i in range(3)]
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _unit(a):
+    n = math.sqrt(sum(x * x for x in a)) or 1.0
+    return [x / n for x in a]
+
+
+def _beam(p0, p1, w, d, uv, tip=False):
+    """A box from p0 to p1 (w wide on X, d deep), or a four-sided point
+    when tip: (positions, normals, uvs, indices) with flat faces."""
+    axis = _unit(_sub(p1, p0))
+    side = _unit(_cross(axis, [0, 0, 1])) if abs(axis[2]) < 0.9 else _unit(_cross(axis, [1, 0, 0]))
+    up = _unit(_cross(side, axis))
+
+    def ring(p, s):
+        return [[p[i] + s * (sx * w / 2 * side[i] + sz * d / 2 * up[i]) for i in range(3)]
+                for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    a, b = ring(p0, 1.0), ring(p1, 0.0 if tip else 1.0)
+    faces = [[a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k]] for k in range(4)]
+    faces.append([a[3], a[2], a[1], a[0]])
+    if not tip:
+        faces.append([b[0], b[1], b[2], b[3]])
+    pos, nor, idx = [], [], []
+    for f in faces:
+        n = _unit(_cross(_sub(f[1], f[0]), _sub(f[3], f[0])))
+        if sum(n) == 0:
+            n = _unit(_cross(_sub(f[2], f[1]), _sub(f[0], f[1])))
+        base = len(pos)
+        pos += f
+        nor += [n] * 4
+        idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return pos, nor, [list(uv)] * len(pos), idx
+
+
+def _prop(kind):
+    """Parts in the hand slot's frame (+Y runs along the held item, as the
+    pack's swords do), and the node's rotation in that slot."""
+    parts = []
+    if kind == 'bow':
+        # A recurved stave bulging to +Z, the grip in the hand, and its string.
+        pts = []
+        for k in range(9):
+            t = k / 8 * 2 - 1
+            pts.append([0.0, 0.62 * t, 0.24 * (1 - t * t) - 0.07 * t ** 4])
+        for k in range(8):
+            parts.append(_beam(pts[k], pts[k + 1], 0.075, 0.06, WOOD))
+        parts.append(_beam([0, -0.09, 0.24], [0, 0.09, 0.24], 0.1, 0.09, WOOD))
+        parts.append(_beam(pts[0], pts[-1], 0.02, 0.02, CORD))
+    elif kind == 'lance':
+        parts.append(_beam([0, -0.45, 0], [0, 1.35, 0], 0.06, 0.06, WOOD))
+        parts.append(_beam([0, 0.05, 0], [0, 0.22, 0], 0.16, 0.16, STEEL))
+        parts.append(_beam([0, 1.35, 0], [0, 1.7, 0], 0.11, 0.11, STEEL, tip=True))
+    else:
+        raise SystemExit('unknown prop ' + kind)
+    # The bow stands upright in the left hand of the ranged poses, bulging
+    # toward the target: a quarter turn about the slot's X.
+    turn = [math.sqrt(0.5), 0, 0, math.sqrt(0.5)] if kind == 'bow' else [0, 0, 0, 1]
+    pos, nor, uv, idx = [], [], [], []
+    for p, n, u, i in parts:
+        base = len(pos)
+        pos += p
+        nor += n
+        uv += u
+        idx += [base + j for j in i]
+    return pos, nor, uv, idx, turn
+
+
+def add_prop(doc, binary, slot, kind):
+    pos, nor, uv, idx, turn = _prop(kind)
+    binary = bytearray(binary)
+
+    def put(data, count, typ, comp, target, mm=False):
+        while len(binary) % 4:
+            binary.append(0)
+        doc['bufferViews'].append({'buffer': 0, 'byteOffset': len(binary), 'byteLength': len(data), 'target': target})
+        binary.extend(data)
+        acc = {'bufferView': len(doc['bufferViews']) - 1, 'componentType': comp, 'count': count, 'type': typ}
+        if mm:
+            acc['min'] = [min(p[i] for p in pos) for i in range(3)]
+            acc['max'] = [max(p[i] for p in pos) for i in range(3)]
+        doc['accessors'].append(acc)
+        return len(doc['accessors']) - 1
+
+    flat = lambda rows: b''.join(struct.pack('<%df' % len(r), *r) for r in rows)
+    a_pos = put(flat(pos), len(pos), 'VEC3', 5126, 34962, mm=True)
+    a_nor = put(flat(nor), len(nor), 'VEC3', 5126, 34962)
+    a_uv = put(flat(uv), len(uv), 'VEC2', 5126, 34962)
+    a_idx = put(struct.pack('<%dH' % len(idx), *idx), len(idx), 'SCALAR', 5123, 34963)
+    material = next(p['material'] for m in doc['meshes'] for p in m['primitives'] if 'material' in p)
+    doc['meshes'].append({'name': kind, 'primitives': [{
+        'attributes': {'POSITION': a_pos, 'NORMAL': a_nor, 'TEXCOORD_0': a_uv},
+        'indices': a_idx, 'material': material}]})
+    doc['nodes'].append({'name': kind, 'mesh': len(doc['meshes']) - 1, 'rotation': turn})
+    parent = next((n for n in doc['nodes'] if n.get('name') == slot), None)
+    assert parent is not None, 'no such slot: ' + slot
+    parent.setdefault('children', []).append(len(doc['nodes']) - 1)
+    return binary
+
+
+def character(src, dst, clips, meshes, texture, props=()):
     doc, binary = read_glb(src)
+    for spec in props:
+        slot, kind = spec.split(':')
+        binary = add_prop(doc, binary, slot, kind)
+        meshes = list(meshes) + [kind]
     names = {a['name'] for a in doc['animations']}
     missing = [c for c in clips if c not in names]
     assert not missing, 'no such clips: %s' % missing
@@ -188,7 +305,8 @@ if __name__ == '__main__':
     if mode == 'building':
         building(src, dst)
     elif mode == 'character':
-        character(src, dst, opt('--clips').split(','), opt('--meshes').split(','), opt('--texture'))
+        props = opt('--props').split(',') if opt('--props') else ()
+        character(src, dst, opt('--clips').split(','), opt('--meshes').split(','), opt('--texture'), props)
     else:
         sys.exit(__doc__)
     print(dst, os.path.getsize(dst), 'bytes')

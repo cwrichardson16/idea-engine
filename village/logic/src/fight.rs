@@ -184,17 +184,31 @@ pub enum Act {
     Dead,
 }
 
-/// The Spearman's model and its scale (the KayKit Knight is about 1 m tall at
-/// scale 1, chunky and big-headed; 0.9 reads at the steep village camera).
+/// The troops' models (KayKit Adventurers Knight, CC0, imported by
+/// tools/import_kaykit.py with five clips each; art/LICENSE-kaykit-adventurers.txt):
+/// the Spearman with sword and shield, the bare-headed Bowman with a bow, the
+/// helmeted, caped Lancer with a lance. About 1 m tall at scale 1, chunky and
+/// big-headed; scaled by role, drawing only (the battle's numbers never see it).
 pub const SPEARMAN_MODEL: &str = "knight.model";
-const SPEARMAN_SCALE: f32 = 0.9;
+pub const BOWMAN_MODEL: &str = "bowman.model";
+pub const LANCER_MODEL: &str = "lancer.model";
 
-fn clip(act: Act) -> Animation {
+/// A troop's model, drawn scale and clip names (idle, walk, attack, die).
+pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
+    match t {
+        Troop::Fighter => (SPEARMAN_MODEL, 0.9, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
+        Troop::Archer => (BOWMAN_MODEL, 0.85, ["Idle", "Walking_A", "2H_Ranged_Shoot", "Death_A"]),
+        Troop::Brute => (LANCER_MODEL, 1.15, ["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Death_A"]),
+    }
+}
+
+fn clip(troop: Troop, act: Act) -> Animation {
+    let (_, _, [idle, walk, attack, die]) = troop_look(troop);
     match act {
-        Act::Idle => Animation::play("Idle"),
-        Act::Walk => Animation::play("Walking_A").speed(1.2),
-        Act::Attack => Animation::play("1H_Melee_Attack_Stab"),
-        Act::Dead => Animation::play("Death_A").once(),
+        Act::Idle => Animation::play(idle),
+        Act::Walk => Animation::play(walk).speed(1.2),
+        Act::Attack => Animation::play(attack),
+        Act::Dead => Animation::play(die).once(),
     }
 }
 
@@ -338,18 +352,9 @@ fn spawn_arrow(w: &mut World, from: Vec3) -> Entity {
     shaft
 }
 
-fn troop_colour(t: Troop) -> &'static str {
-    match t {
-        Troop::Fighter => "#ffb74d",
-        Troop::Archer => "#ba68c8",
-        Troop::Brute => "#8d6e63",
-    }
-}
-
-/// Draws the raid's troops. The Spearman is the animated KayKit Knight
-/// (walk, stab, die); the others are still a capsule each, nudged apart by
-/// index so a crowd hitting one building doesn't look like one blob, and
-/// sink when they fall. Call `animation::step` after this.
+/// Draws the raid's troops, each an animated model (`troop_look`: walk,
+/// attack, die), nudged apart by index so a crowd hitting one building
+/// doesn't look like one blob. Call `animation::step` after this.
 pub fn draw_units(w: &mut World) {
     let half = GRID as f32 / 2.0;
     let tick = w.resource::<Fight>().battle.as_ref().map_or(0, |b| b.tick);
@@ -386,7 +391,8 @@ pub fn draw_units(w: &mut World) {
         let up = fling(flung);
         let (ox, oz) = ((i * 7 % 5) as f32 * 0.12 - 0.24, (i * 3 % 7) as f32 * 0.08 - 0.24);
         let (px, pz) = (x as f32 / MILLI as f32 - half + ox, z as f32 / MILLI as f32 - half + oz);
-        if troop == Troop::Fighter {
+        {
+            let (model, scale, _) = troop_look(troop);
             let (act, was_x, was_z) = acts.get(i).copied().unwrap_or((Act::Idle, x, z));
             let now = if !alive {
                 Act::Dead
@@ -406,21 +412,27 @@ pub fn draw_units(w: &mut World) {
             };
             let y = up.unwrap_or(0.2);
             if i >= drawn.len() {
-                let mut t = Transform::at(px, y, pz).with_scale(SPEARMAN_SCALE);
+                let mut t = Transform::at(px, y, pz).with_scale(scale);
                 if let Some(yaw) = yaw {
                     t.rotation = Quat::from_rotation_y(yaw);
                 }
-                drawn.push(w.spawn((t, Mesh::asset(SPEARMAN_MODEL), clip(now))));
+                drawn.push(w.spawn((t, Mesh::asset(model), clip(troop, now))));
             } else {
                 let e = drawn[i];
+                // A slot reused for another kind of troop takes its model.
+                let same = w.get::<Mesh>(e).is_some_and(|m| *m == Mesh::asset(model));
                 let mut t = w.get_mut::<Transform>(e).unwrap();
                 t.position = Vec3::new(px, y, pz);
+                t.scale = Vec3::splat(scale);
                 if let Some(yaw) = yaw {
                     t.rotation = Quat::from_rotation_y(yaw);
                 }
                 drop(t);
-                if now != act {
-                    w.insert(e, clip(now));
+                if !same {
+                    w.insert(e, Mesh::asset(model));
+                    w.insert(e, clip(troop, now));
+                } else if now != act {
+                    w.insert(e, clip(troop, now));
                 }
             }
             let entry = (now, x, z);
@@ -429,22 +441,6 @@ pub fn draw_units(w: &mut World) {
             } else {
                 acts.push(entry);
             }
-            continue;
-        }
-        let size = if troop == Troop::Brute { 0.95 } else { 0.6 };
-        let pos = Vec3::new(px, up.unwrap_or(if alive { size + 0.05 } else { -3.0 }), pz);
-        if i >= drawn.len() {
-            let e = w.spawn((
-                Transform::at(pos.x, pos.y, pos.z),
-                Mesh::capsule(size * 0.6, size * 1.2),
-                Material::hex(troop_colour(troop)),
-            ));
-            drawn.push(e);
-        } else {
-            w.get_mut::<Transform>(drawn[i]).unwrap().position = pos;
-        }
-        if i >= acts.len() {
-            acts.push((Act::Idle, x, z));
         }
     }
     let mut f = w.resource_mut::<Fight>();
@@ -491,9 +487,9 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
             let (x, z) = unit_spot(i, u.x, u.z);
             let top = match u.troop {
                 // Above the big-headed Knight's helmet at the steep camera.
-                Troop::Brute => 3.0,
+                Troop::Brute => 3.5,
                 Troop::Fighter => 2.9,
-                Troop::Archer => 2.4,
+                Troop::Archer => 2.6,
             };
             out.push((true, i as u32, Vec3::new(x, top, z), BAR_W_TROOP, BAR_H_TROOP, u.hp as f32 / max as f32));
         }

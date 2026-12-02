@@ -1047,6 +1047,16 @@ impl Town {
         let n = std::mem::take(&mut self.army[Troop::Fighter.index()]);
         self.army[Troop::Archer.index()] += n / Troop::Archer.housing().max(1);
     }
+    /// Dev only: fill the army's free room with a third each (by housing) of
+    /// Spearmen, Bowmen and Lancers (to see every troop's model together).
+    pub fn dev_mixed(&mut self, now: u64) {
+        self.dev_army(now);
+        let n = std::mem::take(&mut self.army[Troop::Fighter.index()]);
+        let third = n / 3;
+        self.army[Troop::Archer.index()] += third / Troop::Archer.housing().max(1);
+        self.army[Troop::Brute.index()] += third / Troop::Brute.housing().max(1);
+        self.army[Troop::Fighter.index()] += n - 2 * third;
+    }
     /// Dev only: open every single-player level (a star on each unwon one).
     pub fn dev_camps(&mut self) {
         for s in self.stars.iter_mut().filter(|s| **s == 0) {

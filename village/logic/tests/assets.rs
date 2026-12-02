@@ -3,6 +3,7 @@
 use exact_game::*;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use village_logic::economy::Troop;
 use village_logic::*;
 
 /// Gzip size at the default level (what a static host serves), via the
@@ -74,4 +75,23 @@ fn the_spearman_has_every_clip_it_plays() {
     want.sort();
     assert_eq!(clips, want);
     assert!(Village::ASSETS.contains(&fight::SPEARMAN_MODEL), "an animated model must be in ASSETS");
+}
+
+/// The Bowman and the Lancer are animated models too, with the clips they play.
+#[test]
+fn the_bowman_and_lancer_have_every_clip_they_play() {
+    let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    for (troop, want) in [(Troop::Archer, BOWMAN_CLIPS), (Troop::Brute, LANCER_CLIPS)] {
+        let (model, _, played) = fight::troop_look(troop);
+        let (_, m) = sim.presentation_models().find(|(n, _)| *n == model).unwrap_or_else(|| panic!("{model} loads before setup"));
+        let mut clips: Vec<&str> = m.clips.iter().map(|c| c.name.as_str()).collect();
+        clips.sort();
+        let mut want = want.to_vec();
+        want.sort();
+        assert_eq!(clips, want, "{model}");
+        for p in played {
+            assert!(want.contains(&p), "{model} plays {p}, which it lacks");
+        }
+        assert!(Village::ASSETS.contains(&model), "{model} must be in ASSETS");
+    }
 }

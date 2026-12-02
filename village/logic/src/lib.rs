@@ -1357,6 +1357,7 @@ pub fn command(w: &mut World, cmd: &str) {
             "spring" => w.resource_mut::<Town>().dev_spring(),
             "camps" => w.resource_mut::<Town>().dev_camps(),
             "bowmen" => w.resource_mut::<Town>().dev_bowmen(now),
+            "mixed" => w.resource_mut::<Town>().dev_mixed(now),
             _ => {}
         },
         "away" => {
@@ -2066,8 +2067,12 @@ pub const MODELS: &[&str] = &[
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
 /// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model"];
+pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
+pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
+/// The Lancer (the Knight with helmet, cape and a lance).
+pub const LANCER_CLIPS: &[&str] = &["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Hit_A", "Death_A"];
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
 /// centre in tiles, scale, yaw).
