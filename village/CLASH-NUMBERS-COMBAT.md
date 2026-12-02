@@ -169,6 +169,38 @@ How Clash's Wall Breaker maps to our Sapper (`logic/src/battle.rs`,
   Oct 2018 cost cuts did not list the Goblin. (Same caveat: later history
   not checked against the English wiki.)
 
+### 1.1b Our Balloonist and Skyguard (Keep 2-5 pack piece 3, 2026-12-02)
+
+How Clash's Balloon and Air Defense map to ours (`logic/src/battle.rs`,
+`economy.rs`; tests in `logic/tests/balloon.rs`):
+- Balloonist unlock: Barracks level 6 (ECONOMY 6), Keep 4's top Barracks.
+- Per level 1-5 (1.4): hit points 150/180/216/280/390, a bomb every 3 s of
+  75/96/144/216/324, death bomb 25/32/48/72/108; 1.25 tiles/s, 0.5 tile
+  reach, housing 5. Bombs splash 1.2 tiles (footprint distance) on
+  buildings and walls, never troops; shot down, it drops the death bomb once.
+- Targets defences first (like the Lancer), then anything; flies straight
+  over walls. Ballista and Trebuchet (Cannon, Mortar) can't hit it, nor can
+  a Trebuchet stone's splash; the Watchtower (Archer Tower) can. Powder
+  Keg, Snare and Great Keg are ground traps: a flyer never sets one off.
+- Research: 100,000 / 4h / Hall 2, 400,000 / 6h / 4, 720,000 / 18h / 5,
+  1,300,000 / 1d / 6 (ECONOMY 8).
+- Training (classic, owner 2026-12-01): 2,000 Grain, 8 min. The fandom
+  wiki refused fetches (HTTP 402) on 2026-12-02; source: Pocket Gamer's
+  Balloon page (2014,
+  https://www.pocketgamer.com/clash-of-clans/balloon-soldier-stats-and-troop-tactics-in-clash-of-clans),
+  which also gives the old 4 s attack speed (we use today's 3 s table).
+- Skyguard: air only, 3x3, 10 tiles, a shot a second, damage 80/110/140/
+  160/190/230, hit points 800-1,050, Gold 22,000 / 90,000 / 210,000 /
+  500,000 / 800,000 / 1,000,000, 1h / 2h / 6h / 12h / 18h / 1d (3.3);
+  count per Keep 0,0,0,1,1,2,3,3, top level 0,0,0,2,3,4,5,6 (3.2). Keep-
+  limited like the Trebuchet (a save over the count is clamped).
+- Camps: every D in camps.rs is a Skyguard (Thunder Ridge L1 and Leaning
+  Towers L3 from Clash's own lists; others by the level rule).
+- Stand-in looks: the Balloonist is the Cutpurse model in a basket under a
+  red balloon (shapes, drawn 2.6 high with a ground shadow); the Skyguard
+  is a stone tower with a great crossbow tilted at the sky (shapes), both
+  until the art pass.
+
 ### 1.2 Training: [now] free and instant
 
 - Clash removed troop training time on 27 Mar 2025 ("Clash Anytime" update,
@@ -280,7 +312,7 @@ Source: https://clashofclans.fandom.com/wiki/Goblin (revision 2026-11-16)
 
 Source: https://clashofclans.fandom.com/wiki/Wall_Breaker (revision 2026-11-21)
 
-#### Balloon (ours: none)
+#### Balloon (ours: Balloonist, placeholder name)
 | Level | Damage per Second | Damage per Attack | Damage Upon Death | Hitpoints | Research Cost | Research Time | Laboratory Level Required |
 |---|---|---|---|---|---|---|---|
 | 1 | 25 | 75 | 25 | 150 | N/A | N/A | N/A |
@@ -527,7 +559,7 @@ Damage per Hit lands on every ground troop in the 1.5-tile splash.
 
 Source: https://clashofclans.fandom.com/wiki/Mortar (revision 2026-11-19)
 
-#### Air Defense (ours: none)
+#### Air Defense (ours: Skyguard, placeholder name)
 | Level | Damage per Second | Damage per Attack | Hitpoints | Cost | Build Time | Town Hall Level Required |
 |---|---|---|---|---|---|---|
 | 1 | 80 | 80 | 800 | 22,000 | 1h | 4 |
