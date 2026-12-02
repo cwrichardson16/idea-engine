@@ -51,11 +51,11 @@ What we have:
 - Traps: Powder Keg (Bomb), Snare (Spring Trap), Great Keg (Giant Bomb).
 - Buildings: Keep (K), Mint, Farm, Treasury (G), Granary (E), and huts as filler (H).
 
-We have **no flying troops**. In Clash, an Air Defense only shoots air units, so against our army it's just a sturdy building that never fires.
+Update (Keep 2–5 pack piece 3, 2026-12-02): the Balloonist (Clash's Balloon) flies, and every D below is a real Skyguard (Clash's Air Defense, air only). Before that we had no flyers and the D's were huts. The "Use now: Air Defense → dud building" lines below are history.
 
 | Clash piece | Levels using it (of 1–42) | Use now | Why |
 |---|---|---|---|
-| Air Defense (D) | 14–16, 18, 19, 21–24, 27–42 (almost every level from 14) | **A hut or a Treasury/Granary of similar size (does not shoot).** Switch to a Watchtower only if a camp plays too easy. | It never fires at ground troops, so an extra shooter would make the camp harder than Clash's. |
+| Air Defense (D) | 14–16, 18, 19, 21–24, 27–42 (almost every level from 14) | **The Skyguard** (Keep 2–5 pack piece 3, 2026-12-02), on the same spot. Before that, a hut. | It is air only, like Clash's: ground armies play these camps as before, Balloonists get shot. |
 | Wizard Tower (W) | 27, 29, 34–36, 38, 40–42 | **Trebuchet** (splash) | It's our only splash defence. Note that a Trebuchet has a dead zone up close and a Wizard Tower doesn't. Once the pack adds a Mage Tower, swap it in. |
 | Hidden Tesla (T) | 28 (2, between the storages), 30 (4 around the walled Gold Storage) | **Ballista**, plus a Great Keg at the same spot | We have no hidden defences. A Ballista with a Great Keg keeps the "surprise around the loot" idea. |
 | Skeleton Trap | 18 (between the Gold Storages), 27 (decor easter egg) | Snare | |

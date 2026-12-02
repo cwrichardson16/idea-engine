@@ -116,6 +116,7 @@ pub fn pic(kind: Kind) -> &'static str {
         Kind::SpringTrap => "snare",
         Kind::GiantBomb => "greatkeg",
         Kind::Lab => "scholarshall",
+        Kind::AirDefense => "skyguard",
     }
 }
 
@@ -151,6 +152,7 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::SpringTrap => "A hidden snare that flings raiders clean off the map, the biggest first. Re-arm it after a raid (free).",
         Kind::GiantBomb => "A huge hidden keg that blasts a wide circle of raiders. Re-arm it after a raid (free).",
         Kind::Lab => "Scholars study your troops to make them stronger: one research at a time, paid in grain. Higher levels open higher troop levels.",
+        Kind::AirDefense => "A great crossbow aimed at the sky: it hits flying raiders hard, but can't shoot anyone on the ground.",
     }
 }
 

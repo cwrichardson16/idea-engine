@@ -77,7 +77,7 @@ fn until_blown(b: &mut Battle) {
 #[test]
 fn the_sapper_unlocks_at_barracks_5_like_clashs_wall_breaker() {
     let order: Vec<(Troop, u8)> = TROOPS.iter().map(|&t| (t, t.barracks_level())).collect();
-    assert_eq!(order, [(Troop::Fighter, 1), (Troop::Archer, 2), (Troop::Brute, 3), (Troop::Looter, 4), (Troop::Sapper, 5)]);
+    assert_eq!(order[..5], [(Troop::Fighter, 1), (Troop::Archer, 2), (Troop::Brute, 3), (Troop::Looter, 4), (Troop::Sapper, 5)]);
     // Barracks 5 is Keep 3's top (Clash TH3): Keep 2 can't have Sappers.
     assert_eq!(Kind::Barracks.max_level_at(2), 4);
     assert_eq!(Kind::Barracks.max_level_at(3), 5);
@@ -86,7 +86,7 @@ fn the_sapper_unlocks_at_barracks_5_like_clashs_wall_breaker() {
     assert!(keep2.can_train(Troop::Looter).is_ok());
     let keep3 = town_with_barracks(3, 5);
     let ok: Vec<Troop> = TROOPS.into_iter().filter(|&k| keep3.can_train(k).is_ok()).collect();
-    assert_eq!(ok, TROOPS.to_vec(), "all five at Barracks 5");
+    assert_eq!(ok, TROOPS[..5].to_vec(), "all five up to the Sapper at Barracks 5");
     // The Barracks 4 -> 5 upgrade window names it.
     assert!(screens::unlocks(Kind::Barracks, 4).iter().any(|g| g == "New troop: Sapper"), "{:?}", screens::unlocks(Kind::Barracks, 4));
 }
@@ -268,7 +268,11 @@ fn loaded(save: &str) -> Sim<Village> {
 fn the_page_tests_village_is_keep_3_with_barracks_5() {
     let t = Town::decode(KEEP3_BARRACKS5).expect("a village");
     assert_eq!((t.town_hall_level(), t.barracks_level(), t.housing_cap()), (3, 5, 30));
-    assert_eq!(t.encode(), KEEP3_BARRACKS5, "today's format, nothing clamped");
+    // Written in contract 14; since piece 3 (v15) it reads through the
+    // v14 -> v15 migration (no Balloonists) and round-trips in today's format.
+    assert!(KEEP3_BARRACKS5.ends_with("#14,0###1,1,1,1,1"));
+    assert_eq!(t.army, vec![0; TROOPS.len()]);
+    assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
     let mut sim = loaded(KEEP3_BARRACKS5);
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
@@ -289,8 +293,9 @@ fn a_raid_sapper_from_the_left_edge_opens_warlords_citadel() {
     // (Dropped at (0, 22) instead, the cheapest way in runs past a Ballista,
     // which shoots it down short of the wall: its weaker blast hits nothing.)
     let t = Town::decode(KEEP3_SAPPERS).expect("a village");
-    assert_eq!(t.encode(), KEEP3_SAPPERS, "today's format, nothing clamped");
-    assert_eq!((t.army.clone(), t.next_level()), (vec![10, 0, 0, 0, 4], 3));
+    // Contract 14, read through the v14 -> v15 migration (see above).
+    assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
+    assert_eq!((t.army.clone(), t.next_level()), (vec![10, 0, 0, 0, 4, 0], 3));
     // What the page test does: attack the level the map opens on, pick the
     // Sapper (deploy row 4) and drop one on tile (0, 10) (Dev edge): it
     // runs for the wall in front of the camp's north-west huts.
@@ -323,7 +328,7 @@ fn army_with_sappers(keep: u8, sappers: u32) -> Vec<u32> {
     let rest = housing - brutes * Troop::Brute.housing();
     let archers = rest / 2;
     let fighters = rest - archers - sappers * Troop::Sapper.housing();
-    vec![fighters, archers, brutes, 0, sappers]
+    vec![fighters, archers, brutes, 0, sappers, 0]
 }
 
 /// The army in three groups along one edge (0 left, 1 top, 2 right, 3

@@ -575,6 +575,9 @@ pub struct Hud {
     pub raid_percent: u32,
     /// Wall pieces down in this raid (a Sapper's work; page tests read it).
     pub raid_walls_down: u32,
+    /// Flying troops alive inside the camp's wall line (its standing walls'
+    /// bounding box): Balloonists that flew over (page tests read it).
+    pub raid_over_walls: u32,
     pub raid_stars: u32,
     pub raid_gold: u32,
     pub raid_elixir: u32,
@@ -2167,8 +2170,8 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
-        // The Scholar's Hall too (`spawn_hall`).
-        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab => return Vec::new(),
+        // The Scholar's Hall too (`spawn_hall`), and the Skyguard (`spawn_skyguard`).
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -2190,6 +2193,7 @@ fn colour(kind: Kind) -> &'static str {
         Kind::Bomb | Kind::GiantBomb => "#6d4325",
         Kind::SpringTrap => "#9e9e9e",
         Kind::Lab => "#3f6fb5",
+        Kind::AirDefense => "#2f5d8a",
     }
 }
 
@@ -2268,6 +2272,80 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
     parts
 }
 
+/// The Skyguard's launcher sits this high, on top of its tower.
+const SKYGUARD_DECK: f32 = 2.05;
+/// The launcher at rest aims toward the camera's side of the map.
+const SKYGUARD_REST: f32 = std::f32::consts::FRAC_PI_4;
+
+/// The Skyguard (Clash's Air Defense) from shapes until the art pass: a
+/// stone footing, a round stone tower with a timber deck and a blue roof
+/// ring, and on top a great crossbow tilted up at the sky (`skyguard_bow`,
+/// last, so a raid can turn it). Higher levels raise the tower a little.
+fn spawn_skyguard(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Option<bool>) -> Vec<Entity> {
+    let tint = |hex: &str| match ghost {
+        Some(true) => "#7ee787".to_string(),
+        Some(false) => "#ff6b6b".to_string(),
+        None => hex.to_string(),
+    };
+    let up = skyguard_rise(level);
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.5, 0.3, 2.5)), Material::hex(&tint("#8d8a84")).rough(0.95))),
+        // The tower, a little narrower at the top.
+        w.spawn((Transform::at(cx, 0.3 + (1.2 + up) / 2.0, cz), Mesh::cylinder(0.95, 1.2 + up), Material::hex(&tint("#b8b0a0")).rough(0.9))),
+        w.spawn((Transform::at(cx, 1.5 + up + 0.2, cz), Mesh::cylinder(0.85, 0.4), Material::hex(&tint("#a39f97")).rough(0.9))),
+        // The deck and its blue ring.
+        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.1, cz), Mesh::cylinder(1.05, 0.14), Material::hex(&tint("#7b5230")).rough(0.85))),
+        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.2, cz), Mesh::torus(1.0, 0.07), Material::hex(&tint(colour(Kind::AirDefense))).rough(0.5))),
+    ];
+    // Four merlons round the deck.
+    for (dx, dz) in [(0.8f32, 0.0f32), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)] {
+        parts.push(w.spawn((Transform::at(cx + dx, SKYGUARD_DECK + up + 0.12, cz + dz), Mesh::cuboid(Vec3::new(0.28, 0.3, 0.28)), Material::hex(&tint("#a39f97")).rough(0.9))));
+    }
+    for (e, ..) in skyguard_bow(w, cx, cz, level, SKYGUARD_REST) {
+        parts.push(e);
+    }
+    if busy {
+        site(w, &mut parts, cx, cz, 3.0);
+    }
+    parts
+}
+
+/// How much a Skyguard's tower rises with its level.
+fn skyguard_rise(level: u8) -> f32 {
+    0.1 * f32::from(level.clamp(1, 6) - 1)
+}
+
+/// The Skyguard's great crossbow facing `yaw`: a turntable, a stock tilted
+/// up, the bow arms and a bolt. Each part with its offset and turn from the
+/// deck centre when facing +z (for `fight::add_turret`). `SKYGUARD_BOW_PARTS` parts.
+fn skyguard_bow(w: &mut World, cx: f32, cz: f32, level: u8, yaw: f32) -> Vec<(Entity, Vec3, Quat)> {
+    let pivot = Vec3::new(cx, SKYGUARD_DECK + skyguard_rise(level), cz);
+    let turn = Quat::from_rotation_y(yaw);
+    // Tilted 0.6 rad up: along its local +z is (0, sin, cos) (the
+    // determinism lint bars f32::sin, so the numbers are written out).
+    let tilt = Quat::from_rotation_x(-0.6);
+    let (s, c) = (0.5646f32, 0.8253f32);
+    let along = |d: f32, lift: f32| Vec3::new(0.0, 0.35 + s * d + lift, c * d);
+    let shapes: [(Vec3, Quat, Mesh, Material); SKYGUARD_BOW_PARTS] = [
+        (Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Mesh::cylinder(0.5, 0.16), Material::hex("#5f5b55").rough(0.8)),
+        (along(0.0, 0.0), tilt, Mesh::cuboid(Vec3::new(0.22, 0.2, 1.5)), Material::hex("#7b5230").rough(0.85)),
+        (along(0.5, 0.0), tilt, Mesh::cuboid(Vec3::new(1.5, 0.12, 0.12)), Material::hex("#4e3420").rough(0.8)),
+        (along(0.1, 0.16), tilt, Mesh::cuboid(Vec3::new(0.08, 0.08, 1.3)), Material::hex("#cfd8dc").rough(0.4)),
+        (along(0.82, 0.16), tilt * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Mesh::cone(0.1, 0.22), Material::hex(colour(Kind::AirDefense)).rough(0.5)),
+    ];
+    shapes
+        .into_iter()
+        .map(|(off, rot, mesh, look)| {
+            let at = pivot + turn * off;
+            let mut t = Transform::at(at.x, at.y, at.z);
+            t.rotation = turn * rot;
+            (w.spawn((t, mesh, look)), off, rot)
+        })
+        .collect()
+}
+const SKYGUARD_BOW_PARTS: usize = 5;
+
 /// A trap from shapes. Armed (the owner's small marker): a Powder Keg is a
 /// little banded barrel with a fuse, a Great Keg a big one, a Snare a steel
 /// plate with its coiled spring. Sprung: a scorch mark, or the spring loose.
@@ -2319,6 +2397,9 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if kind == Kind::Lab {
         // Like the other buildings, its ghost is the real thing (the pad says green or red).
         return spawn_hall(w, cx, cz, level, busy, None);
+    }
+    if kind == Kind::AirDefense {
+        return spawn_skyguard(w, cx, cz, level, busy, None);
     }
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
@@ -2928,7 +3009,7 @@ fn label_height(kind: Kind) -> f32 {
         Kind::Wall | Kind::Bomb | Kind::SpringTrap => 1.3,
         Kind::GiantBomb => 1.6,
         Kind::Mortar => 3.2,
-        Kind::Lab => 3.4,
+        Kind::Lab | Kind::AirDefense => 3.4,
         _ => 2.6,
     }
 }
@@ -3082,6 +3163,17 @@ fn draw(w: &mut World) {
                 let bow = archer(w, cx, cz, ARCHER_REST);
                 parts.extend(bow.iter().map(|p| p.0));
                 fight::add_turret(w, id - 1000, Vec3::new(cx, ARCHER_DECK, cz), 0.0, ARCHER_REST, bow, 0.25, 0.42);
+                parts
+            } else if ready && kind == Kind::AirDefense {
+                // The Skyguard's crossbow turns to the flyer it aims at.
+                let mut parts = spawn_building(w, kind, x, z, level, false, false, None, true);
+                for e in parts.split_off(parts.len().saturating_sub(SKYGUARD_BOW_PARTS)) {
+                    w.despawn(e);
+                }
+                let bow = skyguard_bow(w, cx, cz, level, SKYGUARD_REST);
+                parts.extend(bow.iter().map(|p| p.0));
+                let pivot = Vec3::new(cx, SKYGUARD_DECK + skyguard_rise(level), cz);
+                fight::add_turret(w, id - 1000, pivot, 0.0, SKYGUARD_REST, bow, 0.9, 0.9);
                 parts
             } else if ready {
                 spawn_building(w, kind, x, z, level, false, false, None, true)
@@ -3732,6 +3824,17 @@ fn raid_hud(w: &World) -> Hud {
         raid_time: duration(u64::from(b.ticks_left().div_ceil(battle::TPS))),
         raid_percent: b.percent(),
         raid_walls_down: b.targets.iter().filter(|t| t.kind == economy::Kind::Wall && !t.alive()).count() as u32,
+        raid_over_walls: {
+            let walls = b.targets.iter().filter(|t| t.kind == economy::Kind::Wall && t.alive());
+            let (x0, z0, x1, z1) = walls.fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), |(a, b2, c, d), t| (a.min(t.x), b2.min(t.z), c.max(t.x), d.max(t.z)));
+            let tile = |m: i64| (m / battle::MILLI) as i32;
+            // No standing walls (an open camp, or all down): nobody is over them.
+            if x0 > x1 {
+                0
+            } else {
+                b.units.iter().filter(|u| u.alive() && u.troop.flies() && (x0 + 1..x1).contains(&tile(u.x)) && (z0 + 1..z1).contains(&tile(u.z))).count() as u32
+            }
+        },
         raid_stars: u32::from(b.stars()),
         raid_gold: b.gold,
         raid_elixir: b.elixir,

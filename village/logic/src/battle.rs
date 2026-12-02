@@ -61,7 +61,7 @@ const fn lvl(
     Level { name, keep, gold, grain, region, def, wall, traps }
 }
 
-use Kind::{ArcherTower as Tower, Cannon as Bal, Mortar as Treb};
+use Kind::{AirDefense as Air, ArcherTower as Tower, Cannon as Bal, Mortar as Treb};
 
 const VALE: &str = "Millbrook Vale";
 const MOOR: &str = "Greystone Moor";
@@ -87,7 +87,8 @@ pub const CAMPAIGN: [Level; 42] = [
     lvl("Ironbrow Hold", 4, 10000, 14000, FEN, Some(&[(Bal, 4), (Bal, 4), (Bal, 4)]), 2, Some((4, 0))),
     lvl("Mudbury", 5, 20000, 10000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4)]), 1, Some((5, 0))),
     lvl("Stonethrower's Yard", 5, 14000, 14000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Treb, 1), (Treb, 1)]), 1, Some((4, 2))),
-    lvl("Thunder Ridge", 5, 20000, 10000, HILLS, Some(&[(Bal, 5), (Bal, 5), (Bal, 8)]), 1, Some((4, 2))),
+    // Clash's Air Defense here is level 1 (CLASH-CAMPAIGN.md).
+    lvl("Thunder Ridge", 5, 20000, 10000, HILLS, Some(&[(Bal, 5), (Bal, 5), (Bal, 8), (Air, 1)]), 1, Some((4, 2))),
     lvl("Oakheart Bastion", 5, 16000, 16000, HILLS, None, 0, None),
     lvl("Pikewall", 5, 17000, 17000, HILLS, None, 0, None),
     // Clash's lone Archer Tower here is far above the camp's Town Hall.
@@ -116,7 +117,7 @@ pub const CAMPAIGN: [Level; 42] = [
         110000,
         110000,
         CRAG,
-        Some(&[(Bal, 8), (Bal, 8), (Bal, 8), (Tower, 6), (Tower, 6), (Treb, 5), (Treb, 2), (Treb, 2), (Treb, 2)]),
+        Some(&[(Bal, 8), (Bal, 8), (Bal, 8), (Tower, 6), (Tower, 6), (Treb, 5), (Treb, 2), (Treb, 2), (Treb, 2), (Air, 3)]),
         0,
         None,
     ),
@@ -341,8 +342,9 @@ fn kind_of(letter: u8) -> Option<Kind> {
         b'B' | b'T' => Kind::Cannon,
         b'A' => Kind::ArcherTower,
         b'M' | b'W' => Kind::Mortar,
-        // Huts, and Air Defenses (they never shoot ground troops).
-        b'H' | b'D' => Kind::BuilderHut,
+        // Air Defenses: the Skyguard (Keep 2-5 pack piece 3; a hut before).
+        b'D' => Kind::AirDefense,
+        b'H' => Kind::BuilderHut,
         _ => return None,
     })
 }
@@ -412,7 +414,7 @@ fn lay_out(n: usize, taken_gold: u32, taken_grain: u32) -> (Vec<Plan>, usize) {
     // Then the stores, the defences and the huts, each group in reading order.
     let mut def_left: Vec<(Kind, u8)> = lv.def.map(<[_]>::to_vec).unwrap_or_default();
     let mut teslas = Vec::new();
-    for group in [&b"GE"[..], b"BATMW", b"HD"] {
+    for group in [&b"GE"[..], b"BATMWD", b"H"] {
         for &(letter, c, r) in cells.iter().filter(|x| group.contains(&x.0)) {
             let Some(kind) = kind_of(letter) else { continue };
             let level = if kind.is_defense() {
@@ -530,6 +532,10 @@ const TOWER_HP: [i32; 10] = [380, 420, 460, 500, 540, 580, 630, 690, 750, 810];
 /// Mortar = Trebuchet: hit points and damage per hit (tenths), by level.
 const MORTAR_HP: [i32; 6] = [400, 450, 500, 550, 600, 650];
 const MORTAR_HIT: [i32; 6] = [200, 250, 300, 350, 450, 550];
+/// Clash's Air Defense = the Skyguard (CLASH-NUMBERS-COMBAT.md 3.3): hit
+/// points, and damage per shot in tenths (a shot a second, air only).
+const AIR_HP: [i32; 6] = [800, 850, 900, 950, 1000, 1050];
+const AIR_SHOT: [i32; 6] = [800, 1100, 1400, 1600, 1900, 2300];
 /// The Trebuchet can't hit inside 4 tiles, reaches 11, fires every 5 s,
 /// and its stone hurts every ground troop within 1.5 tiles of where it lands.
 pub const MORTAR_MIN: i64 = 4 * MILLI;
@@ -572,6 +578,19 @@ const SAP_DEATH: [i32; 5] = [6, 9, 13, 16, 23];
 pub const SAPPER_WALL_BONUS: i32 = 40;
 /// The Sapper's blast radius (Wall Breaker: splash, 2 tiles), milli-tiles.
 pub const SAPPER_SPLASH: i64 = 2000;
+/// Clash's Balloon (CLASH-NUMBERS-COMBAT.md 1.4, rev 2026-11-16): hit
+/// points, damage per bomb (one every 3 s) and its bomb when shot down.
+const BALLOON_HP: [i32; 5] = [150, 180, 216, 280, 390];
+const BALLOON_HIT: [i32; 5] = [75, 96, 144, 216, 324];
+const BALLOON_DEATH: [i32; 5] = [25, 32, 48, 72, 108];
+/// The Balloonist's bombs splash 1.2 tiles (Balloon: ground only, so
+/// buildings and walls, never troops), milli-tiles.
+pub const BALLOON_SPLASH: i64 = 1200;
+
+/// The Balloonist's bomb (tenths) as it falls (Balloon's "Damage Upon Death").
+pub fn balloon_death_hit(level: u8) -> i32 {
+    at_level(&BALLOON_DEATH, level) * HP
+}
 
 /// The Sapper's blast damage (tenths) when it is shot down before it
 /// reaches a wall (Wall Breaker's "Damage when destroyed"; 40x on walls too).
@@ -596,6 +615,7 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::ArcherTower => at_level(&TOWER_HP, level),
         Kind::Wall => at_level(&WALL_HP, level),
         Kind::Mortar => at_level(&MORTAR_HP, level),
+        Kind::AirDefense => at_level(&AIR_HP, level),
         // A trap has no hit points: "alive" means armed and still hidden.
         Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => 1,
         // Clash's Laboratory: 500 to 750.
@@ -633,12 +653,14 @@ pub fn reach(kind: Kind) -> (i64, i64) {
 /// A defense's (range from its centre in milli-tiles, damage per shot in
 /// tenths, ticks between shots): Clash's Cannon 9 tiles every 0.8 s,
 /// Archer Tower 10 tiles every 0.5 s and Mortar 11 tiles every 5 s (blind
-/// inside 4, splash: `reach`), all ground (we have no fliers yet).
+/// inside 4, splash: `reach`), Air Defense 10 tiles every 1 s. Who each
+/// can hit: `Kind::hits_air`, `Kind::hits_ground`.
 pub fn defense(kind: Kind, level: u8) -> Option<(i64, i32, u32)> {
     match kind {
         Kind::Cannon => Some((9 * MILLI, at_level(&CANNON_SHOT, level), TPS * 8 / 10)),
         Kind::ArcherTower => Some((10 * MILLI, at_level(&TOWER_SHOT, level), TPS / 2)),
         Kind::Mortar => Some((11 * MILLI, at_level(&MORTAR_HIT, level), 5 * TPS)),
+        Kind::AirDefense => Some((10 * MILLI, at_level(&AIR_SHOT, level), TPS)),
         _ => None,
     }
 }
@@ -667,6 +689,8 @@ pub fn troop_stats(t: Troop, level: u8) -> (i32, i32, u32, i64, i64) {
         Troop::Looter => (at_level(&LOOT_HP, level), at_level(&LOOT_HIT, level), TPS, 4000, 400),
         // Wall Breaker: 3 tiles a second (24 in-game), 1 tile reach.
         Troop::Sapper => (at_level(&SAP_HP, level), at_level(&SAP_HIT, level), TPS, 3000, 1000),
+        // Balloon: 1.25 tiles a second (10 in-game), a bomb every 3 s, 0.5 tile reach.
+        Troop::Balloon => (at_level(&BALLOON_HP, level), at_level(&BALLOON_HIT, level), 3 * TPS, 1250, 500),
     };
     (hp * HP, damage * HP, every, per_sec / i64::from(TPS), reach)
 }
@@ -726,7 +750,8 @@ pub struct Unit {
     pub wall: Option<u32>,
     /// The battle tick a Snare flung it off the map (0: never); drawing only.
     pub flung: u32,
-    /// A Sapper that has blown up (on contact, or as it fell): once only.
+    /// A Sapper that has blown up (on contact, or as it fell), or a
+    /// Balloonist that dropped its last bomb as it fell: once only.
     pub blew: bool,
 }
 
@@ -751,6 +776,8 @@ pub struct Shot {
     /// lands then, `Battle::shells`).
     pub lob: bool,
     pub ticks: u32,
+    /// At a flying troop (drawing: the arrow climbs to it).
+    pub air: bool,
 }
 
 /// A Trebuchet stone in the air: it lands on (x, z) at battle tick `land`
@@ -989,7 +1016,7 @@ impl Battle {
             }
         }
         let favourite = |k: Kind| match u.troop {
-            Troop::Brute => k.is_defense(),
+            Troop::Brute | Troop::Balloon => k.is_defense(),
             Troop::Looter => k.is_resource(),
             _ => true,
         };
@@ -1038,8 +1065,9 @@ impl Battle {
             // building in a straight line follows the cheapest way in, going
             // round through a gap unless that is `WALL_DETOUR` tiles longer,
             // else it breaks the wall in its way, and sticks to that wall.
+            // Flying troops go straight over them (Clash's Balloon).
             let mut waypoint = None;
-            if walls.iter().any(|&w| w != 0) {
+            if !self.units[i].troop.flies() && walls.iter().any(|&w| w != 0) {
                 let stuck = self.units[i].wall.map(|w| w as usize).filter(|&w| self.targets[w].alive());
                 self.units[i].wall = stuck.map(|w| w as u32);
                 if let Some(w) = stuck {
@@ -1108,6 +1136,12 @@ impl Battle {
                 self.blast(x, z, damage);
                 continue;
             }
+            if u.troop == Troop::Balloon {
+                // A bomb dropped where it hovers: everything within 1.2 tiles.
+                let (x, z) = (u.x, u.z);
+                self.splash(x, z, damage, BALLOON_SPLASH);
+                continue;
+            }
             let looter = u.troop == Troop::Looter;
             let damage = if looter && self.targets[ti].kind.is_resource() { damage * LOOTER_BONUS } else { damage };
             self.hurt(ti, damage);
@@ -1118,7 +1152,8 @@ impl Battle {
         let (landing, flying): (Vec<Shell>, Vec<Shell>) = self.shells.iter().partition(|s| s.land <= tick);
         self.shells = flying;
         for s in landing {
-            for u in self.units.iter_mut().filter(|u| u.alive() && d2(u.x, u.z, s.x, s.z) <= s.splash * s.splash) {
+            // A stone lands on the ground: flying troops are out of its reach.
+            for u in self.units.iter_mut().filter(|u| u.alive() && !u.troop.flies() && d2(u.x, u.z, s.x, s.z) <= s.splash * s.splash) {
                 u.hp = (u.hp - s.damage).max(0);
             }
             self.blasts.push(Blast { kind: Kind::Mortar, x: s.x, z: s.z, radius: s.splash });
@@ -1136,10 +1171,13 @@ impl Battle {
                 continue;
             }
             let (cx, cz, aimed, ball) = (b.centre().0, b.centre().1, b.aim, b.kind == Kind::Cannon);
+            let (air, ground) = (b.kind.hits_air(), b.kind.hits_ground());
             let (min, splash) = reach(b.kind);
+            // Ballista and Trebuchet: ground only; Skyguard: air only;
+            // Watchtower: both (Clash's Cannon, Mortar, Air Defense, Archer Tower).
             let in_range = |u: &Unit| {
                 let d = d2(u.x, u.z, cx, cz);
-                u.alive() && d <= range * range && d >= min * min
+                u.alive() && (if u.troop.flies() { air } else { ground }) && d <= range * range && d >= min * min
             };
             // Keep shooting the same troop while it lives and stays in range.
             let locked = (aimed as usize).checked_sub(1).filter(|&i| self.units.get(i).is_some_and(in_range));
@@ -1158,11 +1196,12 @@ impl Battle {
                     // A lobbed stone: it lands where the troop stood, later.
                     let ticks = lob_ticks(d2(ux, uz, cx, cz).isqrt());
                     self.shells.push(Shell { x: ux, z: uz, land: self.tick + ticks, damage, splash });
-                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball: true, lob: true, ticks });
+                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball: true, lob: true, ticks, air: false });
                 } else {
                     let u = &mut self.units[ui];
                     u.hp = (u.hp - damage).max(0);
-                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball, ..Shot::default() });
+                    let air = u.troop.flies();
+                    self.shots.push(Shot { from_x: cx, from_z: cz, to_x: ux, to_z: uz, ball, air, ..Shot::default() });
                 }
                 self.targets[bi].cooldown = every;
             }
@@ -1174,16 +1213,43 @@ impl Battle {
     /// A Sapper shot down (or blown up by a trap or a stone) before it
     /// reached its wall still goes off, weaker (Wall Breaker's "Damage when
     /// destroyed"). One flung off the map by a Snare is gone without a bang.
+    /// A Balloonist shot down drops its last bomb where it falls (Balloon's
+    /// "Damage Upon Death", 1.2 tiles).
     fn sapper_deaths(&mut self) {
         for i in 0..self.units.len() {
             let u = &self.units[i];
-            if u.troop != Troop::Sapper || u.alive() || u.blew || u.flung != 0 {
+            if !matches!(u.troop, Troop::Sapper | Troop::Balloon) || u.alive() || u.blew || u.flung != 0 {
                 continue;
             }
-            let (x, z, level) = (u.x, u.z, self.level_of(Troop::Sapper));
+            let (x, z, troop) = (u.x, u.z, u.troop);
+            let level = self.level_of(troop);
             self.units[i].blew = true;
-            self.blast(x, z, sapper_death_hit(level));
+            if troop == Troop::Sapper {
+                self.blast(x, z, sapper_death_hit(level));
+            } else {
+                self.splash(x, z, balloon_death_hit(level), BALLOON_SPLASH);
+            }
         }
+    }
+
+    /// A Balloonist's bomb at (x, z): every standing building and wall whose
+    /// footprint is within `radius` takes `damage` (Clash's Balloon: splash,
+    /// ground targets only; it never hurts troops).
+    fn splash(&mut self, x: i64, z: i64, damage: i32, radius: i64) {
+        for ti in 0..self.targets.len() {
+            let t = &self.targets[ti];
+            if !t.alive() || t.kind.is_trap() {
+                continue;
+            }
+            let (x0, z0) = (i64::from(t.x) * MILLI, i64::from(t.z) * MILLI);
+            let size = i64::from(t.kind.size()) * MILLI;
+            let dx = (x0 - x).max(x - (x0 + size)).max(0);
+            let dz = (z0 - z).max(z - (z0 + size)).max(0);
+            if dx * dx + dz * dz <= radius * radius {
+                self.hurt(ti, damage);
+            }
+        }
+        self.blasts.push(Blast { kind: Kind::Bomb, x, z, radius });
     }
 
     /// A Sapper's blast at (x, z): every standing building and wall whose
@@ -1268,7 +1334,9 @@ impl Battle {
             }
             let Some((trigger, radius, damage, capacity)) = trap(t.kind, t.level) else { continue };
             let (cx, cz) = t.centre();
-            let near = |u: &Unit, r: i64| u.alive() && d2(u.x, u.z, cx, cz) <= r * r;
+            // Our traps are all ground traps: a flying troop never sets one
+            // off nor is hurt by one (Clash's Bomb, Spring Trap, Giant Bomb).
+            let near = |u: &Unit, r: i64| u.alive() && !u.troop.flies() && d2(u.x, u.z, cx, cz) <= r * r;
             if !self.units.iter().any(|u| near(u, trigger)) {
                 continue;
             }
@@ -1603,7 +1671,7 @@ pub fn plans_from_town(town: &Town) -> Vec<Plan> {
 }
 
 /// Sanity: the battle knows every troop kind the army has.
-const _: () = assert!(TROOPS.len() == 5 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
+const _: () = assert!(TROOPS.len() == 6 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
 
 /// Where level `n` sits across the parchment map, 12 to 88 (% of its
 /// width): a path winding left and right as it climbs.

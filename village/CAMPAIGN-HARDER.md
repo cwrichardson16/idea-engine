@@ -89,7 +89,7 @@ Note on the Hero Hall: the page's Army Buildings table gives 1 Hero Hall from TH
 | Cannon | Ballista | 1, 2, 2, 2, 3, 3, 5, 5 | yes | |
 | Archer Tower | Watchtower | 0, 1, 1, 2, 3, 3, 4, 5 | yes | |
 | Mortar | Trebuchet | 0, 0, 1, 1, 1, 2, 3, 4 | yes | |
-| Air Defense | none | 0 | | **missing** (Keep 4: 1 ... Keep 8: 3) |
+| Air Defense | Skyguard | 0, 0, 0, 1, 1, 2, 3, 3 | yes (piece 3) | |
 | Wizard Tower | Mage Tower (planned name) | 0 | | **missing** (Keep 5: 1 ... Keep 8: 3) |
 | Air Sweeper | none | 0 | | **missing** (Keep 6+: 1) |
 | Hidden Tesla | Arcane Spire (planned name) | 0 | | **missing** (Keep 7: 2, Keep 8: 3) |
@@ -129,7 +129,7 @@ Clash unlocks one troop per Barracks level. The Barracks' top level per TH is 3,
 | 7 | + Dragon (flyer) | Minion (flyer), Hog Rider | - | + Rage | |
 | 8 | + P.E.K.K.A | + Valkyrie, Golem | Barch Squad | + Poison, Earthquake (Dark Spell Factory) | Archer Queen (Hero Hall 2) |
 
-Ours: Spearman (Barbarian), Bowman (Archer) and Lancer (Giant), all unlocked by Barracks levels 1 to 3, all reachable at Keep 1. Nothing new unlocks from Keep 2 to Keep 8. Update (Keep 2-5 pack piece 1, 2026-12-02): the Cutpurse (placeholder name; Clash's Goblin) unlocks at Barracks level 4, Keep 2, with the Goblin's stats, research, resource preference and 2x damage to resource buildings. Update (piece 2, 2026-12-02): the Sapper (placeholder name; Clash's Wall Breaker) unlocks at Barracks level 5, Keep 3: it runs for the nearest wall round a building and blows a gap (40x on walls, 2-tile blast), so the 'no wall-breaking troop' note below holds only for Keep 1-2. We have no spells, no heroes and **no wall-breaking troop** (Clash gives Wall Breakers at TH3). That last point matters for the plan below: harder walls hit us harder than they hit a Clash player.
+Ours: Spearman (Barbarian), Bowman (Archer) and Lancer (Giant), all unlocked by Barracks levels 1 to 3, all reachable at Keep 1. Nothing new unlocks from Keep 2 to Keep 8. Update (Keep 2-5 pack piece 1, 2026-12-02): the Cutpurse (placeholder name; Clash's Goblin) unlocks at Barracks level 4, Keep 2, with the Goblin's stats, research, resource preference and 2x damage to resource buildings. Update (piece 2, 2026-12-02): the Sapper (placeholder name; Clash's Wall Breaker) unlocks at Barracks level 5, Keep 3: it runs for the nearest wall round a building and blows a gap (40x on walls, 2-tile blast), so the 'no wall-breaking troop' note below holds only for Keep 1-2. Update (piece 3, 2026-12-02): the Balloonist (placeholder name; Clash's Balloon) unlocks at Barracks level 6, Keep 4, the first flyer, and the Skyguard (Clash's Air Defense) is built from Keep 4 (1, 1, 2, 3, 3 at Keep 4 to 8); camps 14+ have real Skyguards where Clash has Air Defenses. We have no spells, no heroes and **no wall-breaking troop** (Clash gives Wall Breakers at TH3). That last point matters for the plan below: harder walls hit us harder than they hit a Clash player.
 
 ---
 
