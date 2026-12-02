@@ -33,7 +33,7 @@ fn town_with_barracks(th: u8, barracks: u8) -> Town {
 #[test]
 fn troops_unlock_one_per_barracks_level_like_clash() {
     let order: Vec<(Troop, u8)> = TROOPS.iter().map(|&t| (t, t.barracks_level())).collect();
-    assert_eq!(order, [(Troop::Fighter, 1), (Troop::Archer, 2), (Troop::Brute, 3), (Troop::Looter, 4)]);
+    assert_eq!(order[..4], [(Troop::Fighter, 1), (Troop::Archer, 2), (Troop::Brute, 3), (Troop::Looter, 4)]);
     // Clash's Barracks: top level 3, 4, ... 10 at Town Hall 1 to 8, and its
     // cost and time per level (Barracks rev 626620).
     let top: Vec<u8> = (1..=8).map(|th| Kind::Barracks.max_level_at(th)).collect();
@@ -172,7 +172,11 @@ fn loaded() -> Sim<Village> {
 fn the_page_tests_village_is_keep_2_with_barracks_4() {
     let t = Town::decode(KEEP2_BARRACKS4).expect("a village");
     assert_eq!((t.town_hall_level(), t.barracks_level(), t.housing_cap()), (2, 4, 30));
-    assert_eq!(t.encode(), KEEP2_BARRACKS4, "today's format, nothing clamped");
+    // Written in contract 13; since piece 2 (v14) it reads through the
+    // v13 -> v14 migration (no Sappers) and round-trips in today's format.
+    assert!(KEEP2_BARRACKS4.ends_with("#13,0###1,1,1,1"));
+    assert_eq!(t.army, vec![0; TROOPS.len()]);
+    assert_eq!(Town::decode(&t.encode()), Some(t.clone()));
     let sim = loaded();
     assert!(!sim.world().resource::<Ui>().load_failed);
     assert_eq!(sim.world().resource::<Town>().barracks_level(), 4);

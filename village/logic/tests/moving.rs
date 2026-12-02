@@ -428,7 +428,7 @@ fn a_raid_moves_nothing() {
     t.skip(b, 0, Pay::Gems).unwrap();
     let c = t.place(Kind::ArmyCamp, 5, 0, 0).unwrap();
     t.skip(c, 0, Pay::Gems).unwrap();
-    t.army = vec![8, 0, 0, 0];
+    t.army = vec![8, 0, 0, 0, 0];
     sim.world_mut().insert_resource(t);
     sim.run(100.0);
     let before = sim.world().resource::<Town>().buildings.clone();
