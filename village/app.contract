@@ -136,6 +136,7 @@ shape CampRow
   region_start: bool
   x: number
   prev_x: number
+  next_x: number
 
 shape DeployRow
   index: number
@@ -291,6 +292,14 @@ fn fmt(n: number): string = formatNumber(n, "decimal").replaceAll(",", " ").repl
 // whose levels end before `end` (the last region runs to the map's top).
 fn campY(i: number, row: number): number = 60 + (41 - i) * row + row / 2
 fn campBandTop(end: number, row: number): number = end >= 42 ? 0 : 60 + (42 - end) * row
+// The map card beside a fort (px across a map `W` wide): a spot `l` for a
+// card `w` wide is clear of a fort at `n` when it misses the fort and its
+// name plaque (±72 px), and fits when it is on screen and clear of the
+// forts before and after (the path's neighbours). Tried in turn: beside the
+// fort, its other side, then either side of each neighbour.
+fn cardClear(l: number, w: number, n: number): bool = l >= n + 72 or l + w <= n - 72
+fn cardFits(l: number, w: number, bw: number, p: number, q: number): bool = l >= 8 and l + w <= bw - 8 and cardClear(l, w, p) and cardClear(l, w, q)
+fn cardLeft(x: number, p: number, q: number, bw: number, w: number, off: number): number = cardFits(x + off, w, bw, p, q) ? x + off : (cardFits(x - off - w, w, bw, p, q) ? x - off - w : (cardFits(p + 72, w, bw, p, q) ? p + 72 : (cardFits(p - 72 - w, w, bw, p, q) ? p - 72 - w : (cardFits(q + 72, w, bw, p, q) ? q + 72 : (cardFits(q - 72 - w, w, bw, p, q) ? q - 72 - w : (x * 2 > bw ? x - off - w : x + off))))))
 fn pick3(n: number, a: string, b: string, c: string): string = n % 3 == 0 ? a : (n % 3 == 1 ? b : c)
 // Each region's ground colour, its soft patches, and the scenery drawn on it.
 fn landColor(r: string): string = r == "Millbrook Vale" ? "#86bd5c" : (r == "Greystone Moor" ? "#97a684" : (r == "Fenreach" ? "#7ea486" : (r == "Ashford Hills" ? "#b5b46a" : (r == "Wychwood Deep" ? "#4f7f45" : (r == "Blackmere" ? "#5f707a" : "#a89f8e")))))
@@ -525,7 +534,10 @@ component Village
   // A node on the map: select it (locked ones too: they show their loot).
   action pickCamp(i: number)
     campSel = i
-    scrollIntoView("camp-card", block="nearest", behavior="smooth")
+    if low
+      scrollIntoView(`camp-node-${i}`, block="center", behavior="smooth")
+    else
+      scrollIntoView("camp-card", block="nearest", behavior="smooth")
 
   // Return Home from a raid lands back on the map (Clash): on the level
   // just unlocked after a win at the frontier, else on the level played.
@@ -921,17 +933,7 @@ component Village
                   text `(${hud.army_training} training)` testId="army-training" font-size=15 color="#ffd54f"
                 if hud.army_short
                   text "!" width=20 height=20 line-height="20px" text-align="center" font-size=15 border-radius=10 background-color="#e53935"
-              if hud.last_army
-                button class=Press min-height=44 press=send("trainlast") testId="train-last" disabled=(hud.last_army_reason != "") aria-label=(hud.last_army_reason == "" ? `Train last army: ${hud.last_army_cost} grain` : `Train last army: ${hud.last_army_reason}`) padding=10 border-radius=10 background-color=(hud.last_army_reason == "" ? "#43a047" : "#2a2f33") display="flex" align-items="center" justify-content="space-between" gap=8
-                  text "Train last army" font-size=16
-                  row gap=4 align-items="center"
-                    Icon(name="grain", size=20)
-                    text (hud.last_army_reason == "" ? fmt(hud.last_army_cost) : hud.last_army_reason) font-size=14 color=(hud.last_army_reason == "" ? "#ffffff" : "#ff8a80")
-              for r in hud.army key=r.key
-                button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
-                  column gap=2
-                    text `${r.name} ×${r.count}` font-size=15
-                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+              // What is training, Finish now and Cancel first sit on top: they matter most.
               if hud.queue.length > 0
                 text `Training ${hud.training} · ${hud.training_time} · ${hud.queue.length} queued` testId="training" color="#ffd54f"
                 // Hurry the whole queue (Clash's finish-now price on the time left).
@@ -956,6 +958,17 @@ component Village
                       text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"} and ${hud.knowledge} Knowledge.` testId="train-finish-short" font-size=13 color="#c62828" text-shadow="none"
                 button class=Press min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
                   text "✕ Cancel first (refund)"
+              if hud.last_army
+                button class=Press min-height=44 press=send("trainlast") testId="train-last" disabled=(hud.last_army_reason != "") aria-label=(hud.last_army_reason == "" ? `Train last army: ${hud.last_army_cost} grain` : `Train last army: ${hud.last_army_reason}`) padding=10 border-radius=10 background-color=(hud.last_army_reason == "" ? "#43a047" : "#2a2f33") display="flex" align-items="center" justify-content="space-between" gap=8
+                  text "Train last army" font-size=16
+                  row gap=4 align-items="center"
+                    Icon(name="grain", size=20)
+                    text (hud.last_army_reason == "" ? fmt(hud.last_army_cost) : hud.last_army_reason) font-size=14 color=(hud.last_army_reason == "" ? "#ffffff" : "#ff8a80")
+              for r in hud.army key=r.key
+                button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
+                  column gap=2
+                    text `${r.name} ×${r.count}` font-size=15
+                    text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               button class=Press min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // The single-player map (step 5.6b, Clash's goblin map, our own
@@ -994,32 +1007,18 @@ component Village
                       Ribbon(label=c.region, left=(c.x > 50 ? 4 : 96), right=(c.x <= 50), top=campY(c.index, mapRow) - (big ? 22 : 18), big=big)
                     for c in hud.campaign key=c.index
                       CampNode(c=c, cy=campY(c.index, mapRow), on=(c.index == mapSel), big=big, press=pickCamp(c.index))
-                    // The tapped level's card, beside its fort.
-                    for c in hud.campaign.filter(c => c.index == mapSel) key=c.index
-                      column testId="camp-card" id="camp-card" position="absolute" left=(c.x > 55 ? `calc(${c.x}% - ${big ? 90 : 78}px - ${big ? 300 : 250}px)` : `calc(${c.x}% + ${big ? 90 : 78}px)`) top=`${campY(c.index, mapRow) - (big ? 84 : 72) < 8 ? 8 : campY(c.index, mapRow) - (big ? 84 : 72)}px` width=(big ? 300 : 250) box-sizing="border-box" gap=(big ? 6 : 4) padding=(big ? "10px 14px 12px" : "8px 12px 10px") border-radius=14 background-color="#5b3f28" background-image="linear-gradient(180deg, #6e4d30 0%, #4f3622 100%)" border-width=3 border-style="solid" border-color="#f3e3c3" box-shadow="0 6px 14px #00000077" z-index=3 animation="Pop 140ms ease-out"
-                        text `${c.index + 1}. ${c.name}` testId="camp-name" font-size=(big ? 20 : 17) line-height=1.1
-                        if not c.locked
-                          row gap=2 align-items="center"
-                            for i in range(3) key=i
-                              text "★" font-size=(big ? 20 : 17) line-height=1 color=(i < c.stars ? "#ffc61a" : "#2f2216") text-shadow="0 1px 0 #00000088"
-                        text "Loot left" font-size=(big ? 13 : 11) color="#c8b48c" margin-bottom=-3
-                        row gap=6 align-items="center" flex-wrap="wrap"
-                          if c.gold + c.grain == 0
-                            text "All loot taken" testId="camp-loot" font-size=(big ? 16 : 14) color="#c8b48c"
-                          else
-                            Icon(name="gold", size=(big ? 22 : 18))
-                            text `${fmt(c.gold)} gold · ${fmt(c.grain)} grain` testId="camp-loot" font-size=(big ? 16 : 14) color="#ffe29a"
-                        if c.locked or c.keep > hud.town_hall
-                          text `Keep ${c.keep} or higher is recommended for this fight.` testId="camp-recommend" font-size=(big ? 14 : 12) line-height=1.15 color="#ffcc80"
-                        if c.locked
-                          row gap=6 align-items="center" padding="4px 8px" border-radius=10 background-color="#2f2216"
-                            text "🔒" font-size=16 aria-hidden=true
-                            text (c.index > 0 ? `Win ${hud.campaign.filter(p => p.index == c.index - 1).map(p => p.name).join("")} first` : "") testId="camp-locked" font-size=(big ? 15 : 13) color="#ffcc80"
-                        else if c.reason != ""
-                          text c.reason testId="camp-reason" font-size=14 color="#ff8a80"
-                        else
-                          button class=Press press=attack(c.index) testId="camp-attack" aria-label=`Attack ${c.name}` min-height=48 padding="4px 16px" border-radius=12 background-color="#e8592c" background-image="linear-gradient(180deg, #f57c45 0%, #e8592c 55%, #c8441c 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
-                            text "Attack!" font-size=19
+                    // The tapped level's card, beside its fort and clear of
+                    // the forts before and after it (a tall screen).
+                    if not low
+                      for c in hud.campaign.filter(c => c.index == mapSel) key=c.index
+                        column testId="camp-card" id="camp-card" position="absolute" left=`${cardLeft(c.x * vp.width / 100, c.prev_x * vp.width / 100, c.next_x * vp.width / 100, vp.width, big ? 300 : 250, big ? 90 : 78)}px` top=`${campY(c.index, mapRow) - (big ? 84 : 72) < 8 ? 8 : campY(c.index, mapRow) - (big ? 84 : 72)}px` width=(big ? 300 : 250) box-sizing="border-box" gap=(big ? 6 : 4) padding=(big ? "10px 14px 12px" : "8px 12px 10px") border-radius=14 background-color="#5b3f28" background-image="linear-gradient(180deg, #6e4d30 0%, #4f3622 100%)" border-width=3 border-style="solid" border-color="#f3e3c3" box-shadow="0 6px 14px #00000077" z-index=3 animation="Pop 140ms ease-out"
+                          CampInfo(c=c, big=big, wide=false, keep=hud.town_hall, before=hud.campaign.filter(p => p.index == c.index - 1).map(p => p.name).join(""), press=attack(c.index))
+              // A short screen (a landscape phone): the card is a sheet along
+              // the bottom, under the map, so it never hides a fort.
+              if low
+                for c in hud.campaign.filter(c => c.index == mapSel) key=c.index
+                  row testId="camp-card" id="camp-card" flex-shrink=0 justify-content="center" padding="6px calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 12px)" background-color="#5b3f28" background-image="linear-gradient(180deg, #6e4d30 0%, #4f3622 100%)" border-top-width=3 border-top-style="solid" border-top-color="#f3e3c3" box-shadow="0 -3px 8px #00000066" z-index=3 animation="SlideUp 160ms ease-out"
+                    CampInfo(c=c, big=big, wide=true, keep=hud.town_hall, before=hud.campaign.filter(p => p.index == c.index - 1).map(p => p.name).join(""), press=attack(c.index))
           // The Build list (step 5.3): slides in from the right. Jobs in
           // progress with their timers, then Suggested (more can be built
           // now) and Other (at the limit, or waiting on the Keep). A row lifts
@@ -1494,6 +1493,46 @@ component CampNode
               rect x=2 y=8.5 width=14 height=10.5 rx=2 fill="#f0c040" stroke="#5b3f28" stroke-width=1.6
               circle cx=9 cy=13.5 r=1.6 fill="#5b3f28"
       text c.name margin-top=2 font-size=(big ? 14 : 12) line-height=1.15 padding="1px 7px 2px" border-radius=6 background-color=(c.locked ? "#6d6458e6" : "#5b3f28f0") border-width=1.5 border-style="solid" border-color=(c.locked ? "#bdb3a2" : "#f3e3c3") color=(c.locked ? "#e6dccb" : "#ffffff") white-space="nowrap" box-shadow="0 2px 3px #00000055"
+
+// What the map's card says about a level: name, stars, loot left, the Keep
+// recommended, and Attack or what to win first. `wide`: one row (the
+// bottom sheet on a short screen), else a column (the card by a fort).
+component CampInfo
+  props
+    c: CampRow
+    big: bool
+    wide: bool
+    keep: number
+    before: string
+    press: action
+  view
+    row flex-direction=(wide ? "row" : "column") width=(wide ? "min(40rem, 100%)" : "100%") gap=(wide ? 14 : (big ? 6 : 4)) align-items=(wide ? "center" : "stretch")
+      column gap=(big ? 6 : 4) flex=(wide ? 1 : "none") min-width=0
+        row gap=8 align-items="center" flex-wrap="wrap"
+          text `${c.index + 1}. ${c.name}` testId="camp-name" font-size=(big ? 20 : 17) line-height=1.1
+          if not c.locked
+            row gap=2 align-items="center"
+              for i in range(3) key=i
+                text "★" font-size=(big ? 20 : 17) line-height=1 color=(i < c.stars ? "#ffc61a" : "#2f2216") text-shadow="0 1px 0 #00000088"
+        text "Loot left" font-size=(big ? 13 : 11) color="#c8b48c" margin-bottom=-3
+        row gap=6 align-items="center" flex-wrap="wrap"
+          if c.gold + c.grain == 0
+            text "All loot taken" testId="camp-loot" font-size=(big ? 16 : 14) color="#c8b48c"
+          else
+            Icon(name="gold", size=(big ? 22 : 18))
+            text `${fmt(c.gold)} gold · ${fmt(c.grain)} grain` testId="camp-loot" font-size=(big ? 16 : 14) color="#ffe29a"
+      column gap=(big ? 6 : 4) flex=(wide ? 1 : "none") min-width=0
+        if c.locked or c.keep > keep
+          text `Keep ${c.keep} or higher is recommended for this fight.` testId="camp-recommend" font-size=(big ? 14 : 12) line-height=1.15 color="#ffcc80"
+        if c.locked
+          row gap=6 align-items="center" padding="4px 8px" border-radius=10 background-color="#2f2216"
+            text "🔒" font-size=16 aria-hidden=true
+            text (c.index > 0 ? `Win ${before} first` : "") testId="camp-locked" font-size=(big ? 15 : 13) color="#ffcc80"
+        else if c.reason != ""
+          text c.reason testId="camp-reason" font-size=14 color="#ff8a80"
+        else
+          button class=Press press=press testId="camp-attack" aria-label=`Attack ${c.name}` min-height=48 padding="4px 16px" border-radius=12 background-color="#e8592c" background-image="linear-gradient(180deg, #f57c45 0%, #e8592c 55%, #c8441c 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+            text "Attack!" font-size=19
 
 // A region's name on a ribbon with notched tails, at `left` % across the
 // map (its left edge, or its right edge when `right`).

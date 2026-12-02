@@ -472,9 +472,11 @@ pub struct CampRow {
     /// The map label it sits under; `region_start` on its first level.
     pub region: String,
     pub region_start: bool,
-    /// Across the map (% of its width), and the level before's (the path).
+    /// Across the map (% of its width), and the level before's (the path)
+    /// and after's (the card keeps clear of both).
     pub x: u32,
     pub prev_x: u32,
+    pub next_x: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -1354,6 +1356,7 @@ pub fn command(w: &mut World, cmd: &str) {
             "army" => w.resource_mut::<Town>().dev_army(now),
             "spring" => w.resource_mut::<Town>().dev_spring(),
             "camps" => w.resource_mut::<Town>().dev_camps(),
+            "bowmen" => w.resource_mut::<Town>().dev_bowmen(now),
             _ => {}
         },
         "away" => {
@@ -3533,6 +3536,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                     region_start: i == 0 || battle::CAMPAIGN[i - 1].region != l.region,
                     x: battle::map_x(i),
                     prev_x: battle::map_x(i.saturating_sub(1)),
+                    next_x: battle::map_x((i + 1).min(battle::CAMPAIGN.len() - 1)),
                 }
             })
             .collect(),
