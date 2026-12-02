@@ -1949,8 +1949,13 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             continue;
         }
         // A collect bubble floats over its roof, away from the tiles under
-        // the building: a tap on it is a tap on the building.
-        if !fight::active(w) {
+        // the building: a tap on it is a tap on the building. Not while a
+        // building is being placed or moved: that tap picks a tile.
+        let placing_or_moving = {
+            let ui = w.resource::<Ui>();
+            !ui.placing.is_empty() || ui.moving != 0
+        };
+        if !fight::active(w) && !placing_or_moving {
             if let Some(id) = bubble_at(w, e.position) {
                 tap_building(w, id);
                 continue;
