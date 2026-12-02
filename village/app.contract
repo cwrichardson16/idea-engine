@@ -228,6 +228,7 @@ shape Hud
   result_gold: number
   result_elixir: number
   result_used: number
+  result_capped: bool
   power_time: string
   training_time: string
   train_gems: number
@@ -1014,11 +1015,12 @@ component Village
                 // A troop the Barracks hasn't reached yet: greyed, with the level that unlocks it (Clash).
                 button class=Press min-height=44 press=send(`train ${r.key}`) testId=`train-${r.key}` disabled=(r.reason != "") aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`)) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left" opacity=(r.locked ? 0.55 : 1)
                   column gap=2
-                    text (r.locked ? r.name : `${r.name} ×${r.count}`) font-size=15 color=(r.locked ? "#b0b8c0" : "#ffffff")
+                    // A locked troop an old save still holds keeps its count (it can still raid).
+                    text ((r.locked and r.count == 0) ? r.name : `${r.name} ×${r.count}`) testId=`train-name-${r.key}` font-size=15 color=(r.locked ? "#b0b8c0" : "#ffffff")
                     if r.locked
                       text `Barracks level ${r.unlock}` testId=`locked-${r.key}` font-size=13 color="#cfd8dc"
                     else
-                      text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+                      text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) testId=`train-why-${r.key}` font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               // Spells (Keep 2-5 pack piece 5): brewed in the Chapel, like training.
               if hud.has_chapel
                 text `Spells · ${hud.spells_ready}/${hud.spell_cap} ready` testId="spell-count" font-size=17 margin-top=6
@@ -1428,7 +1430,7 @@ component Village
             // Troops, then spells (Keep 2-5 pack piece 5), in one row that
             // scrolls sideways; it stops short of Surrender at any width.
             column testId="deploy" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="calc(env(safe-area-inset-left) + 12px)" max-width="calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px)" box-sizing="border-box" gap=4 padding=8 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
-              text (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop") testId="deploy-hint" font-size=(low ? 14 : 17)
+              text (hud.deploy.filter(d => d.selected and d.spell and d.count == 0).length > 0 ? "Pick a troop to drop" : (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop")) testId="deploy-hint" font-size=(low ? 14 : 17)
               row testId="deploy-row" gap=6 flex-wrap="nowrap" overflow-x="auto" overflow-y="hidden" min-width=0
                 for d in hud.deploy key=d.index
                   button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`troop ${d.index}`) testId=d.tid aria-pressed=d.selected disabled=(d.count == 0) padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(d.selected ? (d.spell ? "#5b8def" : "#ea7a3c") : (d.spell ? "#34507a" : "#3e4f5c")) border-width=(d.spell ? 2 : 0) border-style="solid" border-color="#90caf9"
@@ -1470,6 +1472,8 @@ component Village
                 Icon(name="grain", size=28)
                 text fmt(hud.result_elixir_shown) font-size=20 font-variant-numeric="tabular-nums"
               text `Loot: ${hud.result_gold} gold · ${hud.result_elixir} grain` testId="result-loot" font-size=13 color="#c9d6e3"
+              if hud.result_capped
+                text "Storage full: some loot didn't fit" testId="result-capped" font-size=14 color="#ff8a80"
               text `Troops used: ${hud.result_used}` font-size=13
               button class=Press min-height=44 press=goHome testId="home" padding=12 border-radius=12 background-color="#43a047"
                 text "Return home"

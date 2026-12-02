@@ -283,6 +283,8 @@ pub struct RaidResult {
     pub gold: u32,
     pub elixir: u32,
     pub used: u32,
+    /// Loot was won that storage had no room for.
+    pub capped: bool,
 }
 
 /// In a raid or looking at its result.
@@ -388,13 +390,12 @@ pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
     // A spell picked: the tap casts it there (Keep 2-5 pack piece 5).
     if let Some(&s) = (f.troop as usize).checked_sub(TROOPS.len()).and_then(|i| SPELLS.get(i)) {
         let Some(b) = f.battle.as_mut() else { return Ok(()) };
-        b.cast(s, x, z)?;
-        // Out of this spell: back to the first troop still in reserve.
-        if b.spells[s.index()] == 0 {
-            if let Some(next) = b.reserve.iter().position(|&n| n > 0) {
-                f.troop = next as u32;
-            }
+        // Out of this spell: it stays picked (greyed), so a stray tap after
+        // the last cast does nothing rather than drop a troop.
+        if b.spells.get(s.index()).copied().unwrap_or(0) == 0 {
+            return Ok(());
         }
+        b.cast(s, x, z)?;
         drop(f);
         w.resource_mut::<Town>().take_spells(s, 1);
         return Ok(());
@@ -430,8 +431,12 @@ pub fn step(w: &mut World) {
     }
     let (camp, stars, percent, gold, elixir, used) = (b.camp, b.stars(), b.percent(), b.gold, b.elixir, b.deployed);
     drop(f);
+    let (left_gold, left_grain) = w.resource::<Town>().loot_left(camp as usize);
+    let (won_gold, won_grain) = (gold.min(left_gold), elixir.min(left_grain));
     let (gold, elixir) = w.resource_mut::<Town>().record_raid(camp as usize, stars, gold, elixir);
-    w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used });
+    // Some of what the raid took didn't fit: full storage (the result says so).
+    let capped = gold < won_gold || elixir < won_grain;
+    w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used, capped });
 }
 
 /// An arrow (a Bowman's or a Watchtower's), pointing down +Z like the bolt:

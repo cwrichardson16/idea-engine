@@ -1119,6 +1119,10 @@ impl Town {
         if have < t.barracks_level() {
             return Err(format!("Needs Barracks level {}", t.barracks_level()));
         }
+        // No finished Muster Ground: there is nowhere to put them, not "full".
+        if self.housing_cap() == 0 {
+            return Err("Build a Muster Ground".into());
+        }
         if self.queue.len() >= QUEUE_MAX {
             return Err("Queue full".into());
         }
