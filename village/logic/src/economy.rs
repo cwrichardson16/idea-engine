@@ -933,6 +933,9 @@ pub struct Town {
     /// Spells waiting to brew in the Chapel, the first one brewing, and
     /// when it started (0 when the queue is empty).
     pub spell_queue: Vec<Spell>,
+    /// The Grain paid for each queued spell (its price at the level it was
+    /// brewed at): a cancel refunds exactly this, even after research.
+    pub spell_paid: Vec<u32>,
     pub spell_start: u64,
     /// Researched level of each spell, per `SPELLS` index (1 until researched).
     pub spell_levels: Vec<u8>,
@@ -989,6 +992,7 @@ impl Town {
             research_done: 0,
             spells: vec![0; SPELLS.len()],
             spell_queue: Vec::new(),
+            spell_paid: Vec::new(),
             spell_start: 0,
             spell_levels: vec![1; SPELLS.len()],
             research_spell: None,
@@ -1377,11 +1381,13 @@ impl Town {
     pub fn brew(&mut self, s: Spell, now: u64) -> Result<(), String> {
         self.settle_brewing(now);
         self.can_brew(s)?;
-        self.spend(Res::Elixir, s.cost(self.spell_level(s)));
+        let price = s.cost(self.spell_level(s));
+        self.spend(Res::Elixir, price);
         if self.spell_queue.is_empty() {
             self.spell_start = now;
         }
         self.spell_queue.push(s);
+        self.spell_paid.push(price);
         Ok(())
     }
     /// Takes queued spell `i` out and refunds it in full (as `cancel_training`).
@@ -1390,8 +1396,10 @@ impl Town {
         if i >= self.spell_queue.len() {
             return Err("Nothing to cancel".into());
         }
-        let s = self.spell_queue.remove(i);
-        self.earn_refund(s.cost(self.spell_level(s)));
+        self.spell_queue.remove(i);
+        // What was paid, not today's price (research may have raised it).
+        let paid = self.spell_paid.remove(i);
+        self.earn_refund(paid);
         if i == 0 {
             self.spell_start = if self.spell_queue.is_empty() { 0 } else { now };
         }
@@ -1418,6 +1426,7 @@ impl Town {
                 break;
             }
             self.spell_queue.remove(0);
+            self.spell_paid.remove(0);
             self.spells[s.index()] += 1;
             self.spell_start = if self.spell_queue.is_empty() { 0 } else { done };
         }
@@ -1444,6 +1453,7 @@ impl Town {
         for s in std::mem::take(&mut self.spell_queue) {
             self.spells[s.index()] += 1;
         }
+        self.spell_paid.clear();
         self.spell_start = 0;
         Ok(())
     }
@@ -2035,13 +2045,14 @@ impl Town {
             out += &format!(";{},{},{}", t.index(), self.research_start, self.research_done);
         }
         // Since SAVE_CONTRACT 17: "#counts;spell_start;queue;levels" and
-        // ";spell,start,done" while a spell researches.
+        // ";spell,start,done" while a spell researches; each queued spell is
+        // "spell.paid" (the Grain paid for it, refunded on a cancel).
         let join = |v: Vec<String>| v.join(",");
         out += &format!(
             "#{};{};{};{}",
             join(self.spells.iter().map(|n| n.to_string()).collect()),
             self.spell_start,
-            join(self.spell_queue.iter().map(|s| s.index().to_string()).collect()),
+            join(self.spell_queue.iter().zip(&self.spell_paid).map(|(s, p)| format!("{}.{p}", s.index())).collect()),
             join(self.spell_levels.iter().map(|n| n.to_string()).collect()),
         );
         if let Some(sp) = self.research_spell {
@@ -2224,10 +2235,10 @@ impl Town {
             }
         };
         // Spells: only in their own section, and only from contract 17.
-        let (spells, spell_start, spell_queue, spell_levels, research_spell, spell_research) = match sections.get(10) {
+        let (spells, spell_start, (spell_queue, spell_paid), spell_levels, research_spell, spell_research) = match sections.get(10) {
             Some(_) if version < 17 => return None,
             None if version >= 17 => return None,
-            None => (vec![0; SPELLS.len()], 0, Vec::new(), vec![1; SPELLS.len()], None, (0, 0)),
+            None => (vec![0; SPELLS.len()], 0, (Vec::new(), Vec::new()), vec![1; SPELLS.len()], None, (0, 0)),
             Some(sp) => {
                 let parts: Vec<&str> = sp.split(';').collect();
                 let list = |s: &str| -> Option<Vec<u64>> { if s.is_empty() { Some(Vec::new()) } else { nums(s) } };
@@ -2238,7 +2249,13 @@ impl Town {
                 };
                 let counts = list(counts)?.into_iter().map(small).collect::<Option<Vec<u32>>>()?;
                 let start: u64 = start.parse().ok()?;
-                let queue = list(queue)?.into_iter().map(|i| SPELLS.get(usize::try_from(i).ok()?).copied()).collect::<Option<Vec<Spell>>>()?;
+                // Each "spell.paid"; the price is clamped to its top level's.
+                let queue = if queue.is_empty() { Vec::new() } else { queue.split(',').map(|e| {
+                    let (i, paid) = e.split_once('.')?;
+                    let s = *SPELLS.get(i.parse::<usize>().ok()?)?;
+                    Some((s, paid.parse::<u32>().ok()?.min(s.cost(SPELL_TOP))))
+                }).collect::<Option<Vec<(Spell, u32)>>>()? };
+                let queue: (Vec<Spell>, Vec<u32>) = queue.into_iter().unzip();
                 let levels = list(levels)?.into_iter().map(|n| u8::try_from(n.min(255)).ok()).collect::<Option<Vec<u8>>>()?;
                 let (running, times) = match running.map(nums) {
                     None => (None, (0, 0)),
@@ -2278,6 +2295,7 @@ impl Town {
             research_done,
             spells,
             spell_queue,
+            spell_paid,
             spell_start,
             spell_levels,
             research_spell,
@@ -2360,6 +2378,7 @@ impl Town {
             // researching. Everything the village had stays as it was.
             self.spells = vec![0; SPELLS.len()];
             self.spell_queue.clear();
+            self.spell_paid.clear();
             self.spell_start = 0;
             self.spell_levels = vec![1; SPELLS.len()];
             self.research_spell = None;
@@ -2614,6 +2633,7 @@ impl Town {
         // brewed ones from the last kind (as the army).
         self.spells.resize(SPELLS.len(), 0);
         self.spell_queue.truncate(QUEUE_MAX);
+        self.spell_paid.truncate(QUEUE_MAX);
         let cap = u64::from(self.spell_cap());
         let used = |t: &Town| -> u64 {
             let brewed: u64 = SPELLS.iter().map(|k| u64::from(t.brewed(*k)) * u64::from(k.housing())).sum();
@@ -2621,6 +2641,7 @@ impl Town {
         };
         while used(self) > cap && !self.spell_queue.is_empty() {
             self.spell_queue.pop();
+            self.spell_paid.pop();
         }
         for k in SPELLS.iter().rev() {
             let over = used(self).saturating_sub(cap);
@@ -2696,6 +2717,7 @@ impl Town {
             && self.spell_levels.len() == SPELLS.len()
             && SPELLS.iter().all(|s| (1..=s.top_with_hall(self.hall_level())).contains(&self.spell_level(*s)))
             && self.spell_queue.len() <= QUEUE_MAX
+            && self.spell_paid.len() == self.spell_queue.len()
             && self.spell_used() <= self.spell_cap()
             && !(self.research.is_some() && self.research_spell.is_some())
             && self.next_id < u32::MAX

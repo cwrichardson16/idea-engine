@@ -289,7 +289,7 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
          0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\
          ,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20\
          000,260,3,2,0,1,20000,72000000,79200000,5#17,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5\
-         000;0;1",
+         000;0.15000;1",
         &[
             (Kind::TownHall, 20, 20),
             (Kind::Barracks, 7, 7),
@@ -460,6 +460,7 @@ fn old_saves_decode() {
     let v17 = Town::decode(FROZEN[17].1).unwrap();
     assert_eq!((v17.chapel_level(), v17.spell_cap(), v17.count(Kind::AirBomb)), (1, 2, 2));
     assert_eq!((v17.spells.clone(), v17.spell_queue.clone(), v17.spell_start), (vec![1], vec![Spell::Lightning], 5000));
+    assert_eq!(v17.spell_paid, vec![15_000], "what the queued spell cost, refunded on a cancel");
     assert_eq!(v17.sprung, vec![12, 19], "a sprung Sky Keg waits to be re-armed like the others");
     // Nothing besides the Chapel, the Sky Kegs, the spells and the sprung keg changed from v16 to v17.
     let mut same = v17.clone();
@@ -467,6 +468,7 @@ fn old_saves_decode() {
     same.next_id = v16.next_id;
     same.spells = vec![0];
     same.spell_queue.clear();
+    same.spell_paid.clear();
     same.spell_start = 0;
     same.sprung = vec![12];
     assert_eq!(same, v16);

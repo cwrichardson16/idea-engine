@@ -323,6 +323,7 @@ fn spells_over_the_chapels_space_are_clamped_never_refused() {
     let mut t = town(5, 1, 1);
     t.spells = vec![5];
     t.spell_queue = vec![Spell::Lightning];
+    t.spell_paid = vec![15_000];
     t.spell_start = 1;
     let back = Town::decode(&t.encode()).expect("clamped, not refused");
     assert_eq!((back.brewed(Spell::Lightning), back.spell_queue.len(), back.spell_start), (2, 0, 0));
@@ -469,4 +470,35 @@ fn a_dev_sky_keg_bursts_on_balloonists_in_a_raid() {
     let b = sim.world().resource::<fight::Fight>().battle.clone().unwrap();
     let hp = troop_stats(Troop::Balloon, 1).0;
     assert!(b.units.iter().any(|u| u.hp < hp), "the keg hurt a Balloonist");
+}
+
+#[test]
+fn a_cancelled_spell_refunds_what_was_paid_not_todays_price() {
+    // Reviewer's repro: two queued at level 1 (15,000 each), the level 2
+    // research finished with Crowns, then both cancelled: 30,000 back, not
+    // 33,000 (16,500 each at today's level).
+    let mut t = town(5, 1, 1);
+    t.elixir -= 100_000; // room under the cap
+    t.gems = 10_000;
+    let now = 1_000_000;
+    t.start_spell_research(Spell::Lightning, now).unwrap();
+    let before = t.elixir;
+    t.brew(Spell::Lightning, now).unwrap();
+    t.brew(Spell::Lightning, now).unwrap();
+    let paid = before - t.elixir;
+    t.finish_research_with(now + 1000, Pay::Gems).unwrap();
+    assert_eq!(t.spell_level(Spell::Lightning), 2);
+    let mid = t.elixir;
+    t.cancel_brew(1, now + 2000).unwrap();
+    t.cancel_brew(0, now + 2000).unwrap();
+    assert_eq!((paid, t.elixir - mid, t.elixir), (30_000, 30_000, before));
+    // The price paid survives a save.
+    let mut s = town(5, 1, 1);
+    s.brew(Spell::Lightning, 0).unwrap();
+    s.spell_levels = vec![2];
+    let mut back = Town::decode(&s.encode()).unwrap();
+    assert_eq!(back.spell_paid, vec![15_000]);
+    let before = back.elixir;
+    back.cancel_brew(0, 0).unwrap();
+    assert_eq!(back.elixir - before, 15_000);
 }
