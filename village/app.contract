@@ -1076,6 +1076,8 @@ component Village
                 text hud.selected.name font-size=21 text-shadow="0 2px 1px #0b1220"
                 text `Level ${hud.selected.level}` font-size=16 text-shadow="0 2px 1px #0b1220"
             // A full Mint or Farm: a coin or grain bubble just over its roof.
+            // A tap passes through to the canvas, where Rust (`bubble_at`)
+            // treats a tap on the bubble as a tap on its building.
             for b in hud.bubbles key=b.id
               column testId=`bubble-${b.id}` width=44 align-items="center" gap=0 pointer-events="none" animation="Doze 1.6s ease-in-out infinite"
                 box width=40 height=40 box-sizing="border-box" border-radius=20 background-color="#fffdf5" border-width=2.5 border-style="solid" border-color="#5b3f28" box-shadow="0 2px 0 #00000055" display="flex" align-items="center" justify-content="center"

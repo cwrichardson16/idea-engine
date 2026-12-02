@@ -291,6 +291,35 @@ fn the_world_counts_time_away() {
     assert!(b.waiting(now_ms(w)) >= 190, "most of an hour at 200/h");
 }
 
+/// A collect bubble's tap ("tapbuilding <id>") is a tap on its building:
+/// the coins go into storage and fly to the bar, the building is selected,
+/// and the bubble is gone.
+#[test]
+fn tapping_a_collect_bubble_collects_like_tapping_the_building() {
+    let mut sim = new_sim();
+    sim.run(100.0);
+    sim.post("buy goldmine");
+    sim.run(100.0);
+    sim.post("place");
+    sim.run(100.0);
+    let id = 3;
+    sim.post("away 3600");
+    sim.run(100.0);
+    let gold = sim.world().resource::<Town>().gold;
+    assert!(hud(sim.world(), now_ms(sim.world()), String::new()).bubbles.iter().any(|b| b.id == id), "an hour fills the Mint's bubble");
+    sim.post(&format!("tapbuilding {id}"));
+    sim.run(100.0);
+    let w = sim.world();
+    assert!(w.resource::<Town>().gold > gold + 150, "the bubble collected");
+    assert_eq!(w.resource::<Ui>().selected, id);
+    let h = hud(w, now_ms(w), String::new());
+    assert!(h.bubbles.iter().all(|b| b.id != id), "the bubble is gone");
+    assert!(h.flies.iter().any(|f| f.res == "gold"), "coins fly to the bar");
+    // An unknown id does nothing.
+    sim.post("tapbuilding 999");
+    sim.run(100.0);
+}
+
 #[test]
 fn a_save_restores_the_village() {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();

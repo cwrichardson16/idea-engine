@@ -1365,6 +1365,12 @@ pub fn command(w: &mut World, cmd: &str) {
                 away(w, s * 1000);
             }
         }
+        // A collect bubble's tap: the same as tapping its building.
+        "tapbuilding" => {
+            if let Ok(id) = arg.parse::<u32>() {
+                tap_building(w, id);
+            }
+        }
         "tap" => {
             let z = words.next().and_then(|s| s.parse().ok());
             if let (Ok(x), Some(z)) = (arg.parse(), z) {
@@ -1942,6 +1948,14 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
         if origin.distance(e.position) > TAP {
             continue;
         }
+        // A collect bubble floats over its roof, away from the tiles under
+        // the building: a tap on it is a tap on the building.
+        if !fight::active(w) {
+            if let Some(id) = bubble_at(w, e.position) {
+                tap_building(w, id);
+                continue;
+            }
+        }
         let hit = tile_at(view, e.position, &w.resource::<CamView>());
         if let Some((x, z)) = hit {
             if fight::active(w) {
@@ -1960,6 +1974,45 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             }
         }
     }
+}
+
+/// A tap on building `id`, wherever it is: as tapping its tiles (collect
+/// and select). Nothing for an unknown id.
+pub fn tap_building(w: &mut World, id: u32) {
+    let spot = w.resource::<Town>().get(id).map(|b| (b.x, b.z));
+    if let Some((x, z)) = spot {
+        tap_tile(w, x, z);
+    }
+}
+
+/// The building whose collect bubble is under screen point `p` (CSS
+/// pixels), if any: the bubble's drawn box (as `place_labels` measures it)
+/// with a few pixels' slack for a finger.
+pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
+    const SLACK: f32 = 8.0;
+    let v = w.resource::<CamView>();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    let right = camera_pose(&v).rotation * Vec3::X;
+    for d in &w.resource::<Shown>().buildings {
+        for &e in &d.parts {
+            let Some(placed) = w.get::<Placed>(e) else { continue };
+            let CanvasChild::Name(name) = &placed.child else { continue };
+            if !name.starts_with("bubble-") {
+                continue;
+            }
+            let Some(at) = w.get::<Transform>(e).map(|t| t.position) else { continue };
+            let (Some(a), Some(b)) = (screen_at(view, at, &v), screen_at(view, at + right * placed.width, &v)) else { continue };
+            let wpx = a.distance(b);
+            let r = [a.x - wpx / 2.0 - SLACK, a.y - wpx * 1.15 - SLACK, a.x + wpx / 2.0 + SLACK, a.y + SLACK];
+            if (r[0]..=r[2]).contains(&p.x) && (r[1]..=r[3]).contains(&p.y) {
+                return Some(d.id);
+            }
+        }
+    }
+    None
 }
 
 /// The grid tile under a point on the screen (CSS pixels), if any.

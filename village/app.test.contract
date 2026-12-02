@@ -434,6 +434,35 @@ test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
   expect tree has "fly"
   expect state hud.flies.0.res == "gold"
 
+test "Tapping a Mint's collect bubble collects like tapping the Mint"
+  size 844x390
+  tap "play"
+  clock +500
+  clock +480000
+  expect tree has "bubble-2"
+  expect state hud.gold <= 758
+  // The bubble lets taps through to the canvas: tap its top, well above the roof.
+  tap "world" drag 2 0 from 348 92
+  clock +300
+  expect tree missing "bubble-2"
+  expect state hud.gold >= 770
+  expect tree has "fly"
+  expect state hud.flies.0.res == "gold"
+  expect state hud.selected.name == "Mint"
+
+test "Desktop: tapping a Mint's collect bubble collects like tapping the Mint"
+  size 1440x812
+  tap "play"
+  clock +500
+  clock +480000
+  expect tree has "bubble-2"
+  tap "world" drag 2 0 from 567 188
+  clock +300
+  expect tree missing "bubble-2"
+  expect state hud.gold >= 770
+  expect state hud.flies.0.res == "gold"
+  expect state hud.selected.name == "Mint"
+
 test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the timer"
   stored devHarness true
   size 844x390
