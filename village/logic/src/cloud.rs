@@ -160,6 +160,8 @@ pub fn step(w: &mut World, net: &str) {
     let raid = fight::active(w);
     let failed = w.resource::<Ui>().load_failed;
     let tz = w.resource::<Tz>().0.to_string();
+    let pvp_ask = pvp::next_ask(w);
+    let pvp_on = w.resource::<pvp::Pvp>().on;
     let mut c = w.resource_mut::<Cloud>();
     if c.pending != 0 {
         return;
@@ -190,6 +192,14 @@ pub fn step(w: &mut World, net: &str) {
         return;
     }
     if now < c.wait_until {
+        return;
+    }
+    // PvP (pvp.rs): a raid's finish, its begin, a search. Signed in only;
+    // these go mid-raid too (they never replace the village).
+    if let Some((kind, args)) = pvp_ask.filter(|_| !c.token.is_empty() && c.step != Step::Moved) {
+        let t = c.token.clone();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        c.send(kind, &t, &args);
         return;
     }
     if c.anki_watch && c.step == Step::Ready && now >= c.anki_next {
@@ -230,7 +240,15 @@ pub fn step(w: &mut World, net: &str) {
                 c.sending_events = c.applied.clone();
                 c.last_put = now;
                 let contract = SAVE_CONTRACT.to_string();
-                c.send("save", &t, &[&base, &contract, &events.join(","), &text, &tz]);
+                // With PvP on the server, the base snapshot of this very save
+                // goes with it (MULTIPLAYER-SPEC 2.2); never to a server without it.
+                let snap = if pvp_on { read_kept(&text).map(|(then, _, town)| pvp::snapshot(&town, then)) } else { None };
+                let events = events.join(",");
+                let mut args = vec![base.as_str(), contract.as_str(), events.as_str(), text.as_str(), tz.as_str()];
+                if let Some(snap) = &snap {
+                    args.push(snap);
+                }
+                c.send("save", &t, &args);
             } else if !raid && now >= c.next_poll {
                 // Every 60 s outside a raid: anything new from the server (Anki rewards).
                 c.next_poll = now + POLL_MS;
@@ -267,6 +285,34 @@ fn answer(w: &mut World, line: &str, now: u64) {
     }
     if kind == "ankicode" || kind == "anki" {
         return anki_answer(w, &kind, what, &rest, now);
+    }
+    if kind == "match" || kind == "begin" || kind == "finish" {
+        match what {
+            "auth" => {
+                let mut c = w.resource_mut::<Cloud>();
+                c.token.clear();
+                c.step = Step::SignIn;
+            }
+            "offline" => w.resource_mut::<Cloud>().wait_until = now + RETRY_MS,
+            "error" if kind == "finish" && !rest.first().is_some_and(|r| r.starts_with("HTTP 4")) => {
+                w.resource_mut::<Cloud>().wait_until = now + RETRY_MS;
+            }
+            _ => {}
+        }
+        // A finish that couldn't go yet stays due; anything else is answered.
+        if kind == "finish" && (what == "offline" || what == "auth") {
+            return;
+        }
+        if kind == "finish" && what == "error" && !rest.first().is_some_and(|r| r.starts_with("HTTP 4")) {
+            return;
+        }
+        if kind == "begin" && (what == "offline" || what == "auth") {
+            return;
+        }
+        if kind == "match" && what == "auth" {
+            return;
+        }
+        return pvp::answer(w, &kind, what, &rest);
     }
     match what {
         "offline" | "error" => {
@@ -310,6 +356,11 @@ fn answer(w: &mut World, line: &str, now: u64) {
                 let done = std::mem::take(&mut c.sending_events);
                 c.applied.retain(|e| !done.contains(e));
                 c.status = "☁️ saved".into();
+                drop(c);
+                // The server holds the per-raid guard now: keep its newest pairs.
+                if w.resource::<Town>().raid_seen.len() > RAID_SEEN_KEEP {
+                    w.resource_mut::<Town>().trim_raid_seen();
+                }
             }
             Step::Off | Step::Moved => {}
         },
@@ -445,7 +496,19 @@ fn fetched(w: &mut World, rest: &[&str]) {
     }
     let version: i64 = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
     let events = rest.get(1).copied().unwrap_or("");
-    let text = rest.get(2).copied().unwrap_or("");
+    // The server's PvP block ("trophies,unseen"; empty before migration 010),
+    // then the save. (A line without the block, three fields, is the save alone.)
+    let (pvp_block, text) = match rest.len() {
+        0..=3 => ("", rest.get(2).copied().unwrap_or("")),
+        _ => (rest[2], rest[3]),
+    };
+    {
+        let mut p = w.resource_mut::<pvp::Pvp>();
+        p.on = !pvp_block.is_empty();
+        if let Some(t) = pvp_block.split(',').next().and_then(|t| t.parse().ok()) {
+            p.trophies = t;
+        }
+    }
     let take = {
         let c = w.resource::<Cloud>();
         !text.is_empty()
@@ -475,14 +538,22 @@ fn fetched(w: &mut World, rest: &[&str]) {
         c.next_poll = now + POLL_MS;
     }
     let mut told: Vec<String> = Vec::new();
+    let mut raid_events: Vec<(u64, String, u32, String)> = Vec::new();
     for e in events.split(',').filter(|e| !e.is_empty()) {
-        // `id:kind:n:day`, oldest first; each id pays once (the save keeps the newest).
+        // `id:kind:n:day[:raid]`, oldest first; each id pays once (the save keeps the newest).
         let mut p = e.split(':');
         let (Some(Ok(id)), Some(kind), Some(Ok(n)), Some(Ok(day))) =
             (p.next().map(str::parse::<u64>), p.next(), p.next().map(str::parse::<u32>), p.next().map(str::parse::<u32>))
         else {
             continue;
         };
+        // A raid's event: guarded by (raid, kind), not by `last_event` (a
+        // raid committed late must still land, once).
+        let raid = p.next().unwrap_or("");
+        if !raid.is_empty() && RAID_KINDS.contains(&kind) {
+            raid_events.push((id, kind.to_string(), n, raid.to_string()));
+            continue;
+        }
         if id <= w.resource::<Town>().study.last_event {
             // Counted here already (a reload before the server heard): mark it applied.
             let mut c = w.resource_mut::<Cloud>();
@@ -500,6 +571,15 @@ fn fetched(w: &mut World, rest: &[&str]) {
         w.resource_mut::<Cloud>().applied.push(id);
         if !said.is_empty() {
             told.push(said);
+        }
+    }
+    if !raid_events.is_empty() {
+        let ids = pvp::apply_events(w, &raid_events);
+        let mut c = w.resource_mut::<Cloud>();
+        for id in ids {
+            if !c.applied.contains(&id) {
+                c.applied.push(id);
+            }
         }
     }
     if !told.is_empty() {

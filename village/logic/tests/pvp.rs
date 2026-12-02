@@ -1,0 +1,299 @@
+//! MULTIPLAYER-SPEC sections 4-6, slice S1b (the client): PvP shows only
+//! when the server has it, a PvP raid credits nothing locally (its loot
+//! arrives once, as raid events), and the per-raid guard applies each
+//! (raid id, kind) exactly once, late, twice or out of order.
+use exact_game::*;
+use village_logic::cloud::Cloud;
+use village_logic::economy::*;
+use village_logic::pvp::{self, Pvp};
+use village_logic::*;
+
+const RAID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const RAID2: &str = "bbbbbbbb-0000-4000-8000-000000000002";
+
+fn new_sim() -> Sim<Village> {
+    exact_game::sim_with_art!(Options::default()).unwrap()
+}
+
+fn net(sim: &mut Sim<Village>, line: &str) {
+    sim.bind(
+        &[Value::Number(7.0), Value::Bool(false), Value::Bool(false), Value::Number(1_795_850_000_000.0), Value::str(line)],
+        None,
+    )
+    .unwrap();
+    sim.run(100.0);
+}
+
+fn ask(sim: &Sim<Village>) -> String {
+    sim.world().resource::<Cloud>().ask.clone()
+}
+
+/// Answers whatever the cloud asks (saves accepted, polls empty) until it
+/// asks for `kind`; returns that request's id.
+fn until(sim: &mut Sim<Village>, kind: &str, pvp_block: &str) -> u64 {
+    for _ in 0..400 {
+        let a = ask(sim);
+        let mut f = a.split('\t');
+        let (id, k) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+        if k == kind {
+            return id.parse().unwrap();
+        }
+        match k {
+            "save" => net(sim, &format!("{id}\tok\t2")),
+            "state" => net(sim, &format!("{id}\tok\t2\t\t{pvp_block}\t")),
+            "" => {
+                sim.run(1000.0);
+            }
+            other => panic!("unexpected ask {other}: {a:?}"),
+        }
+    }
+    panic!("never asked for {kind}");
+}
+
+/// Signed in on a fresh village, the server's first state answered with
+/// (`Some`) or without (`None`, production before 010) its PvP block.
+fn signed_in(pvp_block: Option<&str>) -> Sim<Village> {
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    assert!(ask(&sim).starts_with("1\tsignin"), "{:?}", ask(&sim));
+    net(&mut sim, "1\tok\tTOKEN");
+    assert!(ask(&sim).starts_with("2\tstate\tTOKEN"));
+    match pvp_block {
+        Some(p) => net(&mut sim, &format!("2\tok\t0\t\t{p}\t")),
+        None => net(&mut sim, "2\tok\t0\t\t"),
+    }
+    sim
+}
+
+fn hud_now(sim: &Sim<Village>) -> Hud {
+    let w = sim.world();
+    hud(w, now_ms(w), String::new())
+}
+
+#[test]
+fn pvp_ui_is_gated_off_without_the_servers_pvp_block() {
+    // Production before migration 010: get_state has no pvp block.
+    let mut sim = signed_in(None);
+    assert!(!hud_now(&sim).pvp_on, "no Find a Match without the server's PvP");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.post("findmatch");
+    for _ in 0..20 {
+        sim.run(1000.0);
+        assert!(!ask(&sim).contains("\tmatch\t"), "searched a server without PvP");
+        assert!(!ask(&sim).contains("p_snapshot") && ask(&sim).split('\t').count() <= 8, "a save carried a snapshot: {:?}", ask(&sim));
+        if ask(&sim).contains("\tsave\t") {
+            let id = ask(&sim).split('\t').next().unwrap().to_string();
+            net(&mut sim, &format!("{id}\tok\t1"));
+        }
+    }
+    assert!(sim.world().resource::<Ui>().toast.contains("coming soon"));
+    // The same build against a server with 010: it shows, and saves carry the base.
+    let mut sim = signed_in(Some("0,0"));
+    assert!(hud_now(&sim).pvp_on);
+    assert_eq!(hud_now(&sim).pvp_cost, 5, "Keep 1's search costs 5 gold");
+    until(&mut sim, "save", "0,0");
+    let a = ask(&sim);
+    let snap = a.split('\t').nth(8).expect("a snapshot after the tz");
+    assert!(snap.starts_with("{\"v\":1,\"keep\":1,") && snap.contains("[\"townhall\",1,"), "{snap}");
+}
+
+/// The answers a raid needs, in the data crate's line format.
+const PLAN: &str = "townhall.1.20.20.0.0.0,goldstorage.1.10.10.400.0.0,elixirstorage.1.30.10.0.400.0,wall.1.19.19.0.0.0,bomb.1.25.25.0.0.77";
+
+#[test]
+fn a_pvp_raid_credits_nothing_locally_and_its_loot_lands_once() {
+    let mut sim = signed_in(Some("100,0"));
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    // The Keep's trickle stays paused: only raids move gold here.
+    sim.world_mut().resource_mut::<Town>().buildings[0].mark = TRICKLE_PAUSED;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    assert!(hud_now(&sim).pvp_searching);
+    let id = until(&mut sim, "match", "100,0");
+    net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tBerry Hill\t1\t120\t24\t6\t5\t400\t400\t{PLAN}"));
+    let h = hud_now(&sim);
+    assert!(h.raiding && h.pvp && h.raid_scouting && !h.pvp_searching);
+    assert_eq!((h.raid_camp.as_str(), h.pvp_keep, h.pvp_their_trophies, h.pvp_win, h.pvp_lose), ("Berry Hill", 1, 120, 24, 6));
+    assert_eq!((h.raid_left_gold, h.raid_left_elixir), (400, 400), "available loot is the server's");
+    let gold = sim.world().resource::<Town>().gold;
+    assert_eq!(gold, 595, "the search cost 5 gold");
+    // The first drop: begin_raid goes.
+    sim.post("tap 0 10");
+    sim.run(100.0);
+    let id = until(&mut sim, "begin", "100,0");
+    assert!(ask(&sim).ends_with(&format!("\t{RAID}")));
+    net(&mut sim, &format!("{id}\tok\t1"));
+    sim.post("surrender");
+    sim.run(200.0);
+    // The end credits nothing (no record_raid), and the result waits for the server.
+    let h = hud_now(&sim);
+    assert!(h.has_result && h.pvp_waiting);
+    assert_eq!(sim.world().resource::<Town>().gold, gold);
+    assert!(sim.take_messages().iter().any(|m| m.starts_with(&format!("pvpkeep {RAID} {{"))), "the page keeps the finish");
+    let id = until(&mut sim, "finish", "100,0");
+    let a = ask(&sim);
+    assert!(a.contains(&format!("\tfinish\tTOKEN\t{RAID}\t{{\"stars\":0,")), "{a}");
+    assert!(a.contains("\"drops\":[{\"at\":") && a.contains("\"troop\":\"fighter\",\"x\":0,\"z\":10}") && a.contains("\"surrender\":true}"), "{a}");
+    net(&mut sim, &format!("{id}\tok\t1\t1\t50\t300\t200\t20\t12"));
+    let h = hud_now(&sim);
+    assert!(!h.pvp_waiting);
+    assert_eq!((h.result_stars, h.result_percent, h.result_gold, h.result_elixir, h.result_trophies), (1, 50, 300, 200, 20));
+    assert_eq!(sim.world().resource::<Town>().gold, gold, "still nothing credited before the events");
+    assert!(sim.take_messages().iter().any(|m| m == "pvpkeep "), "the kept finish is cleared");
+    sim.post("home");
+    sim.run(100.0);
+    // The loot arrives as raid events, once, however often they come.
+    let (g0, e0) = {
+        let t = sim.world().resource::<Town>();
+        (t.gold, t.elixir)
+    };
+    let events = format!("31:loot_gold:300:0:{RAID},32:loot_grain:200:0:{RAID}");
+    for _ in 0..2 {
+        let id = until(&mut sim, "state", "120,0");
+        net(&mut sim, &format!("{id}\tok\t2\t{events}\t120,0\t"));
+    }
+    let t = sim.world().resource::<Town>();
+    assert_eq!((t.gold, t.elixir), (g0 + 300, e0 + 200), "loot once, not twice");
+    let c = sim.world().resource::<Cloud>();
+    assert!(c.applied.contains(&31) && c.applied.contains(&32), "both marked applied on the server");
+    assert_eq!(sim.world().resource::<Pvp>().trophies, 120);
+}
+
+#[test]
+fn scouting_next_and_end_cost_and_lose_nothing_else() {
+    let mut sim = signed_in(Some("0,0"));
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match", "0,0");
+    net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tA\t1\t0\t22\t7\t5\t400\t400\t{PLAN}"));
+    sim.post("next");
+    sim.run(100.0);
+    assert!(!hud_now(&sim).raiding && hud_now(&sim).pvp_searching);
+    let id = until(&mut sim, "match", "0,0");
+    net(&mut sim, &format!("{id}\tok\t1\t{RAID2}\tB\t1\t0\t22\t7\t5\t400\t400\t{PLAN}"));
+    assert_eq!(sim.world().resource::<Town>().gold, 590, "two searches, 5 gold each");
+    assert_eq!(sim.world().resource::<Town>().army[0], 10, "no troop spent scouting");
+    sim.post("endraid");
+    sim.run(100.0);
+    assert!(!hud_now(&sim).raiding);
+    let id = until(&mut sim, "finish", "0,0");
+    assert!(ask(&sim).contains(&format!("{RAID2}\t{{\"stars\":0,\"percent\":0,\"steps\":0,")));
+    net(&mut sim, &format!("{id}\tok\tvoid"));
+    assert!(sim.world().resource::<Pvp>().finish.is_empty());
+    // Nobody to raid: a toast, nothing charged.
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match", "0,0");
+    net(&mut sim, &format!("{id}\tok\t0\tnone\t5"));
+    assert_eq!(sim.world().resource::<Town>().gold, 590);
+    assert!(sim.world().resource::<Ui>().toast.contains("No one to raid"));
+}
+
+#[test]
+fn the_defender_loses_once_and_sees_you_were_raided() {
+    let mut sim = signed_in(Some("0,1"));
+    {
+        let mut t = sim.world_mut().resource_mut::<Town>();
+        t.gold = 700;
+        t.elixir = 100;
+        t.buildings[0].mark = TRICKLE_PAUSED;
+    }
+    // A raid committed late: its ids are below last_event, its pairs unseen.
+    sim.world_mut().resource_mut::<Town>().study.last_event = 100;
+    let trap = sim.world().resource::<Town>().buildings[0].id;
+    let events = format!("50:lost_gold:300:0:{RAID},51:lost_grain:250:0:{RAID},52:trap:{trap}:0:{RAID}");
+    for _ in 0..3 {
+        let id = until(&mut sim, "state", "0,1");
+        net(&mut sim, &format!("{id}\tok\t2\t{events}\t0,1\t"));
+    }
+    let t = sim.world().resource::<Town>();
+    assert_eq!((t.gold, t.elixir), (400, 0), "lost once; the grain floors at 0");
+    assert_eq!(t.raid_seen.len(), 3);
+    drop(t);
+    let h = hud_now(&sim);
+    assert!(h.raided);
+    assert_eq!((h.raided_gold, h.raided_grain), (300, 100), "what was really taken");
+    sim.post("raidedok");
+    sim.run(100.0);
+    assert!(!hud_now(&sim).raided);
+}
+
+#[test]
+fn the_per_raid_guard_applies_each_pair_once() {
+    let mut t = Town::new();
+    t.gold = 500;
+    t.elixir = 500;
+    // One raid, several events per player, delivered twice and out of order.
+    assert_eq!(t.apply_raid(RAID, "lost_grain", &[100]), Some(100));
+    assert_eq!(t.apply_raid(RAID, "lost_gold", &[200]), Some(200));
+    assert_eq!(t.apply_raid(RAID, "lost_gold", &[200]), None);
+    assert_eq!(t.apply_raid(RAID, "lost_grain", &[100]), None);
+    assert_eq!((t.gold, t.elixir), (300, 400));
+    // Loss bigger than what's left floors at 0.
+    assert_eq!(t.apply_raid(RAID2, "lost_gold", &[9999]), Some(300));
+    assert_eq!(t.gold, 0);
+    // Loot and refunds stop at the storage caps; claw-backs floor at 0.
+    let (gc, _) = t.caps();
+    assert_eq!(t.apply_raid(RAID2, "loot_gold", &[gc + 50]), Some(gc));
+    assert_eq!(t.apply_raid(RAID2, "clawback_gold", &[gc + 50]), Some(gc));
+    assert_eq!(t.gold, 0);
+    assert_eq!(t.apply_raid(RAID2, "refund_grain", &[50]), Some(50));
+    // Unknown kinds and empty raid ids change nothing.
+    assert_eq!(t.apply_raid(RAID2, "knowledge", &[5]), None);
+    assert_eq!(t.apply_raid("", "loot_gold", &[5]), None);
+
+    // 13 raids (5 pairs each) before one sync, then a failed upload and a
+    // resend of every event: each loss lands exactly once.
+    let mut t = Town::new();
+    t.gold = 1000;
+    let raids: Vec<String> = (0..13).map(|i| format!("{i:08x}-0000-4000-8000-000000000000")).collect();
+    for _ in 0..2 {
+        for r in &raids {
+            t.apply_raid(r, "lost_gold", &[10]);
+            t.apply_raid(r, "lost_grain", &[1]);
+            t.apply_raid(r, "trap", &[]);
+            t.apply_raid(r, "clawback_gold", &[0]);
+            t.apply_raid(r, "refund_gold", &[0]);
+        }
+    }
+    assert_eq!(t.gold, 1000 - 130);
+    assert_eq!(t.raid_seen.len(), 65, "kept until the server confirms the save holding them");
+    // The save round-trips with its pairs (a save restored from a conflict
+    // doesn't apply them again).
+    let back = Town::decode(&t.encode()).unwrap();
+    assert_eq!(back.raid_seen, t.raid_seen);
+    let mut back = back;
+    assert_eq!(back.apply_raid(&raids[0], "lost_gold", &[10]), None);
+    // Once confirmed, the newest 64 stay.
+    back.trim_raid_seen();
+    assert_eq!(back.raid_seen.len(), RAID_SEEN_KEEP);
+    assert_eq!(back.raid_seen.last(), t.raid_seen.last());
+}
+
+#[test]
+fn the_base_snapshot_matches_the_village() {
+    let mut t = Town::new();
+    t.gold = 1234;
+    let s = pvp::snapshot(&t, 0);
+    assert!(s.starts_with("{\"v\":1,\"keep\":1,\"gold\":1234,\"grain\":"), "{s}");
+    for b in &t.buildings {
+        if b.kind.scores() {
+            assert!(s.contains(&format!("[\"{}\",{},{},{},", b.kind.key(), b.level, b.x, b.z)), "{s}");
+        }
+    }
+    assert!(s.contains("\"levels\":{\"troops\":{\"fighter\":1,"));
+    assert!(s.ends_with("\"spells\":{\"thunderbolt\":1}}}"), "{s}");
+    // A Mint holds at most its capacity in the snapshot (the server refuses more).
+    let mut t = Town::new();
+    let mine = t.buildings.iter().position(|b| b.kind == Kind::GoldMine).unwrap();
+    t.buildings[mine].banked_milli = 999_999_999;
+    let s = pvp::snapshot(&t, 0);
+    let holds = Kind::GoldMine.production(1).unwrap().2;
+    assert!(s.contains(&format!("[\"goldmine\",1,{},{},{holds},0]", t.buildings[mine].x, t.buildings[mine].z)), "{s}");
+}

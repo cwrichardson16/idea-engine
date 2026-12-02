@@ -310,6 +310,36 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v18: PvP S1b, the per-raid guard: a #raid:kind,... section",
+        "1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,4\
+         0000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\
+         ,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20\
+         000,260,3,2,0,1,20000,72000000,79200000,5#18,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5\
+         000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Chapel, 2, 2),
+            (Kind::AirBomb, 5, 40),
+            (Kind::AirBomb, 7, 40),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 11: migration v11 adds one
@@ -472,6 +502,20 @@ fn old_saves_decode() {
     same.spell_start = 0;
     same.sprung = vec![12];
     assert_eq!(same, v16);
+    // v17 → v18: the per-raid guard arrived, empty (no raid applied yet);
+    // nothing else changed.
+    assert!(v17.raid_seen.is_empty());
+    let v18 = Town::decode(FROZEN[18].1).unwrap();
+    assert_eq!(v18.raid_seen, vec!["aaaaaaaa-0000-4000-8000-000000000001:lost_gold", "aaaaaaaa-0000-4000-8000-000000000001:trap"]);
+    assert!(v18.raid_applied("aaaaaaaa-0000-4000-8000-000000000001", "trap"));
+    let mut same = v18.clone();
+    same.raid_seen.clear();
+    assert_eq!(same, v17);
+    // A guard section before v18, or a pair that isn't one, isn't a village.
+    let v17_text = FROZEN[17].1;
+    assert!(Town::decode(&format!("{v17_text}#")).is_none());
+    let v18_text = FROZEN[18].1;
+    assert!(Town::decode(&v18_text.replace(":trap", ":gold")).is_none());
     // And through the page's load path, every one loads into the world.
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();

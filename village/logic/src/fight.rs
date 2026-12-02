@@ -45,6 +45,11 @@ pub struct Fight {
     /// Per drawn troop: it carries a balloon, a basket and a shadow (a
     /// flyer's children), so a slot changing kind is drawn afresh.
     pub flyers: Vec<bool>,
+    /// A raid on another player's village (pvp.rs): the server decides its
+    /// loot, so its end credits nothing here.
+    pub pvp: bool,
+    /// Its drops, as the server's log (`finish_raid`'s `drops`).
+    pub log: Vec<String>,
 }
 
 /// A defence that turns to its target: the parts that turn (the whole
@@ -337,6 +342,8 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             drop(town);
             let mut f = w.resource_mut::<Fight>();
             f.battle = Some(Battle::level(camp, taken, levels, reserve).with_spells(spells, spell_levels));
+            f.pvp = false;
+            f.log.clear();
             f.bolts_drawn = 0;
             f.troop = first;
             f.result = None;
@@ -367,7 +374,12 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             Ok(true)
         }
         "surrender" => {
-            if let Some(b) = w.resource_mut::<Fight>().battle.as_mut() {
+            let mut f = w.resource_mut::<Fight>();
+            let at = f.battle.as_ref().filter(|b| !b.over).map(|b| b.scout + b.tick);
+            if let (true, Some(at)) = (f.pvp, at) {
+                f.log.push(format!("{{\"at\":{at},\"surrender\":true}}"));
+            }
+            if let Some(b) = f.battle.as_mut() {
                 b.surrender();
             }
             Ok(true)
@@ -377,6 +389,8 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             if f.result.is_some() {
                 f.battle = None;
                 f.result = None;
+                f.pvp = false;
+                f.log.clear();
             }
             Ok(true)
         }
@@ -390,6 +404,7 @@ pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
     // A spell picked: the tap casts it there (Keep 2-5 pack piece 5).
     if let Some(&s) = (f.troop as usize).checked_sub(TROOPS.len()).and_then(|i| SPELLS.get(i)) {
         let Some(b) = f.battle.as_mut() else { return Ok(()) };
+        let at = b.scout + b.tick;
         // Out of this spell: it stays picked (greyed), so a stray tap after
         // the last cast does nothing rather than drop a troop.
         if b.spells.get(s.index()).copied().unwrap_or(0) == 0 {
@@ -397,11 +412,13 @@ pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
         }
         b.cast(s, x, z)?;
         drop(f);
+        crate::pvp::log_drop(w, at, "spell", s.key(), x, z);
         w.resource_mut::<Town>().take_spells(s, 1);
         return Ok(());
     }
     let t = TROOPS[(f.troop as usize).min(TROOPS.len() - 1)];
     let Some(b) = f.battle.as_mut() else { return Ok(()) };
+    let at = b.scout + b.tick;
     b.deploy(t, x, z)?;
     // Out of this kind: pick the next kind still in reserve.
     if b.reserve[t.index()] == 0 {
@@ -410,6 +427,7 @@ pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
         }
     }
     drop(f);
+    crate::pvp::log_drop(w, at, "troop", t.key(), x, z);
     w.resource_mut::<Town>().take_troops(t, 1);
     Ok(())
 }
@@ -430,6 +448,12 @@ pub fn step(w: &mut World) {
         return;
     }
     let (camp, stars, percent, gold, elixir, used) = (b.camp, b.stars(), b.percent(), b.gold, b.elixir, b.deployed);
+    // Another player's village: the server decides the loot (MULTIPLAYER-SPEC
+    // 4), never `record_raid` (that is single-player levels' loot).
+    if f.pvp {
+        drop(f);
+        return crate::pvp::ended(w);
+    }
     drop(f);
     let (left_gold, left_grain) = w.resource::<Town>().loot_left(camp as usize);
     let (won_gold, won_grain) = (gold.min(left_gold), elixir.min(left_grain));

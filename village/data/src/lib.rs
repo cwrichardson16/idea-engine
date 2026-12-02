@@ -4,7 +4,7 @@
 //! its live `net` argument. The world never sees HTTP or JSON.
 //!
 //! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save, bug,
-//!        mkcode, claim, ankicode, anki)
+//!        mkcode, claim, ankicode, anki, match, begin, finish)
 //! Reply: `id \t ok \t fields…` | `id \t conflict \t version \t text` |
 //!        `id \t auth` (sign in again) | `id \t offline` | `id \t error \t why`
 //!
@@ -13,9 +13,25 @@
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
 use serde_json::{json, Value as Json};
 
-pub const URL: &str = "https://lqcecndhhmbifrxbexne.supabase.co";
-pub const KEY: &str = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY";
-const GRANTS: &str = "net.fetch https://lqcecndhhmbifrxbexne.supabase.co";
+/// The production project. A dev build can point at a local Supabase stack
+/// instead by building with `STONEHAVEN_SUPA_URL` and `STONEHAVEN_SUPA_KEY`
+/// set (compile time); a build without them, which is every shipped build,
+/// talks to production.
+pub const PROD_URL: &str = "https://lqcecndhhmbifrxbexne.supabase.co";
+pub const PROD_KEY: &str = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY";
+pub const URL: &str = match option_env!("STONEHAVEN_SUPA_URL") {
+    Some(u) => u,
+    None => PROD_URL,
+};
+pub const KEY: &str = match option_env!("STONEHAVEN_SUPA_KEY") {
+    Some(k) => k,
+    None => PROD_KEY,
+};
+
+fn grants() -> &'static str {
+    static G: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    G.get_or_init(|| format!("net.fetch {URL}"))
+}
 
 #[derive(Default)]
 pub struct Supa;
@@ -63,16 +79,80 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
             if let Some(tz) = args.get(4).and_then(|t| t.parse::<i64>().ok()) {
                 body["p_tz"] = json!(tz);
             }
+            // PvP's base snapshot (only sent once the server has migration 010).
+            if let Some(snap) = args.get(5).filter(|s| !s.is_empty()) {
+                body["p_snapshot"] = serde_json::from_str(snap).ok()?;
+            }
             ("/rest/v1/rpc/put_save".to_string(), body)
         }
+        // PvP (MULTIPLAYER-SPEC 2.3): Find a Match / Next, the first drop, the end.
+        "match" => ("/rest/v1/rpc/find_match".to_string(), json!({ "p_skip": [] })),
+        "begin" => ("/rest/v1/rpc/begin_raid".to_string(), json!({ "p_raid": args.first()? })),
+        "finish" => (
+            "/rest/v1/rpc/finish_raid".to_string(),
+            json!({ "p_raid": args.first()?, "p_result": serde_json::from_str::<Json>(args.get(1)?).ok()? }),
+        ),
         _ => return None,
     };
     Some((id, path, token, body))
 }
 
-/// The server events the game applies (the Anki link's v3 payouts). Others
-/// (the old count-based `review`) are left alone.
-pub const EVENT_KINDS: [&str; 5] = ["knowledge", "chest", "power", "streak", "week_chest"];
+/// The server events the game applies (the Anki link's v3 payouts, and
+/// PvP's raid events, MULTIPLAYER-SPEC 2.1). Others (the old count-based
+/// `review`) are left alone.
+pub const EVENT_KINDS: [&str; 14] = [
+    "knowledge",
+    "chest",
+    "power",
+    "streak",
+    "week_chest",
+    "loot_gold",
+    "loot_grain",
+    "lost_gold",
+    "lost_grain",
+    "trap",
+    "clawback_gold",
+    "clawback_grain",
+    "refund_gold",
+    "refund_grain",
+];
+
+/// A uuid as the world reads it (hex and dashes only), "" otherwise.
+fn uuid(v: &Json) -> String {
+    let s = v.as_str().unwrap_or("");
+    if !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        s.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// `find_match`'s plan as `kind.level.x.z.gold.grain.id,…` (id 0: none).
+fn plan_line(plan: &Json) -> String {
+    let num = |v: &Json| v.as_i64().unwrap_or(0);
+    plan.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| {
+                    let kind = e["kind"].as_str()?;
+                    if !kind.chars().all(|c| c.is_ascii_lowercase()) {
+                        return None;
+                    }
+                    Some(format!(
+                        "{kind}.{}.{}.{}.{}.{}.{}",
+                        num(&e["level"]),
+                        num(&e["x"]),
+                        num(&e["z"]),
+                        num(&e["gold"]).max(0),
+                        num(&e["grain"]).max(0),
+                        num(&e["id"]).max(0)
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_default()
+}
 
 /// Why `n` of today's answers didn't count, as a sentence for the player.
 fn reason_sentence(code: &str, n: u64) -> String {
@@ -181,6 +261,8 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             Some(t) => format!("{id}\tok\t{}", clean(t)),
             None => format!("{id}\terror\tno token"),
         },
+        // `id ok version events pvp text`: events `id:kind:n:day[:raid]`;
+        // pvp `trophies,unseen` when the server has PvP (010), else "".
         "state" => {
             let events: Vec<String> = j["events"]
                 .as_array()
@@ -188,21 +270,78 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
                     a.iter()
                         .filter(|e| EVENT_KINDS.contains(&e["kind"].as_str().unwrap_or("")))
                         .map(|e| {
+                            let raid = uuid(&e["raid"]);
                             format!(
-                                "{}:{}:{}:{}",
+                                "{}:{}:{}:{}{}",
                                 e["id"].as_i64().unwrap_or(0),
                                 e["kind"].as_str().unwrap_or(""),
-                                e["n"].as_i64().unwrap_or(0),
-                                e["day"].as_i64().unwrap_or(0)
+                                e["n"].as_i64().unwrap_or(0).max(0),
+                                e["day"].as_i64().unwrap_or(0).max(0),
+                                if raid.is_empty() { String::new() } else { format!(":{raid}") }
                             )
                         })
                         .collect()
                 })
                 .unwrap_or_default();
+            let pvp = match j["pvp"].as_object() {
+                Some(p) => format!(
+                    "{},{}",
+                    p.get("trophies").and_then(Json::as_i64).unwrap_or(0).max(0),
+                    p.get("unseen_defenses").and_then(Json::as_i64).unwrap_or(0).max(0)
+                ),
+                None => String::new(),
+            };
             let save = &j["save"];
             match (save["version"].as_i64(), save["text"].as_str()) {
-                (Some(v), Some(t)) => format!("{id}\tok\t{v}\t{}\t{}", events.join(","), clean(t)),
-                _ => format!("{id}\tok\t0\t{}\t", events.join(",")),
+                (Some(v), Some(t)) => format!("{id}\tok\t{v}\t{}\t{pvp}\t{}", events.join(","), clean(t)),
+                _ => format!("{id}\tok\t0\t{}\t{pvp}\t", events.join(",")),
+            }
+        }
+        // `id ok 1 raid name keep trophies win lose cost gold grain plan` or `id ok 0 reason cost`.
+        "match" => {
+            let n = |k: &str| j[k].as_i64().unwrap_or(0).max(0);
+            if j["ok"] == true {
+                format!(
+                    "{id}\tok\t1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    uuid(&j["raid"]),
+                    clean(j["name"].as_str().unwrap_or("")).replace(',', " "),
+                    n("keep"),
+                    n("trophies"),
+                    n("offer_win"),
+                    n("offer_lose"),
+                    n("cost"),
+                    n("gold"),
+                    n("grain"),
+                    plan_line(&j["plan"])
+                )
+            } else {
+                format!("{id}\tok\t0\t{}\t{}", clean(j["reason"].as_str().unwrap_or("none")), n("cost"))
+            }
+        }
+        "begin" => {
+            if j["ok"] == true {
+                format!("{id}\tok\t1")
+            } else {
+                format!("{id}\tok\t0\t{}", clean(j["reason"].as_str().unwrap_or("refused")))
+            }
+        }
+        // `id ok 1 stars percent gold grain trophies shield_h`, `id ok void` or `id ok 0 reason`.
+        "finish" => {
+            let n = |k: &str| j[k].as_i64().unwrap_or(0);
+            if j["ok"] == true && j["void"] == true {
+                format!("{id}\tok\tvoid")
+            } else if j["ok"] == true {
+                format!(
+                    "{id}\tok\t1\t{}\t{}\t{}\t{}\t{}\t{}",
+                    n("stars"),
+                    n("percent"),
+                    n("gold").max(0),
+                    n("grain").max(0),
+                    n("trophies"),
+                    n("shield_h").max(0)
+                )
+            } else {
+                format!("{id}\tok\t0\t{}", clean(j["reason"].as_str().unwrap_or("refused")))
             }
         }
         "save" => {
@@ -222,7 +361,7 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
 
 impl DataSource for Supa {
     fn grants(&self) -> &str {
-        GRANTS
+        grants()
     }
 
     fn query(&mut self, source: &str, _: &[Value]) -> Result<Value, DataError> {
@@ -289,10 +428,10 @@ mod tests {
     fn replies_become_one_line() {
         assert_eq!(normalize(2, "save", 200, br#"{"ok":true,"version":5}"#), "2\tok\t5");
         assert_eq!(normalize(2, "save", 200, br#"{"ok":false,"conflict":true,"version":6,"text":"v2|9"}"#), "2\tconflict\t6\tv2|9");
-        assert_eq!(normalize(3, "state", 200, br#"{"save":null,"events":[]}"#), "3\tok\t0\t\t");
+        assert_eq!(normalize(3, "state", 200, br#"{"save":null,"events":[]}"#), "3\tok\t0\t\t\t");
         assert_eq!(
             normalize(3, "state", 200, br#"{"save":{"version":2,"text":"v2|1|x","contract":4},"events":[{"id":8,"kind":"review","n":40,"day":20000},{"id":9,"kind":"knowledge","n":30,"day":20000},{"id":10,"kind":"chest","n":5,"day":20000}]}"#),
-            "3\tok\t2\t9:knowledge:30:20000,10:chest:5:20000\tv2|1|x"
+            "3\tok\t2\t9:knowledge:30:20000,10:chest:5:20000\t\tv2|1|x"
         );
         let (_, path, _, body) = request("3\tstate\ttok\t-420").unwrap();
         assert_eq!((path.as_str(), body["p_tz"].as_i64()), ("/rest/v1/rpc/get_state", Some(-420)));
@@ -331,5 +470,56 @@ mod tests {
         assert_eq!(normalize(7, "claim", 200, br#"{"email":"a@b","password":"q/+="}"#), "7\tok\ta@b\tq/+=");
         let (_, path, _, body) = request("8\tclaim\t\tABCD2345").unwrap();
         assert_eq!((path.as_str(), body["code"].as_str()), ("/functions/v1/restore", Some("ABCD2345")));
+    }
+
+    const RAID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+    #[test]
+    fn shipped_builds_talk_to_production() {
+        // Only a dev build with STONEHAVEN_SUPA_URL set points anywhere else.
+        if option_env!("STONEHAVEN_SUPA_URL").is_none() {
+            assert_eq!((URL, KEY), (PROD_URL, PROD_KEY));
+            assert_eq!(grants(), "net.fetch https://lqcecndhhmbifrxbexne.supabase.co");
+        }
+    }
+
+    #[test]
+    fn pvp_asks_and_replies() {
+        // A save carries the base snapshot only when one is given.
+        let (_, _, _, body) = request("7\tsave\ttok\t3\t18\t\tv2|1|500\t60").unwrap();
+        assert!(body.get("p_snapshot").is_none());
+        let (_, _, _, body) = request("7\tsave\ttok\t3\t18\t\tv2|1|500\t60\t{\"v\":1,\"keep\":2}").unwrap();
+        assert_eq!(body["p_snapshot"], json!({"v": 1, "keep": 2}));
+        let (_, path, _, body) = request("8\tmatch\ttok").unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/find_match", json!({"p_skip": []})));
+        let (_, path, _, body) = request(&format!("9\tbegin\ttok\t{RAID}")).unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/begin_raid", json!({"p_raid": RAID})));
+        let (_, path, _, body) = request(&format!("9\tfinish\ttok\t{RAID}\t{{\"stars\":1,\"drops\":[]}}")).unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/finish_raid", json!({"p_raid": RAID, "p_result": {"stars": 1, "drops": []}})));
+        assert!(request("9\tfinish\ttok\tx\tnot json").is_none());
+
+        // get_state: the raid events with their raid id, then the PvP block.
+        assert_eq!(
+            normalize(3, "state", 200, format!(r#"{{"save":null,"events":[{{"id":5,"kind":"lost_gold","n":300,"day":null,"raid":"{RAID}"}},{{"id":6,"kind":"trap","n":77,"day":null,"raid":"{RAID}"}},{{"id":7,"kind":"knowledge","n":3,"day":20000,"raid":null}}],"pvp":{{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":1}}}}"#).as_bytes()),
+            format!("3\tok\t0\t5:lost_gold:300:0:{RAID},6:trap:77:0:{RAID},7:knowledge:3:20000\t120,1\t")
+        );
+        // Production before 010: no pvp block, an empty field.
+        assert_eq!(normalize(3, "state", 200, br#"{"save":null,"events":[],"pvp":null}"#), "3\tok\t0\t\t\t");
+
+        let m = format!(r#"{{"ok":true,"raid":"{RAID}","name":"Berry\tHill","keep":3,"trophies":120,"offer_win":24,"offer_lose":6,"cost":50,"gold":4100,"grain":4000,"plan":[{{"kind":"townhall","level":3,"x":20,"z":20,"gold":100,"grain":100}},{{"kind":"bomb","level":1,"x":25,"z":25,"gold":0,"grain":0,"id":77}}]}}"#);
+        assert_eq!(
+            normalize(4, "match", 200, m.as_bytes()),
+            format!("4\tok\t1\t{RAID}\tBerry Hill\t3\t120\t24\t6\t50\t4100\t4000\ttownhall.3.20.20.100.100.0,bomb.1.25.25.0.0.77")
+        );
+        assert_eq!(normalize(4, "match", 200, br#"{"ok":false,"reason":"none","cost":50}"#), "4\tok\t0\tnone\t50");
+        assert_eq!(normalize(5, "begin", 200, br#"{"ok":true,"lease_until":"x"}"#), "5\tok\t1");
+        assert_eq!(normalize(5, "begin", 200, br#"{"ok":false,"reason":"expired"}"#), "5\tok\t0\texpired");
+        assert_eq!(
+            normalize(6, "finish", 200, br#"{"ok":true,"raid":"r","stars":2,"percent":64,"gold":300,"grain":200,"trophies":15,"defender_trophies":-15,"shield_h":14}"#),
+            "6\tok\t1\t2\t64\t300\t200\t15\t14"
+        );
+        assert_eq!(normalize(6, "finish", 200, br#"{"ok":true,"void":true}"#), "6\tok\tvoid");
+        assert_eq!(normalize(6, "finish", 200, br#"{"ok":false,"reason":"expired"}"#), "6\tok\t0\texpired");
+        assert_eq!(normalize(6, "finish", 400, br#"{"message":"no such raid"}"#), "6\terror\tHTTP 400: no such raid");
     }
 }
