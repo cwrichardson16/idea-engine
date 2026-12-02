@@ -8,16 +8,19 @@
 # One job at a time on the mini (a lock folder); a second caller waits its turn.
 set -euo pipefail
 MINI="${MINI:-richardson@richardsons-mac-mini}"
+# Drop dead connections within ~1 minute instead of hanging forever while holding the lock.
+SSH=(ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+export RSYNC_RSH="ssh -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 SRC="$(cd "${1:?checkout path}" && git rev-parse --show-toplevel)"; shift
 NAME="$(basename "$SRC")"
 ENGINE="$(readlink "$SRC/village/.exact/checkout" 2>/dev/null || echo "$HOME/Projects/exact")"
 EXCL=(--exclude target --exclude .claude/worktrees --exclude node_modules --exclude web-dist
       --exclude '.env*' --exclude .mcp.json --exclude HANDOFF-done.md --exclude village/.exact/checkout)
-ssh -o BatchMode=yes "$MINI" 'until mkdir ~/.mini-test.lock 2>/dev/null; do sleep 15; done'
-trap 'ssh -o BatchMode=yes "$MINI" "rmdir ~/.mini-test.lock" >/dev/null 2>&1 || true' EXIT
+"${SSH[@]}" "$MINI" 'until mkdir ~/.mini-test.lock 2>/dev/null; do sleep 15; done'
+trap '"${SSH[@]}" "$MINI" "rmdir ~/.mini-test.lock" >/dev/null 2>&1 || true' EXIT
 rsync -a --delete --exclude target --exclude node_modules --exclude '.env*' --exclude .mcp.json "$ENGINE/" "$MINI:Projects/exact/"
 rsync -a --delete "${EXCL[@]}" "$SRC/" "$MINI:Projects/runs/$NAME/"
 ARGS="$(printf '%q ' "$@")"
-ssh -o BatchMode=yes "$MINI" "set -e; export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
+"${SSH[@]}" "$MINI" "set -e; export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
   cd ~/Projects/runs/$NAME/village; mkdir -p .exact; ln -sfn ~/Projects/exact .exact/checkout;
   bun exact.mjs $ARGS"
