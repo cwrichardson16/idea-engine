@@ -368,7 +368,7 @@ fn keep5_all() -> String {
 }
 /// Build list: Keep 5 with a Granary at level 8 and 160,000 Grain, no Chapel yet.
 fn keep5_build() -> String {
-    "3000,160000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,8,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##STARS#LOOT#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1".replace("STARS", STARS0).replace("LOOT", LOOT0)
+    "10000,160000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,8,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##STARS#LOOT#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1".replace("STARS", STARS0).replace("LOOT", LOOT0)
 }
 /// Raid: 6 Balloonists (30 spaces), levels 1 to 3 won.
 fn keep5_balloons() -> String {
@@ -393,6 +393,11 @@ fn the_page_tests_saves_load_as_written() {
     let t = Town::decode(&b).expect("a village");
     assert_eq!(t.encode(), b, "today's format, nothing clamped");
     assert!(t.can_buy(Kind::Chapel).is_ok());
+    // The page test places a Chapel, then a Sky Keg with the mason busy.
+    let mut built = t.clone();
+    built.place(Kind::Chapel, 2, 30, 0).unwrap();
+    built.place(Kind::AirBomb, 40, 2, 0).unwrap();
+    assert_eq!((built.elixir, built.gold), (10_000, 6_000));
     println!("{b}");
     for save in [keep5_chapel(), keep5_thunder(), keep5_all(), keep5_balloons()] {
         let t = Town::decode(&save).expect("a village");

@@ -1663,3 +1663,137 @@ test "Raid: Wizards cast fireballs at a camp"
   clock +14000
   expect state hud.raid_percent >= 1
   screenshot "artifacts/pack-4/wizards-burning-844.png"
+
+// Keep 2-5 pack piece 5: the Chapel (Clash's Spell Factory), the
+// Thunderbolt (Clash's Lightning Spell) and the Sky Keg (Clash's Air Bomb).
+// The saves are checked in logic/tests/spells.rs (the_page_tests_saves_load_as_written).
+
+// Keep 5, a Granary at level 8 and 160,000 Grain: a Chapel goes up for 150,000.
+test "Pack 5 build list: a Chapel is placed at Keep 5 for 150,000 grain"
+  stored village "v2|5000|10000,160000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,8,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  // The Keep's trickle filled both stores while away: 325,000 Grain, 101,500 gold.
+  expect state hud.elixir == 325000
+  tap "shop-open"
+  expect text "buy-status-chapel" == "0/1 built"
+  clock +300
+  screenshot "artifacts/pack-5/build-list-chapel-844.png"
+  tap "buy-chapel"
+  clock +300
+  expect state hud.placing == "Chapel"
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.elixir == 175000
+  expect state hud.jobs.length == 1
+  tap "shop-open"
+  clock +200
+  expect text "buy-status-chapel" == "At limit"
+  expect disabled "buy-chapel"
+  expect text "buy-status-skykeg" == "0/2 built"
+  tap "buy-skykeg"
+  clock +300
+  expect state hud.placing == "Sky Keg"
+  tap "place"
+  clock +300
+  expect state hud.gold == 97500
+  resize 1440x812
+  clock +500
+  screenshot "artifacts/pack-5/chapel-skykeg-1440.png"
+
+// A built Chapel: brew a Thunderbolt in the army panel, finish it with Crowns.
+test "Pack 5 army: a Thunderbolt brews in the Chapel and finishes now"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  expect state hud.has_chapel == true
+  tap "army-open"
+  clock +300
+  expect text "spell-count" == "Spells · 0/2 ready"
+  tap "brew-thunderbolt"
+  clock +300
+  expect state hud.spell_queue.length == 1
+  expect tree has "brewing"
+  screenshot "artifacts/pack-5/brewing-844.png"
+  tap "brew-finish"
+  clock +200
+  tap "brew-finish-confirm"
+  clock +300
+  expect state hud.spells_ready == 1
+  expect text "spell-count" == "Spells · 1/2 ready"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-5/brewed-1440.png"
+
+// One of every troop and two Thunderbolts: the bar scrolls and stops short
+// of Surrender on a landscape phone; a Thunderbolt cast by the Keep hurts it.
+test "Pack 5 raid: a Thunderbolt cast on a camp takes hit points off its buildings"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#1,1,1,1,1,1,1,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#2;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  tap "camp-attack"
+  clock +300
+  expect state hud.raid_level == 3
+  expect tree has "spell-0"
+  expect layout "deploy" right <= layout "surrender" left
+  expect layout "deploy" bottom <= 390
+  clock +1200
+  screenshot "artifacts/pack-5/raid-bar-844.png"
+  tap "spell-0"
+  clock +100
+  expect text "deploy-hint" == "Tap anywhere to cast"
+  expect state hud.raid_damage == 0
+  tap "dev-drop"
+  clock +900
+  expect state hud.raid_cast == 1
+  screenshot "artifacts/pack-5/thunderbolt-844.png"
+  clock +2000
+  expect state hud.raid_damage >= 1
+  expect state hud.raid_bolts_drawn >= 6
+  resize 1440x812
+  clock +100
+  expect layout "deploy" right <= layout "surrender" left
+  tap "spell-0"
+  tap "dev-drop"
+  clock +700
+  screenshot "artifacts/pack-5/thunderbolt-1440.png"
+
+// A Sky Keg (dev: hidden by the left edge) bursts on Balloonists.
+test "Pack 5 raid: a Sky Keg bursts on Balloonists"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,6,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  tap "camp-attack"
+  clock +1500
+  tap "dev-keg"
+  tap "troop-5"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  clock +300
+  expect state hud.raid_sky_kegs == 1
+  screenshot "artifacts/pack-5/skykeg-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-5/skykeg-1440.png"
+
+// A built Chapel and Sky Keg beside the Keep, zoomed in: the pictures for
+// assets/icons/b-chapel.png and b-skykeg.png are cropped from this.
+test "Pack 5 village: a built Chapel and Sky Keg up close"
+  stored village "v2|5000|3000,90000,500,0,10;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,25,20,0,0,0,0;9,19,1,18,21,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1440x812
+  tap "play"
+  clock +700
+  expect state hud.has_chapel == true
+  tap "world" wheel 0 -900
+  clock +1500
+  screenshot "artifacts/pack-5/chapel-skykeg-close-1440.png"

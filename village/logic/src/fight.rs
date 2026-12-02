@@ -732,7 +732,7 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
             // A Thunderbolt bolt: a white-blue shaft from the sky onto the
             // spot, a flash where it lands, both gone in a quarter second.
             let (x, z) = world_xz(s.to_x, s.to_z);
-            let jitter = (bolts as f32 * 1.7).sin() * 0.25;
+            let jitter = exact_game::math::sin(bolts as f32 * 1.7) * 0.25;
             let shaft = Material::hex("#e3f2fd").emissive(2.4, 2.6, 3.2);
             spawn_puff(w, &mut puffs, tick, Vec3::new(x + jitter, 5.0, z - jitter), Mesh::cuboid(Vec3::new(0.16, 10.0, 0.16)), shaft, Quat::IDENTITY, (1.0, 0.6, 8, 0.0));
             spawn_puff(w, &mut puffs, tick, Vec3::new(x, 0.25, z), Mesh::sphere(1.0), Material::hex("#90caf9").emissive(1.6, 2.0, 3.0).alpha(0.8), Quat::IDENTITY, (0.4, (LIGHTNING_RADIUS as f32 / MILLI as f32) * 0.9, 9, 0.0));
