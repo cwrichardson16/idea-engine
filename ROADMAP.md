@@ -189,3 +189,9 @@ Source of counts: village/CAMPAIGN-HARDER.md (Clash TH1–8 tables vs ours). Ord
 3. Step 6 MULTIPLAYER.
 4. KEEP 6–8 PACK with the art step: Hidden Spire (Tesla), Powder Tower (Bomb Tower), Air Sweeper, Healer, Dragon, Skeleton trap, seeking air mine, 3rd resource + its barracks.
 5. LATER: heroes (Hero Hall), Clan Castle (needs clans), squads/Blacksmith.
+
+### Owner decision 2026-12-02 ~01:00 (overnight run)
+- OVERNIGHT DEPLOYS AUTHORIZED for the night of 12-01→12-02: deploy to stonehaven-spike after BOTH skeptic SHIP and verifier PASS on that build (still never share the link; never to testers; production DB schema still asks).
+- Mac stays awake (owner handles it).
+- Gemini OK for the new Keep 2–5 pack pieces (design sheet in Gemini → Blender model, painted target style). Big re-art of existing buildings/troops stays in the art step (owner unsure; recommendation given: hold, do new pieces in the target style).
+- Overnight order: finish 5.6c (+ troop models, collect bubble) → owner checks live → Keep 2–5 pack piece by piece (Goblin looter K2, Wall Breaker K3, flyer + Air Defense K4 → real AD in camps 14+, Mage Tower + Wizard K5 → real towers in camps, Spell Factory + Lightning + air bombs K5) → multiplayer if time.
