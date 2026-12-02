@@ -3828,7 +3828,12 @@ fn raid_hud(w: &World) -> Hud {
             let walls = b.targets.iter().filter(|t| t.kind == economy::Kind::Wall && t.alive());
             let (x0, z0, x1, z1) = walls.fold((i32::MAX, i32::MAX, i32::MIN, i32::MIN), |(a, b2, c, d), t| (a.min(t.x), b2.min(t.z), c.max(t.x), d.max(t.z)));
             let tile = |m: i64| (m / battle::MILLI) as i32;
-            b.units.iter().filter(|u| u.alive() && u.troop.flies() && (x0 + 1..x1).contains(&tile(u.x)) && (z0 + 1..z1).contains(&tile(u.z))).count() as u32
+            // No standing walls (an open camp, or all down): nobody is over them.
+            if x0 > x1 {
+                0
+            } else {
+                b.units.iter().filter(|u| u.alive() && u.troop.flies() && (x0 + 1..x1).contains(&tile(u.x)) && (z0 + 1..z1).contains(&tile(u.z))).count() as u32
+            }
         },
         raid_stars: u32::from(b.stars()),
         raid_gold: b.gold,

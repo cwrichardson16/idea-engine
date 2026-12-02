@@ -430,3 +430,16 @@ fn the_camps_skyguards_stand_where_clashs_air_defenses_are_and_shoot_balloonists
     assert_eq!(shots_without, 0);
     assert!(dead_with > dead_without, "more Balloonists fall to a Skyguard: {dead_with} vs {dead_without}");
 }
+
+#[test]
+fn over_the_walls_is_zero_at_a_camp_without_walls() {
+    // Bandit Camp (level 1) has no walls: the HUD count must not overflow.
+    let mut sim = loaded(KEEP4_BALLOONS);
+    sim.post("attack 0");
+    sim.run(100.0);
+    sim.post(format!("troop {}", Troop::Balloon.index()));
+    sim.post("tap 0 10");
+    sim.run(2000.0);
+    let w = sim.world();
+    assert_eq!(hud(w, now_ms(w), String::new()).raid_over_walls, 0);
+}
