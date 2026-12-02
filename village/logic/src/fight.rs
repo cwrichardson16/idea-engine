@@ -38,6 +38,9 @@ pub struct Fight {
     /// Each troop's target last tick (index + 1; 0 none), so a new target
     /// shows its crosshair once.
     pub aims: Vec<u32>,
+    /// Per drawn troop: it carries a balloon, a basket and a shadow (a
+    /// flyer's children), so a slot changing kind is drawn afresh.
+    pub flyers: Vec<bool>,
 }
 
 /// A defence that turns to its target: the parts that turn (the whole
@@ -198,6 +201,16 @@ pub const CUTPURSE_MODEL: &str = "cutpurse.model";
 /// The Sapper: a stand-in (the Knight bare-headed and small, a powder keg
 /// held up in the right hand) until its Gemini sheet.
 pub const SAPPER_MODEL: &str = "sapper.model";
+/// The Balloonist: a stand-in (the Cutpurse, with its sack of bombs, in a
+/// wicker basket under a red balloon drawn from shapes, `balloon_parts`)
+/// until its Gemini sheet.
+pub const BALLOONIST_MODEL: &str = CUTPURSE_MODEL;
+/// How high a flying troop is drawn (world units; drawing only: the
+/// battle's numbers never see it), and where arrows at it aim.
+pub const FLY_HEIGHT: f32 = 2.6;
+/// Where the Balloonist's balloon sits above its basket, and its size.
+const BALLOON_UP: f32 = 1.75;
+const BALLOON_R: f32 = 0.78;
 
 /// A troop's model, drawn scale and clip names (idle, walk, attack, die).
 pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
@@ -207,6 +220,35 @@ pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
         Troop::Brute => (LANCER_MODEL, 1.15, ["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Death_A"]),
         Troop::Looter => (CUTPURSE_MODEL, 0.7, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
         Troop::Sapper => (SAPPER_MODEL, 0.65, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
+        // It stands in its basket while it drifts; drops a bomb with a swing.
+        Troop::Balloon => (BALLOONIST_MODEL, 0.6, ["Idle", "Idle", "1H_Melee_Attack_Stab", "Death_A"]),
+    }
+}
+
+/// A flyer's balloon, basket, ropes, burner and ground shadow, as children
+/// of its model (`scale` its drawn scale, `height` how high it flies), so
+/// they move and turn with it.
+fn balloon_parts(w: &mut World, parent: Entity, scale: f32, height: f32) {
+    let k = 1.0 / scale;
+    let at = |x: f32, y: f32, z: f32| Transform::at(x * k, y * k, z * k).with_scale(k);
+    let parts: Vec<(Transform, Mesh, Material)> = vec![
+        // The wicker basket round its legs.
+        (at(0.0, 0.22, 0.0), Mesh::cuboid(Vec3::new(0.75, 0.45, 0.75)), Material::hex("#a0702a").rough(0.95)),
+        (at(0.0, 0.46, 0.0), Mesh::torus(0.42, 0.05), Material::hex("#6d4c1d").rough(0.9)),
+        // The balloon: red with a gold band, and its burner glowing under it.
+        (at(0.0, BALLOON_UP, 0.0), Mesh::sphere(BALLOON_R), Material::hex("#c62828").rough(0.6)),
+        (at(0.0, BALLOON_UP, 0.0), Mesh::torus(BALLOON_R, 0.07), Material::hex("#f2c94c").rough(0.5)),
+        (at(0.0, BALLOON_UP - BALLOON_R + 0.05, 0.0), Mesh::cone(0.3, 0.3), Material::hex("#8e1b1b").rough(0.7)),
+        (at(0.0, 0.95, 0.0), Mesh::sphere(0.1), Material::hex("#ffb74d").emissive(1.8, 0.9, 0.2)),
+        // A soft shadow on the ground under it.
+        (at(0.0, 0.03 - height, 0.0), Mesh::cylinder(0.65, 0.02), Material { roughness: 1.0, ..Material::hex("#000000") }.alpha(0.3)),
+    ];
+    for (t, mesh, look) in parts {
+        w.spawn((t, mesh, look, Parent(parent)));
+    }
+    // Four ropes, basket corners to the balloon.
+    for (x, z) in [(0.33f32, 0.33f32), (-0.33, 0.33), (0.33, -0.33), (-0.33, -0.33)] {
+        w.spawn((at(x, 0.95, z), Mesh::cuboid(Vec3::new(0.03, 0.95, 0.03)), Material::hex("#5d4037"), Parent(parent)));
     }
 }
 
@@ -390,11 +432,13 @@ pub fn draw_units(w: &mut World) {
     };
     let mut drawn = std::mem::take(&mut w.resource_mut::<Fight>().units);
     let mut acts = std::mem::take(&mut w.resource_mut::<Fight>().acts);
+    let mut flyers = std::mem::take(&mut w.resource_mut::<Fight>().flyers);
     while drawn.len() > units.len() {
         let e = drawn.pop().unwrap();
         w.despawn(e);
     }
     acts.truncate(units.len());
+    let units_fly: Vec<bool> = units.iter().map(|u| u.0.flies()).collect();
     for (i, (troop, x, z, alive, aim, flung)) in units.into_iter().enumerate() {
         let up = fling(flung);
         let (ox, oz) = ((i * 7 % 5) as f32 * 0.12 - 0.24, (i * 3 % 7) as f32 * 0.08 - 0.24);
@@ -418,13 +462,26 @@ pub fn draw_units(w: &mut World) {
                 Some((ax, az)) if alive => Some(exact_game::math::atan2(ax - px, az - pz)),
                 _ => None,
             };
-            let y = up.unwrap_or(0.2);
-            if i >= drawn.len() {
+            // A flyer drifts above the roofs; shot down, it falls to the ground.
+            let fly = troop.flies();
+            let y = up.unwrap_or(if fly && alive { FLY_HEIGHT } else { 0.2 });
+            // A slot changing kind is drawn afresh, its balloon (or lack of one) with it.
+            let fresh = i >= drawn.len() || flyers.get(i).copied().unwrap_or(false) != fly;
+            if fresh {
                 let mut t = Transform::at(px, y, pz).with_scale(scale);
                 if let Some(yaw) = yaw {
                     t.rotation = Quat::from_rotation_y(yaw);
                 }
-                drawn.push(w.spawn((t, Mesh::asset(model), clip(troop, now))));
+                let e = w.spawn((t, Mesh::asset(model), clip(troop, now)));
+                if fly {
+                    balloon_parts(w, e, scale, FLY_HEIGHT);
+                }
+                if i < drawn.len() {
+                    w.despawn(drawn[i]);
+                    drawn[i] = e;
+                } else {
+                    drawn.push(e);
+                }
             } else {
                 let e = drawn[i];
                 // A slot reused for another kind of troop takes its model.
@@ -451,9 +508,11 @@ pub fn draw_units(w: &mut World) {
             }
         }
     }
+    flyers = units_fly;
     let mut f = w.resource_mut::<Fight>();
     f.units = drawn;
     f.acts = acts;
+    f.flyers = flyers;
 }
 
 /// Bar sizes in world units: a building's bar is most of its width, a troop's
@@ -500,6 +559,8 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
                 Troop::Archer => 2.6,
                 Troop::Looter => 2.2,
                 Troop::Sapper => 2.1,
+                // Over its balloon.
+                Troop::Balloon => FLY_HEIGHT + BALLOON_UP * 0.6 + BALLOON_R + 0.5,
             };
             out.push((true, i as u32, Vec3::new(x, top, z), BAR_W_TROOP, BAR_H_TROOP, u.hp as f32 / max as f32));
         }
@@ -630,7 +691,8 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
                 }
                 None => Vec3::new(fx, if s.lob { 2.6 } else { 1.3 }, fz),
             };
-            let to = Vec3::new(tx, if s.lob { 0.2 } else { 0.9 }, tz);
+            // An arrow at a flyer climbs up to its basket.
+            let to = Vec3::new(tx, if s.lob { 0.2 } else if s.air { FLY_HEIGHT + 0.3 } else { 0.9 }, tz);
             // Bolts fly 16 tiles a second, arrows 14; a stone lands when
             // battle.rs says it does. At least a tenth of a second in the air,
             // so a point-blank shot is seen but never hangs on a troop.

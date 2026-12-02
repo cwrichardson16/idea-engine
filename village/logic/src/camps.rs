@@ -6,8 +6,9 @@
 //! Legend: K Keep (2 x 2 cells), G Treasury, E Granary (the only loot
 //! holders besides the Keep), B Ballista, A Watchtower, M Trebuchet, W a
 //! Wizard Tower (a Trebuchet until the Mage Tower), T a Hidden Tesla (a
-//! Ballista with a Great Keg beside it), D an Air Defense (a hut: it never
-//! shoots ground troops), H a hut (filler), # wall, x Powder Keg, s Snare.
+//! Ballista with a Great Keg beside it), D an Air Defense (the Skyguard,
+//! air only, since Keep 2-5 pack piece 3; a hut before), H a hut (filler),
+//! # wall, x Powder Keg, s Snare.
 //! A letter on a wall line leaves a door in it.
 
 pub const SKETCH: [&str; 42] = [
@@ -505,7 +506,8 @@ pub const SKETCH: [&str; 42] = [
         "................",
         "................",
     ),
-    // 27. Blackstone Spire (Keep 7)
+    // 27. Blackstone Spire (Keep 7). The right-hand Air Defense box is a row
+    // taller than the sketch so a 3 x 3 Skyguard fits in it (piece 3).
     concat!(
         "................",
         "................",
@@ -514,8 +516,8 @@ pub const SKETCH: [&str; 42] = [
         "####....KK.##...",
         "#.D########.#...",
         "##.##G.W.G.##...",
-        ".####......##...",
-        "...##E.W.E.#####",
+        ".####......#####",
+        "...##E.W.E.#...#",
         "...##......#.D.#",
         "...#############",
         "...#.AH..H.A....",
