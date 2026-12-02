@@ -370,27 +370,66 @@ fn raid(level: usize, army: &[u32], side: u8) -> (u8, u32, u32) {
 
 #[test]
 fn sappers_win_keep_3s_most_walled_camp_sooner() {
-    // Warlord's Citadel (level 4): 90 wall pieces at level 2, the
-    // strongest walls of the Keep 3 camps. A full Keep 3 army (70 spaces) with 2 Sappers in place of 4
-    // Spearmen still takes 3 stars from every side, and sooner over the
-    // four sides than the same army without them.
-    let level = 3;
-    assert_eq!((CAMPAIGN[level].name, CAMPAIGN[level].keep), ("Warlord's Citadel", 3));
+    // Ballista Hill (level 6, the Keep 3 band's last): its full 50 wall
+    // pieces at level 3 (400 HP), the strongest walls of the Keep 3 camps.
+    // A full Keep 3 army (70 spaces) with 2 Sappers in place of 4 Spearmen
+    // still takes 3 stars from every side, and sooner over the four sides
+    // than the same army without them.
+    let level = 5;
+    assert_eq!((CAMPAIGN[level].name, CAMPAIGN[level].keep), ("Ballista Hill", 3));
     let walls = |n: usize| level_plan(n).iter().filter(|p| p.kind == Kind::Wall).count();
     let keep3: Vec<usize> = (0..42).filter(|&n| CAMPAIGN[n].keep == 3).collect();
-    assert_eq!(walls(level), 90);
+    assert_eq!((walls(level), wall_level(level)), (50, 3));
     assert!(keep3.iter().all(|&n| wall_level(n) <= wall_level(level)), "the strongest walls at Keep 3");
-    let plain = army_with_sappers(3, 0);
-    let sapped = army_with_sappers(3, 2);
+    assert_eq!(sooner_with_sappers(level, 2), (3, 3));
+}
+
+/// Raids `level` from all four sides with its Keep's full army, with and
+/// without `sappers` Sappers in the same space; every raid must take 3
+/// stars, and the Sapper army must finish sooner over the four. Returns
+/// (stars without, stars with) from the slowest side.
+fn sooner_with_sappers(level: usize, sappers: u32) -> (u8, u8) {
+    let keep = CAMPAIGN[level].keep;
+    let plain = army_with_sappers(keep, 0);
+    let sapped = army_with_sappers(keep, sappers);
     let housing = |a: &[u32]| TROOPS.iter().map(|t| a[t.index()] * t.housing()).sum::<u32>();
-    assert_eq!((housing(&plain), housing(&sapped)), (70, 70), "the same army space");
+    assert_eq!(housing(&plain), housing(&sapped), "the same army space");
     let mut total = (0, 0);
+    let mut stars = (3, 3);
     for side in 0..4u8 {
         let (s0, _, t0) = raid(level, &plain, side);
         let (s1, _, t1) = raid(level, &sapped, side);
-        assert_eq!((s0, s1), (3, 3), "side {side}");
+        stars = (stars.0.min(s0), stars.1.min(s1));
         total = (total.0 + t0, total.1 + t1);
     }
-    assert!(total.1 < total.0, "with Sappers {} ticks over four raids, without {}", total.1, total.0);
+    println!("level {} with {sappers} Sappers: {} ticks over four raids, without {}", level + 1, total.1, total.0);
+    assert!(total.1 < total.0, "level {}: with Sappers {} ticks over four raids, without {}", level + 1, total.1, total.0);
+    stars
+}
+
+#[test]
+fn sappers_matter_on_keep_5_camps_with_real_walls() {
+    // Camp walls raised to the plan (CAMPAIGN-HARDER.md 4z): Thunder Ridge
+    // (level 14) has 96 pieces at levels 4 and 5 (800 and 1,200 HP),
+    // Lookout Crag (level 17) 100 at 4 and 5. A full Keep 5 army (135
+    // spaces) with 6 Sappers (Thunder Ridge) or 4 (Lookout Crag) in place
+    // of Spearmen wins every side and at least 5% sooner over the four
+    // than the same space without them.
+    for (level, sappers, name) in [(13, 6, "Thunder Ridge"), (16, 4, "Lookout Crag")] {
+        assert_eq!((CAMPAIGN[level].name, CAMPAIGN[level].keep), (name, 5));
+        assert_eq!(wall_level(level), 5);
+        assert!(level_plan(level).iter().filter(|p| p.kind == Kind::Wall).count() >= 96);
+        let keep = 5;
+        let (plain, sapped) = (army_with_sappers(keep, 0), army_with_sappers(keep, sappers));
+        let (mut t0, mut t1) = (0, 0);
+        for side in 0..4u8 {
+            let a = raid(level, &plain, side);
+            let b = raid(level, &sapped, side);
+            assert_eq!((a.0, b.0), (3, 3), "{name} side {side}");
+            t0 += a.2;
+            t1 += b.2;
+        }
+        assert!(t1 * 100 <= t0 * 95, "{name}: with {sappers} Sappers {t1} ticks over four raids, without {t0}");
+    }
 }
 

@@ -95,14 +95,17 @@ fn hash(plan: &[Plan]) -> u64 {
 // Re-pinned 2026-12-02: camps copy Clash layouts (owner 2026-12-02; camps.rs sketches).
 // Re-pinned 2026-12-02 (pack piece 3): every D is a 3x3 Skyguard, placed with the defences; Blackstone Spire's right AD box a row taller.
 // Re-pinned 2026-12-02 (pack piece 4): every W is a Mage Tower (was a Trebuchet); only levels 27, 29, 34-36, 38, 40-42 moved.
+// Re-pinned 2026-12-02 (camp walls): wall levels up to each Keep's cap, piece
+// counts cut to the Keep's count (farthest from the Keep first), Skyguards
+// past the Keep's count stand as huts. Every level but 1 moved.
 const LAYOUTS: [u64; 42] = [
-    0x9ff98985e27b0a67, 0x7bdc689ef8ff5ee6, 0x71b3f615ca16f4dd, 0xb9a17c78780dfd7d, 0x51e11d86b706317f, 0x5b1ac60be6eadde1,
-    0x57194be1af0f4b7c, 0x657bd0195ee2af32, 0xea54d81ac0800496, 0x72bf4d04f083c1e7, 0xdb5e742a85475723, 0x34cefd2e4560fd2c,
-    0x4f128116bc32513c, 0x76632acadb31e5b5, 0x1028a28854eabe3c, 0xb5df839a7bbcd149, 0xf20318fb361d0bad, 0x839cab78a5cab901,
-    0x50ca9a637edf913b, 0x5c90eeade4cd79cc, 0x3c5635638c89504a, 0x4b9316757834cabd, 0x1ccadd2a400c2c08, 0xa77d03afd5701a21,
-    0xf1f18fe61031ec99, 0xc37821c44c74a650, 0x8cd7db74fbcdae73, 0x703a395451971312, 0x95ad01dd8f2f0e82, 0xa48998cb6905ee96,
-    0x7c891a30a265a3f0, 0xb9a676737ed6fd6c, 0xcf155f006e0e753d, 0x48e11c45440c8e1c, 0xd5250719d8417df1, 0xc785eb60e8255544,
-    0x7febd5315916d645, 0x23e037643edb4654, 0xd5791a2fa6fa38db, 0xe980da80779fd989, 0x4b902baacd9daf48, 0x347839ae58c8ae27,
+    0x9ff98985e27b0a67, 0x2d74315e1ea5e75b, 0xff1327c4ed8b0c50, 0xfdd368e16cbd383a, 0x94b1af11c5c51df3, 0xb138b7573508a7ba,
+    0x9c5f6f7a4fcd9a89, 0xaf33849fdc5eebe, 0x3debb4d722328356, 0x1d141e9e552fd682, 0x9054509a6f1942da, 0x9f5f111ee42d79c7,
+    0xf905251ff2e00e56, 0x6dc663153d110575, 0xc8ae7f5a4036ff8f, 0x169e65dc62119e04, 0xff230e99f44d7af7, 0xc0d8883af220072d,
+    0xa009099e3ec4e3b, 0xc632c3faab9f90cc, 0xaf47bb45da93c808, 0xbdc71c333c372a7d, 0x663c8b78e5e5a7ad, 0x3a007e1b13965544,
+    0xe3e5f4dc4ff75c99, 0x42335f537bc50035, 0x601dbc8d76fc073, 0x7c8b3798641c4c12, 0x8f270be3e24bf782, 0xaee36371fd44c356,
+    0x1d4cc80012fb2fbc, 0x2e2b113e348d1cec, 0x7162fdf7e933393d, 0x5a1d0cd6bcf9ff3d, 0x5edc2ccd3e910c33, 0xdf58d7eebf98a144,
+    0xdc6f35ac00c62545, 0xbcc399d7d721b9d4, 0x14669794cec06c76, 0xecfb2298f8539864, 0xa5a8de86d4882788, 0x4119a593349e2458,
 ];
 
 #[test]
@@ -178,6 +181,39 @@ fn every_layout_is_valid() {
     let p30 = level_plan(29);
     assert_eq!(p30[0].elixir, 2000);
     assert!(p30[1..].iter().all(|p| p.elixir == 0));
+}
+
+#[test]
+fn walls_and_skyguards_stay_within_each_keeps_caps() {
+    // CAMPAIGN-HARDER.md 4z: wall pieces up to the Keep's count (level 2's
+    // 20 the one exception), levels up to the Keep's top wall level,
+    // climbing through the bands (camp 2 L1 to the last camps' L8), and no
+    // more Skyguards than the Keep allows.
+    assert_eq!(wall_cap(1), 20);
+    let mut last = 0;
+    for n in 0..42 {
+        let l = CAMPAIGN[n];
+        let plan = level_plan(n);
+        let name = format!("level {} {}", n + 1, l.name);
+        let walls: Vec<&Plan> = plan.iter().filter(|p| p.kind == Kind::Wall).collect();
+        let cap = if n == 1 { 20 } else { Kind::Wall.max_count(l.keep) };
+        assert!(walls.len() <= cap, "{name}: {} walls over {cap}", walls.len());
+        let top = walls.iter().map(|p| p.level).max().unwrap_or(0);
+        assert!(top <= Kind::Wall.max_level_at(l.keep), "{name}: wall L{top}");
+        assert_eq!(top, wall_level(n), "{name}");
+        assert!(walls.iter().all(|p| p.level + 1 >= top && p.level >= 1), "{name}: one level of mix at most");
+        if !walls.is_empty() {
+            assert!(top >= last, "{name}: walls never get weaker down the map");
+            last = top;
+        }
+        let air = plan.iter().filter(|p| p.kind == Kind::AirDefense).count();
+        assert!(air <= Kind::AirDefense.max_count(l.keep), "{name}: {air} Skyguards");
+    }
+    // Each Keep band ends at its Keep's top wall level (Keep 2 on).
+    for k in 2..=8u8 {
+        let last = CAMPAIGN.iter().rposition(|l| l.keep == k).unwrap();
+        assert_eq!(wall_level(last), Kind::Wall.max_level_at(k), "Keep {k}'s last camp, {}", CAMPAIGN[last].name);
+    }
 }
 
 /// Steps a battle to its end (a cap so a stuck one can't hang the test).
@@ -448,5 +484,42 @@ fn draw_every_layout() {
         for z in 0..GRID {
             println!("{}", String::from_utf8_lossy(&g[(z * GRID) as usize..((z + 1) * GRID) as usize]));
         }
+    }
+}
+
+/// Prints each camp's walls and defences against its Keep's caps
+/// (`cargo test --test campaign -- --ignored --nocapture wall_table`).
+#[test]
+#[ignore]
+fn wall_table() {
+    for n in 0..42 {
+        let l = CAMPAIGN[n];
+        let plan = level_plan(n);
+        let mut levels: Vec<(u8, usize)> = Vec::new();
+        for p in plan.iter().filter(|p| p.kind == Kind::Wall) {
+            match levels.iter_mut().find(|x| x.0 == p.level) {
+                Some(x) => x.1 += 1,
+                None => levels.push((p.level, 1)),
+            }
+        }
+        levels.sort();
+        let walls = plan.iter().filter(|p| p.kind == Kind::Wall).count();
+        let mut defs = String::new();
+        for k in [Kind::Cannon, Kind::ArcherTower, Kind::Mortar, Kind::AirDefense, Kind::MageTower, Kind::Bomb, Kind::SpringTrap, Kind::GiantBomb] {
+            let c: Vec<u8> = plan.iter().filter(|p| p.kind == k).map(|p| p.level).collect();
+            if !c.is_empty() {
+                defs += &format!(" {:?}{}/{}@{}<={}", k, c.len(), k.max_count(l.keep), c.iter().max().unwrap(), k.max_level_at(l.keep));
+            }
+        }
+        println!(
+            "| {} | {} | {} | huts {} | {walls}/{} | {:?} cap L{} |{defs}",
+            n + 1,
+            l.name,
+            l.keep,
+            plan.iter().filter(|p| p.kind == Kind::BuilderHut).count(),
+            Kind::Wall.max_count(l.keep),
+            levels,
+            Kind::Wall.max_level_at(l.keep)
+        );
     }
 }

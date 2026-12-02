@@ -42,8 +42,10 @@ pub struct Level {
     /// Its defences' levels (Clash's own lists where known), handed out by
     /// kind in the sketch's reading order; None = the rule in `campaign_plan`.
     pub def: Option<&'static [(Kind, u8)]>,
-    /// Wall level (0 = by stage: `wall_level`).
-    pub wall: u8,
+    /// Wall levels: (the inner half's, the outer half's). Up to the Keep's
+    /// top wall level (CAMPAIGN-HARDER.md 4b); a pair that differs is
+    /// Clash's wood-and-stone mix, the stronger pieces nearer the Keep.
+    pub wall: (u8, u8),
     /// Powder Kegs and Snares (levels 1 to 14); None = the rule.
     pub traps: Option<(u8, u8)>,
 }
@@ -55,7 +57,7 @@ const fn lvl(
     grain: u32,
     region: &'static str,
     def: Option<&'static [(Kind, u8)]>,
-    wall: u8,
+    wall: (u8, u8),
     traps: Option<(u8, u8)>,
 ) -> Level {
     Level { name, keep, gold, grain, region, def, wall, traps }
@@ -74,42 +76,42 @@ const CRAG: &str = "Crowncrag";
 /// The 42 levels, easiest first (Clash's loot table, our names; levels 1 to
 /// 4 keep the old camps' names so old stars stay on the same names).
 pub const CAMPAIGN: [Level; 42] = [
-    lvl("Bandit Camp", 1, 500, 500, VALE, Some(&[(Bal, 1)]), 0, Some((0, 0))),
-    lvl("Raider Outpost", 1, 500, 500, VALE, Some(&[(Tower, 1)]), 1, Some((0, 0))),
-    lvl("Rebel Fort", 2, 1500, 1500, VALE, Some(&[(Bal, 1), (Bal, 1)]), 1, Some((0, 0))),
-    lvl("Warlord's Citadel", 3, 2500, 2500, MOOR, Some(&[(Bal, 1), (Bal, 1), (Bal, 2)]), 2, Some((0, 0))),
-    lvl("The Narrow Gate", 3, 3000, 3000, MOOR, Some(&[(Bal, 1), (Bal, 1)]), 1, Some((3, 0))),
-    lvl("Ballista Hill", 3, 4000, 4000, MOOR, Some(&[(Bal, 1), (Bal, 1), (Bal, 1)]), 1, Some((3, 0))),
-    lvl("Twin Bolts", 4, 5000, 5000, FEN, Some(&[(Bal, 1), (Bal, 4)]), 1, Some((4, 0))),
-    lvl("Miser's Hoard", 4, 8000, 4000, FEN, Some(&[(Bal, 2), (Bal, 2), (Bal, 2), (Bal, 2)]), 1, Some((0, 0))),
-    lvl("Ditch and Rampart", 4, 8000, 8000, FEN, Some(&[(Treb, 1), (Bal, 2), (Bal, 2)]), 1, Some((13, 0))),
-    lvl("Rat's Hollow", 4, 8000, 12000, FEN, Some(&[(Bal, 2), (Bal, 2), (Bal, 2)]), 1, Some((12, 0))),
-    lvl("Ironbrow Hold", 4, 10000, 14000, FEN, Some(&[(Bal, 4), (Bal, 4), (Bal, 4)]), 2, Some((4, 0))),
-    lvl("Mudbury", 5, 20000, 10000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4)]), 1, Some((5, 0))),
-    lvl("Stonethrower's Yard", 5, 14000, 14000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Treb, 1), (Treb, 1)]), 1, Some((4, 2))),
+    lvl("Bandit Camp", 1, 500, 500, VALE, Some(&[(Bal, 1)]), (0, 0), Some((0, 0))),
+    lvl("Raider Outpost", 1, 500, 500, VALE, Some(&[(Tower, 1)]), (1, 1), Some((0, 0))),
+    lvl("Rebel Fort", 2, 1500, 1500, VALE, Some(&[(Bal, 1), (Bal, 1)]), (2, 2), Some((0, 0))),
+    lvl("Warlord's Citadel", 3, 2500, 2500, MOOR, Some(&[(Bal, 1), (Bal, 1), (Bal, 2)]), (2, 1), Some((0, 0))),
+    lvl("The Narrow Gate", 3, 3000, 3000, MOOR, Some(&[(Bal, 1), (Bal, 1)]), (3, 3), Some((3, 0))),
+    lvl("Ballista Hill", 3, 4000, 4000, MOOR, Some(&[(Bal, 1), (Bal, 1), (Bal, 1)]), (3, 3), Some((3, 0))),
+    lvl("Twin Bolts", 4, 5000, 5000, FEN, Some(&[(Bal, 1), (Bal, 4)]), (3, 2), Some((4, 0))),
+    lvl("Miser's Hoard", 4, 8000, 4000, FEN, Some(&[(Bal, 2), (Bal, 2), (Bal, 2), (Bal, 2)]), (3, 2), Some((0, 0))),
+    lvl("Ditch and Rampart", 4, 8000, 8000, FEN, Some(&[(Treb, 1), (Bal, 2), (Bal, 2)]), (4, 4), Some((13, 0))),
+    lvl("Rat's Hollow", 4, 8000, 12000, FEN, Some(&[(Bal, 2), (Bal, 2), (Bal, 2)]), (4, 4), Some((12, 0))),
+    lvl("Ironbrow Hold", 4, 10000, 14000, FEN, Some(&[(Bal, 4), (Bal, 4), (Bal, 4)]), (4, 3), Some((4, 0))),
+    lvl("Mudbury", 5, 20000, 10000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4)]), (4, 3), Some((5, 0))),
+    lvl("Stonethrower's Yard", 5, 14000, 14000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Treb, 1), (Treb, 1)]), (4, 3), Some((4, 2))),
     // Clash's Air Defense here is level 1 (CLASH-CAMPAIGN.md).
-    lvl("Thunder Ridge", 5, 20000, 10000, HILLS, Some(&[(Bal, 5), (Bal, 5), (Bal, 8), (Air, 1)]), 1, Some((4, 2))),
-    lvl("Oakheart Bastion", 5, 16000, 16000, HILLS, None, 0, None),
-    lvl("Pikewall", 5, 17000, 17000, HILLS, None, 0, None),
+    lvl("Thunder Ridge", 5, 20000, 10000, HILLS, Some(&[(Bal, 5), (Bal, 5), (Bal, 8), (Air, 1)]), (5, 4), Some((4, 2))),
+    lvl("Oakheart Bastion", 5, 16000, 16000, HILLS, None, (5, 4), None),
+    lvl("Pikewall", 5, 17000, 17000, HILLS, None, (5, 4), None),
     // Clash's lone Archer Tower here is far above the camp's Town Hall.
-    lvl("Lookout Crag", 5, 16000, 20000, HILLS, Some(&[(Bal, 6), (Bal, 6), (Bal, 6), (Tower, 10)]), 0, None),
-    lvl("Gilded Snare", 5, 24000, 14000, HILLS, None, 0, None),
-    lvl("Crossroads Toll", 6, 20000, 20000, DEEP, None, 0, None),
-    lvl("Hayloft Hold", 6, 15000, 30000, DEEP, None, 0, None),
-    lvl("Wychwood", 6, 24000, 24000, DEEP, None, 0, None),
-    lvl("Scribes' Close", 6, 25000, 25000, DEEP, None, 0, None),
-    lvl("Piper's Barrow", 6, 30000, 30000, DEEP, None, 0, None),
-    lvl("Saltmarsh Strand", 6, 35000, 35000, DEEP, None, 0, None),
-    lvl("Ironbound Walls", 6, 40000, 40000, DEEP, None, 0, None),
-    lvl("Bishop's Ward", 6, 45000, 45000, DEEP, None, 0, None),
-    lvl("Blackstone Spire", 7, 20000, 80000, MERE, None, 0, None),
-    lvl("Spearpoint", 7, 60000, 60000, MERE, None, 0, None),
-    lvl("Royal Road", 7, 70000, 70000, MERE, None, 0, None),
-    lvl("Wildwood Vault", 7, 150000, 2000, MERE, None, 0, None),
-    lvl("Anvil Pass", 7, 80000, 80000, MERE, None, 0, None),
-    lvl("The Duchess's Ploy", 7, 90000, 90000, MERE, None, 0, None),
-    lvl("Open Field", 7, 50000, 140000, MERE, None, 0, None),
-    lvl("Boarhide Barracks", 7, 150000, 50000, MERE, None, 0, None),
+    lvl("Lookout Crag", 5, 16000, 20000, HILLS, Some(&[(Bal, 6), (Bal, 6), (Bal, 6), (Tower, 10)]), (5, 4), None),
+    lvl("Gilded Snare", 5, 24000, 14000, HILLS, None, (5, 5), None),
+    lvl("Crossroads Toll", 6, 20000, 20000, DEEP, None, (5, 4), None),
+    lvl("Hayloft Hold", 6, 15000, 30000, DEEP, None, (5, 5), None),
+    lvl("Wychwood", 6, 24000, 24000, DEEP, None, (6, 6), None),
+    lvl("Scribes' Close", 6, 25000, 25000, DEEP, None, (6, 5), None),
+    lvl("Piper's Barrow", 6, 30000, 30000, DEEP, None, (6, 6), None),
+    lvl("Saltmarsh Strand", 6, 35000, 35000, DEEP, None, (6, 6), None),
+    lvl("Ironbound Walls", 6, 40000, 40000, DEEP, None, (6, 6), None),
+    lvl("Bishop's Ward", 6, 45000, 45000, DEEP, None, (6, 6), None),
+    lvl("Blackstone Spire", 7, 20000, 80000, MERE, None, (6, 6), None),
+    lvl("Spearpoint", 7, 60000, 60000, MERE, None, (6, 6), None),
+    lvl("Royal Road", 7, 70000, 70000, MERE, None, (7, 7), None),
+    lvl("Wildwood Vault", 7, 150000, 2000, MERE, None, (7, 6), None),
+    lvl("Anvil Pass", 7, 80000, 80000, MERE, None, (7, 7), None),
+    lvl("The Duchess's Ploy", 7, 90000, 90000, MERE, None, (7, 7), None),
+    lvl("Open Field", 7, 50000, 140000, MERE, None, (7, 7), None),
+    lvl("Boarhide Barracks", 7, 150000, 50000, MERE, None, (7, 6), None),
     // Clash's wiki gives this level's defence levels outright (its three
     // Wizard Towers at level 2 are Mage Towers since pack piece 4).
     lvl(
@@ -119,16 +121,16 @@ pub const CAMPAIGN: [Level; 42] = [
         110000,
         CRAG,
         Some(&[(Bal, 8), (Bal, 8), (Bal, 8), (Tower, 6), (Tower, 6), (Treb, 5), (Mage, 2), (Mage, 2), (Mage, 2), (Air, 3)]),
-        0,
+        (7, 7),
         None,
     ),
-    lvl("Vanguard Point", 8, 120000, 120000, CRAG, None, 0, None),
-    lvl("Threefold Watch", 8, 130000, 130000, CRAG, None, 0, None),
-    lvl("Harvest Feast", 8, 2000, 270000, CRAG, None, 0, None),
-    lvl("Fool's Bargain", 8, 140000, 140000, CRAG, None, 0, None),
-    lvl("Ruin and Rubble", 8, 150000, 150000, CRAG, None, 0, None),
-    lvl("Two Roads", 8, 150000, 150000, CRAG, None, 0, None),
-    lvl("The Black Abbey", 8, 150000, 150000, CRAG, None, 0, None),
+    lvl("Vanguard Point", 8, 120000, 120000, CRAG, None, (7, 7), None),
+    lvl("Threefold Watch", 8, 130000, 130000, CRAG, None, (8, 8), None),
+    lvl("Harvest Feast", 8, 2000, 270000, CRAG, None, (8, 8), None),
+    lvl("Fool's Bargain", 8, 140000, 140000, CRAG, None, (8, 8), None),
+    lvl("Ruin and Rubble", 8, 150000, 150000, CRAG, None, (8, 8), None),
+    lvl("Two Roads", 8, 150000, 150000, CRAG, None, (8, 8), None),
+    lvl("The Black Abbey", 8, 150000, 150000, CRAG, None, (8, 8), None),
 ];
 
 /// A level's place in its Keep band: (0-based position j, band size n).
@@ -231,7 +233,18 @@ pub fn walls_of(n: usize) -> Vec<(i32, i32)> {
             }
         }
     }
-    (0..GRID * GRID).filter(|&i| grid[i as usize]).map(|i| (i % GRID, i / GRID)).collect()
+    let mut all: Vec<(i32, i32)> = (0..GRID * GRID).filter(|&i| grid[i as usize]).map(|i| (i % GRID, i / GRID)).collect();
+    // Over the Keep's count: the pieces farthest from the Keep go first, so
+    // the inner lines stay shut and the outermost opens at its corners
+    // (Clash's broken rings). Ties by reading order; kept in reading order.
+    let cap = wall_cap(n);
+    if all.len() > cap {
+        let mut by_far = all.clone();
+        by_far.sort_by_key(|&(x, z)| (std::cmp::Reverse(from_keep(n, x, z)), z, x));
+        let gone = &by_far[..all.len() - cap];
+        all.retain(|p| !gone.contains(p));
+    }
+    all
 }
 
 /// The tiles a layout has taken, and which walled-off area each free tile
@@ -352,16 +365,29 @@ fn kind_of(letter: u8) -> Option<Kind> {
     })
 }
 
-/// Level `n`'s wall level: its row's, else by Clash's stages (wood, light
-/// stone, dark stone, gold).
+/// Level `n`'s strongest wall level (its inner pieces').
 pub fn wall_level(n: usize) -> u8 {
-    match (CAMPAIGN[n.min(CAMPAIGN.len() - 1)].wall, n) {
-        (w, _) if w > 0 => w,
-        (_, ..=15) => 2,
-        (_, ..=25) => 3,
-        (_, ..=30) => 4,
-        _ => 5,
+    CAMPAIGN[n.min(CAMPAIGN.len() - 1)].wall.0
+}
+
+/// How many wall pieces level `n` may have: its Keep's count (Clash's
+/// cap), but 20 at level 2 (Keep 1 has none; the owner wants walls from
+/// the second camp, CAMPAIGN-HARDER.md 4b).
+pub fn wall_cap(n: usize) -> usize {
+    match n {
+        1 => 20,
+        _ => Kind::Wall.max_count(CAMPAIGN[n.min(CAMPAIGN.len() - 1)].keep),
     }
+}
+
+/// Doubled distance squared from level `n`'s Keep (the middle of its 2 x 2
+/// sketch cells) to wall tile (x, z)'s middle.
+fn from_keep(n: usize, x: i32, z: i32) -> i64 {
+    let k = (0..SKETCH_CELLS * SKETCH_CELLS).find(|&i| sketch_cell(n, i % SKETCH_CELLS, i / SKETCH_CELLS) == b'K').unwrap_or(0);
+    let (kc, kr) = (k % SKETCH_CELLS, k / SKETCH_CELLS);
+    let (cx, cz) = (tile(kc) + tile(kc + 2), tile(kr) + tile(kr + 2));
+    let (dx, dz) = (i64::from(2 * x + 1 - cx), i64::from(2 * z + 1 - cz));
+    dx * dx + dz * dz
 }
 
 /// Level `n` (0-based) fully stocked: `campaign_plan` with nothing taken yet.
@@ -419,7 +445,11 @@ fn lay_out(n: usize, taken_gold: u32, taken_grain: u32) -> (Vec<Plan>, usize) {
     let mut teslas = Vec::new();
     for group in [&b"GE"[..], b"BATMWD", b"H"] {
         for &(letter, c, r) in cells.iter().filter(|x| group.contains(&x.0)) {
-            let Some(kind) = kind_of(letter) else { continue };
+            let Some(mut kind) = kind_of(letter) else { continue };
+            // Skyguards past the Keep's count stand as huts (filler).
+            if kind == Kind::AirDefense && plan.iter().filter(|p| p.kind == kind).count() >= kind.max_count(keep) {
+                kind = Kind::BuilderHut;
+            }
             let level = if kind.is_defense() {
                 match def_left.iter().position(|d| d.0 == kind) {
                     Some(i) => def_left.remove(i).1,
@@ -461,10 +491,15 @@ fn lay_out(n: usize, taken_gold: u32, taken_grain: u32) -> (Vec<Plan>, usize) {
             _ => {}
         }
     }
-    // Walls.
-    let wall = wall_level(n);
+    // Walls: the nearer half (to the Keep) at the inner level, the rest at
+    // the outer one (the same for most levels).
+    let (inner, outer) = lv.wall;
+    let mut near: Vec<i64> = walls.iter().map(|&(x, z)| from_keep(n, x, z)).collect();
+    near.sort_unstable();
+    let median = near.get(near.len().saturating_sub(1) / 2).copied().unwrap_or(0);
     for &(x, z) in &walls {
-        plan.push(Plan { kind: Kind::Wall, level: wall, x, z, gold: 0, elixir: 0 });
+        let level = if from_keep(n, x, z) <= median { inner } else { outer };
+        plan.push(Plan { kind: Kind::Wall, level, x, z, gold: 0, elixir: 0 });
     }
     // Traps: a Great Keg beside each Hidden Tesla's Ballista, then the
     // row's count (or the rule round(cap × f)) at the Keep's top level, on
@@ -573,6 +608,9 @@ const LIGHTNING_HIT: [i32; 5] = [150, 180, 210, 240, 270];
 pub const BOLTS: u32 = 6;
 pub const BOLT_EVERY: u32 = TPS * 4 / 10;
 pub const LIGHTNING_RADIUS: i64 = 2000;
+/// Clash's Lightning stuns each defence it hits for 0.1 s: 3 ticks at
+/// `TPS` 30 (the strike's own tick and the two after it).
+pub const STUN_TICKS: u32 = TPS / 10;
 
 /// One Thunderbolt bolt's damage in tenths at spell `level` (a sixth of
 /// Clash's per-spell damage: 25, 30, 35, 40, 45).
@@ -767,6 +805,9 @@ pub struct Target {
     /// The troop (unit index + 1; 0 = none) a defense keeps shooting until it
     /// dies or walks out of range.
     pub aim: u32,
+    /// A Thunderbolt stunned it: a defence holds fire through this battle
+    /// tick (Clash's 0.1 s Lightning stun, `STUN_TICKS`).
+    pub stunned_until: u32,
 }
 
 impl Target {
@@ -1001,6 +1042,9 @@ impl Battle {
                 let dx = (x0 - b.x).max(b.x - (x0 + size)).max(0);
                 let dz = (z0 - b.z).max(b.z - (z0 + size)).max(0);
                 if dx * dx + dz * dz <= LIGHTNING_RADIUS * LIGHTNING_RADIUS {
+                    if t.kind.is_defense() {
+                        self.targets[ti].stunned_until = tick + STUN_TICKS - 1;
+                    }
                     self.hurt(ti, b.damage);
                 }
             }
@@ -1035,6 +1079,7 @@ impl Battle {
                     aim: 0,
                     paid_gold: 0,
                     paid_elixir: 0,
+                    stunned_until: 0,
                 }
             })
             .collect();
@@ -1316,6 +1361,10 @@ impl Battle {
                 continue;
             }
             let Some((range, damage, every)) = defense(b.kind, b.level) else { continue };
+            // Stunned by a Thunderbolt: no shot (and no reload) this tick.
+            if b.stunned_until >= self.tick {
+                continue;
+            }
             if b.cooldown > 0 {
                 self.targets[bi].cooldown -= 1;
                 continue;

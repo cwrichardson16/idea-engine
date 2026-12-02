@@ -90,7 +90,9 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 /// Re-pinned 2026-12-02: camps copy Clash layouts (owner 2026-12-02); Rebel
 /// Fort is Clash's two C-shaped walls round a Keep, 2 Ballistas and a hut:
 /// 591 ticks, one more troop lost.
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 591, 3, 100, 1500, 1500, 32);
+/// Re-pinned 2026-12-02 (camp walls): its walls cut to Keep 2's 25 pieces
+/// and raised to level 2: 613 ticks, one troop fewer lost.
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 613, 3, 100, 1500, 1500, 33);
 
 // ---- The fixed strategy ----
 
