@@ -1175,8 +1175,9 @@ begin
   if me is null then
     raise exception 'not signed in';
   end if;
-  perform public.settle_expired();
+  -- Documented lock order: pvp_lock(me) first, then settle (raids -> players -> events).
   perform public.pvp_lock(me);
+  perform public.settle_expired();
   if exists (select 1 from public.raids where attacker = me and status = 'fighting') then
     raise exception 'finish your raid first' using errcode = 'P0001';
   end if;

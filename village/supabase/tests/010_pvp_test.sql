@@ -402,6 +402,35 @@ select * from dblink_get_result('c2') as t(r text);
 select is((select count(*)::int from public.events where player_id = pvp_t.id('D') and kind = 'review'), 1, 'anki_commit wrote its event');
 delete from public.anki_batches where player_id = pvp_t.id('D');
 delete from public.anki_links where player_id = pvp_t.id('D');
+-- ===== Race: one player, two overlapping searches, an expired raid =====
+-- find_match takes pvp_lock(me) before settle_expired (raids -> players -> events),
+-- so the second request waits on the first instead of deadlocking.
+select pvp_t.reset(); select pvp_t.only(array['D']);
+update public.players set trophies = 100 where id = pvp_t.id('A');
+select pvp_t.find('A'); select pvp_t.go('A');
+delete from r3; insert into r3 select pvp_t.open_raid('A');
+update public.raids set lease_until = now() - interval '1 second' where id = (select id from r3);
+update public.players set last_seen = now() - interval '10 minutes' where id = pvp_t.id('D');
+select pvp_t.only(array['D', 'D2']);  -- D itself is out for 12 h once the expired raid is settled
+create temp table race4 (a jsonb, b text, busy int);
+select pvp_t.as_on('c1', pvp_t.id('A'));
+select pvp_t.as_on('c2', pvp_t.id('A'));
+insert into race4 (a) select (select r from dblink('c1', 'select public.find_match()::text') as t(r text))::jsonb;
+select dblink_send_query('c2', 'select public.find_match()::text');
+select pg_sleep(0.5);
+update race4 set busy = dblink_is_busy('c2');
+select dblink_exec('c1', 'commit');
+update race4 set b = (select r from dblink_get_result('c2', false) as t(r text));
+select * from dblink_get_result('c2', false) as t(r text);
+select dblink_exec('c2', 'commit');
+select is((select busy from race4), 1, 'same player, two searches: the second waits for the first');
+select ok((select (a ->> 'ok')::boolean from race4), 'the first search settles the expired raid and finds the other village');
+select ok((select b is not null and b not like 'ERROR%' and b::jsonb ? 'ok' from race4), 'the second search finishes without an error (no deadlock)');
+select is((select status || ':' || judged_by from public.raids where id = (select id from r3)), 'done:expired', 'the expired raid is settled once');
+select is((select trophies from public.players where id = pvp_t.id('A')), 92, 'the attacker loses the lose offer once');
+select is((select b::jsonb ->> 'reason' from race4), 'none', 'the second search is a Next: it voids the first raid, and nobody is left');
+select is((select count(*)::int from public.raids where attacker = pvp_t.id('A') and status in ('scouting', 'fighting')), 0, 'no stray open raid for A afterwards');
+drop table race4;
 select dblink_disconnect('c1'); select dblink_disconnect('c2');
 drop table r3, race1, race2, race3;
 
