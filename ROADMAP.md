@@ -201,3 +201,6 @@ Source of counts: village/CAMPAIGN-HARDER.md (Clash TH1–8 tables vs ours). Ord
 
 ### Owner decision 2026-12-02 ~09:40: classic training and brewing stay
 "lets keep it for now": troops and spells keep the classic way (Grain cost + training/brewing time, with Finish-now), not current Clash's free/instant. Revisit later only if the owner raises it.
+
+### Owner decisions 2026-12-02 ~16:30: multiplayer D1–D9
+D1 apply 010: YES (applied). D2 practice copies when < 3 real targets: YES. D3 never match players active in last 3 min: YES. D4 3-day shield for existing players at PvP launch: YES. D5 fitted trophy curve: YES. D6 PvP deploys under standing permission: YES. D7 loot cap + clawback kept as backup behind the server replay: YES ("fine with it"). D8 deploy the raid-check edge function to prod: YES. D9 test accounts: KEEP them (don't delete). Owner idea: "we prob need to create a whole bunch of fake multiplayer accounts" → a pool of bot villages across Keep 1–8 so raiding always has targets (pull spec S6 small-pool forward, right after S1b).
