@@ -1517,13 +1517,13 @@ component Village
                 text "🏳 Surrender"
             // Dev only: drop one of the selected troop on the map's middle, else on the free tile nearest it (fight::dev_drop_tile; page tests, screenshots).
             if hud.dev
-              button class=Press press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=(hud.pvp ? 130 : 70) right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=(hud.pvp ? 170 : 70) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
               // Dev only: drop one on the map's left edge (free on every level).
-              button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=(hud.pvp ? 180 : 120) right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=(hud.pvp ? 220 : 120) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev edge"
               // Dev only: hide an armed Sky Keg 3 tiles in from Dev edge (Keep 2-5 pack piece 5).
-              button class=Press press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=(hud.pvp ? 230 : 170) right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=(hud.pvp ? 270 : 170) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev keg"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
