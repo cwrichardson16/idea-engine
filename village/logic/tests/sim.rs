@@ -851,8 +851,9 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     let gold_before = sim.world().resource::<Town>().gold;
     command(sim.world_mut(), "attack 0");
     assert!(fight::active(sim.world()));
-    // Inside the red border (the Bandit Camp's Keep at 23, 27) is refused and takes nothing.
-    command(sim.world_mut(), "tap 24 28");
+    // Inside the red border (round the Bandit Camp's Keep) is refused and takes nothing.
+    let keep = village_logic::battle::level_plan(0)[0];
+    command(sim.world_mut(), &format!("tap {} {}", keep.x + 1, keep.z + 1));
     assert_eq!(sim.world().resource::<Town>().army[0], 8);
     for x in 0..8 {
         command(sim.world_mut(), &format!("tap {x} 0"));
@@ -1609,9 +1610,14 @@ fn damaged_things_show_hp_bars_and_ranged_hits_fly() {
 fn melee_draws_no_shots() {
     let mut sim = raid_world();
     command(sim.world_mut(), "attack 0");
-    // From the far corner, out of the Ballista's reach while they hit the Keep.
-    for x in 36..42 {
-        command(sim.world_mut(), &format!("tap {x} 42"));
+    // From the edge across the Keep from the Ballista, out of its reach
+    // while they hit the Keep.
+    let plan = village_logic::battle::level_plan(0);
+    let ballista = plan.iter().find(|p| p.kind == Kind::Cannon).unwrap();
+    let z = if ballista.z > plan[0].z { 1 } else { 42 };
+    let x0 = if ballista.x > plan[0].x { 2 } else { 36 };
+    for x in x0..x0 + 6 {
+        command(sim.world_mut(), &format!("tap {x} {z}"));
     }
     sim.run(12_000.0);
     let f = sim.world().resource::<fight::Fight>();
