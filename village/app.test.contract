@@ -66,8 +66,8 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   tap "dev-army"
   clock +200
   tap "raid-open"
-  expect tree has "campaign"
-  tap "attack-0"
+  expect tree has "campaign-map"
+  tap "camp-attack"
   clock +200
   expect tree has "raid-top"
   expect tree has "deploy"
@@ -79,6 +79,7 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   tap "home"
   clock +200
   expect tree has "raid-open"
+  expect tree has "campaign-map"
 
 test "The dev review button pays 1 Knowledge"
   stored devHarness true
@@ -175,7 +176,7 @@ test "A battle shows HP bars that match HP and visible shots"
   tap "dev-army"
   clock +200
   tap "raid-open"
-  tap "attack-1"
+  tap "camp-attack"
   clock +200
   tap "dev-drop"
   tap "dev-drop"
@@ -667,7 +668,7 @@ test "Every HUD button opens something or says what is coming"
   expect tree has "note"
   tap "note"
   tap "raid-open"
-  expect tree has "campaign"
+  expect tree has "campaign-map"
   tap "campaign-close"
   tap "cloud"
   expect tree has "account"
@@ -700,7 +701,7 @@ test "A window opened for one building never pops up for the next"
   expect tree missing "busy-window"
 
 // Verifier round (step 5.3).
-test "The first troop dropped while scouting starts the battle"
+test "A single-player battle has no scouting and no clock"
   stored devHarness true
   size 844x390
   tap "play"
@@ -708,12 +709,12 @@ test "The first troop dropped while scouting starts the battle"
   tap "dev-army"
   clock +200
   tap "raid-open"
-  tap "attack-0"
+  tap "camp-attack"
   clock +1000
-  expect state hud.raid_scouting == true
-  tap "world" drag 2 0 from 120 215
-  clock +300
   expect state hud.raid_scouting == false
+  expect state hud.raid_timed == false
+  expect tree missing "raid-time"
+  expect tree has "raid-percent"
 
 test "Opening a panel dismisses a note"
   size 844x390
@@ -1161,7 +1162,7 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   clock +300
   expect tree missing "army-short"
   tap "raid-open"
-  tap "attack-0"
+  tap "camp-attack"
   clock +300
   tap "dev-drop"
   clock +200
@@ -1171,6 +1172,7 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   clock +300
   tap "home"
   clock +1200
+  tap "campaign-close"
   expect tree has "army-short"
   tap "army-open"
   expect tree has "train-last"
@@ -1179,3 +1181,69 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   expect state hud.army_training == 2
   expect tree missing "army-short"
   expect text "army-training" == "(2 training)"
+
+// Step 5.6b: the single-player map (Clash's goblin map).
+test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Home lands on the map"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  expect tree has "campaign-map"
+  expect text "campaign-stars" == "★ 0 / 126"
+  expect state hud.campaign.length == 42
+  expect tree has "camp-node-41"
+  expect tree has "camp-lock-1"
+  expect tree has "camp-lock-41"
+  expect tree missing "camp-lock-0"
+  tap "camp-node-12"
+  expect text "camp-name" == "13. Stonethrower's Yard"
+  expect text "camp-loot" == "Available loot: 14 000 gold · 14 000 grain"
+  expect text "camp-recommend" == "Keep 5 or higher is recommended for this fight."
+  expect tree missing "camp-attack"
+  tap "camp-node-0"
+  expect text "camp-loot" == "Available loot: 500 gold · 500 grain"
+  expect tree missing "camp-recommend"
+  tap "camp-attack"
+  clock +300
+  expect tree missing "campaign-map"
+  expect text "raid-camp" == "Bandit Camp"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  clock +120000
+  expect tree has "result"
+  expect state hud.result_stars == 3
+  tap "home"
+  clock +1200
+  expect tree has "campaign-map"
+  expect text "campaign-stars" == "★ 3 / 126"
+  expect state hud.campaign.0.stars == 3
+  expect tree missing "camp-lock-1"
+  expect tree has "camp-lock-2"
+  expect text "camp-name" == "2. Raider Outpost"
+  tap "camp-node-0"
+  expect text "camp-loot" == "Available loot: 0 gold · 0 grain"
+  // Every troop was used: no Attack until the army is trained again.
+  expect text "camp-reason" == "Train some troops first"

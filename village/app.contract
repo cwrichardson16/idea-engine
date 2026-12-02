@@ -127,6 +127,15 @@ shape CampRow
   stars: number
   defenses: number
   reason: string
+  keep: number
+  gold: number
+  grain: number
+  locked: bool
+  next: bool
+  region: string
+  region_start: bool
+  x: number
+  prev_x: number
 
 shape DeployRow
   index: number
@@ -178,6 +187,11 @@ shape Hud
   training_left: number
   training: string
   campaign: CampRow[]
+  campaign_stars: number
+  campaign_stars_max: number
+  campaign_next: number
+  raid_level: number
+  raid_timed: bool
   raiding: bool
   dev: bool
   raid_camp: string
@@ -341,6 +355,8 @@ component Village
   state listSugg: string[] = []
   state armyOpen = false
   state campOpen = false
+  // The single-player map's tapped level (-1: the next one to play).
+  state campSel = -1
   state accountOpen = false
   state studyOpen = false
   state claimDraft = ""
@@ -358,6 +374,9 @@ component Village
   resource perf = exactCanvasPerformance("world") as shape Perf
   // Narrow screens drop the name bar and move the masons under the level ring.
   derive compact = vp.width < 640
+  // The map's row height (px): about 14 levels a desktop screen, fewer on a phone.
+  derive mapRow = big ? 60 : 54
+  derive mapSel = campSel >= 0 ? campSel : hud.campaign_next
   // A landscape phone (844×390): windows tighten up so nothing falls off the bottom.
   derive low = vp.height < 500
   // The selected upgrade costs more than storage can hold (Clash greys it: "Over storage").
@@ -466,9 +485,29 @@ component Village
 
   action toggleCamp
     note = ""
-    campOpen = not campOpen
+    let open = not campOpen
+    campOpen = open
+    campSel = -1
     shopOpen = false
     armyOpen = false
+    if open
+      scrollIntoView(`camp-node-${hud.campaign_next}`, block="center", behavior="instant")
+
+  // The map just appeared (after Return Home too, once the raid has gone):
+  // centre the level it has selected.
+  action mapShown
+    scrollIntoView(`camp-node-${mapSel}`, block="center", behavior="instant")
+
+  // A node on the map: select it (locked ones too: they show their loot).
+  action pickCamp(i: number)
+    campSel = i
+
+  // Return Home from a raid lands back on the map (Clash): on the level
+  // just unlocked after a win at the frontier, else on the level played.
+  action goHome
+    campSel = (hud.result_stars > 0 and hud.raid_level + 1 == hud.campaign_next) ? -1 : hud.raid_level
+    campOpen = true
+    postMessage("home", "world")
 
   action attack(i: number)
     campOpen = false
@@ -867,16 +906,48 @@ component Village
                   text "✕ Cancel first (refund)"
               button class=Press min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
+          // The single-player map (step 5.6b, Clash's goblin map): a
+          // parchment map, level 1 at the bottom, named camps on a dotted
+          // path winding between region labels, 3 stars over each, padlocks
+          // on locked ones. Tapping any node shows its loot left and the Keep
+          // recommended; Attack goes straight in (no scout, no clock).
           if campOpen and not hud.raiding
-            column testId="campaign" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
-              text "Rival strongholds" font-size=17
-              for c in hud.campaign key=c.index
-                button class=Press min-height=44 press=attack(c.index) testId=`attack-${c.index}` disabled=(c.reason != "") aria-label=(c.reason == "" ? `Raid ${c.name}, best ${c.stars} of 3 stars` : `${c.name}, ${c.reason}`) padding=10 border-radius=10 background-color=(c.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left"
-                  column gap=2
-                    text `${c.name} · ⭐ ${c.stars}/3` font-size=15
-                    text (c.reason == "" ? `${c.defenses} ${c.defenses == 1 ? "defense" : "defenses"}` : c.reason) font-size=13 color=(c.reason == "" ? "#ffd54f" : "#ff8a80")
-              button class=Press min-height=44 press=toggleCamp testId="campaign-close" padding=8 border-radius=10 background-color="#455a64"
-                text "Close"
+            column testId="campaign-map" intersect=mapShown animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 6px)" bottom="calc(env(safe-area-inset-bottom) + 6px)" left="50%" transform="translateX(-50%)" width=(big ? 940 : "min(48rem, calc(100% - 16px))") box-sizing="border-box" gap=0 border-radius=16 background-color="#7a5a32" border-width=3 border-style="solid" border-color="#f3e3c3" box-shadow="0 10px 24px #00000088" overflow="hidden" z-index=5
+              row justify-content="space-between" align-items="center" gap=8 padding="6px 8px 6px 14px" background-color="#5b3f28"
+                text "Single player" font-size=(big ? 24 : 19)
+                row gap=10 align-items="center"
+                  text `★ ${hud.campaign_stars} / ${hud.campaign_stars_max}` testId="campaign-stars" font-size=(big ? 22 : 18) color="#ffd54f" font-variant-numeric="tabular-nums"
+                  button class=Press press=toggleCamp testId="campaign-close" aria-label="Close" width=40 height=40 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
+                    text "✕" font-size=18
+              column testId="camp-scroll" flex=1 min-height=0 overflow-y="auto" background-color="#ead8ad" background-image="radial-gradient(ellipse at 30% 20%, #f3e5c0 0%, #e6cf9c 55%, #d7bb82 100%)"
+                box position="relative" width="100%" height=`${42 * mapRow + 70}px` flex-shrink=0
+                  // The dotted path: three dots between each level and the one before.
+                  for c in hud.campaign.filter(c => c.index > 0) key=c.index
+                    for k in [1, 2, 3] key=k
+                      box position="absolute" left=`calc(${c.prev_x + (c.x - c.prev_x) * k / 4}% - 3px)` top=`${(41 - c.index) * mapRow + 36 + mapRow * (4 - k) / 4 - 3}px` width=6 height=6 border-radius=3 background-color=(c.locked ? "#a58a5c" : "#8a5a2a") pointer-events="none"
+                  // Region labels, painted on the map beside their first level.
+                  for c in hud.campaign.filter(c => c.region_start) key=c.index
+                    text c.region position="absolute" left=(c.x > 50 ? "4%" : "56%") top=`${(41 - c.index) * mapRow + 22}px` font-size=(big ? 20 : 16) font-style="italic" font-family="Georgia, serif" color="#7a5a32" text-shadow="0 1px 0 #f6ead0" opacity=0.85 pointer-events="none" white-space="nowrap"
+                  for c in hud.campaign key=c.index
+                    CampNode(c=c, top=(41 - c.index) * mapRow + 6, on=(c.index == mapSel), press=pickCamp(c.index))
+              // The strip under the map: the tapped level's loot left, its
+              // recommended Keep, and Attack.
+              for c in hud.campaign.filter(c => c.index == mapSel) key=c.index
+                row testId="camp-strip" gap=10 align-items="center" justify-content="space-between" flex-wrap="wrap" padding="6px 10px" background-color="#5b3f28"
+                  column gap=2 flex=1 min-width=0
+                    text `${c.index + 1}. ${c.name}` testId="camp-name" font-size=16
+                    text `Available loot: ${fmt(c.gold)} gold · ${fmt(c.grain)} grain` testId="camp-loot" font-size=14 color="#ffe29a"
+                    if c.locked or c.keep > hud.town_hall
+                      text `Keep ${c.keep} or higher is recommended for this fight.` testId="camp-recommend" font-size=13 color="#ffcc80"
+                  if c.locked
+                    row gap=6 align-items="center"
+                      text "🔒" font-size=20 aria-hidden=true
+                      text (c.index > 0 ? `Win ${hud.campaign.filter(p => p.index == c.index - 1).map(p => p.name).join("")} first` : "") font-size=13 color="#ffcc80"
+                  else if c.reason != ""
+                    text c.reason testId="camp-reason" font-size=14 color="#ff8a80"
+                  else
+                    button class=Press press=attack(c.index) testId="camp-attack" aria-label=`Attack ${c.name}` min-height=48 min-width=120 padding="4px 16px" border-radius=12 background-color="#e8592c" background-image="linear-gradient(180deg, #f57c45 0%, #e8592c 55%, #c8441c 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                      text "Attack!" font-size=19
           // The Build list (step 5.3): slides in from the right. Jobs in
           // progress with their timers, then Suggested (more can be built
           // now) and Other (at the limit, or waiting on the Keep). A row lifts
@@ -1195,9 +1266,10 @@ component Village
           if hud.raiding and not hud.has_result
             column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16
               text hud.raid_camp testId="raid-camp" font-size=19
-              text `Available: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` testId="raid-left" font-size=14 color="#ffe29a"
+              text `Available loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` testId="raid-left" font-size=14 color="#ffe29a"
               row gap=14 align-items="center"
-                text (hud.raid_scouting ? `🔍 Scout ${hud.raid_time}` : `⏱ ${hud.raid_time}`) testId="raid-time" font-variant-numeric="tabular-nums"
+                if hud.raid_timed
+                  text (hud.raid_scouting ? `🔍 Scout ${hud.raid_time}` : `⏱ ${hud.raid_time}`) testId="raid-time" font-variant-numeric="tabular-nums"
                 text `${hud.raid_percent}%` testId="raid-percent" font-variant-numeric="tabular-nums"
                 text `⭐ ${hud.raid_stars}` testId="raid-stars"
               text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-size=14 font-variant-numeric="tabular-nums"
@@ -1209,9 +1281,9 @@ component Village
                     text `${d.name} ×${d.count}`
             button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
               text "🏳 Surrender"
-            // Dev only: drop one of the selected troop beside the camp's cannon (page tests, screenshots).
+            // Dev only: drop one of the selected troop beside level 1's Ballista (page tests, screenshots).
             if hud.dev
-              button class=Press press=send("tap 18 9") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("tap 35 21") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
@@ -1239,7 +1311,7 @@ component Village
                 text fmt(hud.result_elixir_shown) font-size=20 font-variant-numeric="tabular-nums"
               text `Loot: ${hud.result_gold} gold · ${hud.result_elixir} grain` testId="result-loot" font-size=13 color="#c9d6e3"
               text `Troops used: ${hud.result_used}` font-size=13
-              button class=Press min-height=44 press=send("home") testId="home" padding=12 border-radius=12 background-color="#43a047"
+              button class=Press min-height=44 press=goHome testId="home" padding=12 border-radius=12 background-color="#43a047"
                 text "Return home"
           // Phones held upright: the game is landscape; say so (and allow playing on).
           if portrait and not portraitOk
@@ -1313,6 +1385,30 @@ component Icon
       text "↻" width=size height=size font-size=(size * 0.9) line-height=1 text-align="center" color="#3a8fd8" flex-shrink=0 aria-hidden=true
     if name == "clock"
       image "assets/icons/clock.png" width=size height=size flex-shrink=0 aria-hidden=true
+// A level on the single-player map: 3 star slots over a round medallion
+// (orange once won, a padlock while locked, a red banner on the next one)
+// and its name in outlined text under it.
+component CampNode
+  props
+    c: CampRow
+    top: number
+    on: bool
+    press: action
+  view
+    column position="absolute" left=`calc(${c.x}% - 56px)` top=`${top}px` width=112 align-items="center" gap=0
+      row gap=0 height=14
+        if not c.locked
+          for i in range(3) key=i
+            text "★" font-size=14 line-height=1 color=(i < c.stars ? "#ffc61a" : "#5a4630") text-shadow="0 1px 0 #3a2a1a"
+      button class=Press press=press id=`camp-node-${c.index}` testId=`camp-node-${c.index}` aria-label=(c.locked ? `${c.name}, locked` : `${c.name}, ${c.stars} of 3 stars`) aria-pressed=on width=36 height=36 padding=0 border-radius=18 background-color=(c.locked ? "#8d7a5c" : (c.stars > 0 ? "#f08a24" : "#c9b27e")) background-image=(c.locked ? "none" : (c.stars > 0 ? "radial-gradient(circle at 35% 30%, #ffc070 0%, #f08a24 60%, #b85a10 100%)" : "radial-gradient(circle at 35% 30%, #f3e3b8 0%, #c9b27e 70%)")) border-width=(on ? 3 : 2) border-style="solid" border-color=(on ? "#ffffff" : "#5b3f28") box-shadow=(on ? "0 0 0 3px #e8592c, 0 3px 4px #00000066" : "0 3px 4px #00000055") display="flex" align-items="center" justify-content="center"
+        if c.locked
+          text "🔒" testId=`camp-lock-${c.index}` font-size=16 aria-hidden=true
+        else
+          text `${c.index + 1}` font-size=14 color="#3a2a1a" text-shadow="none"
+      if c.next
+        text "⚑" position="absolute" left=78 top=4 font-size=22 color="#d32f2f" text-shadow="0 1px 0 #ffffff" pointer-events="none" aria-hidden=true
+      text c.name font-size=12 line-height=1.1 text-align="center" color=(c.locked ? "#d8c9a8" : "#ffffff") text-shadow="0 1.5px 1px #3a2a1a" -webkit-text-stroke="0.6px #3a2a1a" white-space="nowrap" opacity=(c.locked ? 0.85 : 1)
+
 // A big square tile in the selected building's row (Info, Move, Upgrade…):
 // stone-coloured, its icon, its name, and a line under it (a cost, red when short).
 component Tile

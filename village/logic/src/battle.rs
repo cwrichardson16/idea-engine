@@ -148,7 +148,7 @@ pub fn band_pos(n: usize) -> (usize, usize) {
 
 /// sin(deg) × 1000, whole numbers only (Bhaskara I's formula, within 0.2%):
 /// layouts must come out the same on every machine.
-fn sin_milli(deg: i32) -> i64 {
+pub fn sin_milli(deg: i32) -> i64 {
     let d = i64::from(deg.rem_euclid(360));
     let (d, sign) = if d >= 180 { (d - 180, -1) } else { (d, 1) };
     let p = d * (180 - d);
@@ -1326,6 +1326,12 @@ pub fn plans_from_town(town: &Town) -> Vec<Plan> {
 
 /// Sanity: the battle knows every troop kind the army has.
 const _: () = assert!(TROOPS.len() == 3 && CAMPAIGN.len() == crate::economy::CAMP_COUNT);
+
+/// Where level `n` sits across the parchment map, 12 to 88 (% of its
+/// width): a path winding left and right as it climbs.
+pub fn map_x(n: usize) -> u32 {
+    (50 + 38 * sin_milli(n as i32 * 65 + 90) / 1000) as u32
+}
 
 /// How many defences level `n` has (Ballistas, Watchtowers, Trebuchets):
 /// cheap, from its row or the rule, without laying the level out.

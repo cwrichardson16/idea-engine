@@ -468,8 +468,12 @@ pub struct CampRow {
     pub locked: bool,
     /// The level to play next (the map's banner).
     pub next: bool,
-    /// The map label it sits under.
+    /// The map label it sits under; `region_start` on its first level.
     pub region: String,
+    pub region_start: bool,
+    /// Across the map (% of its width), and the level before's (the path).
+    pub x: u32,
+    pub prev_x: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -553,6 +557,8 @@ pub struct Hud {
     pub campaign_next: u32,
     /// The level being raided (0-based), during a raid and its result.
     pub raid_level: u32,
+    /// The raid has a clock (between players); single-player levels don't.
+    pub raid_timed: bool,
     /// In a raid (including its result screen).
     pub raiding: bool,
     pub raid_camp: String,
@@ -3509,6 +3515,9 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                     locked: !town.unlocked(i),
                     next: town.next_level() == i,
                     region: l.region.into(),
+                    region_start: i == 0 || battle::CAMPAIGN[i - 1].region != l.region,
+                    x: battle::map_x(i),
+                    prev_x: battle::map_x(i.saturating_sub(1)),
                 }
             })
             .collect(),
@@ -3623,6 +3632,7 @@ fn raid_hud(w: &World) -> Hud {
         raiding: true,
         raid_camp: battle::CAMPAIGN[(b.camp as usize).min(battle::CAMPAIGN.len() - 1)].name.into(),
         raid_level: b.camp,
+        raid_timed: !b.untimed,
         raid_scouting: b.scouting(),
         raid_secs: b.ticks_left().div_ceil(battle::TPS),
         raid_time: duration(u64::from(b.ticks_left().div_ceil(battle::TPS))),
