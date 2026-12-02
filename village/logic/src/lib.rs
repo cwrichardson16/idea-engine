@@ -41,7 +41,7 @@ pub fn study(w: &mut World, kind: &str, n: u32) {
     }
 }
 
-use economy::{Kind, Pay, Res, Town, Troop, GRID, KINDS, TROOPS};
+use economy::{Kind, Pay, Res, Spell, Town, Troop, GRID, KINDS, SPELLS, TROOPS};
 use exact_game::*;
 
 #[derive(Default, Args)]
@@ -490,6 +490,23 @@ pub struct DeployRow {
     /// Still to drop in this raid.
     pub count: u32,
     pub selected: bool,
+    /// A spell (cast where the next tap lands) rather than a troop; its
+    /// button's test id ("troop-3", "spell-0").
+    pub spell: bool,
+    pub tid: String,
+}
+
+/// A spell in the army window's Spells part (Keep 2-5 pack piece 5).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct SpellRow {
+    pub key: String,
+    pub name: String,
+    pub level: u32,
+    pub cost: u32,
+    pub housing: u32,
+    pub count: u32,
+    pub reason: String,
+    pub time: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -585,6 +602,25 @@ pub struct Hud {
     pub raid_left_gold: u32,
     pub raid_left_elixir: u32,
     pub deploy: Vec<DeployRow>,
+    /// The Chapel (Keep 2-5 pack piece 5): its spells, space used and held,
+    /// the brewing queue (names), the one brewing and its time left, and
+    /// Finish now's price and the whole queue's time left.
+    pub has_chapel: bool,
+    pub spells: Vec<SpellRow>,
+    pub spell_used: u32,
+    pub spell_cap: u32,
+    pub spell_queue: Vec<String>,
+    pub brewing: String,
+    pub brewing_time: String,
+    pub brew_gems: u32,
+    pub brew_left: String,
+    pub spells_ready: u32,
+    /// In a raid: hit points (whole units) the buildings have lost, spells
+    /// cast, Thunderbolt bolts drawn, and Sky Kegs gone off.
+    pub raid_damage: u32,
+    pub raid_cast: u32,
+    pub raid_bolts_drawn: u32,
+    pub raid_sky_kegs: u32,
     pub has_result: bool,
     pub result_stars: u32,
     pub result_percent: u32,
@@ -827,7 +863,7 @@ impl Game for Village {
         if !w.resource::<Shown>().masons.is_empty() {
             w.busy("masons walking");
         }
-        if w.resource::<Town>().research.is_some() {
+        if w.resource::<Town>().researching() {
             w.busy("research running");
         }
         draw(w);
@@ -1305,8 +1341,32 @@ pub fn command(w: &mut World, cmd: &str) {
         // starts one; `researchfinish` pays Crowns; `researchcancel` gives
         // half the Grain back.
         "research" => {
-            let Some(t) = Troop::from_key(arg) else { return };
-            let done = w.resource_mut::<Town>().start_research(t, now);
+            let done = match (Troop::from_key(arg), Spell::from_key(arg)) {
+                (Some(t), _) => w.resource_mut::<Town>().start_research(t, now),
+                (None, Some(sp)) => w.resource_mut::<Town>().start_spell_research(sp, now),
+                _ => return,
+            };
+            if let Err(why) = done {
+                toast(w, why);
+            }
+        }
+        // Keep 2-5 pack piece 5, the Chapel: `brew <spell>` queues one,
+        // `unbrew <i>` takes queued spell i out (refunded), `brewfinish
+        // gems|knowledge` finishes the whole brewing queue now.
+        "brew" => {
+            let Some(sp) = Spell::from_key(arg) else { return };
+            let done = w.resource_mut::<Town>().brew(sp, now);
+            if let Err(why) = done {
+                toast(w, why);
+            }
+        }
+        "unbrew" => {
+            if let Ok(i) = arg.parse::<usize>() {
+                let _ = w.resource_mut::<Town>().cancel_brew(i, now);
+            }
+        }
+        "brewfinish" => {
+            let done = w.resource_mut::<Town>().finish_brewing(now, pay_of(arg));
             if let Err(why) = done {
                 toast(w, why);
             }
@@ -2174,7 +2234,8 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
         // The Scholar's Hall too (`spawn_hall`), the Skyguard (`spawn_skyguard`)
         // and the Mage Tower (`spawn_mage_tower`).
-        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower => return Vec::new(),
+        // The Chapel (`spawn_chapel`) and the Sky Keg (`spawn_trap`) too.
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -2198,6 +2259,8 @@ fn colour(kind: Kind) -> &'static str {
         Kind::Lab => "#3f6fb5",
         Kind::AirDefense => "#2f5d8a",
         Kind::MageTower => "#6a3fa0",
+        Kind::Chapel => "#3d7fc4",
+        Kind::AirBomb => "#4fa3d9",
     }
 }
 
@@ -2270,6 +2333,46 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
     scope.rotation = Quat::from_rotation_x(-0.6);
     parts.push(w.spawn((scope, Mesh::cylinder(0.08, 0.7), Material::hex("#c9a23a").rough(0.3))));
     parts.push(w.spawn((Transform::at(cx - 0.35, 0.95, cz + 1.16), Mesh::cuboid(Vec3::new(0.4, 0.5, 0.04)), Material::hex("#ffd36b").emissive(1.2, 0.9, 0.3))));
+    if busy {
+        site(w, &mut parts, cx, cz, 3.0);
+    }
+    parts
+}
+
+/// The Chapel (Clash's Spell Factory) from shapes until the art pass: a
+/// stone footing, a pale nave under a blue slate roof, a square bell tower
+/// with a blue spire, and a glowing blue round window (the spells brewing).
+/// Higher levels gild the spire's tip.
+fn spawn_chapel(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<Entity> {
+    let blue = colour(Kind::Chapel);
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.6, 0.3, 2.6)), Material::hex("#8d8a84").rough(0.95))),
+        // The nave, its long side toward the camera.
+        w.spawn((Transform::at(cx - 0.25, 0.95, cz + 0.2), Mesh::cuboid(Vec3::new(2.0, 1.3, 1.5)), Material::hex("#efe6d2").rough(0.9))),
+        // The bell tower and its spire.
+        w.spawn((Transform::at(cx + 0.85, 1.45, cz - 0.6), Mesh::cuboid(Vec3::new(0.8, 2.3, 0.8)), Material::hex("#e3d8bf").rough(0.9))),
+        w.spawn((Transform::at(cx + 0.85, 2.65, cz - 0.6), Mesh::cuboid(Vec3::new(0.92, 0.12, 0.92)), Material::hex("#8d8a84"))),
+        w.spawn((Transform::at(cx + 0.85, 3.3, cz - 0.6), Mesh::cone(0.6, 1.3), Material::hex(blue).rough(0.55))),
+        // A bell in the tower's open top, and a glowing round window.
+        w.spawn((Transform::at(cx + 0.85, 2.3, cz - 0.19), Mesh::sphere(0.17), Material::hex("#c9a23a").rough(0.3))),
+        w.spawn((Transform::at(cx - 0.25, 1.15, cz + 0.96), Mesh::cylinder(0.3, 0.04), Material::hex("#8fd3ff").emissive(0.8, 1.6, 2.4))),
+    ];
+    // The round window faces the camera (a disc stood up).
+    if let Some(&win) = parts.last() {
+        if let Some(mut t) = w.get_mut::<Transform>(win) {
+            t.rotation = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        }
+    }
+    // A pitched blue roof over the nave, ridge along x.
+    for (dz, tilt) in [(-0.4f32, -0.6f32), (0.4, 0.6)] {
+        let mut roof = Transform::at(cx - 0.25, 1.85, cz + 0.2 + dz);
+        roof.rotation = Quat::from_rotation_x(tilt);
+        parts.push(w.spawn((roof, Mesh::cuboid(Vec3::new(2.2, 0.1, 1.0)), Material::hex(blue).rough(0.7))));
+    }
+    if level >= 2 {
+        parts.push(w.spawn((Transform::at(cx + 0.85, 4.05, cz - 0.6), Mesh::sphere(0.13), Material::hex("#f2c94c").rough(0.3))));
+    }
     if busy {
         site(w, &mut parts, cx, cz, 3.0);
     }
@@ -2401,6 +2504,16 @@ fn spawn_trap(w: &mut World, kind: Kind, cx: f32, cz: f32, armed: bool, busy: bo
                 parts.push(w.spawn((Transform::at(cx, 0.2, cz), Mesh::cylinder(0.16, 0.03), Material::hex("#7b5230"))));
             }
         }
+        (Kind::AirBomb, true) => {
+            // A small keg on a post with a pale-blue kite above it (Clash's
+            // Air Bomb hangs in the air).
+            parts.push(w.spawn((Transform::at(cx, 0.35, cz), Mesh::cylinder(0.04, 0.7), Material::hex("#7b5230"))));
+            parts.push(w.spawn((Transform::at(cx, 0.8, cz), Mesh::cylinder(0.2, 0.3), Material::hex("#6d4325").rough(0.85))));
+            parts.push(w.spawn((Transform::at(cx, 0.8, cz), Mesh::torus(0.2, 0.03), Material::hex("#3b3b3b"))));
+            let mut kite = Transform::at(cx, 1.3, cz);
+            kite.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_4);
+            parts.push(w.spawn((kite, Mesh::cuboid(Vec3::new(0.36, 0.36, 0.04)), Material::hex(colour(Kind::AirBomb)).rough(0.6))));
+        }
         (_, true) => {
             let (r, h) = if kind == Kind::GiantBomb { (0.55, 0.75) } else { (0.24, 0.4) };
             parts.push(w.spawn((Transform::at(cx, h / 2.0, cz), Mesh::cylinder(r, h), Material::hex("#6d4325").rough(0.85))));
@@ -2442,6 +2555,9 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     }
     if kind == Kind::MageTower {
         return spawn_mage_tower(w, cx, cz, level, busy);
+    }
+    if kind == Kind::Chapel {
+        return spawn_chapel(w, cx, cz, level, busy);
     }
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
@@ -3053,6 +3169,7 @@ fn label_height(kind: Kind) -> f32 {
         Kind::Mortar => 3.2,
         Kind::Lab | Kind::AirDefense => 3.4,
         Kind::MageTower => 4.3,
+        Kind::Chapel => 4.2,
         _ => 2.6,
     }
 }
@@ -3793,18 +3910,40 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         sprung: town.sprung.len() as u32,
         hall_level: u32::from(town.hall_level()),
         research: screens::research_rows(&town),
-        researching: town.research.map(|t| t.name().to_string()).unwrap_or_default(),
-        research_level: town.research.map_or(0, |t| u32::from(town.troop_level(t)) + 1),
+        researching: town.researching_name().unwrap_or_default().to_string(),
+        research_level: u32::from(town.researching_level()),
         research_left: town.research_left(now) as u32,
         research_time: duration(town.research_left(now)),
-        research_pct: if town.research.is_some() {
+        research_pct: if town.researching() {
             let span = town.research_done.saturating_sub(town.research_start).max(1);
             (now.saturating_sub(town.research_start).min(span) * 100 / span) as u32
         } else {
             0
         },
         research_gems: town.research_skip_cost(now).unwrap_or(0),
-        research_refund: town.research.and_then(|t| t.research(town.troop_level(t) + 1)).map_or(0, |(c, ..)| c / 2),
+        research_refund: town.research_refund(),
+        has_chapel: town.count(Kind::Chapel) > 0,
+        spells: SPELLS
+            .iter()
+            .map(|&sp| SpellRow {
+                key: sp.key().into(),
+                name: sp.name().into(),
+                level: u32::from(town.spell_level(sp)),
+                cost: sp.cost(town.spell_level(sp)),
+                housing: sp.housing(),
+                count: town.brewed(sp),
+                reason: town.can_brew(sp).err().unwrap_or_default(),
+                time: duration(sp.brew_secs()),
+            })
+            .collect(),
+        spell_used: town.spell_used(),
+        spell_cap: town.spell_cap(),
+        spell_queue: town.spell_queue.iter().map(|s| s.name().to_string()).collect(),
+        brewing: town.spell_queue.first().map(|s| s.name().to_string()).unwrap_or_default(),
+        brewing_time: duration(town.brewing_left(now)),
+        brew_gems: town.brew_skip_cost(now).unwrap_or(0),
+        brew_left: duration(town.brew_queue_left(now)),
+        spells_ready: SPELLS.iter().map(|s| town.brewed(*s) * s.housing()).sum(),
         bubbles: town
             .buildings
             .iter()
@@ -3890,8 +4029,23 @@ fn raid_hud(w: &World) -> Hud {
                 name: t.name().into(),
                 count: b.reserve.get(t.index()).copied().unwrap_or(0),
                 selected: f.troop as usize == t.index(),
+                spell: false,
+                tid: format!("troop-{}", t.index()),
             })
+            // Spells after the troops (Clash), only those brought along.
+            .chain(SPELLS.iter().filter(|sp| b.spells.get(sp.index()).is_some_and(|&n| n > 0) || f.troop as usize == TROOPS.len() + sp.index() || b.cast > 0).map(|&sp| DeployRow {
+                index: (TROOPS.len() + sp.index()) as u32,
+                name: sp.name().into(),
+                count: b.spells.get(sp.index()).copied().unwrap_or(0),
+                selected: f.troop as usize == TROOPS.len() + sp.index(),
+                spell: true,
+                tid: format!("spell-{}", sp.index()),
+            }))
             .collect(),
+        raid_damage: b.targets.iter().filter(|t| t.kind.scores()).map(|t| ((t.max_hp - t.hp).max(0) / 10) as u32).sum(),
+        raid_cast: b.cast,
+        raid_bolts_drawn: f.bolts_drawn,
+        raid_sky_kegs: b.targets.iter().filter(|t| t.kind == economy::Kind::AirBomb && !t.alive()).count() as u32,
         has_result: f.result.is_some(),
         result_stars: u32::from(r.stars),
         result_percent: r.percent,

@@ -3,7 +3,7 @@
 //! reads of the village; nothing here changes it.
 
 use crate::battle::{building_hp, defense, reach, trap, TPS};
-use crate::economy::{Kind, Res, Town, Troop, KINDS, MAX_LEVEL, TROOPS};
+use crate::economy::{Kind, Res, Spell, Town, Troop, KINDS, MAX_LEVEL, SPELLS, TROOPS};
 use exact_game::*;
 
 /// One stat in the upgrade window: its value now and after the upgrade
@@ -118,17 +118,21 @@ pub fn pic(kind: Kind) -> &'static str {
         Kind::Lab => "scholarshall",
         Kind::AirDefense => "skyguard",
         Kind::MageTower => "magetower",
+        Kind::Chapel => "chapel",
+        Kind::AirBomb => "skykeg",
     }
 }
 
-/// The building's own button on its card: "collect", "train", "army" or "".
+/// The building's own button on its card: "collect", "train", "army",
+/// "brew" (the Chapel: the army window's spells) or "".
 pub fn action(kind: Kind) -> &'static str {
     match kind {
         Kind::GoldMine | Kind::ElixirCollector => "collect",
         Kind::Barracks => "train",
         Kind::ArmyCamp => "army",
         Kind::Wall => "wall",
-        Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb => "trap",
+        Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::AirBomb => "trap",
+        Kind::Chapel => "brew",
         Kind::Lab => "research",
         _ => "",
     }
@@ -155,6 +159,8 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::Lab => "Scholars study your troops to make them stronger: one research at a time, paid in grain. Higher levels open higher troop levels.",
         Kind::AirDefense => "A great crossbow aimed at the sky: it hits flying raiders hard, but can't shoot anyone on the ground.",
         Kind::MageTower => "A mage's tower: its bolts burst on every raider near the one it aims at, on the ground or in the air.",
+        Kind::Chapel => "Priests brew spells for your raids: Thunderbolts strike buildings from the sky. Higher levels hold more spells.",
+        Kind::AirBomb => "A hidden keg on a kite string: it bursts among flying raiders who come near. Troops on the ground never set it off. Re-arm it after a raid (free).",
     }
 }
 
@@ -186,6 +192,9 @@ pub fn stats(kind: Kind, level: u8) -> Vec<(&'static str, u64, u64)> {
     }
     if kind == Kind::ArmyCamp {
         out.push(("Troop space", u64::from(kind.housing(level)), u64::from(kind.housing(top))));
+    }
+    if kind == Kind::Chapel {
+        out.push(("Spell space", u64::from(kind.spell_space(level)), u64::from(kind.spell_space(top))));
     }
     if kind == Kind::Barracks {
         let n = |l: u8| TROOPS.iter().filter(|t| t.barracks_level() <= l).count() as u64;
@@ -294,6 +303,7 @@ pub fn unlocks(kind: Kind, level: u8) -> Vec<String> {
             .iter()
             .filter(|t| t.top_with_hall(next) > t.top_with_hall(level))
             .map(|t: &Troop| format!("{} level {}", t.name(), t.top_with_hall(next)))
+            .chain(SPELLS.iter().filter(|s| s.top_with_hall(next) > s.top_with_hall(level)).map(|s| format!("{} level {}", s.name(), s.top_with_hall(next))))
             .collect(),
         _ => Vec::new(),
     }
@@ -409,8 +419,67 @@ fn troop_numbers(t: Troop, level: u8) -> [(&'static str, u64); 3] {
     [("Hit points", tenths(hp)), ("Damage per hit", tenths(hit)), ("Damage per second", dps)]
 }
 
-/// The Research window's rows, one per troop.
+/// A spell's numbers for the Research window: its damage per cast (whole
+/// units) and per bolt.
+fn spell_numbers(s: Spell, level: u8) -> [(&'static str, u64); 2] {
+    let bolt = crate::battle::bolt_hit(level).max(0) as u64;
+    let _ = s;
+    [("Damage per spell", bolt * u64::from(crate::battle::BOLTS) / 10), ("Damage per bolt", bolt / 10)]
+}
+
+/// The Research window's spell rows (after the troops'): only once a Chapel
+/// stands (Clash shows a spell in the Laboratory once it is unlocked).
+pub fn spell_research_rows(town: &Town) -> Vec<ResearchRow> {
+    if town.count(Kind::Chapel) == 0 {
+        return Vec::new();
+    }
+    SPELLS
+        .iter()
+        .map(|&sp| {
+            let level = town.spell_level(sp);
+            let up = sp.research(level + 1);
+            let next = if up.is_some() { level + 1 } else { level };
+            let top = spell_numbers(sp, crate::economy::SPELL_TOP);
+            let rows = spell_numbers(sp, level)
+                .into_iter()
+                .zip(spell_numbers(sp, next))
+                .zip(top)
+                .map(|(((label, v), (_, n)), (_, tv))| StatRow {
+                    label: label.into(),
+                    now: num(v),
+                    next: if n == v { String::new() } else { num(n) },
+                    now_pct: pct(v, tv),
+                    next_pct: pct(n, tv),
+                })
+                .collect();
+            let (cost, secs, need) = up.unwrap_or_default();
+            ResearchRow {
+                key: sp.key().into(),
+                name: sp.name().into(),
+                level: u32::from(level),
+                next: if up.is_some() { u32::from(next) } else { 0 },
+                cost,
+                secs: secs as u32,
+                time: crate::duration(secs),
+                need_hall: u32::from(need),
+                reason: if town.research_spell == Some(sp) { "Researching".into() } else { town.can_research_spell(sp).err().unwrap_or_default() },
+                short: short(town, Res::Elixir, cost),
+                running: town.research_spell == Some(sp),
+                rows,
+            }
+        })
+        .collect()
+}
+
+/// The Research window's rows, one per troop, then the spells'.
 pub fn research_rows(town: &Town) -> Vec<ResearchRow> {
+    let mut rows = troop_research_rows(town);
+    rows.extend(spell_research_rows(town));
+    rows
+}
+
+/// The Research window's troop rows.
+fn troop_research_rows(town: &Town) -> Vec<ResearchRow> {
     TROOPS
         .iter()
         .map(|&t| {

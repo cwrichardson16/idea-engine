@@ -83,8 +83,15 @@ const HOUR_MS: u64 = 3_600_000;
 /// from 6 to 7, and a new building kind, the Mage Tower (Clash's Wizard
 /// Tower: 1 at Keep 5, 2 at Keep 6-7, 3 at Keep 8), so the kind list grows
 /// to 18. An older village has neither (0 Wizards, level 1; no Mage
-/// Towers) and keeps everything it had.
-pub const SAVE_CONTRACT: u32 = 16;
+/// Towers) and keeps everything it had;
+/// v17 = Keep 2-5 pack piece 5: two new building kinds, the Chapel (Clash's
+/// Spell Factory: 1 from Keep 5, spell space 2 / 4 / 6) and the Sky Keg
+/// (Clash's Air Bomb: 2 at Keep 5-7, 4 at Keep 8), so the kind list grows
+/// to 20; and spells: a `#counts;start;queue;levels[;spell,start,done]`
+/// section of brewed spells, the brewing queue, researched spell levels
+/// and a spell's research running. An older village has no Chapel, no
+/// Sky Kegs and no spells (level 1) and keeps everything it had.
+pub const SAVE_CONTRACT: u32 = 17;
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -245,6 +252,21 @@ const MAGE_COUNT: [usize; 8] = [0, 0, 0, 0, 1, 2, 2, 3];
 const MAGE_COST: [u32; 6] = [100000, 150000, 250000, 400000, 550000, 660000];
 const MAGE_SECS: [u64; 6] = [3600, 5400, 14400, 28800, 36000, 43200];
 const MAGE_TOP: [u8; 8] = [0, 0, 0, 0, 2, 3, 4, 6];
+/// Spell Factory = Chapel (CLASH-NUMBERS-ECONOMY.md 9, Spell_Factory rev
+/// 626592; CLASH-NUMBERS-COMBAT.md 2): Grain (Clash: Elixir), from Keep 5;
+/// level 1 holds 2 spell spaces, level 2 4, level 3 6.
+const CHAPEL_COUNT: [usize; 8] = [0, 0, 0, 0, 1, 1, 1, 1];
+const CHAPEL_COST: [u32; 3] = [150_000, 300_000, 600_000];
+const CHAPEL_SECS: [u64; 3] = [21_600, 43_200, 86_400];
+const CHAPEL_TOP: [u8; 8] = [0, 0, 0, 0, 1, 2, 3, 3];
+const CHAPEL_SPACE: [u32; 3] = [2, 4, 6];
+/// Air Bomb = Sky Keg (CLASH-NUMBERS-COMBAT.md 4, Air_Bomb rev 2026-11-30;
+/// counts and top levels from the Town Hall page rev 2026-11-28): Gold, 2
+/// at Keep 5-7 and 4 at Keep 8; level 1 is placed at once.
+const AIRBOMB_COUNT: [usize; 8] = [0, 0, 0, 0, 2, 2, 2, 4];
+const AIRBOMB_COST: [u32; 3] = [4_000, 20_000, 75_000];
+const AIRBOMB_SECS: [u64; 3] = [0, 1_800, 3_600];
+const AIRBOMB_TOP: [u8; 8] = [0, 0, 0, 0, 2, 2, 3, 3];
 /// The highest troop level research reaches (Clash's at Laboratory 6).
 pub const TROOP_TOP: u8 = 5;
 /// Research to troop level 2 to 5 (CLASH-NUMBERS-COMBAT.md 1.4): Grain
@@ -294,6 +316,10 @@ pub enum Kind {
     AirDefense,
     // Keep 2-5 pack piece 4: the Mage Tower (Clash's Wizard Tower).
     MageTower,
+    // Keep 2-5 pack piece 5: the Chapel (Clash's Spell Factory) and the
+    // Sky Keg (Clash's Air Bomb).
+    Chapel,
+    AirBomb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -304,7 +330,7 @@ pub enum Res {
     Gems,
 }
 
-pub const KINDS: [Kind; 18] = [
+pub const KINDS: [Kind; 20] = [
     Kind::TownHall,
     Kind::GoldMine,
     Kind::ElixirCollector,
@@ -323,6 +349,8 @@ pub const KINDS: [Kind; 18] = [
     Kind::Lab,
     Kind::AirDefense,
     Kind::MageTower,
+    Kind::Chapel,
+    Kind::AirBomb,
 ];
 
 impl Kind {
@@ -346,6 +374,8 @@ impl Kind {
             Kind::Lab => "scholarshall",
             Kind::AirDefense => "skyguard",
             Kind::MageTower => "magetower",
+            Kind::Chapel => "chapel",
+            Kind::AirBomb => "skykeg",
         }
     }
     pub fn from_key(key: &str) -> Option<Kind> {
@@ -371,6 +401,8 @@ impl Kind {
             Kind::Lab => "Scholar's Hall",
             Kind::AirDefense => "Skyguard",
             Kind::MageTower => "Mage Tower",
+            Kind::Chapel => "Chapel",
+            Kind::AirBomb => "Sky Keg",
         }
     }
     /// Footprint, in tiles per side.
@@ -378,7 +410,7 @@ impl Kind {
         match self {
             Kind::TownHall | Kind::ArmyCamp => 4,
             Kind::BuilderHut | Kind::GiantBomb => 2,
-            Kind::Wall | Kind::Bomb | Kind::SpringTrap => 1,
+            Kind::Wall | Kind::Bomb | Kind::SpringTrap | Kind::AirBomb => 1,
             _ => 3,
         }
     }
@@ -406,6 +438,8 @@ impl Kind {
             Kind::Lab => lv(&LAB_TOP, th),
             Kind::AirDefense => lv(&AIR_TOP, th),
             Kind::MageTower => lv(&MAGE_TOP, th),
+            Kind::Chapel => lv(&CHAPEL_TOP, th),
+            Kind::AirBomb => lv(&AIRBOMB_TOP, th),
         }
     }
     /// The Keep level that first allows `level`.
@@ -433,6 +467,8 @@ impl Kind {
             Kind::Lab => (Res::Elixir, lv(&LAB_COST, level)),
             Kind::AirDefense => (Res::Gold, lv(&AIR_COST, level)),
             Kind::MageTower => (Res::Gold, lv(&MAGE_COST, level)),
+            Kind::Chapel => (Res::Elixir, lv(&CHAPEL_COST, level)),
+            Kind::AirBomb => (Res::Gold, lv(&AIRBOMB_COST, level)),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
@@ -454,6 +490,8 @@ impl Kind {
             Kind::Lab => lv(&LAB_SECS, level),
             Kind::AirDefense => lv(&AIR_SECS, level),
             Kind::MageTower => lv(&MAGE_SECS, level),
+            Kind::Chapel => lv(&CHAPEL_SECS, level),
+            Kind::AirBomb => lv(&AIRBOMB_SECS, level),
         }
     }
     /// What a mine or collector makes: (resource, per HOUR, holds).
@@ -503,6 +541,8 @@ impl Kind {
             Kind::Lab => LAB_COUNT[i],
             Kind::AirDefense => AIR_COUNT[i],
             Kind::MageTower => MAGE_COUNT[i],
+            Kind::Chapel => CHAPEL_COUNT[i],
+            Kind::AirBomb => AIRBOMB_COUNT[i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -536,7 +576,20 @@ impl Kind {
     }
     /// A hidden trap: fires once when a troop comes near, then waits to be re-armed.
     pub fn is_trap(self) -> bool {
-        matches!(self, Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb)
+        matches!(self, Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::AirBomb)
+    }
+    /// A trap that only flying troops set off and only flying troops feel
+    /// (Clash's Air Bomb); every other trap is ground only.
+    pub fn air_trap(self) -> bool {
+        self == Kind::AirBomb
+    }
+    /// Spell space a Chapel (Clash's Spell Factory) holds at `level` (0 for
+    /// anything else, or level 0).
+    pub fn spell_space(self, level: u8) -> u32 {
+        match (self, level) {
+            (Kind::Chapel, 1..) => lv(&CHAPEL_SPACE, level),
+            _ => 0,
+        }
     }
     /// Counts toward destruction % and stars, and troops go for it (walls
     /// and traps don't, as in Clash).
@@ -696,6 +749,87 @@ impl Troop {
     }
 }
 
+/// A spell, brewed in the Chapel and cast in a raid (Clash's Elixir
+/// spells; only the Lightning Spell reaches Keep 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Data)]
+pub enum Spell {
+    /// The Thunderbolt (Clash's Lightning Spell): six bolts on a spot that
+    /// hurt every building within 2 tiles (never walls).
+    #[default]
+    Lightning,
+}
+
+/// Every spell, in save order (new spells only ever go at the end).
+pub const SPELLS: [Spell; 1] = [Spell::Lightning];
+
+/// The highest spell level research reaches by Keep 8 (Clash's Lightning
+/// at Laboratory 6).
+pub const SPELL_TOP: u8 = 5;
+
+/// Research to spell level 2 to 5: (Grain, seconds, Scholar's Hall level).
+/// Lightning (CLASH-NUMBERS-COMBAT.md 2 and CLASH-NUMBERS-ECONOMY.md 8,
+/// Lightning_Spell/Home_Village rev 626764, 2026-11-25).
+const SPELL_RESEARCH: [[(u32, u64, u8); 4]; 1] = [[(50_000, 7_200, 1), (100_000, 14_400, 2), (200_000, 21_600, 3), (600_000, 86_400, 6)]];
+
+/// Grain to brew one Thunderbolt at each level: classic Clash (Pocket
+/// Gamer's Lightning Spell page, 11 Jul 2014: 15,000 / 16,500 / 18,000 /
+/// 20,000 / 22,000 Elixir; Clash made brewing free and instant in 2025,
+/// CLASH-NUMBERS-COMBAT.md 1.2; training stays classic, owner 2026-12-01).
+const LIGHTNING_BREW: [u32; 5] = [15_000, 16_500, 18_000, 20_000, 22_000];
+
+impl Spell {
+    pub fn key(self) -> &'static str {
+        match self {
+            Spell::Lightning => "thunderbolt",
+        }
+    }
+    pub fn from_key(key: &str) -> Option<Spell> {
+        SPELLS.into_iter().find(|s| s.key() == key)
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Spell::Lightning => "Thunderbolt",
+        }
+    }
+    pub fn plural(self) -> &'static str {
+        match self {
+            Spell::Lightning => "Thunderbolts",
+        }
+    }
+    pub fn index(self) -> usize {
+        self as usize
+    }
+    /// Chapel space one takes (Clash: Lightning 1).
+    pub fn housing(self) -> u32 {
+        1
+    }
+    /// Grain to brew one at `level`.
+    pub fn cost(self, level: u8) -> u32 {
+        match self {
+            Spell::Lightning => lv(&LIGHTNING_BREW, level),
+        }
+    }
+    /// Classic brewing time: Lightning 30 min (Pocket Gamer, 2014).
+    pub fn brew_secs(self) -> u64 {
+        match self {
+            Spell::Lightning => 1800,
+        }
+    }
+    /// The Chapel level that unlocks it (Clash: Lightning at Spell Factory 1).
+    pub fn chapel_level(self) -> u8 {
+        1
+    }
+    /// Researching it to `level` (2 to `SPELL_TOP`), as `Troop::research`.
+    pub fn research(self, level: u8) -> Option<(u32, u64, u8)> {
+        let i = usize::from(level.checked_sub(2)?);
+        SPELL_RESEARCH[self.index()].get(i).copied()
+    }
+    /// The highest level research can reach with a Hall at `hall`.
+    pub fn top_with_hall(self, hall: u8) -> u8 {
+        (2..=SPELL_TOP).take_while(|&l| self.research(l).is_some_and(|(_, _, need)| need <= hall)).last().unwrap_or(1)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct Building {
     pub id: u32,
@@ -794,6 +928,18 @@ pub struct Town {
     pub research: Option<Troop>,
     pub research_start: u64,
     pub research_done: u64,
+    /// Brewed spells, per `SPELLS` index (Keep 2-5 pack piece 5).
+    pub spells: Vec<u32>,
+    /// Spells waiting to brew in the Chapel, the first one brewing, and
+    /// when it started (0 when the queue is empty).
+    pub spell_queue: Vec<Spell>,
+    pub spell_start: u64,
+    /// Researched level of each spell, per `SPELLS` index (1 until researched).
+    pub spell_levels: Vec<u8>,
+    /// A spell researching in the Scholar's Hall instead of a troop (one
+    /// research at a time: at most one of `research` and this is set; the
+    /// timer is `research_start` to `research_done`).
+    pub research_spell: Option<Spell>,
 }
 
 /// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
@@ -841,6 +987,11 @@ impl Town {
             research: None,
             research_start: 0,
             research_done: 0,
+            spells: vec![0; SPELLS.len()],
+            spell_queue: Vec::new(),
+            spell_start: 0,
+            spell_levels: vec![1; SPELLS.len()],
+            research_spell: None,
         }
     }
 
@@ -1010,8 +1161,10 @@ impl Town {
             None => 0,
         }
     }
-    /// Moves every troop whose training ended by `now` into the army.
+    /// Moves every troop whose training ended by `now` into the army (and
+    /// every spell brewed by then into the Chapel).
     pub fn settle_training(&mut self, now: u64) {
+        self.settle_brewing(now);
         while let Some(&t) = self.queue.first() {
             let done = self.queue_start + self.train_ms(t, self.queue_start);
             if done > now {
@@ -1073,8 +1226,8 @@ impl Town {
         let Some((cost, _, need)) = t.research(next) else {
             return Err("Max level".into());
         };
-        if let Some(r) = self.research {
-            return Err(format!("Already researching {}", r.name()));
+        if let Some(r) = self.researching_name() {
+            return Err(format!("Already researching {r}"));
         }
         if hall.busy() {
             return Err("The Scholar's Hall is being upgraded".into());
@@ -1099,13 +1252,43 @@ impl Town {
         self.research_done = now + secs * 1000;
         Ok(())
     }
+    /// Whether a research (a troop's or a spell's) is running.
+    pub fn researching(&self) -> bool {
+        self.research.is_some() || self.research_spell.is_some()
+    }
+    /// The name of what is researching, if anything.
+    pub fn researching_name(&self) -> Option<&'static str> {
+        self.research.map(|t| t.name()).or(self.research_spell.map(|s| s.name()))
+    }
+    /// The level the running research reaches (0 when none runs).
+    pub fn researching_level(&self) -> u8 {
+        match (self.research, self.research_spell) {
+            (Some(t), _) => self.troop_level(t) + 1,
+            (None, Some(s)) => self.spell_level(s) + 1,
+            _ => 0,
+        }
+    }
+    /// What the running research cost (Grain; 0 when none runs).
+    fn researching_cost(&self) -> u32 {
+        match (self.research, self.research_spell) {
+            (Some(t), _) => t.research(self.troop_level(t) + 1).map_or(0, |(c, ..)| c),
+            (None, Some(s)) => s.research(self.spell_level(s) + 1).map_or(0, |(c, ..)| c),
+            _ => 0,
+        }
+    }
+    /// Grain back if the running research stops (half, Clash).
+    pub fn research_refund(&self) -> u32 {
+        self.researching_cost() / 2
+    }
     /// Seconds left on the research (0 when none runs).
     pub fn research_left(&self, now: u64) -> u64 {
-        if self.research.is_none() { 0 } else { self.research_done.saturating_sub(now).div_ceil(1000) }
+        if !self.researching() { 0 } else { self.research_done.saturating_sub(now).div_ceil(1000) }
     }
     /// Crowns to finish the research now (Clash's gem curve), or None.
     pub fn research_skip_cost(&self, now: u64) -> Option<u32> {
-        self.research?;
+        if !self.researching() {
+            return None;
+        }
         let left = self.research_left(now);
         (left > 0).then(|| gems_for(left).max(1))
     }
@@ -1125,21 +1308,185 @@ impl Town {
     /// up to what storage holds (the rest is lost, as in Clash). Returns the refund.
     pub fn cancel_research(&mut self, now: u64) -> Result<u32, String> {
         self.settle(now);
-        let t = self.research.ok_or("Nothing to cancel")?;
-        let (cost, ..) = t.research(self.troop_level(t) + 1).unwrap_or_default();
+        if !self.researching() {
+            return Err("Nothing to cancel".into());
+        }
+        let cost = self.researching_cost();
         self.research = None;
+        self.research_spell = None;
         self.research_start = 0;
         self.research_done = 0;
         Ok(self.earn(Res::Elixir, cost / 2))
     }
-    /// The research ends: its troop goes up one level.
+    /// The research ends: its troop (or spell) goes up one level.
     fn end_research(&mut self) {
         if let Some(t) = self.research.take() {
             self.troop_levels.resize(TROOPS.len(), 1);
             self.troop_levels[t.index()] = (self.troop_level(t) + 1).min(TROOP_TOP);
         }
+        if let Some(sp) = self.research_spell.take() {
+            self.spell_levels.resize(SPELLS.len(), 1);
+            self.spell_levels[sp.index()] = (self.spell_level(sp) + 1).min(SPELL_TOP);
+        }
         self.research_start = 0;
         self.research_done = 0;
+    }
+    /// The Chapel's finished level (0 without one, or while it is first built).
+    pub fn chapel_level(&self) -> u8 {
+        self.buildings.iter().filter(|b| b.kind == Kind::Chapel).map(|b| b.level).max().unwrap_or(0)
+    }
+    /// Spell space from finished Chapels (Clash's Spell Factory capacity).
+    pub fn spell_cap(&self) -> u32 {
+        self.buildings.iter().map(|b| b.kind.spell_space(b.level)).sum()
+    }
+    /// Spell space taken by brewed AND queued spells.
+    pub fn spell_used(&self) -> u32 {
+        let brewed: u32 = SPELLS.iter().map(|s| self.brewed(*s) * s.housing()).sum();
+        brewed + self.spell_queue.iter().map(|s| s.housing()).sum::<u32>()
+    }
+    /// Spells of a kind brewed and waiting for a raid.
+    pub fn brewed(&self, s: Spell) -> u32 {
+        self.spells.get(s.index()).copied().unwrap_or(0)
+    }
+    /// The level spell `s` is cast at: what research reached (at least 1).
+    pub fn spell_level(&self, s: Spell) -> u8 {
+        self.spell_levels.get(s.index()).copied().unwrap_or(1).max(1)
+    }
+    /// Every spell's level, per `SPELLS` index (what a raid uses).
+    pub fn spell_levels_now(&self) -> Vec<u8> {
+        SPELLS.iter().map(|&s| self.spell_level(s)).collect()
+    }
+    /// Why spell `s` can't be queued now.
+    pub fn can_brew(&self, s: Spell) -> Result<(), String> {
+        let have = self.chapel_level();
+        if have == 0 {
+            return Err("Build a Chapel".into());
+        }
+        if have < s.chapel_level() {
+            return Err(format!("Needs Chapel level {}", s.chapel_level()));
+        }
+        if self.spell_queue.len() >= QUEUE_MAX {
+            return Err("Queue full".into());
+        }
+        if self.spell_used() + s.housing() > self.spell_cap() {
+            return Err("Chapel full".into());
+        }
+        self.afford(Res::Elixir, s.cost(self.spell_level(s)))
+    }
+    /// Queues spell `s` in the Chapel, paying its Grain now.
+    pub fn brew(&mut self, s: Spell, now: u64) -> Result<(), String> {
+        self.settle_brewing(now);
+        self.can_brew(s)?;
+        self.spend(Res::Elixir, s.cost(self.spell_level(s)));
+        if self.spell_queue.is_empty() {
+            self.spell_start = now;
+        }
+        self.spell_queue.push(s);
+        Ok(())
+    }
+    /// Takes queued spell `i` out and refunds it in full (as `cancel_training`).
+    pub fn cancel_brew(&mut self, i: usize, now: u64) -> Result<(), String> {
+        self.settle_brewing(now);
+        if i >= self.spell_queue.len() {
+            return Err("Nothing to cancel".into());
+        }
+        let s = self.spell_queue.remove(i);
+        self.earn_refund(s.cost(self.spell_level(s)));
+        if i == 0 {
+            self.spell_start = if self.spell_queue.is_empty() { 0 } else { now };
+        }
+        Ok(())
+    }
+    /// How long `s` brews when it starts at `start`: half as long in a power hour.
+    pub fn brew_ms(&self, s: Spell, start: u64) -> u64 {
+        let ms = s.brew_secs() * 1000;
+        if self.study.powered(start) { ms / 2 } else { ms }
+    }
+    /// Seconds until the spell brewing now is ready (rounded up), if any.
+    pub fn brewing_left(&self, now: u64) -> u64 {
+        match self.spell_queue.first() {
+            Some(&s) => (self.spell_start + self.brew_ms(s, self.spell_start)).saturating_sub(now).div_ceil(1000),
+            None => 0,
+        }
+    }
+    /// Moves every spell whose brewing ended by `now` into the Chapel.
+    pub fn settle_brewing(&mut self, now: u64) {
+        self.spells.resize(SPELLS.len(), 0);
+        while let Some(&s) = self.spell_queue.first() {
+            let done = self.spell_start + self.brew_ms(s, self.spell_start);
+            if done > now {
+                break;
+            }
+            self.spell_queue.remove(0);
+            self.spells[s.index()] += 1;
+            self.spell_start = if self.spell_queue.is_empty() { 0 } else { done };
+        }
+    }
+    /// Seconds until the whole brewing queue is done (rounded up; 0 when empty).
+    pub fn brew_queue_left(&self, now: u64) -> u64 {
+        let mut start = self.spell_start;
+        for &s in &self.spell_queue {
+            start += self.brew_ms(s, start);
+        }
+        if self.spell_queue.is_empty() { 0 } else { start.saturating_sub(now).div_ceil(1000) }
+    }
+    /// Crowns (or Knowledge) to finish the whole brewing queue now.
+    pub fn brew_skip_cost(&self, now: u64) -> Option<u32> {
+        let left = self.brew_queue_left(now);
+        (left > 0).then(|| gems_for(left).max(1))
+    }
+    /// Finishes every queued spell now, paying Crowns or Knowledge.
+    pub fn finish_brewing(&mut self, now: u64, pay: Pay) -> Result<(), String> {
+        self.settle_brewing(now);
+        let cost = self.brew_skip_cost(now).ok_or("Nothing brewing")?;
+        self.charge(pay, cost)?;
+        self.spells.resize(SPELLS.len(), 0);
+        for s in std::mem::take(&mut self.spell_queue) {
+            self.spells[s.index()] += 1;
+        }
+        self.spell_start = 0;
+        Ok(())
+    }
+    /// Takes `n` brewed spells out of the Chapel (cast in a raid).
+    pub fn take_spells(&mut self, s: Spell, n: u32) -> u32 {
+        let have = self.brewed(s);
+        let took = n.min(have);
+        self.spells.resize(SPELLS.len(), 0);
+        self.spells[s.index()] = have - took;
+        took
+    }
+    /// Why spell `s` can't start research to its next level now.
+    pub fn can_research_spell(&self, s: Spell) -> Result<(), String> {
+        let hall = self.buildings.iter().find(|b| b.kind == Kind::Lab).ok_or("Build a Scholar's Hall first")?;
+        let next = self.spell_level(s) + 1;
+        let Some((cost, _, need)) = s.research(next) else {
+            return Err("Max level".into());
+        };
+        if let Some(r) = self.researching_name() {
+            return Err(format!("Already researching {r}"));
+        }
+        if hall.busy() {
+            return Err("The Scholar's Hall is being upgraded".into());
+        }
+        if self.chapel_level() < s.chapel_level() {
+            return Err("Build a Chapel first".into());
+        }
+        if hall.level < need {
+            return Err(format!("Needs Scholar's Hall level {need}"));
+        }
+        self.afford(Res::Elixir, cost)
+    }
+    /// Starts researching spell `s`'s next level (one research at a time,
+    /// shared with the troops).
+    pub fn start_spell_research(&mut self, s: Spell, now: u64) -> Result<(), String> {
+        self.settle(now);
+        self.can_research_spell(s)?;
+        let (cost, secs, _) = s.research(self.spell_level(s) + 1).ok_or("Max level")?;
+        self.spend(Res::Elixir, cost);
+        self.research_spell = Some(s);
+        self.research_start = now;
+        self.research_done = now + secs * 1000;
+        Ok(())
     }
     /// Dev only: fill both storages.
     pub fn dev_rich(&mut self) {
@@ -1448,7 +1795,7 @@ impl Town {
     pub fn settle(&mut self, now: u64) -> usize {
         self.settle_training(now);
         self.trickle(now);
-        if self.research.is_some() && self.research_done <= now {
+        if self.researching() && self.research_done <= now {
             self.end_research();
         }
         let mut finished = 0;
@@ -1687,6 +2034,19 @@ impl Town {
         if let Some(t) = self.research {
             out += &format!(";{},{},{}", t.index(), self.research_start, self.research_done);
         }
+        // Since SAVE_CONTRACT 17: "#counts;spell_start;queue;levels" and
+        // ";spell,start,done" while a spell researches.
+        let join = |v: Vec<String>| v.join(",");
+        out += &format!(
+            "#{};{};{};{}",
+            join(self.spells.iter().map(|n| n.to_string()).collect()),
+            self.spell_start,
+            join(self.spell_queue.iter().map(|s| s.index().to_string()).collect()),
+            join(self.spell_levels.iter().map(|n| n.to_string()).collect()),
+        );
+        if let Some(sp) = self.research_spell {
+            out += &format!(";{},{},{}", sp.index(), self.research_start, self.research_done);
+        }
         out
     }
 
@@ -1702,7 +2062,8 @@ impl Town {
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
         // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10) {
+        // 11 = + spells (v17 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -1862,6 +2223,39 @@ impl Town {
                 }
             }
         };
+        // Spells: only in their own section, and only from contract 17.
+        let (spells, spell_start, spell_queue, spell_levels, research_spell, spell_research) = match sections.get(10) {
+            Some(_) if version < 17 => return None,
+            None if version >= 17 => return None,
+            None => (vec![0; SPELLS.len()], 0, Vec::new(), vec![1; SPELLS.len()], None, (0, 0)),
+            Some(sp) => {
+                let parts: Vec<&str> = sp.split(';').collect();
+                let list = |s: &str| -> Option<Vec<u64>> { if s.is_empty() { Some(Vec::new()) } else { nums(s) } };
+                let (counts, start, queue, levels, running) = match parts[..] {
+                    [c, st, q, l] => (c, st, q, l, None),
+                    [c, st, q, l, r] => (c, st, q, l, Some(r)),
+                    _ => return None,
+                };
+                let counts = list(counts)?.into_iter().map(small).collect::<Option<Vec<u32>>>()?;
+                let start: u64 = start.parse().ok()?;
+                let queue = list(queue)?.into_iter().map(|i| SPELLS.get(usize::try_from(i).ok()?).copied()).collect::<Option<Vec<Spell>>>()?;
+                let levels = list(levels)?.into_iter().map(|n| u8::try_from(n.min(255)).ok()).collect::<Option<Vec<u8>>>()?;
+                let (running, times) = match running.map(nums) {
+                    None => (None, (0, 0)),
+                    Some(r) => match r?[..] {
+                        [i, a, b] => (Some(*SPELLS.get(usize::try_from(i).ok()?)?), (a, b)),
+                        _ => return None,
+                    },
+                };
+                (counts, start, queue, levels, running, times)
+            }
+        };
+        // A spell's research and a troop's never run together: that save
+        // isn't one play could make.
+        if research.is_some() && research_spell.is_some() {
+            return None;
+        }
+        let (research_start, research_done) = if research_spell.is_some() { spell_research } else { (research_start, research_done) };
         let mut town = Town {
             gold,
             elixir,
@@ -1882,6 +2276,11 @@ impl Town {
             research,
             research_start,
             research_done,
+            spells,
+            spell_queue,
+            spell_start,
+            spell_levels,
+            research_spell,
         };
         town.migrate(version);
         town.clamp();
@@ -1953,6 +2352,17 @@ impl Town {
             // village has none (nothing to change).
             self.army.resize(TROOPS.len(), 0);
             self.troop_levels.resize(TROOPS.len(), 1);
+        }
+        if from < 17 {
+            // v16 → v17: the Chapel and the Sky Keg are new kinds at the end
+            // of `KINDS` (an older village has none), and spells arrived:
+            // none brewed, none brewing, every spell at level 1, no spell
+            // researching. Everything the village had stays as it was.
+            self.spells = vec![0; SPELLS.len()];
+            self.spell_queue.clear();
+            self.spell_start = 0;
+            self.spell_levels = vec![1; SPELLS.len()];
+            self.research_spell = None;
         }
     }
 
@@ -2132,11 +2542,30 @@ impl Town {
             let l = &mut self.troop_levels[t.index()];
             *l = (*l).clamp(1, t.top_with_hall(hall));
         }
+        // Spell levels the same way (Keep 2-5 pack piece 5).
+        self.spell_levels.resize(SPELLS.len(), 1);
+        for sp in SPELLS {
+            let l = &mut self.spell_levels[sp.index()];
+            *l = (*l).clamp(1, sp.top_with_hall(hall));
+        }
+        if self.research.is_some() && self.research_spell.is_some() {
+            self.research_spell = None;
+        }
         if let Some(t) = self.research {
             let ok = self.troop_level(t) < t.top_with_hall(hall) && self.research_done >= self.research_start;
             if !ok {
                 let (cost, ..) = t.research(self.troop_level(t) + 1).unwrap_or_default();
                 self.research = None;
+                self.research_start = 0;
+                self.research_done = 0;
+                self.refund((Res::Elixir, cost));
+                trimmed = true;
+            }
+        } else if let Some(sp) = self.research_spell {
+            let ok = self.spell_level(sp) < sp.top_with_hall(hall) && self.research_done >= self.research_start;
+            if !ok {
+                let (cost, ..) = sp.research(self.spell_level(sp) + 1).unwrap_or_default();
+                self.research_spell = None;
                 self.research_start = 0;
                 self.research_done = 0;
                 self.refund((Res::Elixir, cost));
@@ -2180,6 +2609,30 @@ impl Town {
         }
         if self.queue.is_empty() {
             self.queue_start = 0;
+        }
+        // Spells over the Chapel's space: queued ones from the back, then
+        // brewed ones from the last kind (as the army).
+        self.spells.resize(SPELLS.len(), 0);
+        self.spell_queue.truncate(QUEUE_MAX);
+        let cap = u64::from(self.spell_cap());
+        let used = |t: &Town| -> u64 {
+            let brewed: u64 = SPELLS.iter().map(|k| u64::from(t.brewed(*k)) * u64::from(k.housing())).sum();
+            brewed + t.spell_queue.iter().map(|k| u64::from(k.housing())).sum::<u64>()
+        };
+        while used(self) > cap && !self.spell_queue.is_empty() {
+            self.spell_queue.pop();
+        }
+        for k in SPELLS.iter().rev() {
+            let over = used(self).saturating_sub(cap);
+            if over == 0 {
+                break;
+            }
+            let have = u64::from(self.brewed(*k));
+            let drop = have.min(over.div_ceil(u64::from(k.housing())));
+            self.spells[k.index()] = (have - drop) as u32;
+        }
+        if self.spell_queue.is_empty() {
+            self.spell_start = 0;
         }
         if trimmed {
             // A refund over storage is paid in Crowns, like migration v7.
@@ -2239,6 +2692,12 @@ impl Town {
             && self.taken_grain.len() == CAMP_COUNT
             && self.queue.len() <= QUEUE_MAX
             && self.housing_used() <= self.housing_cap()
+            && self.spells.len() == SPELLS.len()
+            && self.spell_levels.len() == SPELLS.len()
+            && SPELLS.iter().all(|s| (1..=s.top_with_hall(self.hall_level())).contains(&self.spell_level(*s)))
+            && self.spell_queue.len() <= QUEUE_MAX
+            && self.spell_used() <= self.spell_cap()
+            && !(self.research.is_some() && self.research_spell.is_some())
             && self.next_id < u32::MAX
             && self.gold <= gc.max(START_GOLD)
             && self.elixir <= ec.max(START_ELIXIR)
@@ -2512,6 +2971,6 @@ fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
         Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
         Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
         Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
-        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower => (Res::Gold, 0),
+        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb => (Res::Gold, 0),
     }
 }

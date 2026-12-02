@@ -11,8 +11,12 @@ use exact_game::*;
 pub struct Fight {
     /// The raid in progress, kept while its result shows.
     pub battle: Option<Battle>,
-    /// The troop kind the next tap drops, by `TROOPS` index.
+    /// The troop kind the next tap drops, by `TROOPS` index; from
+    /// `TROOPS.len()` on, the spell the next tap casts (by `SPELLS` index
+    /// after the troops).
     pub troop: u32,
+    /// Thunderbolt bolts drawn this raid (page tests read it).
+    pub bolts_drawn: u32,
     pub result: Option<RaidResult>,
     /// Drawn troops, one per battle unit.
     pub units: Vec<Entity>,
@@ -320,10 +324,18 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             // Each troop fights at its level researched in the Scholar's Hall
             // (the level's defences keep their own levels).
             let levels = town.army_levels();
+            // Brewed spells go too, cast at their researched levels.
+            let spells = {
+                let mut s = town.spells.clone();
+                s.resize(SPELLS.len(), 0);
+                s
+            };
+            let spell_levels = town.spell_levels_now();
             let first = reserve.iter().position(|&n| n > 0).unwrap_or(0) as u32;
             drop(town);
             let mut f = w.resource_mut::<Fight>();
-            f.battle = Some(Battle::level(camp, taken, levels, reserve));
+            f.battle = Some(Battle::level(camp, taken, levels, reserve).with_spells(spells, spell_levels));
+            f.bolts_drawn = 0;
             f.troop = first;
             f.result = None;
             f.shots_drawn = 0;
@@ -334,8 +346,21 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         }
         "troop" => {
             let i: usize = arg.parse().map_err(|_| "No such troop".to_string())?;
-            if i < TROOPS.len() {
+            if i < TROOPS.len() + SPELLS.len() {
                 w.resource_mut::<Fight>().troop = i as u32;
+            }
+            Ok(true)
+        }
+        // Dev only (page tests): `devkeg x,z` hides an armed Sky Keg on tile
+        // (x, z) of the raid in progress (no camp has one: Clash's goblin
+        // levels have no Air Bombs), so a test can watch one burst.
+        "devkeg" if w.resource::<crate::DevMode>().0 => {
+            let mut xz = arg.split(',').map(|n| n.parse::<i32>().ok());
+            if let (Some(Some(x)), Some(Some(z))) = (xz.next(), xz.next()) {
+                if let Some(b) = w.resource_mut::<Fight>().battle.as_mut() {
+                    let hp = building_hp(Kind::AirBomb, 1);
+                    b.targets.push(crate::battle::Target { kind: Kind::AirBomb, level: 1, x, z, hp, max_hp: hp, ..crate::battle::Target::default() });
+                }
             }
             Ok(true)
         }
@@ -360,6 +385,20 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
 /// A tap on tile (x, z) during a raid drops the selected troop there.
 pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
     let mut f = w.resource_mut::<Fight>();
+    // A spell picked: the tap casts it there (Keep 2-5 pack piece 5).
+    if let Some(&s) = (f.troop as usize).checked_sub(TROOPS.len()).and_then(|i| SPELLS.get(i)) {
+        let Some(b) = f.battle.as_mut() else { return Ok(()) };
+        b.cast(s, x, z)?;
+        // Out of this spell: back to the first troop still in reserve.
+        if b.spells[s.index()] == 0 {
+            if let Some(next) = b.reserve.iter().position(|&n| n > 0) {
+                f.troop = next as u32;
+            }
+        }
+        drop(f);
+        w.resource_mut::<Town>().take_spells(s, 1);
+        return Ok(());
+    }
     let t = TROOPS[(f.troop as usize).min(TROOPS.len() - 1)];
     let Some(b) = f.battle.as_mut() else { return Ok(()) };
     b.deploy(t, x, z)?;
@@ -687,8 +726,19 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
     // bolt from the Ballista, thin arrows from the Watchtower and archers, a
     // stone from the Trebuchet.
     let mut drawn = 0;
+    let mut bolts = 0;
     if fresh {
-        for s in &new_shots {
+        for s in new_shots.iter().filter(|s| s.magic == 3) {
+            // A Thunderbolt bolt: a white-blue shaft from the sky onto the
+            // spot, a flash where it lands, both gone in a quarter second.
+            let (x, z) = world_xz(s.to_x, s.to_z);
+            let jitter = (bolts as f32 * 1.7).sin() * 0.25;
+            let shaft = Material::hex("#e3f2fd").emissive(2.4, 2.6, 3.2);
+            spawn_puff(w, &mut puffs, tick, Vec3::new(x + jitter, 5.0, z - jitter), Mesh::cuboid(Vec3::new(0.16, 10.0, 0.16)), shaft, Quat::IDENTITY, (1.0, 0.6, 8, 0.0));
+            spawn_puff(w, &mut puffs, tick, Vec3::new(x, 0.25, z), Mesh::sphere(1.0), Material::hex("#90caf9").emissive(1.6, 2.0, 3.0).alpha(0.8), Quat::IDENTITY, (0.4, (LIGHTNING_RADIUS as f32 / MILLI as f32) * 0.9, 9, 0.0));
+            bolts += 1;
+        }
+        for s in new_shots.iter().filter(|s| s.magic != 3) {
             let (fx, fz) = world_xz(s.from_x, s.from_z);
             let (tx, tz) = world_xz(s.to_x, s.to_z);
             let tower = turrets.iter().find(|t| battle.as_ref().is_some_and(|b| b.targets[t.index as usize].centre() == (s.from_x, s.from_z)));
@@ -818,11 +868,14 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
             let (x, z) = world_xz(b.x, b.z);
             let colour = match b.kind {
                 Kind::SpringTrap => "#d7ccc8",
+                // A Sky Keg bursts pale blue in the air, among the flyers.
+                Kind::AirBomb => "#81d4fa",
                 // A Mage Tower's bolt bursts violet.
                 Kind::MageTower => "#b388ff",
                 _ => "#ff9100",
             };
-            let e = w.spawn((Transform::at(x, 0.3, z).with_scale(0.2), Mesh::sphere(1.0), if b.kind == Kind::MageTower { Material::hex(colour).emissive(1.2, 0.6, 2.0) } else { Material::hex(colour).emissive(1.6, 0.7, 0.1) }));
+            let y = if b.kind == Kind::AirBomb { FLY_HEIGHT } else { 0.3 };
+            let e = w.spawn((Transform::at(x, y, z).with_scale(0.2), Mesh::sphere(1.0), if b.kind == Kind::MageTower { Material::hex(colour).emissive(1.2, 0.6, 2.0) } else { Material::hex(colour).emissive(1.6, 0.7, 0.1) }));
             booms.push((e, tick, (b.radius as f32 / MILLI as f32).max(0.6)));
             new_booms += 1;
         }
@@ -838,10 +891,14 @@ pub fn draw_fx(w: &mut World, facing: Quat) {
         let k = (tick.saturating_sub(born) as f32 / (TPS / 3) as f32).clamp(0.0, 1.0);
         if let Some(mut t) = w.get_mut::<Transform>(e) {
             t.scale = Vec3::splat(r * (0.3 + 0.7 * k));
-            t.position.y = 0.3 * (1.0 - k);
+            // (A Sky Keg bursts up among the flyers: it stays there.)
+            if t.position.y < 1.0 {
+                t.position.y = 0.3 * (1.0 - k);
+            }
         }
     }
     let mut f = w.resource_mut::<Fight>();
+    f.bolts_drawn += bolts;
     f.bars = bars;
     f.flying = flying;
     f.booms = booms;

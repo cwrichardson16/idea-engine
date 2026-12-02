@@ -145,6 +145,19 @@ shape DeployRow
   name: string
   count: number
   selected: bool
+  spell: bool
+  tid: string
+
+// A spell in the army window's Spells part (Keep 2-5 pack piece 5, the Chapel).
+shape SpellRow
+  key: string
+  name: string
+  level: number
+  cost: number
+  housing: number
+  count: number
+  reason: string
+  time: string
 
 shape Hud
   gold: number
@@ -258,6 +271,20 @@ shape Hud
   star_seq: number
   star_word: string
   star_go: bool
+  has_chapel: bool
+  spells: SpellRow[]
+  spell_used: number
+  spell_cap: number
+  spell_queue: string[]
+  brewing: string
+  brewing_time: string
+  brew_gems: number
+  brew_left: string
+  spells_ready: number
+  raid_damage: number
+  raid_cast: number
+  raid_bolts_drawn: number
+  raid_sky_kegs: number
   offer: Offer
   fills: FillRow[]
 
@@ -381,6 +408,8 @@ component Village
   state resFinishOpen = false
   // The army window's "Finish now" confirm (hurry the whole training queue).
   state trainFinishOpen = false
+  // Its "Finish now" for the Chapel's brewing queue (Keep 2-5 pack piece 5).
+  state brewFinishOpen = false
   state resCancelOpen = false
   // The Build list keeps the rows it opened with while it is open (a timer
   // ending must not slide a row under a finger): jobs and Suggested keys.
@@ -697,6 +726,13 @@ component Village
     trainFinishOpen = false
     postMessage(`trainfinish ${pay}`, "world")
 
+  action askBrewFinish
+    brewFinishOpen = not brewFinishOpen
+
+  action confirmBrewFinish(pay: string)
+    brewFinishOpen = false
+    postMessage(`brewfinish ${pay}`, "world")
+
   action askResearchFinish
     resCancelOpen = false
     resFinishOpen = not resFinishOpen
@@ -910,6 +946,9 @@ component Village
               // The Scholar's Hall (step 5.5): Research, with its timer while one runs.
               if hud.selected.action == "research" and hud.selected.level > 0
                 Tile(tid="research", label="Research", icon="book", line=(hud.researching != "" ? hud.research_time : ""), red=false, press=own("research"))
+              // The Chapel (Keep 2-5 pack piece 5): Brew opens the army window's Spells.
+              if hud.selected.action == "brew" and hud.selected.level > 0
+                Tile(tid="brew", label="Brew", icon="book", line=(hud.spell_queue.length > 0 ? hud.brewing_time : `${hud.spells_ready}/${hud.spell_cap}`), red=false, press=own("brew"))
               if hud.selected.action == "army" and hud.selected.level > 0
                 Tile(tid="army", label="Army", icon="troops", line=`${hud.army_ready}/${hud.housing_cap}${hud.army_short ? " !" : ""}`, red=hud.army_short, press=own("army"))
               // Walls (step 5.5): Select Row picks the straight run; then
@@ -980,6 +1019,35 @@ component Village
                       text `Barracks level ${r.unlock}` testId=`locked-${r.key}` font-size=13 color="#cfd8dc"
                     else
                       text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+              // Spells (Keep 2-5 pack piece 5): brewed in the Chapel, like training.
+              if hud.has_chapel
+                text `Spells · ${hud.spells_ready}/${hud.spell_cap} ready` testId="spell-count" font-size=17 margin-top=6
+                if hud.spell_queue.length > 0
+                  text `Brewing ${hud.brewing} · ${hud.brewing_time} · ${hud.spell_queue.length} queued` testId="brewing" color="#ffd54f"
+                  button class=Press press=askBrewFinish testId="brew-finish" aria-label=`Finish brewing now for ${hud.brew_gems} ${hud.brew_gems == 1 ? "Crown" : "Crowns"} or Knowledge` aria-expanded=brewFinishOpen min-height=48 padding="4px 12px" border-radius=12 background-color=((hud.gems >= hud.brew_gems or hud.knowledge >= hud.brew_gems) ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="space-between" gap=6
+                    text `Finish now · ${hud.brew_left}` font-size=16
+                    row gap=4 align-items="center"
+                      Icon(name="crown", size=22)
+                      text `${hud.brew_gems}` testId="brew-finish-price" font-size=17 color=((hud.gems >= hud.brew_gems or hud.knowledge >= hud.brew_gems) ? "#ffffff" : "#ff8a80")
+                  if brewFinishOpen and hud.brew_gems > 0
+                    column testId="brew-finish-window" gap=8 padding=10 border-radius=12 background-color="#fff6e3" border-width=2 border-style="solid" border-color="#3d6fb6" align-items="center"
+                      text `Finish all ${hud.spell_queue.length} ${hud.spell_queue.length == 1 ? "spell" : "spells"} now? (${hud.brew_left} left)` font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
+                      row gap=8 flex-wrap="wrap" justify-content="center"
+                        button class=Press press=askBrewFinish testId="brew-finish-no" min-height=48 min-width=80 padding="6px 12px" border-radius=12 background-color="#8a8f98" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #5c616a"
+                          text "Cancel" font-size=17
+                        button class=Press press=confirmBrewFinish("gems") testId="brew-finish-confirm" aria-label=`Finish for ${hud.brew_gems} ${hud.brew_gems == 1 ? "Crown" : "Crowns"}` disabled=(hud.gems < hud.brew_gems) min-height=48 min-width=88 padding="6px 12px" border-radius=12 background-color=(hud.gems >= hud.brew_gems ? "#43a047" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                          Icon(name="crown", size=24)
+                          text `${hud.brew_gems}` font-size=18 color=(hud.gems >= hud.brew_gems ? "#ffffff" : "#ffcdd2")
+                        button class=Press press=confirmBrewFinish("knowledge") testId="brew-finish-knowledge" aria-label=`Finish for ${hud.brew_gems} Knowledge` disabled=(hud.knowledge < hud.brew_gems) min-height=48 min-width=88 padding="6px 12px" border-radius=12 background-color=(hud.knowledge >= hud.brew_gems ? "#3d6fb6" : "#8a8f98") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" gap=6
+                          Icon(name="knowledge", size=24)
+                          text `${hud.brew_gems}` font-size=18 color=(hud.knowledge >= hud.brew_gems ? "#ffffff" : "#ffcdd2")
+                  button class=Press min-height=44 press=send("unbrew 0") testId="unbrew" padding=8 border-radius=10 background-color="#8e2b2b"
+                    text "✕ Cancel first spell (refund)"
+                for sp in hud.spells key=sp.key
+                  button class=Press min-height=44 press=send(`brew ${sp.key}`) testId=`brew-${sp.key}` disabled=(sp.reason != "") aria-label=(sp.reason == "" ? `Brew ${sp.name}, ${sp.cost} grain` : `${sp.name}, ${sp.reason}`) padding=10 border-radius=10 background-color=(sp.reason == "" ? "#34507a" : "#2a2f33") text-align="left"
+                    column gap=2
+                      text `${sp.name} ×${sp.count} · level ${sp.level}` font-size=15
+                      text (sp.reason == "" ? `${fmt(sp.cost)} grain · ${sp.time} · ${sp.housing} ${sp.housing == 1 ? "space" : "spaces"}` : sp.reason) font-size=13 color=(sp.reason == "" ? "#ffe29a" : "#ff8a80")
               button class=Press min-height=44 press=toggleArmy testId="army-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // The single-player map (step 5.6b, Clash's goblin map, our own
@@ -1357,13 +1425,14 @@ component Village
                 text `${hud.raid_percent}%` testId="raid-percent" font-variant-numeric="tabular-nums"
                 text `⭐ ${hud.raid_stars}` testId="raid-stars"
               text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-size=14 font-variant-numeric="tabular-nums"
-            // Stops short of Surrender; past 6 troops the buttons wrap on a phone (pack piece 4).
-            column testId="deploy" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="calc(env(safe-area-inset-left) + 12px)" max-width="calc(100% - 170px)" gap=6 padding=10 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
-              text "Tap outside the red border to drop" font-size=17
-              row gap=6 flex-wrap="wrap"
+            // Troops, then spells (Keep 2-5 pack piece 5), in one row that
+            // scrolls sideways; it stops short of Surrender at any width.
+            column testId="deploy" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="calc(env(safe-area-inset-left) + 12px)" max-width="calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px)" box-sizing="border-box" gap=4 padding=8 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
+              text (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop") testId="deploy-hint" font-size=(low ? 14 : 17)
+              row testId="deploy-row" gap=6 flex-wrap="nowrap" overflow-x="auto" overflow-y="hidden" min-width=0
                 for d in hud.deploy key=d.index
-                  button class=Press min-height=44 press=send(`troop ${d.index}`) testId=`troop-${d.index}` aria-pressed=d.selected disabled=(d.count == 0) padding=10 font-size=18 border-radius=10 background-color=(d.selected ? "#ea7a3c" : "#3e4f5c")
-                    text `${d.name} ×${d.count}`
+                  button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`troop ${d.index}`) testId=d.tid aria-pressed=d.selected disabled=(d.count == 0) padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(d.selected ? (d.spell ? "#5b8def" : "#ea7a3c") : (d.spell ? "#34507a" : "#3e4f5c")) border-width=(d.spell ? 2 : 0) border-style="solid" border-color="#90caf9"
+                    text (d.spell ? `⚡ ${d.name} ×${d.count}` : `${d.name} ×${d.count}`)
             button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
               text "🏳 Surrender"
             // Dev only: drop one of the selected troop beside level 1's Ballista (page tests, screenshots).
@@ -1373,6 +1442,9 @@ component Village
               // Dev only: drop one on the map's left edge (free on every level).
               button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=120 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev edge"
+              // Dev only: hide an armed Sky Keg 3 tiles in from Dev edge (Keep 2-5 pack piece 5).
+              button class=Press press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=170 right=12 padding=8 border-radius=10 background-color="#5d4037"
+                text "Dev keg"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
           if hud.raiding and hud.star_word != ""
