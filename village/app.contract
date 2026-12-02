@@ -412,6 +412,9 @@ component Village
   derive mapSel = campSel >= 0 ? campSel : hud.campaign_next
   // A landscape phone (844×390): windows tighten up so nothing falls off the bottom.
   derive low = vp.height < 500
+  // The camp card is always a sheet along the bottom (owner 2026-12-02:
+  // a card beside a fort covered forts on desktop).
+  derive campSheet = vp.height > 0
   // The selected upgrade costs more than storage can hold (Clash greys it: "Over storage").
   // What the masons-busy prompt would start, by name ("start the Treasury?").
   derive busyName = busyWhat == "upgrade" ? `${hud.selected.name} upgrade` : (busyWhat == "" ? "next job" : hud.shop.filter(r => r.key == busyWhat).map(r => r.name).join(""))
@@ -534,7 +537,7 @@ component Village
   // A node on the map: select it (locked ones too: they show their loot).
   action pickCamp(i: number)
     campSel = i
-    if low
+    if campSheet
       scrollIntoView(`camp-node-${i}`, block="center", behavior="smooth")
     else
       scrollIntoView("camp-card", block="nearest", behavior="smooth")
@@ -1009,13 +1012,13 @@ component Village
                       CampNode(c=c, cy=campY(c.index, mapRow), on=(c.index == mapSel), big=big, press=pickCamp(c.index))
                     // The tapped level's card, beside its fort and clear of
                     // the forts before and after it (a tall screen).
-                    if not low
+                    if not campSheet
                       for c in hud.campaign.filter(c => c.index == mapSel) key=c.index
                         column testId="camp-card" id="camp-card" position="absolute" left=`${cardLeft(c.x * vp.width / 100, c.prev_x * vp.width / 100, c.next_x * vp.width / 100, vp.width, big ? 300 : 250, big ? 90 : 78)}px` top=`${campY(c.index, mapRow) - (big ? 84 : 72) < 8 ? 8 : campY(c.index, mapRow) - (big ? 84 : 72)}px` width=(big ? 300 : 250) box-sizing="border-box" gap=(big ? 6 : 4) padding=(big ? "10px 14px 12px" : "8px 12px 10px") border-radius=14 background-color="#5b3f28" background-image="linear-gradient(180deg, #6e4d30 0%, #4f3622 100%)" border-width=3 border-style="solid" border-color="#f3e3c3" box-shadow="0 6px 14px #00000077" z-index=3 animation="Pop 140ms ease-out"
                           CampInfo(c=c, big=big, wide=false, keep=hud.town_hall, before=hud.campaign.filter(p => p.index == c.index - 1).map(p => p.name).join(""), press=attack(c.index))
               // A short screen (a landscape phone): the card is a sheet along
               // the bottom, under the map, so it never hides a fort.
-              if low
+              if campSheet
                 for c in hud.campaign.filter(c => c.index == mapSel) key=c.index
                   row testId="camp-card" id="camp-card" flex-shrink=0 justify-content="center" padding="6px calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 12px)" background-color="#5b3f28" background-image="linear-gradient(180deg, #6e4d30 0%, #4f3622 100%)" border-top-width=3 border-top-style="solid" border-top-color="#f3e3c3" box-shadow="0 -3px 8px #00000066" z-index=3 animation="SlideUp 160ms ease-out"
                     CampInfo(c=c, big=big, wide=true, keep=hud.town_hall, before=hud.campaign.filter(p => p.index == c.index - 1).map(p => p.name).join(""), press=attack(c.index))
