@@ -627,6 +627,8 @@ pub struct Hud {
     pub result_gold: u32,
     pub result_elixir: u32,
     pub result_used: u32,
+    /// Storage had no room for some of the loot won (the result says why).
+    pub result_capped: bool,
     /// `power_secs`, `training_left` and `raid_secs` for people.
     pub power_time: String,
     pub training_time: String,
@@ -683,8 +685,8 @@ pub struct Hud {
     pub research_refund: u32,
     /// Producers showing a collect bubble over their roof (quick-fix A).
     pub bubbles: Vec<Bubble>,
-    /// The army (quick-fix I/J): housing of troops ready and of troops still
-    /// training, whether there's room left to fill (the red "!"), and whether
+    /// The army (quick-fix I/J): housing of troops ready, how many troops
+    /// are still training (troops, not housing), whether there's room left to fill (the red "!"), and whether
     /// "Train last army" has anything to queue (its grain cost).
     pub army_ready: u32,
     pub army_training: u32,
@@ -3954,7 +3956,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             })
             .collect(),
         army_ready: TROOPS.iter().map(|t| town.trained(*t) * t.housing()).sum(),
-        army_training: town.queue.iter().map(|t| t.housing()).sum(),
+        army_training: town.queue.len() as u32,
         army_short: town.barracks_level() > 0 && town.housing_used() < town.housing_cap(),
         last_army: !last_plan.is_empty(),
         last_army_cost: last_plan.iter().map(|t| t.cost()).sum(),
@@ -4052,6 +4054,7 @@ fn raid_hud(w: &World) -> Hud {
         result_gold: r.gold,
         result_elixir: r.elixir,
         result_used: r.used,
+        result_capped: r.capped,
         ..bar_probe(w)
     }
 }

@@ -98,12 +98,16 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
 /// Re-captured 2026-12-02: camps copy Clash layouts (owner 2026-12-02),
 /// so these four levels have Clash's buildings, walls and spots (wall
 /// diagonals stepped square: fort and citadel traces).
+/// Re-captured 2026-12-02 (camp walls): outpost, fort and citadel walls cut
+/// to their Keep's count and raised to its level (outpost 20 L1, fort 25 L2,
+/// citadel 50 at L1/L2); same stars and loot, fort 959 → 803 ticks,
+/// citadel 879 → 913.
 const BEFORE: [(&str, &str); 5] = [
     ("bandit", "Destroyed trace=0x172af5c9793331b1 stars=3 pct=100 gold=500 elixir=500 looted=0b11 tick=518"),
-    ("outpost", "Destroyed trace=0x6bb460737beef869 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=698"),
-    ("fort", "Destroyed trace=0x8dc922e80ea823c9 stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=959"),
-    ("citadel", "Destroyed trace=0xba660e1a1fd28dd5 stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=879"),
-    ("outpost-big", "Destroyed trace=0x7f2f616836d34b03 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=280"),
+    ("outpost", "Destroyed trace=0xd13a30c32e589029 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=698"),
+    ("fort", "Destroyed trace=0x9c63e75e45e7d73 stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=803"),
+    ("citadel", "Destroyed trace=0x891ee8ecbf94981d stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=913"),
+    ("outpost-big", "Destroyed trace=0x1c92f6aebbb5f0f3 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=280"),
 ];
 
 #[test]

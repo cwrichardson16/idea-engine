@@ -278,6 +278,65 @@ Filler: keep today's Mints, Farms, Barracks and Muster Grounds, but at the Keep'
 
 Simpler: keep today's generator and just raise every camp's defences, wall level and traps to the Keep's cap. One rule, no new shapes. It isn't better because it gives the same three wall squares 42 times. The owner's complaint is "bare" and "where is the new stuff", and a cap bump fixes "easy" but not "same". The new shapes are a few lines each in `walls_of` (square rings, gaps and spokes the code already builds).
 
+### 4z. Walls as built vs plan (camp walls run, 2026-12-02)
+
+Since this plan was written the camps became Clash's own layouts (`camps.rs` sketches, CAMPAIGN-LAYOUTS.md), so the **shapes** are Clash's (C-halves, chevrons, zig-zags, compartments, cells, spirals), not the made-up shapes in 4a. What was still wrong was the walls' **strength** and **count**: every camp's walls were level 1 to 5 by a stage rule (paper at Keep 6 to 8), and the sketches drawn at our scale gave up to twice the Keep's piece count early on (Ironbrow Hold 150 at a 75 cap).
+
+What changed (`battle.rs` `CAMPAIGN` wall pairs, `wall_cap`, `walls_of`):
+- **Levels** follow 4b's column: L1 at camp 2 rising to each Keep's top level by the band's last camp (L2 at Rebel Fort, L3 Ballista Hill, L4 Ironbrow Hold, L5 Gilded Snare, L6 Bishop's Ward, L7 Boarhide Barracks, L8 from Threefold Watch). Where Clash's level mixes wood and stone (CAMPAIGN-LAYOUTS.md: 4, 7, 8, 11 to 17, 19, 22, 30, 34) the half of the pieces nearer the Keep is at the level and the outer half one below.
+- **Pieces** are cut to the Keep's count (camp 2: 20, the owner's one exception), the pieces farthest from the Keep first, so inner lines stay shut and the outermost line opens at its corners. Camps under the cap keep every piece.
+- **Skyguards** past the Keep's count stand as huts (16, 18, 21, 42).
+- Loot unchanged; every camp still wins at its Keep (`every_level_is_winnable_at_its_keep`); `walls_and_skyguards_stay_within_each_keeps_caps` pins all of this.
+
+"Before" = the pieces and levels shipped in the Keep 2-5 pack; "Plan" = 4b's level with the Keep's piece cap; "Now" = as built.
+
+| # | Camp | Keep | Shape (Clash sketch) | Cap: pieces, level | Before | Plan | Now | Skyguards before / now (cap) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Bandit Camp | 1 | none | 0, L1 | 0: - | - | 0: - | - |
+| 2 | Raider Outpost | 1 | L-line by the Keep | 20, L1 | 26: 26 L1 | ≤20, L1 | 20: 20 L1 | - |
+| 3 | Rebel Fort | 2 | two C-halves, door gaps | 25, L2 | 75: 75 L1 | ≤25, L2 | 25: 25 L2 | - |
+| 4 | Warlord's Citadel | 3 | ring, open on the Ballista side | 50, L3 | 90: 90 L2 | ≤50, L2 | 50: 25 L1 + 25 L2 | - |
+| 5 | The Narrow Gate | 3 | nested chevrons (narrow gate) | 50, L3 | 77: 77 L1 | ≤50, L3 | 50: 50 L3 | - |
+| 6 | Ballista Hill | 3 | zig-zag ring hugging the Keep | 50, L3 | 91: 91 L1 | ≤50, L3 | 50: 50 L3 | - |
+| 7 | Twin Bolts | 4 | corridor to the Keep | 75, L4 | 93: 93 L1 | ≤75, L3 | 75: 34 L2 + 41 L3 | - |
+| 8 | Miser's Hoard | 4 | outer ring with side gates, inner split in two | 75, L4 | 124: 124 L1 | ≤75, L3 | 75: 37 L2 + 38 L3 | - |
+| 9 | Ditch and Rampart | 4 | almost none (a line of Kegs) | 75, L4 | 18: 18 L1 | ≤75, L4 | 18: 18 L4 | - |
+| 10 | Rat's Hollow | 4 | ring with one gap | 75, L4 | 63: 63 L1 | ≤75, L4 | 63: 63 L4 | - |
+| 11 | Ironbrow Hold | 4 | outer ring, inner ring, compartments | 75, L4 | 150: 150 L2 | ≤75, L4 | 75: 37 L3 + 38 L4 | - |
+| 12 | Mudbury | 5 | big square ring, hut town | 100, L5 | 117: 117 L1 | ≤100, L4 | 100: 46 L3 + 54 L4 | - |
+| 13 | Stonethrower's Yard | 5 | two nested rings | 100, L5 | 154: 154 L1 | ≤100, L4 | 100: 50 L3 + 50 L4 | - |
+| 14 | Thunder Ridge | 5 | spiral / maze | 100, L5 | 96: 96 L1 | ≤100, L5 | 96: 48 L4 + 48 L5 | 1 / 1 (1) |
+| 15 | Oakheart Bastion | 5 | nested rings, side entrance | 100, L5 | 136: 136 L2 | ≤100, L5 | 100: 50 L4 + 50 L5 | 1 / 1 (1) |
+| 16 | Pikewall | 5 | two nested rings | 100, L5 | 148: 148 L2 | ≤100, L5 | 100: 48 L4 + 52 L5 | 2 / 1 (1) |
+| 17 | Lookout Crag | 5 | stone box plus L-shapes | 100, L5 | 115: 115 L3 | ≤100, L5 | 100: 50 L4 + 50 L5 | - |
+| 18 | Gilded Snare | 5 | three nested rings | 100, L5 | 197: 197 L3 | ≤100, L5 | 100: 100 L5 | 2 / 1 (1) |
+| 19 | Crossroads Toll | 6 | lanes through the base | 125, L6 | 106: 106 L3 | ≤125, L5 | 106: 52 L4 + 54 L5 | 2 / 2 (2) |
+| 20 | Hayloft Hold | 6 | compact castle plus a long wall | 125, L6 | 112: 112 L3 | ≤125, L5 | 112: 112 L5 | - |
+| 21 | Wychwood | 6 | three short Ls (trees are the wall) | 125, L6 | 38: 38 L3 | ≤125, L6 | 38: 38 L6 | 4 / 2 (2) |
+| 22 | Scribes' Close | 6 | two compartments | 125, L6 | 114: 114 L3 | ≤125, L6 | 114: 56 L5 + 58 L6 | 2 / 2 (2) |
+| 23 | Piper's Barrow | 6 | zig-zag cross with bottlenecks | 125, L6 | 103: 103 L3 | ≤125, L6 | 103: 103 L6 | 1 / 1 (2) |
+| 24 | Saltmarsh Strand | 6 | compound plus a beach wall | 125, L6 | 97: 97 L3 | ≤125, L6 | 97: 97 L6 | 2 / 2 (2) |
+| 25 | Ironbound Walls | 6 | big C-fort plus a C-pen | 125, L6 | 84: 84 L3 | ≤125, L6 | 84: 84 L6 | - |
+| 26 | Bishop's Ward | 6 | spine with side pockets | 125, L6 | 91: 91 L3 | ≤125, L6 | 91: 91 L6 | - |
+| 27 | Blackstone Spire | 7 | core box, two Skyguard boxes | 175, L7 | 118: 118 L4 | ≤175, L6 | 118: 118 L6 | 2 / 2 (3) |
+| 28 | Spearpoint | 7 | arrow / cross with pens | 175, L7 | 102: 102 L4 | ≤175, L6 | 102: 102 L6 | 1 / 1 (3) |
+| 29 | Royal Road | 7 | tight ring, one opening | 175, L7 | 92: 92 L4 | ≤175, L7 | 92: 92 L7 | 1 / 1 (3) |
+| 30 | Wildwood Vault | 7 | fort compartments plus the vault | 175, L7 | 124: 124 L4 | ≤175, L7 | 124: 62 L6 + 62 L7 | 1 / 1 (3) |
+| 31 | Anvil Pass | 7 | three broken rings (gauntlet) | 175, L7 | 200: 200 L4 | ≤175, L7 | 175: 175 L7 | 2 / 2 (3) |
+| 32 | The Duchess's Ploy | 7 | corner rectangle plus a tail | 175, L7 | 94: 94 L5 | ≤175, L7 | 94: 94 L7 | 2 / 2 (3) |
+| 33 | Open Field | 7 | grid of single cells | 175, L7 | 134: 134 L5 | ≤175, L7 | 134: 134 L7 | 2 / 2 (3) |
+| 34 | Boarhide Barracks | 7 | dense ring | 175, L7 | 90: 90 L5 | ≤175, L7 | 90: 45 L6 + 45 L7 | 2 / 2 (3) |
+| 35 | Leaning Towers | 8 | cross-shaped grid of cells | 225, L8 | 169: 169 L5 | ≤225, L7 | 169: 169 L7 | 1 / 1 (3) |
+| 36 | Vanguard Point | 8 | cells | 225, L8 | 138: 138 L5 | ≤225, L7 | 138: 138 L7 | 1 / 1 (3) |
+| 37 | Threefold Watch | 8 | spiral of rings | 225, L8 | 122: 122 L5 | ≤225, L8 | 122: 122 L8 | 2 / 2 (3) |
+| 38 | Harvest Feast | 8 | maze | 225, L8 | 102: 102 L5 | ≤225, L8 | 102: 102 L8 | 2 / 2 (3) |
+| 39 | Fool's Bargain | 8 | grid of cells | 225, L8 | 129: 129 L5 | ≤225, L8 | 129: 129 L8 | 2 / 2 (3) |
+| 40 | Ruin and Rubble | 8 | one tight rectangle | 225, L8 | 95: 95 L5 | ≤225, L8 | 95: 95 L8 | 1 / 1 (3) |
+| 41 | Two Roads | 8 | inner ring, outer C splitting two roads | 225, L8 | 104: 104 L5 | ≤225, L8 | 104: 104 L8 | 2 / 2 (3) |
+| 42 | The Black Abbey | 8 | square spiral maze | 225, L8 | 151: 151 L5 | ≤225, L8 | 151: 151 L8 | 6 / 3 (3) |
+
+Ballistas over the Keep's count (Clash's own levels ignore caps: Mudbury 6, Wildwood Vault 8, Spearpoint 6) are left as Clash has them; only walls and Skyguards were clamped in this run.
+
 ---
 
 ## 5. Clash defences and traps through TH8 that we don't have

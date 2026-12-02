@@ -502,3 +502,45 @@ fn a_cancelled_spell_refunds_what_was_paid_not_todays_price() {
     back.cancel_brew(0, 0).unwrap();
     assert_eq!(back.elixir - before, 15_000);
 }
+
+/// Battle ticks at which the Ballista at (20, 20) fired, and at which bolts
+/// struck, over `ticks` ticks, with a Lancer dropped in its range and a
+/// Thunderbolt cast on tile `at`.
+fn ballista_shots(at: (i32, i32), ticks: u32) -> (Vec<u32>, Vec<u32>) {
+    let camp = vec![plan(Kind::Cannon, 1, 20, 20)];
+    let mut reserve = vec![0; TROOPS.len()];
+    reserve[Troop::Brute.index()] = 1;
+    let mut b = Battle::on(&camp, reserve, 0).with_spells(vec![1], vec![1]);
+    b.deploy(Troop::Brute, 21, 14).unwrap();
+    b.cast(Spell::Lightning, at.0, at.1).unwrap();
+    let (mut fired, mut struck) = (Vec::new(), Vec::new());
+    for _ in 0..ticks {
+        b.step();
+        if b.shots.iter().any(|s| s.ball) {
+            fired.push(b.tick);
+        }
+        if b.shots.iter().any(|s| s.magic == 3) {
+            struck.push(b.tick);
+        }
+    }
+    (fired, struck)
+}
+
+#[test]
+fn a_thunderbolt_stuns_a_defence_for_a_tenth_of_a_second() {
+    // Clash's Lightning: each defence a bolt hits holds fire 0.1 s.
+    assert_eq!(STUN_TICKS, 3);
+    let ticks = BOLTS * BOLT_EVERY + 40;
+    // Cast far off (no bolt reaches it): the Ballista fires on its own clock.
+    let (free, far) = ballista_shots((40, 40), ticks);
+    assert_eq!(far.len(), BOLTS as usize);
+    assert_eq!(free.first(), Some(&1), "ready at once, it fires on the first tick");
+    // Cast on it: no shot on a bolt's tick or the two after it.
+    let (stunned, struck) = ballista_shots((21, 21), ticks);
+    assert_eq!(struck, (0..BOLTS).map(|i| 1 + i * BOLT_EVERY).collect::<Vec<_>>());
+    for &t in &stunned {
+        assert!(!struck.iter().any(|&s| t >= s && t < s + STUN_TICKS), "fired at tick {t}, stunned by bolts at {struck:?}");
+    }
+    assert_eq!(stunned.first(), Some(&(1 + STUN_TICKS)), "its first shot waits out the stun");
+    assert_ne!(free, stunned, "the stun changed when it fired");
+}
