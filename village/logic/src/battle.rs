@@ -949,6 +949,73 @@ pub struct Battle {
     /// Spells cast so far, and their bolts still to strike.
     pub cast: u32,
     pub bolts: Vec<Bolt>,
+    /// Each target's way in, kept between ticks while the standing walls
+    /// stay the same: a speed-up only (never saved, hashed or compared).
+    #[data(skip)]
+    paths: PathCache,
+}
+
+/// `way_in` fields kept between ticks. A field depends only on the standing
+/// walls and its target's footprint, so it is reused while both are what it
+/// was worked out for and thrown away when a wall falls: the same numbers
+/// `way_in` gives, without the full-map search every tick. Not game state:
+/// every `PathCache` equals every other, and a clone starts empty.
+#[derive(Default)]
+pub struct PathCache {
+    /// The wall grid (`Battle::wall_grid`) every kept field was worked out on.
+    walls: Vec<u32>,
+    /// Per target index: its footprint (x, z, size) and field.
+    fields: Vec<Option<(i32, i32, i32, Vec<u32>)>>,
+    /// Never keep anything (tests compare against working it all out).
+    off: bool,
+}
+
+impl PathCache {
+    /// Start a tick on `walls`: keep the fields when they match, else drop them.
+    /// Switched off, nothing outlives the tick (as before the cache).
+    fn sync(&mut self, walls: &[u32]) {
+        if self.off || self.walls != walls {
+            self.walls.clear();
+            self.walls.extend_from_slice(walls);
+            self.fields.clear();
+        }
+    }
+
+    /// `way_in(walls, target)` for target index `ti`, where `walls` is the
+    /// grid last `sync`ed (the caller's promise): the kept field when the
+    /// footprint matches, else worked out and kept.
+    fn field(&mut self, ti: usize, target: &Target) -> &[u32] {
+        let key = (target.x, target.z, target.kind.size());
+        if self.fields.len() <= ti {
+            self.fields.resize_with(ti + 1, || None);
+        }
+        let kept = matches!(&self.fields[ti], Some((x, z, s, _)) if (*x, *z, *s) == key);
+        if !kept {
+            self.fields[ti] = Some((key.0, key.1, key.2, way_in(&self.walls, target)));
+        }
+        match &self.fields[ti] {
+            Some((_, _, _, f)) => f,
+            None => unreachable!("kept above"),
+        }
+    }
+}
+
+impl Clone for PathCache {
+    fn clone(&self) -> Self {
+        PathCache { off: self.off, ..PathCache::default() }
+    }
+}
+
+impl PartialEq for PathCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for PathCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PathCache")
+    }
 }
 
 /// Distance squared, in milli-tiles squared.
@@ -988,6 +1055,13 @@ impl Battle {
     pub fn with_spells(mut self, spells: Vec<u32>, levels: Vec<u8>) -> Battle {
         self.spells = spells;
         self.spell_levels = levels;
+        self
+    }
+
+    /// The same battle working every way in out afresh each tick, keeping
+    /// nothing between ticks (tests: the cache must change no result).
+    pub fn uncached(mut self) -> Battle {
+        self.paths.off = true;
         self
     }
 
@@ -1190,9 +1264,9 @@ impl Battle {
     /// The nearest living building this troop wants: the Lancer goes for
     /// defences and the Cutpurse for resource buildings while any stand
     /// (Clash's Giant and Goblin), then for anything.
-    fn pick(&self, u: &Unit) -> Option<usize> {
+    fn pick(&self, u: &Unit, paths: &mut PathCache) -> Option<usize> {
         if u.troop == Troop::Sapper {
-            if let Some(w) = self.sapper_wall(u) {
+            if let Some(w) = self.sapper_wall_with(u, paths) {
                 return Some(w);
             }
         }
@@ -1228,9 +1302,11 @@ impl Battle {
         // Thunderbolts due now strike first (Keep 2-5 pack piece 5).
         self.strike();
         // Standing walls by tile (target index + 1), and each target's way
-        // in, worked out once a tick when some troop needs it.
+        // in, worked out when some troop needs it and kept while the walls
+        // stand as they are (`PathCache`).
         let walls = self.wall_grid();
-        let mut fields: Vec<(usize, Vec<u32>)> = Vec::new();
+        let mut paths = std::mem::take(&mut self.paths);
+        paths.sync(&walls);
         // Troops.
         for i in 0..self.units.len() {
             if !self.units[i].alive() {
@@ -1239,7 +1315,7 @@ impl Battle {
             let still = self.units[i].target.map(|t| t as usize).filter(|&t| self.targets[t].alive());
             let target = match still {
                 Some(t) => Some(t),
-                None => self.pick(&self.units[i]),
+                None => self.pick(&self.units[i], &mut paths),
             };
             self.units[i].target = target.map(|t| t as u32);
             let Some(mut ti) = target else { continue };
@@ -1260,14 +1336,7 @@ impl Battle {
                     let u = &self.units[i];
                     let near = d2(u.x, u.z, cx, cz).isqrt() <= reach + self.targets[ti].half();
                     if !near && !clear_line(&walls, u.x, u.z, cx, cz) {
-                        let f = match fields.iter().position(|(t, _)| *t == ti) {
-                            Some(k) => k,
-                            None => {
-                                fields.push((ti, way_in(&walls, &self.targets[ti])));
-                                fields.len() - 1
-                            }
-                        };
-                        match next_tile(&walls, &fields[f].1, u.x, u.z) {
+                        match next_tile(&walls, paths.field(ti, &self.targets[ti]), u.x, u.z) {
                             Some(Step::Wall(w)) => {
                                 self.units[i].wall = Some(w);
                                 ti = w as usize;
@@ -1415,6 +1484,7 @@ impl Battle {
             }
         }
         self.sapper_deaths();
+        self.paths = paths;
         self.check_end()
     }
 
@@ -1490,6 +1560,12 @@ impl Battle {
     /// in it); with none, the nearest wall of any kind; with no walls left,
     /// `None` (it goes for the nearest building).
     pub fn sapper_wall(&self, u: &Unit) -> Option<usize> {
+        self.sapper_wall_with(u, &mut PathCache { off: true, ..PathCache::default() })
+    }
+
+    /// `sapper_wall`, reading the way in from `paths` when it holds this
+    /// grid's fields (a wall that fell earlier this tick: worked out afresh).
+    fn sapper_wall_with(&self, u: &Unit, paths: &mut PathCache) -> Option<usize> {
         let walls = self.wall_grid();
         let standing: Vec<usize> = (0..self.targets.len()).filter(|&i| self.targets[i].kind == Kind::Wall && self.targets[i].alive()).collect();
         if standing.is_empty() {
@@ -1509,10 +1585,16 @@ impl Battle {
             })
             .map(|(i, _)| i);
         if let Some(bi) = building {
-            let field = way_in(&walls, &self.targets[bi]);
+            let fresh;
+            let field = if !paths.off && paths.walls == walls {
+                paths.field(bi, &self.targets[bi])
+            } else {
+                fresh = way_in(&walls, &self.targets[bi]);
+                &fresh
+            };
             let (mut x, mut z) = (u.x, u.z);
             for _ in 0..4 * GRID {
-                match next_tile(&walls, &field, x, z) {
+                match next_tile(&walls, field, x, z) {
                     Some(Step::Wall(w)) => return Some(w as usize),
                     Some(Step::Walk(nx, nz)) => (x, z) = (nx, nz),
                     None => break,
