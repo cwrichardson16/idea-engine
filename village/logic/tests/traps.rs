@@ -306,16 +306,16 @@ fn a_trim_refund_over_storage_is_paid_in_crowns_not_lost() {
 
 #[test]
 fn levels_get_their_trebuchets_and_traps_at_their_own_keep() {
-    // (Overlaps and order for all 42: campaign.rs every_layout_is_valid.)
+    // (Overlaps and order for all 42: campaign.rs every_layout_is_valid;
+    // exact counts and levels: campaign.rs every_camp_holds_its_table.)
     for n in 0..CAMPAIGN.len() {
-        let keep = CAMPAIGN[n].keep;
         for p in level_plan(n).iter().filter(|p| p.kind.is_trap() || p.kind == Kind::Mortar) {
-            assert!(p.level >= 1 && p.level <= p.kind.max_level_at(keep).max(1), "level {}: {:?} L{}", n + 1, p.kind, p.level);
+            assert!(p.level >= 1 && p.level <= p.kind.max_level(), "level {}: {:?} L{}", n + 1, p.kind, p.level);
         }
     }
-    // Stonethrower's Yard (13): 2 Trebuchets, 4 Kegs, 2 Snares (Clash's M is for Mortar).
+    // Stonethrower's Yard (13): 2 Trebuchets, 2 Kegs, 3 Snares (Clash's M is for Mortar).
     let c = level_plan(12);
-    assert_eq!([Kind::Mortar, Kind::Bomb, Kind::SpringTrap].map(|k| c.iter().filter(|p| p.kind == k).count()), [2, 4, 2]);
+    assert_eq!([Kind::Mortar, Kind::Bomb, Kind::SpringTrap].map(|k| c.iter().filter(|p| p.kind == k).count()), [2, 2, 3]);
     // The first level is still bare.
     assert!(level_plan(0).iter().all(|p| !p.kind.is_trap() && p.kind != Kind::Mortar));
 }

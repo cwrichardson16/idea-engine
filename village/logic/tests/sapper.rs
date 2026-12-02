@@ -370,17 +370,13 @@ fn raid(level: usize, army: &[u32], side: u8) -> (u8, u32, u32) {
 
 #[test]
 fn sappers_win_keep_3s_most_walled_camp_sooner() {
-    // Ballista Hill (level 6, the Keep 3 band's last): its full 50 wall
-    // pieces at level 3 (400 HP), the strongest walls of the Keep 3 camps.
-    // A full Keep 3 army (70 spaces) with 2 Sappers in place of 4 Spearmen
-    // still takes 3 stars from every side, and sooner over the four sides
-    // than the same army without them.
-    let level = 5;
-    assert_eq!((CAMPAIGN[level].name, CAMPAIGN[level].keep), ("Ballista Hill", 3));
+    // The Keep 3 camp with the most wall pieces (Clash's maps, camps::CAMPS:
+    // Warlord's Citadel, 78 at levels 1 and 2). A full Keep 3 army (70
+    // spaces) with 2 Sappers in place of 4 Spearmen still takes 3 stars
+    // from every side, and sooner over the four sides than without them.
     let walls = |n: usize| level_plan(n).iter().filter(|p| p.kind == Kind::Wall).count();
-    let keep3: Vec<usize> = (0..42).filter(|&n| CAMPAIGN[n].keep == 3).collect();
-    assert_eq!((walls(level), wall_level(level)), (50, 3));
-    assert!(keep3.iter().all(|&n| wall_level(n) <= wall_level(level)), "the strongest walls at Keep 3");
+    let level = (0..42).filter(|&n| CAMPAIGN[n].keep == 3).max_by_key(|&n| (walls(n), std::cmp::Reverse(n))).unwrap();
+    assert_eq!((CAMPAIGN[level].name, walls(level), wall_level(level)), ("Warlord's Citadel", 78, 2));
     assert_eq!(sooner_with_sappers(level, 2), (3, 3));
 }
 
@@ -409,16 +405,15 @@ fn sooner_with_sappers(level: usize, sappers: u32) -> (u8, u8) {
 
 #[test]
 fn sappers_matter_on_keep_5_camps_with_real_walls() {
-    // Camp walls raised to the plan (CAMPAIGN-HARDER.md 4z): Thunder Ridge
-    // (level 14) has 96 pieces at levels 4 and 5 (800 and 1,200 HP),
-    // Lookout Crag (level 17) 100 at 4 and 5. A full Keep 5 army (135
+    // Clash's maps (camps::CAMPS): Thunder Ridge (level 14) has 123 pieces
+    // at levels 1 and 2, Lookout Crag (level 17) 73 at 1 to 3. A full Keep 5 army (135
     // spaces) with 6 Sappers (Thunder Ridge) or 4 (Lookout Crag) in place
     // of Spearmen wins every side and at least 5% sooner over the four
     // than the same space without them.
     for (level, sappers, name) in [(13, 6, "Thunder Ridge"), (16, 4, "Lookout Crag")] {
         assert_eq!((CAMPAIGN[level].name, CAMPAIGN[level].keep), (name, 5));
-        assert_eq!(wall_level(level), 5);
-        assert!(level_plan(level).iter().filter(|p| p.kind == Kind::Wall).count() >= 96);
+        let walls = level_plan(level).iter().filter(|p| p.kind == Kind::Wall).count();
+        assert_eq!((walls, wall_level(level)), [(123, 2), (73, 3)][usize::from(level == 16)]);
         let keep = 5;
         let (plain, sapped) = (army_with_sappers(keep, 0), army_with_sappers(keep, sappers));
         let (mut t0, mut t1) = (0, 0);

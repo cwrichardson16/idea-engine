@@ -330,21 +330,16 @@ fn wizards_clear_a_cluster_faster_than_bowmen_of_the_same_space() {
 
 #[test]
 fn the_camps_mage_towers_stand_where_clashs_wizard_towers_are() {
-    // Every 'W' in a sketch is a Mage Tower now (a Trebuchet before): camps
-    // 27, 29, 34-36, 38, 40-42 (CAMPAIGN-LAYOUTS.md), and only Clash's M's
-    // are Trebuchets. Leaning Towers' three are level 2 (Clash's own).
+    // Every Clash Wizard Tower is a Mage Tower and every Mortar a
+    // Trebuchet (camps::CAMPS, 2026-12-02 camps-full): camps 27, 29, 34-36,
+    // 38, 40-42 have Mage Towers. Leaning Towers' three are level 2 (the wiki's).
     let mut with = Vec::new();
     for n in 0..42 {
-        let sketch = village_logic::camps::SKETCH[n];
-        let want = sketch.bytes().filter(|&c| c == b'W').count();
+        let want = count_of(n, Kind::MageTower);
         let plan = level_plan(n);
         let got = plan.iter().filter(|p| p.kind == Kind::MageTower).count();
         assert_eq!(got, want, "level {} {}", n + 1, CAMPAIGN[n].name);
-        assert_eq!(plan.iter().filter(|p| p.kind == Kind::Mortar).count(), sketch.bytes().filter(|&c| c == b'M').count(), "level {}", n + 1);
-        // Never more than the camp's Keep allows, never above its top level.
-        let keep = CAMPAIGN[n].keep;
-        assert!(got <= Kind::MageTower.max_count(keep), "level {}", n + 1);
-        assert!(plan.iter().filter(|p| p.kind == Kind::MageTower).all(|p| p.level <= Kind::MageTower.max_level_at(keep)), "level {}", n + 1);
+        assert_eq!(plan.iter().filter(|p| p.kind == Kind::Mortar).count(), count_of(n, Kind::Mortar), "level {}", n + 1);
         if want > 0 {
             with.push(n + 1);
         }

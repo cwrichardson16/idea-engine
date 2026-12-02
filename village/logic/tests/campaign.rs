@@ -98,14 +98,17 @@ fn hash(plan: &[Plan]) -> u64 {
 // Re-pinned 2026-12-02 (camp walls): wall levels up to each Keep's cap, piece
 // counts cut to the Keep's count (farthest from the Keep first), Skyguards
 // past the Keep's count stand as huts. Every level but 1 moved.
+// Re-pinned 2026-12-02 (camps-full): each camp holds its Clash map's exact
+// buildings, walls and traps at their levels (camps::CAMPS), laid out our
+// own way by style (no sketches). Every level moved.
 const LAYOUTS: [u64; 42] = [
-    0x9ff98985e27b0a67, 0x2d74315e1ea5e75b, 0xff1327c4ed8b0c50, 0xfdd368e16cbd383a, 0x94b1af11c5c51df3, 0xb138b7573508a7ba,
-    0x9c5f6f7a4fcd9a89, 0xaf33849fdc5eebe, 0x3debb4d722328356, 0x1d141e9e552fd682, 0x9054509a6f1942da, 0x9f5f111ee42d79c7,
-    0xf905251ff2e00e56, 0x6dc663153d110575, 0xc8ae7f5a4036ff8f, 0x169e65dc62119e04, 0xff230e99f44d7af7, 0xc0d8883af220072d,
-    0xa009099e3ec4e3b, 0xc632c3faab9f90cc, 0xaf47bb45da93c808, 0xbdc71c333c372a7d, 0x663c8b78e5e5a7ad, 0x3a007e1b13965544,
-    0xe3e5f4dc4ff75c99, 0x42335f537bc50035, 0x601dbc8d76fc073, 0x7c8b3798641c4c12, 0x8f270be3e24bf782, 0xaee36371fd44c356,
-    0x1d4cc80012fb2fbc, 0x2e2b113e348d1cec, 0x7162fdf7e933393d, 0x5a1d0cd6bcf9ff3d, 0x5edc2ccd3e910c33, 0xdf58d7eebf98a144,
-    0xdc6f35ac00c62545, 0xbcc399d7d721b9d4, 0x14669794cec06c76, 0xecfb2298f8539864, 0xa5a8de86d4882788, 0x4119a593349e2458,
+    0xc8a1e3885e637162, 0xc8bdb3b8f7e8ce4, 0x99a2161e6673f3f6, 0x948ac8d6c82cf33, 0x42cffa1d730d83a2, 0x100a2aedc7fbcb29,
+    0x3425793aa4f88ae6, 0xe242fa4e4a08ba12, 0x7a9b9cdecfef45b0, 0x6ef5486170aa4404, 0xd2ad5647a653665e, 0x87b0266755f5f0b3,
+    0x53309f38e94c9435, 0x9480cdbe450f3f65, 0xcbc6bfffeda9456e, 0x928a927f5422e00f, 0xf450cea2c377f61d, 0x88ad4d0e02143e7d,
+    0x90b8325791edbdb7, 0xec83d5cf3b518ffe, 0x2df2e1701f334def, 0xa3db94b5a754e4c, 0x517fade1bf9b353b, 0x104d8e26ef338d27,
+    0x232561d787f41b86, 0xf26a13ef0d97a6d8, 0x515445ee7e18c77c, 0xfd1d965588847f21, 0x775b5195623bb165, 0xac3e831631b28ac6,
+    0x7fa4e280fe8f9e52, 0x1ff3939910f79484, 0x1bbb8b3f580e100e, 0xaa648d19bdbe29bb, 0x78016457cc64f1ca, 0xe24eddbd1016a6db,
+    0x92bf415bb8f1c54, 0x117e36a6088baaac, 0x9ec8597a1352b70c, 0xb81f5e3d3d8977fc, 0xed44cc15d3e7516e, 0x2f096c64b661ca9b,
 ];
 
 #[test]
@@ -138,7 +141,7 @@ fn every_layout_is_valid() {
         }
         assert_eq!(plan.iter().filter(|p| p.kind == Kind::TownHall).count(), 1, "{name}");
         assert_eq!(plan[0].kind, Kind::TownHall);
-        assert_eq!(plan[0].level, l.keep, "{name}: the Keep at the level's Keep");
+        assert_eq!(plan[0].level, village_logic::camps::CAMPS[n].hall, "{name}: the Keep at its map's level");
         // The loot is the level's, only in the Keep and the stores, which
         // come first (the holders: at most 7).
         let h = holders(n);
@@ -155,26 +158,6 @@ fn every_layout_is_valid() {
         // Buildings, then walls, then traps.
         let order: Vec<u8> = plan.iter().map(|p| if p.kind.scores() { 0 } else if p.kind == Kind::Wall { 1 } else { 2 }).collect();
         assert!(order.windows(2).all(|w| w[0] <= w[1]), "{name}: buildings, walls, traps");
-        // Levels 1 to 14: exactly their own defences.
-        if let Some(def) = l.def {
-            let mut want: Vec<(Kind, u8)> = def.to_vec();
-            let mut got: Vec<(Kind, u8)> = plan.iter().filter(|p| p.kind.is_defense()).map(|p| (p.kind, p.level)).collect();
-            want.sort_by_key(|&(k, lv)| (k as u8, lv));
-            got.sort_by_key(|&(k, lv)| (k as u8, lv));
-            assert_eq!(got, want, "{name}");
-        }
-        if let Some((kegs, snares)) = l.traps {
-            assert_eq!(plan.iter().filter(|p| p.kind == Kind::Bomb).count(), usize::from(kegs), "{name} kegs");
-            assert_eq!(plan.iter().filter(|p| p.kind == Kind::SpringTrap).count(), usize::from(snares), "{name} snares");
-        }
-        assert_eq!(plan.iter().any(|p| p.kind == Kind::Wall), village_logic::camps::SKETCH[n].contains('#'), "{name} walls");
-        // Every building sits where its sketch puts it, on the right side of its walls.
-        assert_eq!(misplaced(n), 0, "{name}: a building left its walled area");
-        // No Mints, Farms or army buildings in a camp (Clash's have none).
-        assert!(
-            plan.iter().all(|p| !matches!(p.kind, Kind::GoldMine | Kind::ElixirCollector | Kind::Barracks | Kind::ArmyCamp | Kind::Lab)),
-            "{name}"
-        );
         assert!(plan.iter().any(|p| p.kind.is_defense()), "{name} has defences");
     }
     // The 2,000 side of levels 30 and 38 sits only in the Keep.
@@ -183,36 +166,69 @@ fn every_layout_is_valid() {
     assert!(p30[1..].iter().all(|p| p.elixir == 0));
 }
 
+/// Every camp holds exactly its Clash map's buildings, walls and traps at
+/// their levels: the table in `camps::CAMPS` (generated from
+/// village/campaign-npc-data.md, the wiki winning for maps 1-14 and 35;
+/// owner 2026-12-02). No Keep caps: Clash's maps don't follow them.
 #[test]
-fn walls_and_skyguards_stay_within_each_keeps_caps() {
-    // CAMPAIGN-HARDER.md 4z: wall pieces up to the Keep's count (level 2's
-    // 20 the one exception), levels up to the Keep's top wall level,
-    // climbing through the bands (camp 2 L1 to the last camps' L8), and no
-    // more Skyguards than the Keep allows.
-    assert_eq!(wall_cap(1), 20);
-    let mut last = 0;
+fn every_camp_holds_its_table() {
+    use std::collections::BTreeMap;
     for n in 0..42 {
-        let l = CAMPAIGN[n];
-        let plan = level_plan(n);
-        let name = format!("level {} {}", n + 1, l.name);
-        let walls: Vec<&Plan> = plan.iter().filter(|p| p.kind == Kind::Wall).collect();
-        let cap = if n == 1 { 20 } else { Kind::Wall.max_count(l.keep) };
-        assert!(walls.len() <= cap, "{name}: {} walls over {cap}", walls.len());
-        let top = walls.iter().map(|p| p.level).max().unwrap_or(0);
-        assert!(top <= Kind::Wall.max_level_at(l.keep), "{name}: wall L{top}");
-        assert_eq!(top, wall_level(n), "{name}");
-        assert!(walls.iter().all(|p| p.level + 1 >= top && p.level >= 1), "{name}: one level of mix at most");
-        if !walls.is_empty() {
-            assert!(top >= last, "{name}: walls never get weaker down the map");
-            last = top;
+        let table = &village_logic::camps::CAMPS[n];
+        let mut want: BTreeMap<(u8, u8), usize> = BTreeMap::new();
+        *want.entry((Kind::TownHall as u8, table.hall)).or_default() += 1;
+        for &(k, level, count) in table.has {
+            *want.entry((k as u8, level)).or_default() += usize::from(count);
         }
-        let air = plan.iter().filter(|p| p.kind == Kind::AirDefense).count();
-        assert!(air <= Kind::AirDefense.max_count(l.keep), "{name}: {air} Skyguards");
+        let mut got: BTreeMap<(u8, u8), usize> = BTreeMap::new();
+        for p in level_plan(n) {
+            *got.entry((p.kind as u8, p.level)).or_default() += 1;
+        }
+        assert_eq!(got, want, "level {} {}: (kind, level) -> count", n + 1, CAMPAIGN[n].name);
     }
-    // Each Keep band ends at its Keep's top wall level (Keep 2 on).
-    for k in 2..=8u8 {
-        let last = CAMPAIGN.iter().rposition(|l| l.keep == k).unwrap();
-        assert_eq!(wall_level(last), Kind::Wall.max_level_at(k), "Keep {k}'s last camp, {}", CAMPAIGN[last].name);
+    // Spot checks against the wiki's text (Single_Player_Campaign rev 625835).
+    let count = |n: usize, k: Kind, l: u8| level_plan(n).iter().filter(|p| p.kind == k && p.level == l).count();
+    assert_eq!(count(0, Kind::Cannon, 1), 1, "Payback: one Cannon");
+    assert_eq!(count(9, Kind::Bomb, 1), 26, "Rat Valley: 26 Bombs");
+    assert_eq!((count(13, Kind::Cannon, 5), count(13, Kind::Cannon, 8), count(13, Kind::AirDefense, 1)), (2, 1, 1), "Megablaster");
+    assert_eq!(
+        (count(34, Kind::Cannon, 8), count(34, Kind::ArcherTower, 6), count(34, Kind::Mortar, 5), count(34, Kind::AirDefense, 3), count(34, Kind::MageTower, 2)),
+        (3, 2, 1, 1, 3),
+        "Faulty Towers"
+    );
+    // Every style is used, and each Keep band past the first two mixes them.
+    for k in 3..=8u8 {
+        let mut styles: Vec<&str> = CAMPAIGN.iter().filter(|l| l.keep == k).map(|l| l.style.name()).collect();
+        styles.sort();
+        styles.dedup();
+        assert!(styles.len() >= 3, "Keep {k}: {styles:?}");
+    }
+}
+
+#[test]
+fn core_defences_sit_inside_the_walls_and_traps_lie_outside_the_keeps() {
+    // The Keep's own area (tiles it reaches without crossing a wall) is
+    // shut on a camp whose walls close a square; its splash defences stand
+    // nearer the Keep than its huts.
+    for n in 0..42 {
+        let plan = level_plan(n);
+        let keep = plan[0];
+        let mid = |p: &Plan| (2 * p.x + p.kind.size(), 2 * p.z + p.kind.size());
+        let d = |p: &Plan| {
+            let (a, b) = (mid(p), mid(&keep));
+            (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2)
+        };
+        let near = |k: Kind| plan.iter().filter(|p| p.kind == k).map(d).max();
+        let huts = plan.iter().filter(|p| p.kind == Kind::BuilderHut).map(d).min();
+        for k in [Kind::Mortar, Kind::MageTower] {
+            if let (Some(a), Some(b)) = (near(k), huts) {
+                assert!(a <= b, "level {} {}: a {k:?} farther out than a hut", n + 1, CAMPAIGN[n].name);
+            }
+        }
+        for p in plan.iter().filter(|p| p.kind.is_trap()) {
+            let inside_keep = p.x >= keep.x && p.x < keep.x + 4 && p.z >= keep.z && p.z < keep.z + 4;
+            assert!(!inside_keep, "level {}: trap under the Keep", n + 1);
+        }
     }
 }
 
@@ -255,50 +271,101 @@ fn drop_on(b: &mut Battle, army: [u32; 3], side: u8) {
     }
 }
 
-/// A full army at Keep `keep`: every Muster Ground it allows at their top
-/// level, a fifth in Brutes once its Barracks trains them, the rest split.
-fn army_at(keep: u8) -> [u32; 3] {
+/// A wiki-style full army at Keep `keep`: every Muster Ground the Keep
+/// allows at its top level, troops at the level research reaches there,
+/// and the classic mix of the day: a quarter in Lancers (Giants), a few
+/// Sappers (Wall Breakers) from Keep 3, a fifth in Wizards from Keep 5,
+/// the rest Spearmen and Bowmen; Thunderbolts filling the Chapel.
+fn real_army(keep: u8) -> (Vec<u32>, Vec<u32>) {
     let housing = Kind::ArmyCamp.max_count(keep) as u32 * Kind::ArmyCamp.housing(Kind::ArmyCamp.max_level_at(keep));
     let barracks = Kind::Barracks.max_level_at(keep);
-    let brutes = if barracks >= Troop::Brute.barracks_level() { housing / 5 / Troop::Brute.housing() } else { 0 };
-    let rest = housing - brutes * Troop::Brute.housing();
-    let archers = rest / 2;
-    [rest - archers, archers, brutes]
+    let has = |t: Troop| barracks >= t.barracks_level();
+    let mut army = vec![0u32; TROOPS.len()];
+    let mut left = housing;
+    let mut take = |t: Troop, n: u32| {
+        let n = n.min(left / t.housing());
+        army[t.index()] += n;
+        left -= n * t.housing();
+        left
+    };
+    if has(Troop::Brute) {
+        take(Troop::Brute, (housing / 4 / 5).max(2));
+    }
+    if has(Troop::Sapper) {
+        take(Troop::Sapper, if keep >= 5 { 6 } else { 4 });
+    }
+    let rest = take(Troop::Wizard, if has(Troop::Wizard) { housing / 5 / 4 } else { 0 });
+    let rest = take(Troop::Archer, rest / 2);
+    take(Troop::Fighter, rest);
+    let chapel = Kind::Chapel.max_level_at(keep);
+    let spells = vec![Kind::Chapel.spell_space(chapel) / Spell::Lightning.housing()];
+    (army, spells)
 }
 
-/// Troop levels research reaches at Keep `keep` (its Hall at the top level).
-fn research_at(keep: u8) -> Vec<u8> {
+/// One raid with `real_army` from `side` (0 left, 1 top, 2 right, 3
+/// bottom): Thunderbolts on the first Mage Tower, Trebuchet or Skyguard,
+/// the Lancers first, Sappers after them, then everyone else.
+fn real_raid(n: usize, side: u8) -> (u8, u32) {
+    let keep = CAMPAIGN[n].keep;
     let hall = Kind::Lab.max_level_at(keep);
-    TROOPS.iter().map(|t| t.top_with_hall(hall)).collect()
+    let levels: Vec<u8> = TROOPS.iter().map(|t| t.top_with_hall(hall)).collect();
+    let (army, spells) = real_army(keep);
+    let spell_levels: Vec<u8> = SPELLS.iter().map(|s| s.top_with_hall(hall)).collect();
+    let mut b = Battle::level(n, (0, 0), levels, army.clone()).with_spells(spells.clone(), spell_levels);
+    let spot = |along: i32| match side {
+        0 => (0, along),
+        1 => (along, 0),
+        2 => (GRID - 1, along),
+        _ => (along, GRID - 1),
+    };
+    let wave = |b: &mut Battle, t: Troop, count: u32| {
+        for k in 0..count {
+            let (x, z) = spot([14, 22, 30][(k % 3) as usize] + (k / 3 % 3) as i32 - 1);
+            b.deploy(t, x, z).unwrap_or_else(|e| panic!("drop at {x},{z}: {e}"));
+        }
+    };
+    let plan = level_plan(n);
+    if let Some(t) = [Kind::MageTower, Kind::Mortar, Kind::AirDefense].iter().find_map(|&k| plan.iter().find(|p| p.kind == k)) {
+        let s = t.kind.size();
+        for _ in 0..spells[0] {
+            b.cast(Spell::Lightning, t.x + s / 2, t.z + s / 2).unwrap();
+        }
+    }
+    wave(&mut b, Troop::Brute, army[Troop::Brute.index()]);
+    for _ in 0..3 * TPS {
+        b.step();
+    }
+    wave(&mut b, Troop::Sapper, army[Troop::Sapper.index()]);
+    for _ in 0..TPS {
+        b.step();
+    }
+    for t in [Troop::Wizard, Troop::Archer, Troop::Fighter] {
+        wave(&mut b, t, army[t.index()]);
+    }
+    run(&mut b);
+    (b.stars(), b.percent())
 }
 
+/// Each camp raided with a realistic army for its Keep, from the best of
+/// the four sides; the outcomes are printed, not tuned (owner 2026-12-02:
+/// copy Clash's maps, report how they play). Camps whose Clash map is
+/// stronger than its recommended Keep's army may hold.
 #[test]
-fn every_level_is_winnable_at_its_keep() {
+fn realistic_armies_against_every_camp() {
     let mut report = Vec::new();
+    println!("camp | name | Keep | style | army (per TROOPS) spells | best side | worst side");
     for n in 0..42 {
-        let keep = CAMPAIGN[n].keep;
-        let army = army_at(keep);
-        // A player picks the side to attack from: the best of the four
-        // (the left first; the others only when it gives no star).
-        let mut best = (0, 0);
-        for side in 0..4u8 {
-            let mut b = Battle::level(n, (0, 0), research_at(keep), army.to_vec());
-            drop_on(&mut b, army, side);
-            run(&mut b);
-            best = best.max((b.stars(), b.percent()));
-            if best.0 > 0 {
-                break;
-            }
-        }
-        report.push((n + 1, best.0, best.1));
+        let sides: Vec<(u8, u32)> = (0..4u8).map(|side| real_raid(n, side)).collect();
+        let (best, worst) = (*sides.iter().max().unwrap(), *sides.iter().min().unwrap());
+        let l = CAMPAIGN[n];
+        let (army, spells) = real_army(l.keep);
+        println!("{} | {} | {} | {} | {army:?} {spells:?} | {}* {}% | {}* {}%", n + 1, l.name, l.keep, l.style.name(), best.0, best.1, worst.0, worst.1);
+        report.push((n + 1, best));
     }
-    let fails: Vec<_> = report.iter().filter(|r| r.1 == 0).collect();
-    assert!(fails.is_empty(), "levels with no star at their Keep: {fails:?}\nall: {report:?}");
-    // Each band's first level is a clean sweep.
-    for k in 1..=8u8 {
-        let first = CAMPAIGN.iter().position(|l| l.keep == k).unwrap();
-        assert_eq!(report[first].1, 3, "Keep {k}'s first level, {}: {report:?}", CAMPAIGN[first].name);
-    }
+    let three = report.iter().filter(|r| r.1 .0 == 3).count();
+    println!("3 stars: {three} of 42");
+    // Clash's first maps stay beatable with the opening armies.
+    assert!(report[..3].iter().all(|r| r.1 .0 >= 1), "{report:?}");
 }
 
 #[test]
@@ -480,7 +547,7 @@ fn draw_every_layout() {
             }
         }
         let walls = level_plan(n).iter().filter(|p| p.kind == Kind::Wall).count();
-        println!("== {} {} (walls {walls}, misplaced {})", n + 1, CAMPAIGN[n].name, misplaced(n));
+        println!("== {} {} ({}, walls {walls})", n + 1, CAMPAIGN[n].name, CAMPAIGN[n].style.name());
         for z in 0..GRID {
             println!("{}", String::from_utf8_lossy(&g[(z * GRID) as usize..((z + 1) * GRID) as usize]));
         }
