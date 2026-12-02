@@ -34,9 +34,18 @@ SH_GAMELIGHT=1 blender -b -P tools/blender/combined.py -- --village-only   # com
 | decorative houses (no kind) | 1 | `cottage_1` (plaster + timber, gable), `cottage_2` (stone, hip roof, lean-to) |
 | decorative houses (no kind) | 2 | `cottage_3` (two storeys, shed), `cottage_4` (straw roof, stone shed, woodpile) |
 
-To swap in: in `lib.rs` `pieces()`, replace the KayKit model with the custom one at scale 1.0,
-offset 0, yaw 0 (check the baked name of a file under `art/custom/`, e.g. `custom/keep_1.model`,
-and add it to `MODELS`).
+Art pack (sheets 15-22): `pack.py` builds `skyguard` + `skyguard_turret` (turret pivots at the
+deck, `cull_back=False`), `mage_tower`, `chapel`; `troops.py` builds every troop (spearman, bowman,
+lancer, cutpurse, sapper, balloonist, wizard) as rigid parts on joint empties, with node-TRS clips
+Idle, Walk, Attack, Death written into the glb (no skin; `--only=a,b`, `--no-render`).
+
+```
+blender -b -P tools/blender/pack.py -- [--only=chapel]
+blender -b -P tools/blender/troops.py -- [--only=wizard] [--no-render]
+```
+
+All art is our own
+(no third-party packs; `logic/tests/assets.rs` `no_third_party_models_ship`).
 
 ## Conventions
 

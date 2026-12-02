@@ -3,7 +3,6 @@
 use exact_game::*;
 use std::io::Write;
 use std::process::{Command, Stdio};
-use village_logic::economy::Troop;
 use village_logic::*;
 
 /// Gzip size at the default level (what a static host serves), via the
@@ -62,36 +61,32 @@ fn asset_budget() {
     assert!(total <= BUDGET, "ASSETS are {total} B gzip, over {BUDGET}:\n{}", report.join("\n"));
 }
 
+/// Every troop is an animated model in ASSETS with exactly the clips it plays.
 #[test]
-fn the_spearman_has_every_clip_it_plays() {
+fn every_troop_has_every_clip_it_plays() {
     let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    let (_, knight) = sim
-        .presentation_models()
-        .find(|(n, _)| *n == fight::SPEARMAN_MODEL)
-        .expect("the Spearman's model loads before setup");
-    let mut clips: Vec<&str> = knight.clips.iter().map(|c| c.name.as_str()).collect();
-    clips.sort();
-    let mut want = KNIGHT_CLIPS.to_vec();
+    let mut want = TROOP_CLIPS.to_vec();
     want.sort();
-    assert_eq!(clips, want);
-    assert!(Village::ASSETS.contains(&fight::SPEARMAN_MODEL), "an animated model must be in ASSETS");
-}
-
-/// The Bowman, the Lancer, the Cutpurse, the Sapper and the Wizard are animated models too, with the clips they play.
-#[test]
-fn the_bowman_and_lancer_have_every_clip_they_play() {
-    let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    for (troop, want) in [(Troop::Archer, BOWMAN_CLIPS), (Troop::Brute, LANCER_CLIPS), (Troop::Looter, CUTPURSE_CLIPS), (Troop::Sapper, SAPPER_CLIPS), (Troop::Wizard, WIZARD_CLIPS)] {
+    for troop in village_logic::economy::TROOPS {
         let (model, _, played) = fight::troop_look(troop);
         let (_, m) = sim.presentation_models().find(|(n, _)| *n == model).unwrap_or_else(|| panic!("{model} loads before setup"));
         let mut clips: Vec<&str> = m.clips.iter().map(|c| c.name.as_str()).collect();
         clips.sort();
-        let mut want = want.to_vec();
-        want.sort();
         assert_eq!(clips, want, "{model}");
         for p in played {
             assert!(want.contains(&p), "{model} plays {p}, which it lacks");
         }
         assert!(Village::ASSETS.contains(&model), "{model} must be in ASSETS");
     }
+}
+
+/// The art is our own: no third-party pack is left under art/ (the troops,
+/// once the CC0 KayKit Knight, are built by tools/blender/troops.py).
+#[test]
+fn no_third_party_models_ship() {
+    let art = exact_game_bake::game_art(env!("CARGO_MANIFEST_DIR")).unwrap();
+    for name in Village::ASSETS.iter().chain(Village::STREAMED) {
+        assert!(art.get(*name).is_some(), "{name} is declared but the bake made no such file");
+    }
+    assert!(art.get("knight.model").is_none(), "the KayKit Knight should be gone");
 }

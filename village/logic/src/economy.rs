@@ -1548,6 +1548,20 @@ impl Town {
         self.army[Troop::Brute.index()] += third / Troop::Brute.housing().max(1);
         self.army[Troop::Fighter.index()] += n - 2 * third;
     }
+    /// Dev only: fill the army's free room with some of every troop (to see
+    /// every troop's model in one raid).
+    pub fn dev_every(&mut self, now: u64) {
+        self.dev_army(now);
+        let n = std::mem::take(&mut self.army[Troop::Fighter.index()]);
+        let share = n / TROOPS.len() as u32;
+        let mut used = 0;
+        for t in TROOPS {
+            let k = share / t.housing().max(1);
+            self.army[t.index()] += k;
+            used += k * t.housing();
+        }
+        self.army[Troop::Fighter.index()] += n - used;
+    }
     /// Dev only: open every single-player level (a star on each unwon one).
     pub fn dev_camps(&mut self) {
         for s in self.stars.iter_mut().filter(|s| **s == 0) {

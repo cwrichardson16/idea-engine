@@ -231,10 +231,9 @@ How Clash's Wizard and Wizard Tower map to ours (`logic/src/battle.rs`,
   levels 27, 29, 34-36, 38, 40-42; Leaning Towers' three are level 2
   (Clash's own list), the rest by the level rule. Every level is still
   won (a star, the band's first 3 stars) at its Keep (campaign test).
-- Stand-in looks: the Wizard is the Knight bare-headed in its cape with a
-  pointed hat and a gold-knobbed staff (import_kaykit.py --props
-  handslot.r:staff,head:hat); the Mage Tower is a dark stone tower with a
-  violet roof and a glowing orb (shapes), both until the art pass.
+- Looks (art pack, 2026-12-02): the Wizard and the Mage Tower are our own
+  Blender models from design sheets 19 and 21 (tools/blender/troops.py,
+  pack.py); the stand-ins are gone.
 
 ### 1.1d Our Chapel, Thunderbolt and Sky Keg (Keep 2-5 pack piece 5, 2026-12-02)
 

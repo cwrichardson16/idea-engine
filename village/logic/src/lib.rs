@@ -1430,6 +1430,7 @@ pub fn command(w: &mut World, cmd: &str) {
             "camps" => w.resource_mut::<Town>().dev_camps(),
             "bowmen" => w.resource_mut::<Town>().dev_bowmen(now),
             "mixed" => w.resource_mut::<Town>().dev_mixed(now),
+            "every" => w.resource_mut::<Town>().dev_every(now),
             _ => {}
         },
         "away" => {
@@ -2192,23 +2193,26 @@ pub const MODELS: &[&str] = &[
     "rock_1.model",
     "rock_2.model",
     "rock_3.model",
+    "skyguard.model",
+    "skyguard_turret.model",
+    "mage_tower.model",
+    "chapel.model",
 ];
 
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
-/// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
-/// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model"];
-pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
-/// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
-pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
-/// The Lancer (the Knight with helmet, cape and a lance).
-pub const LANCER_CLIPS: &[&str] = &["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Hit_A", "Death_A"];
-/// The Cutpurse (the Knight small and bare-headed, a sack and a knife): it runs.
-pub const CUTPURSE_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
-/// The Sapper (the Knight small and bare-headed, a powder keg): it runs.
-pub const SAPPER_CLIPS: &[&str] = &["Idle", "Running_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
-/// The Wizard (the Knight bare-headed in its cape, a pointed hat and a staff): it walks.
-pub const WIZARD_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// troops, built from primitives after design sheets 15-18 and 22
+/// (tools/blender/troops.py), each with the same four node-animation clips.
+pub const ANIMATED: &[&str] = &[
+    "spearman.model",
+    "bowman.model",
+    "lancer.model",
+    "cutpurse.model",
+    "sapper.model",
+    "balloonist.model",
+    "wizard.model",
+];
+/// Every troop's clips (tools/blender/troops.py `CLIPS`).
+pub const TROOP_CLIPS: &[&str] = &["Idle", "Walk", "Attack", "Death"];
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
 /// centre in tiles, scale, yaw).
@@ -2234,11 +2238,12 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::Cannon => ("ballista.model", 1.2),
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
+        // Design sheets 20 and 21 (tools/blender/pack.py).
+        Kind::MageTower => ("mage_tower.model", 1.0),
+        Kind::Chapel => ("chapel.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
-        // The Scholar's Hall too (`spawn_hall`), the Skyguard (`spawn_skyguard`)
-        // and the Mage Tower (`spawn_mage_tower`).
-        // The Chapel (`spawn_chapel`) and the Sky Keg (`spawn_trap`) too.
-        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb => return Vec::new(),
+        // The Scholar's Hall too (`spawn_hall`); the Skyguard is two models (`spawn_skyguard`).
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::AirBomb => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -2342,111 +2347,21 @@ fn spawn_hall(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Opt
     parts
 }
 
-/// The Chapel (Clash's Spell Factory) from shapes until the art pass: a
-/// stone footing, a pale nave under a blue slate roof, a square bell tower
-/// with a blue spire, and a glowing blue round window (the spells brewing).
-/// Higher levels gild the spire's tip.
-fn spawn_chapel(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<Entity> {
-    let blue = colour(Kind::Chapel);
-    let mut parts = vec![
-        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.6, 0.3, 2.6)), Material::hex("#8d8a84").rough(0.95))),
-        // The nave, its long side toward the camera.
-        w.spawn((Transform::at(cx - 0.25, 0.95, cz + 0.2), Mesh::cuboid(Vec3::new(2.0, 1.3, 1.5)), Material::hex("#efe6d2").rough(0.9))),
-        // The bell tower and its spire.
-        w.spawn((Transform::at(cx + 0.85, 1.45, cz - 0.6), Mesh::cuboid(Vec3::new(0.8, 2.3, 0.8)), Material::hex("#e3d8bf").rough(0.9))),
-        w.spawn((Transform::at(cx + 0.85, 2.65, cz - 0.6), Mesh::cuboid(Vec3::new(0.92, 0.12, 0.92)), Material::hex("#8d8a84"))),
-        w.spawn((Transform::at(cx + 0.85, 3.3, cz - 0.6), Mesh::cone(0.6, 1.3), Material::hex(blue).rough(0.55))),
-        // A bell in the tower's open top, and a glowing round window.
-        w.spawn((Transform::at(cx + 0.85, 2.3, cz - 0.19), Mesh::sphere(0.17), Material::hex("#c9a23a").rough(0.3))),
-        w.spawn((Transform::at(cx - 0.25, 1.15, cz + 0.96), Mesh::cylinder(0.3, 0.04), Material::hex("#8fd3ff").emissive(0.8, 1.6, 2.4))),
-    ];
-    // The round window faces the camera (a disc stood up).
-    if let Some(&win) = parts.last() {
-        if let Some(mut t) = w.get_mut::<Transform>(win) {
-            t.rotation = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-        }
-    }
-    // A pitched blue roof over the nave, ridge along x.
-    for (dz, tilt) in [(-0.4f32, -0.6f32), (0.4, 0.6)] {
-        let mut roof = Transform::at(cx - 0.25, 1.85, cz + 0.2 + dz);
-        roof.rotation = Quat::from_rotation_x(tilt);
-        parts.push(w.spawn((roof, Mesh::cuboid(Vec3::new(2.2, 0.1, 1.0)), Material::hex(blue).rough(0.7))));
-    }
-    if level >= 2 {
-        parts.push(w.spawn((Transform::at(cx + 0.85, 4.05, cz - 0.6), Mesh::sphere(0.13), Material::hex("#f2c94c").rough(0.3))));
-    }
-    if busy {
-        site(w, &mut parts, cx, cz, 3.0);
-    }
-    parts
-}
-
-/// The Mage Tower (Clash's Wizard Tower) from shapes until the art pass:
-/// a stone footing, a squat dark-stone tower narrowing to a violet-trimmed
-/// parapet, a pointed violet roof on four posts, and under it a glowing orb
-/// its bolts fly from (`fight::MAGE_ORB_Y`). Higher levels raise a gold band.
-fn spawn_mage_tower(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<Entity> {
-    let stone = "#5b5866";
-    let trim = colour(Kind::MageTower);
-    let orb = fight::MAGE_ORB_Y;
-    let mut parts = vec![
-        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.2, cz), Mesh::cylinder(1.35, 0.4), Material::hex("#7d7a84").rough(0.95))),
-        // The tower: a wide base, a narrower shaft, a parapet ring.
-        w.spawn((Transform::at(cx, 1.0, cz), Mesh::cylinder(1.05, 1.3), Material::hex(stone).rough(0.9))),
-        w.spawn((Transform::at(cx, 2.1, cz), Mesh::cylinder(0.85, 0.95), Material::hex("#4c4957").rough(0.9))),
-        w.spawn((Transform::at(cx, 2.66, cz), Mesh::cylinder(1.0, 0.18), Material::hex(trim).rough(0.6))),
-        // A lit arrow slit facing the camera.
-        w.spawn((Transform::at(cx, 1.3, cz + 1.04), Mesh::cuboid(Vec3::new(0.16, 0.5, 0.04)), Material::hex("#d1a8ff").emissive(1.0, 0.6, 1.8))),
-        // The roof on its posts, and the orb under it.
-        w.spawn((Transform::at(cx, 4.35, cz), Mesh::cone(0.95, 1.1), Material::hex(trim).rough(0.55))),
-        w.spawn((Transform::at(cx, 3.82, cz), Mesh::cylinder(1.0, 0.1), Material::hex("#3d2a5c").rough(0.7))),
-        w.spawn((Transform::at(cx, orb, cz), Mesh::sphere(0.34), Material::hex("#c89bff").emissive(1.3, 0.7, 2.2))),
-    ];
-    for (dx, dz) in [(0.7f32, 0.7f32), (-0.7, 0.7), (0.7, -0.7), (-0.7, -0.7)] {
-        parts.push(w.spawn((Transform::at(cx + dx, 3.25, cz + dz), Mesh::cuboid(Vec3::new(0.14, 1.1, 0.14)), Material::hex("#4c4957").rough(0.9))));
-    }
-    if level >= 3 {
-        // A gold band round the shaft from level 3.
-        parts.push(w.spawn((Transform::at(cx, 1.7, cz), Mesh::torus(0.9, 0.06), Material::hex("#f2c94c").rough(0.4))));
-    }
-    if busy {
-        site(w, &mut parts, cx, cz, 3.0);
-    }
-    parts
-}
-
-/// The Skyguard's launcher sits this high, on top of its tower.
-const SKYGUARD_DECK: f32 = 2.05;
+/// The Skyguard's turret sits this high, on top of its tower (the top of
+/// `skyguard.model`'s tower, tools/blender/pack.py, at scale 1).
+const SKYGUARD_DECK: f32 = 1.5;
 /// The launcher at rest aims toward the camera's side of the map.
 const SKYGUARD_REST: f32 = std::f32::consts::FRAC_PI_4;
 
-/// The Skyguard (Clash's Air Defense) from shapes until the art pass: a
-/// stone footing, a round stone tower with a timber deck and a blue roof
-/// ring, and on top a great crossbow tilted up at the sky (`skyguard_bow`,
-/// last, so a raid can turn it). Higher levels raise the tower a little.
-fn spawn_skyguard(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost: Option<bool>) -> Vec<Entity> {
-    let tint = |hex: &str| match ghost {
-        Some(true) => "#7ee787".to_string(),
-        Some(false) => "#ff6b6b".to_string(),
-        None => hex.to_string(),
-    };
-    let up = skyguard_rise(level);
+/// The Skyguard (Clash's Air Defense; design sheet 19, tools/blender/pack.py):
+/// `skyguard.model`, a paved, crenellated platform with a round stone tower,
+/// and on top `skyguard_turret.model`, three harpoon tubes raised at the sky
+/// (`skyguard_bow`, last, so a raid can turn it).
+fn spawn_skyguard(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, _ghost: Option<bool>) -> Vec<Entity> {
     let mut parts = vec![
         w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.5, 0.3, 2.5)), Material::hex(&tint("#8d8a84")).rough(0.95))),
-        // The tower, a little narrower at the top.
-        w.spawn((Transform::at(cx, 0.3 + (1.2 + up) / 2.0, cz), Mesh::cylinder(0.95, 1.2 + up), Material::hex(&tint("#b8b0a0")).rough(0.9))),
-        w.spawn((Transform::at(cx, 1.5 + up + 0.2, cz), Mesh::cylinder(0.85, 0.4), Material::hex(&tint("#a39f97")).rough(0.9))),
-        // The deck and its blue ring.
-        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.1, cz), Mesh::cylinder(1.05, 0.14), Material::hex(&tint("#7b5230")).rough(0.85))),
-        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.2, cz), Mesh::torus(1.0, 0.07), Material::hex(&tint(colour(Kind::AirDefense))).rough(0.5))),
+        w.spawn((Transform::at(cx, 0.012, cz), Mesh::asset("skyguard.model"))),
     ];
-    // Four merlons round the deck.
-    for (dx, dz) in [(0.8f32, 0.0f32), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)] {
-        parts.push(w.spawn((Transform::at(cx + dx, SKYGUARD_DECK + up + 0.12, cz + dz), Mesh::cuboid(Vec3::new(0.28, 0.3, 0.28)), Material::hex(&tint("#a39f97")).rough(0.9))));
-    }
     for (e, ..) in skyguard_bow(w, cx, cz, level, SKYGUARD_REST) {
         parts.push(e);
     }
@@ -2456,40 +2371,21 @@ fn spawn_skyguard(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost:
     parts
 }
 
-/// How much a Skyguard's tower rises with its level.
-fn skyguard_rise(level: u8) -> f32 {
-    0.1 * f32::from(level.clamp(1, 6) - 1)
+/// How much a Skyguard's tower rises with its level (none: its model is one height).
+fn skyguard_rise(_level: u8) -> f32 {
+    0.0
 }
 
-/// The Skyguard's great crossbow facing `yaw`: a turntable, a stock tilted
-/// up, the bow arms and a bolt. Each part with its offset and turn from the
-/// deck centre when facing +z (for `fight::add_turret`). `SKYGUARD_BOW_PARTS` parts.
+/// The Skyguard's turret facing `yaw` (its tubes aim along +z at yaw 0),
+/// with its offset and turn from the deck centre (for `fight::add_turret`).
+/// `SKYGUARD_BOW_PARTS` parts.
 fn skyguard_bow(w: &mut World, cx: f32, cz: f32, level: u8, yaw: f32) -> Vec<(Entity, Vec3, Quat)> {
     let pivot = Vec3::new(cx, SKYGUARD_DECK + skyguard_rise(level), cz);
-    let turn = Quat::from_rotation_y(yaw);
-    // Tilted 0.6 rad up: along its local +z is (0, sin, cos) (the
-    // determinism lint bars f32::sin, so the numbers are written out).
-    let tilt = Quat::from_rotation_x(-0.6);
-    let (s, c) = (0.5646f32, 0.8253f32);
-    let along = |d: f32, lift: f32| Vec3::new(0.0, 0.35 + s * d + lift, c * d);
-    let shapes: [(Vec3, Quat, Mesh, Material); SKYGUARD_BOW_PARTS] = [
-        (Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Mesh::cylinder(0.5, 0.16), Material::hex("#5f5b55").rough(0.8)),
-        (along(0.0, 0.0), tilt, Mesh::cuboid(Vec3::new(0.22, 0.2, 1.5)), Material::hex("#7b5230").rough(0.85)),
-        (along(0.5, 0.0), tilt, Mesh::cuboid(Vec3::new(1.5, 0.12, 0.12)), Material::hex("#4e3420").rough(0.8)),
-        (along(0.1, 0.16), tilt, Mesh::cuboid(Vec3::new(0.08, 0.08, 1.3)), Material::hex("#cfd8dc").rough(0.4)),
-        (along(0.82, 0.16), tilt * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Mesh::cone(0.1, 0.22), Material::hex(colour(Kind::AirDefense)).rough(0.5)),
-    ];
-    shapes
-        .into_iter()
-        .map(|(off, rot, mesh, look)| {
-            let at = pivot + turn * off;
-            let mut t = Transform::at(at.x, at.y, at.z);
-            t.rotation = turn * rot;
-            (w.spawn((t, mesh, look)), off, rot)
-        })
-        .collect()
+    let mut t = Transform::at(pivot.x, pivot.y, pivot.z);
+    t.rotation = Quat::from_rotation_y(yaw);
+    vec![(w.spawn((t, Mesh::asset("skyguard_turret.model"))), Vec3::ZERO, Quat::IDENTITY)]
 }
-const SKYGUARD_BOW_PARTS: usize = 5;
+const SKYGUARD_BOW_PARTS: usize = 1;
 
 /// A trap from shapes. Armed (the owner's small marker): a Powder Keg is a
 /// little banded barrel with a fuse, a Great Keg a big one, a Snare a steel
@@ -2555,12 +2451,6 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     }
     if kind == Kind::AirDefense {
         return spawn_skyguard(w, cx, cz, level, busy, None);
-    }
-    if kind == Kind::MageTower {
-        return spawn_mage_tower(w, cx, cz, level, busy);
-    }
-    if kind == Kind::Chapel {
-        return spawn_chapel(w, cx, cz, level, busy);
     }
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
