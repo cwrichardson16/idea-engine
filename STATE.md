@@ -361,3 +361,4 @@ Stop for: production beyond the private link, money, anything public, 2 failed f
 - 12-02 17:40 Exact campaign data for maps 1–42 found (emulator NPC level files, ~2017–19; reference numbers only) → village/campaign-npc-data.md (uncommitted). Camp builder resumed on claude/camps-full: exact counts/levels, own layouts, wiki wins on maps 1–14/35, substitutions listed.
 - 12-02 18:00 Owner: email login (Resend, nudge Keep 3), sheets approved, names kept, lightning hits walls. Art step started.
 - 12-02 19:10 Camps-full built (claude/camps-full 4e0dba8): 42 camps exact vs campaign data (+wiki fixes), 6 layout styles, 268 rust, 4 page tests. Sim untuned: best side 3-stars all 42; camp 25 holds 2★ 67%. Skeptic running.
+- 12-02 19:40 Network outage killed 3 agents (S1b, art, camps skeptic). Resumed S1b + art (art worktree had staged deletions of art/*.glb — told to verify/restore); camps skeptic relaunched.
