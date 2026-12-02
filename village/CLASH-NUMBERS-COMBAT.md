@@ -40,7 +40,7 @@ for it. Clash unlock level is the Town Hall where it first appears.
 | Goblin | TH2 | Cutpurse (`Troop::Looter`; was drafted as Raider) | 2 | yes (Keep 2-5 pack piece 1) |
 | Wall Breaker | TH3 | Sapper (`Troop::Sapper`, placeholder name) | 3 | yes (Keep 2-5 pack piece 2) |
 | Balloon | TH4 | None (fliers start at Keep 6) | - | no |
-| Wizard | TH5 | Battlemage | 5 | draft |
+| Wizard | TH5 | Wizard (`Troop::Wizard`) | 5 | yes (Keep 2-5 pack piece 4) |
 | Healer | TH6 | Priest (heals ground; Clash Healer flies) | 6 | draft |
 | Dragon | TH7 | None (closest: none) | - | no |
 | P.E.K.K.A | TH8 | Ironclad (draft puts it at Keep 7) | 7 | draft |
@@ -58,7 +58,7 @@ for it. Clash unlock level is the Town Hall where it first appears.
 | Archer Tower | TH2 | Watchtower (`Kind::ArcherTower`) | 2 | yes |
 | Mortar | TH3 | Trebuchet | 3 | draft |
 | Air Defense | TH4 | None (anti-air from Keep 6) | - | no |
-| Wizard Tower | TH5 | Mage Tower | 5 | draft |
+| Wizard Tower | TH5 | Mage Tower (`Kind::MageTower`, placeholder name) | 5 | yes (Keep 2-5 pack piece 4) |
 | Air Sweeper | TH6 | None | - | no |
 | Hidden Tesla | TH7 | Arcane Spire | 7 | draft |
 | Bomb Tower | TH8 | Powder Tower | 8 | draft |
@@ -200,6 +200,41 @@ How Clash's Balloon and Air Defense map to ours (`logic/src/battle.rs`,
   red balloon (shapes, drawn 2.6 high with a ground shadow); the Skyguard
   is a stone tower with a great crossbow tilted at the sky (shapes), both
   until the art pass.
+
+### 1.1c Our Wizard and Mage Tower (Keep 2-5 pack piece 4, 2026-12-02)
+
+How Clash's Wizard and Wizard Tower map to ours (`logic/src/battle.rs`,
+`economy.rs`; tests in `logic/tests/wizard.rs`):
+- Wizard (the name is generic, kept) unlock: Barracks level 7 (ECONOMY 6),
+  Keep 5's top Barracks.
+- Per level 1-5 (1.4): hit points 75/90/108/135/165, a fireball every
+  1.5 s of 75/105/135/187.5/255 (kept in tenths), 2 tiles/s, 3 tiles'
+  reach, housing 4. No favourite target (nearest building). The fireball
+  lands on the target's edge nearest the Wizard and hurts every building
+  and wall whose footprint is within 0.3 tiles of there (1.1: splash 0.3).
+- Research: 120,000 / 4h / Hall 3, 300,000 / 5h / 4, 600,000 / 12h / 5,
+  1,200,000 / 18h / 6 (1.4).
+- Training (classic, owner 2026-12-01): 1,500 Grain, 8 min, from Pocket
+  Gamer's Wizard page (25 Jun 2014,
+  https://www.pocketgamer.com/clash-of-clans/wizard-soldier-stats-and-troop-tactics-in-clash-of-clans),
+  which agrees with 1.4 on hit points, DPS, housing 4, 1.5 s, range 3
+  and Barracks 7. The fandom wiki refused fetches (HTTP 402) on 2026-12-02.
+- Mage Tower (placeholder name): ground and air, 3x3, 7 tiles, a shot
+  every 1.3 s of 14.3/16.9/20.8/26/31.2/41.6, hit points 620/650/680/
+  730/840/960, Gold 100,000 / 150,000 / 250,000 / 400,000 / 550,000 /
+  660,000, 1h / 1h30 / 4h / 8h / 10h / 12h (3.3); count per Keep
+  0,0,0,0,1,2,2,3, top level 0,0,0,0,2,3,4,6 (3.2). Its bolt hurts every
+  troop, ground or air, within 1 tile of the one it aims at, at once (no
+  dead zone, unlike the Trebuchet). Keep-limited (a save over the count is
+  clamped).
+- Camps: every W in camps.rs is a Mage Tower (Trebuchets before):
+  levels 27, 29, 34-36, 38, 40-42; Leaning Towers' three are level 2
+  (Clash's own list), the rest by the level rule. Every level is still
+  won (a star, the band's first 3 stars) at its Keep (campaign test).
+- Stand-in looks: the Wizard is the Knight bare-headed in its cape with a
+  pointed hat and a gold-knobbed staff (import_kaykit.py --props
+  handslot.r:staff,head:hat); the Mage Tower is a dark stone tower with a
+  violet roof and a glowing orb (shapes), both until the art pass.
 
 ### 1.2 Training: [now] free and instant
 

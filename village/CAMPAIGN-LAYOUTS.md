@@ -56,7 +56,7 @@ Update (Keep 2–5 pack piece 3, 2026-12-02): the Balloonist (Clash's Balloon) f
 | Clash piece | Levels using it (of 1–42) | Use now | Why |
 |---|---|---|---|
 | Air Defense (D) | 14–16, 18, 19, 21–24, 27–42 (almost every level from 14) | **The Skyguard** (Keep 2–5 pack piece 3, 2026-12-02), on the same spot. Before that, a hut. | It is air only, like Clash's: ground armies play these camps as before, Balloonists get shot. |
-| Wizard Tower (W) | 27, 29, 34–36, 38, 40–42 | **Trebuchet** (splash) | It's our only splash defence. Note that a Trebuchet has a dead zone up close and a Wizard Tower doesn't. Once the pack adds a Mage Tower, swap it in. |
+| Wizard Tower (W) | 27, 29, 34–36, 38, 40–42 | **The Mage Tower** (Keep 2–5 pack piece 4, 2026-12-02), on the same spot. Before that, a Trebuchet. | Splash at ground and air, range 7, no dead zone, like Clash's. Loot unchanged; every level stays winnable at its Keep (campaign test). |
 | Hidden Tesla (T) | 28 (2, between the storages), 30 (4 around the walled Gold Storage) | **Ballista**, plus a Great Keg at the same spot | We have no hidden defences. A Ballista with a Great Keg keeps the "surprise around the loot" idea. |
 | Skeleton Trap | 18 (between the Gold Storages), 27 (decor easter egg) | Snare | |
 | Pumpkin Bomb | 11 (2, under the left Gold Storage) | Powder Keg | |
