@@ -29,7 +29,8 @@ pub struct Plan {
 
 /// One single-player level (Clash's goblin map, levels 1 to 42 = Town Hall
 /// 1 to 8; CLASH-CAMPAIGN.md section a). Our own names; loot is paid once.
-/// Its layout is Clash's (`camps::SKETCH`, village/CAMPAIGN-LAYOUTS.md).
+/// What it holds is Clash's (`camps::CAMPS`: every building, wall and
+/// trap at its level); the layout is ours (`campaign_plan`, by `Style`).
 #[derive(Clone, Copy, Debug)]
 pub struct Level {
     pub name: &'static str,
@@ -39,31 +40,51 @@ pub struct Level {
     pub grain: u32,
     /// The map label it sits under.
     pub region: &'static str,
-    /// Its defences' levels (Clash's own lists where known), handed out by
-    /// kind in the sketch's reading order; None = the rule in `campaign_plan`.
-    pub def: Option<&'static [(Kind, u8)]>,
-    /// Wall levels: (the inner half's, the outer half's). Up to the Keep's
-    /// top wall level (CAMPAIGN-HARDER.md 4b); a pair that differs is
-    /// Clash's wood-and-stone mix, the stronger pieces nearer the Keep.
-    pub wall: (u8, u8),
-    /// Powder Kegs and Snares (levels 1 to 14); None = the rule.
-    pub traps: Option<(u8, u8)>,
+    /// How its layout is drawn (owner 2026-12-02: "organize them in
+    /// different layouts").
+    pub style: Style,
 }
 
-const fn lvl(
-    name: &'static str,
-    keep: u8,
-    gold: u32,
-    grain: u32,
-    region: &'static str,
-    def: Option<&'static [(Kind, u8)]>,
-    wall: (u8, u8),
-    traps: Option<(u8, u8)>,
-) -> Level {
-    Level { name, keep, gold, grain, region, def, wall, traps }
+/// How a camp lays out what it holds: where the defences stand, how the
+/// walls run, where the traps lie. Core defences always sit nearest the
+/// Keep and inside the first wall square; traps lie on the ways in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// Everything packed round the Keep, walls ringing it close.
+    Core,
+    /// Defences on a wide ring, the walls a ring round them.
+    Ring,
+    /// Defences spread far apart, walls on the outside first.
+    Spread,
+    /// A ring round the Keep and walls running out from it, splitting the
+    /// base into quarters.
+    Compartments,
+    /// The walls open on one side, every Powder Keg and Snare packed in
+    /// that opening.
+    Funnel,
+    /// Skyguards and Mage Towers right beside the Keep, Sky Kegs round
+    /// them, the ground defences out on a ring.
+    AirCore,
 }
 
-use Kind::{AirDefense as Air, ArcherTower as Tower, Cannon as Bal, MageTower as Mage, Mortar as Treb};
+impl Style {
+    pub fn name(self) -> &'static str {
+        match self {
+            Style::Core => "core",
+            Style::Ring => "ring",
+            Style::Spread => "spread",
+            Style::Compartments => "compartments",
+            Style::Funnel => "trap funnel",
+            Style::AirCore => "air-defence core",
+        }
+    }
+}
+
+const fn lvl(name: &'static str, keep: u8, gold: u32, grain: u32, region: &'static str, style: Style) -> Level {
+    Level { name, keep, gold, grain, region, style }
+}
+
+use Style::{AirCore, Compartments, Core, Funnel, Ring, Spread};
 
 const VALE: &str = "Millbrook Vale";
 const MOOR: &str = "Greystone Moor";
@@ -76,61 +97,48 @@ const CRAG: &str = "Crowncrag";
 /// The 42 levels, easiest first (Clash's loot table, our names; levels 1 to
 /// 4 keep the old camps' names so old stars stay on the same names).
 pub const CAMPAIGN: [Level; 42] = [
-    lvl("Bandit Camp", 1, 500, 500, VALE, Some(&[(Bal, 1)]), (0, 0), Some((0, 0))),
-    lvl("Raider Outpost", 1, 500, 500, VALE, Some(&[(Tower, 1)]), (1, 1), Some((0, 0))),
-    lvl("Rebel Fort", 2, 1500, 1500, VALE, Some(&[(Bal, 1), (Bal, 1)]), (2, 2), Some((0, 0))),
-    lvl("Warlord's Citadel", 3, 2500, 2500, MOOR, Some(&[(Bal, 1), (Bal, 1), (Bal, 2)]), (2, 1), Some((0, 0))),
-    lvl("The Narrow Gate", 3, 3000, 3000, MOOR, Some(&[(Bal, 1), (Bal, 1)]), (3, 3), Some((3, 0))),
-    lvl("Ballista Hill", 3, 4000, 4000, MOOR, Some(&[(Bal, 1), (Bal, 1), (Bal, 1)]), (3, 3), Some((3, 0))),
-    lvl("Twin Bolts", 4, 5000, 5000, FEN, Some(&[(Bal, 1), (Bal, 4)]), (3, 2), Some((4, 0))),
-    lvl("Miser's Hoard", 4, 8000, 4000, FEN, Some(&[(Bal, 2), (Bal, 2), (Bal, 2), (Bal, 2)]), (3, 2), Some((0, 0))),
-    lvl("Ditch and Rampart", 4, 8000, 8000, FEN, Some(&[(Treb, 1), (Bal, 2), (Bal, 2)]), (4, 4), Some((13, 0))),
-    lvl("Rat's Hollow", 4, 8000, 12000, FEN, Some(&[(Bal, 2), (Bal, 2), (Bal, 2)]), (4, 4), Some((12, 0))),
-    lvl("Ironbrow Hold", 4, 10000, 14000, FEN, Some(&[(Bal, 4), (Bal, 4), (Bal, 4)]), (4, 3), Some((4, 0))),
-    lvl("Mudbury", 5, 20000, 10000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4)]), (4, 3), Some((5, 0))),
-    lvl("Stonethrower's Yard", 5, 14000, 14000, HILLS, Some(&[(Bal, 4), (Bal, 4), (Bal, 4), (Bal, 4), (Treb, 1), (Treb, 1)]), (4, 3), Some((4, 2))),
-    // Clash's Air Defense here is level 1 (CLASH-CAMPAIGN.md).
-    lvl("Thunder Ridge", 5, 20000, 10000, HILLS, Some(&[(Bal, 5), (Bal, 5), (Bal, 8), (Air, 1)]), (5, 4), Some((4, 2))),
-    lvl("Oakheart Bastion", 5, 16000, 16000, HILLS, None, (5, 4), None),
-    lvl("Pikewall", 5, 17000, 17000, HILLS, None, (5, 4), None),
-    // Clash's lone Archer Tower here is far above the camp's Town Hall.
-    lvl("Lookout Crag", 5, 16000, 20000, HILLS, Some(&[(Bal, 6), (Bal, 6), (Bal, 6), (Tower, 10)]), (5, 4), None),
-    lvl("Gilded Snare", 5, 24000, 14000, HILLS, None, (5, 5), None),
-    lvl("Crossroads Toll", 6, 20000, 20000, DEEP, None, (5, 4), None),
-    lvl("Hayloft Hold", 6, 15000, 30000, DEEP, None, (5, 5), None),
-    lvl("Wychwood", 6, 24000, 24000, DEEP, None, (6, 6), None),
-    lvl("Scribes' Close", 6, 25000, 25000, DEEP, None, (6, 5), None),
-    lvl("Piper's Barrow", 6, 30000, 30000, DEEP, None, (6, 6), None),
-    lvl("Saltmarsh Strand", 6, 35000, 35000, DEEP, None, (6, 6), None),
-    lvl("Ironbound Walls", 6, 40000, 40000, DEEP, None, (6, 6), None),
-    lvl("Bishop's Ward", 6, 45000, 45000, DEEP, None, (6, 6), None),
-    lvl("Blackstone Spire", 7, 20000, 80000, MERE, None, (6, 6), None),
-    lvl("Spearpoint", 7, 60000, 60000, MERE, None, (6, 6), None),
-    lvl("Royal Road", 7, 70000, 70000, MERE, None, (7, 7), None),
-    lvl("Wildwood Vault", 7, 150000, 2000, MERE, None, (7, 6), None),
-    lvl("Anvil Pass", 7, 80000, 80000, MERE, None, (7, 7), None),
-    lvl("The Duchess's Ploy", 7, 90000, 90000, MERE, None, (7, 7), None),
-    lvl("Open Field", 7, 50000, 140000, MERE, None, (7, 7), None),
-    lvl("Boarhide Barracks", 7, 150000, 50000, MERE, None, (7, 6), None),
-    // Clash's wiki gives this level's defence levels outright (its three
-    // Wizard Towers at level 2 are Mage Towers since pack piece 4).
-    lvl(
-        "Leaning Towers",
-        8,
-        110000,
-        110000,
-        CRAG,
-        Some(&[(Bal, 8), (Bal, 8), (Bal, 8), (Tower, 6), (Tower, 6), (Treb, 5), (Mage, 2), (Mage, 2), (Mage, 2), (Air, 3)]),
-        (7, 7),
-        None,
-    ),
-    lvl("Vanguard Point", 8, 120000, 120000, CRAG, None, (7, 7), None),
-    lvl("Threefold Watch", 8, 130000, 130000, CRAG, None, (8, 8), None),
-    lvl("Harvest Feast", 8, 2000, 270000, CRAG, None, (8, 8), None),
-    lvl("Fool's Bargain", 8, 140000, 140000, CRAG, None, (8, 8), None),
-    lvl("Ruin and Rubble", 8, 150000, 150000, CRAG, None, (8, 8), None),
-    lvl("Two Roads", 8, 150000, 150000, CRAG, None, (8, 8), None),
-    lvl("The Black Abbey", 8, 150000, 150000, CRAG, None, (8, 8), None),
+    lvl("Bandit Camp", 1, 500, 500, VALE, Spread),
+    lvl("Raider Outpost", 1, 500, 500, VALE, Ring),
+    lvl("Rebel Fort", 2, 1500, 1500, VALE, Core),
+    lvl("Warlord's Citadel", 3, 2500, 2500, MOOR, Spread),
+    lvl("The Narrow Gate", 3, 3000, 3000, MOOR, Funnel),
+    lvl("Ballista Hill", 3, 4000, 4000, MOOR, Compartments),
+    lvl("Twin Bolts", 4, 5000, 5000, FEN, Core),
+    lvl("Miser's Hoard", 4, 8000, 4000, FEN, Spread),
+    lvl("Ditch and Rampart", 4, 8000, 8000, FEN, Funnel),
+    lvl("Rat's Hollow", 4, 8000, 12000, FEN, Compartments),
+    lvl("Ironbrow Hold", 4, 10000, 14000, FEN, Ring),
+    lvl("Mudbury", 5, 20000, 10000, HILLS, Core),
+    lvl("Stonethrower's Yard", 5, 14000, 14000, HILLS, Spread),
+    lvl("Thunder Ridge", 5, 20000, 10000, HILLS, AirCore),
+    lvl("Oakheart Bastion", 5, 16000, 16000, HILLS, Compartments),
+    lvl("Pikewall", 5, 17000, 17000, HILLS, Funnel),
+    lvl("Lookout Crag", 5, 16000, 20000, HILLS, Ring),
+    lvl("Gilded Snare", 5, 24000, 14000, HILLS, AirCore),
+    lvl("Crossroads Toll", 6, 20000, 20000, DEEP, Ring),
+    lvl("Hayloft Hold", 6, 15000, 30000, DEEP, Spread),
+    lvl("Wychwood", 6, 24000, 24000, DEEP, AirCore),
+    lvl("Scribes' Close", 6, 25000, 25000, DEEP, Compartments),
+    lvl("Piper's Barrow", 6, 30000, 30000, DEEP, Funnel),
+    lvl("Saltmarsh Strand", 6, 35000, 35000, DEEP, Core),
+    lvl("Ironbound Walls", 6, 40000, 40000, DEEP, Compartments),
+    lvl("Bishop's Ward", 6, 45000, 45000, DEEP, Spread),
+    lvl("Blackstone Spire", 7, 20000, 80000, MERE, AirCore),
+    lvl("Spearpoint", 7, 60000, 60000, MERE, Funnel),
+    lvl("Royal Road", 7, 70000, 70000, MERE, Ring),
+    lvl("Wildwood Vault", 7, 150000, 2000, MERE, Spread),
+    lvl("Anvil Pass", 7, 80000, 80000, MERE, Compartments),
+    lvl("The Duchess's Ploy", 7, 90000, 90000, MERE, Core),
+    lvl("Open Field", 7, 50000, 140000, MERE, Funnel),
+    lvl("Boarhide Barracks", 7, 150000, 50000, MERE, AirCore),
+    lvl("Leaning Towers", 8, 110000, 110000, CRAG, Compartments),
+    lvl("Vanguard Point", 8, 120000, 120000, CRAG, Funnel),
+    lvl("Threefold Watch", 8, 130000, 130000, CRAG, Ring),
+    lvl("Harvest Feast", 8, 2000, 270000, CRAG, Spread),
+    lvl("Fool's Bargain", 8, 140000, 140000, CRAG, AirCore),
+    lvl("Ruin and Rubble", 8, 150000, 150000, CRAG, Core),
+    lvl("Two Roads", 8, 150000, 150000, CRAG, Funnel),
+    lvl("The Black Abbey", 8, 150000, 150000, CRAG, Compartments),
 ];
 
 /// A level's place in its Keep band: (0-based position j, band size n).
@@ -150,185 +158,64 @@ pub fn sin_milli(deg: i32) -> i64 {
     sign * 4000 * p / (40500 - p)
 }
 
-/// The map's middle: twice the centre tile coordinate (22.0 = 44 doubled).
-const MID2: i32 = GRID;
-
-/// A sketch is 16 x 16 cells, `SCALE.0 / SCALE.1` tiles a cell, centred
-/// on the map: cell c spans tiles `tile(c)` up to `tile(c + 1)`.
-pub const SKETCH_CELLS: i32 = 16;
-pub const SCALE: (i32, i32) = (7, 4);
-const OFF: i32 = (GRID - SKETCH_CELLS * SCALE.0 / SCALE.1) / 2;
-/// Where cell column (or row) `c` starts, in tiles.
-pub fn tile(c: i32) -> i32 {
-    OFF + c * SCALE.0 / SCALE.1
-}
 /// Tiles kept clear at the map's edge (troops drop there).
 const EDGE: i32 = 3;
+/// The map's middle tile line: a camp's Keep stands on tiles MID-2..MID+1.
+const MID: i32 = GRID / 2;
 
-/// Cell (c, r) of level `n`'s sketch ('.' off the sketch).
-pub fn sketch_cell(n: usize, c: i32, r: i32) -> u8 {
-    if !(0..SKETCH_CELLS).contains(&c) || !(0..SKETCH_CELLS).contains(&r) {
-        return b'.';
-    }
-    crate::camps::SKETCH[n.min(CAMPAIGN.len() - 1)].as_bytes()[(r * SKETCH_CELLS + c) as usize]
+/// What level `n` holds (`camps::CAMPS`, Clash's goblin map n + 1).
+pub fn camp(n: usize) -> &'static crate::camps::Camp {
+    &crate::camps::CAMPS[n.min(CAMPAIGN.len() - 1)]
 }
 
-/// How many cells of level `n`'s sketch hold any of `letters`.
-fn count_cells(n: usize, letters: &[u8]) -> usize {
-    crate::camps::SKETCH[n.min(CAMPAIGN.len() - 1)].bytes().filter(|b| letters.contains(b)).count()
+/// How many of `kind` level `n` holds, at any level.
+pub fn count_of(n: usize, kind: Kind) -> usize {
+    camp(n).has.iter().filter(|h| h.0 == kind).map(|h| usize::from(h.2)).sum()
 }
 
-/// Level `n`'s wall tiles, drawn along its sketch's wall lines: a wall cell
-/// is one tile, joined to the next wall cell across, down or (when nothing
-/// joins them square) diagonally as a staircase, so the lines stay one tile
-/// thick and shut.
-/// Two wall lines side by side stay two lines (not a solid block), and a
-/// letter on a line leaves a door in it. Reading order: deterministic.
-pub fn walls_of(n: usize) -> Vec<(i32, i32)> {
-    let w = |c: i32, r: i32| sketch_cell(n, c, r) == b'#';
-    let block = |c: i32, r: i32| w(c, r) && w(c + 1, r) && w(c, r + 1) && w(c + 1, r + 1);
-    // A 2 x 2 block of wall cells whose rows run on past it (two lines
-    // across), or whose columns do (two lines down).
-    let rows_run = |c: i32, r: i32| (w(c - 1, r) || w(c + 2, r)) && (w(c - 1, r + 1) || w(c + 2, r + 1));
-    let cols_run = |c: i32, r: i32| (w(c, r - 1) || w(c, r + 2)) && (w(c + 1, r - 1) || w(c + 1, r + 2));
-    let across = |c: i32, r: i32| block(c, r) && rows_run(c, r) && !cols_run(c, r);
-    let down = |c: i32, r: i32| block(c, r) && cols_run(c, r) && !rows_run(c, r);
-    let mut grid = vec![false; (GRID * GRID) as usize];
-    // A wall cell's tile, and the tiles on the line to the next, stepped
-    // square (a diagonal run is a staircase) so every piece joins the next
-    // side to side, as walls are drawn.
-    let mut join = |c0: i32, r0: i32, c1: i32, r1: i32| {
-        let (x0, z0, x1, z1) = (tile(c0), tile(r0), tile(c1), tile(r1));
-        let steps = (x1 - x0).abs().max((z1 - z0).abs()).max(1);
-        let mut last = (x0, z0);
-        for k in 0..steps {
-            let (x, z) = (x0 + (x1 - x0) * k / steps, z0 + (z1 - z0) * k / steps);
-            if x != last.0 && z != last.1 {
-                grid[(last.1 * GRID + x) as usize] = true;
-            }
-            grid[(z * GRID + x) as usize] = true;
-            last = (x, z);
-        }
-        if x1 != last.0 && z1 != last.1 {
-            grid[(last.1 * GRID + x1) as usize] = true;
-        }
-    };
-    for r in 0..SKETCH_CELLS {
-        for c in 0..SKETCH_CELLS {
-            if !w(c, r) {
-                continue;
-            }
-            join(c, r, c, r);
-            if w(c + 1, r) && !down(c, r) && !down(c, r - 1) {
-                join(c, r, c + 1, r);
-            }
-            if w(c, r + 1) && !across(c, r) && !across(c - 1, r) {
-                join(c, r, c, r + 1);
-            }
-            if w(c + 1, r + 1) && !w(c + 1, r) && !w(c, r + 1) {
-                join(c, r, c + 1, r + 1);
-            }
-            if w(c - 1, r + 1) && !w(c - 1, r) && !w(c, r + 1) {
-                join(c, r, c - 1, r + 1);
-            }
-        }
-    }
-    let mut all: Vec<(i32, i32)> = (0..GRID * GRID).filter(|&i| grid[i as usize]).map(|i| (i % GRID, i / GRID)).collect();
-    // Over the Keep's count: the pieces farthest from the Keep go first, so
-    // the inner lines stay shut and the outermost opens at its corners
-    // (Clash's broken rings). Ties by reading order; kept in reading order.
-    let cap = wall_cap(n);
-    if all.len() > cap {
-        let mut by_far = all.clone();
-        by_far.sort_by_key(|&(x, z)| (std::cmp::Reverse(from_keep(n, x, z)), z, x));
-        let gone = &by_far[..all.len() - cap];
-        all.retain(|p| !gone.contains(p));
-    }
-    all
+/// Each `kind` level `n` holds, one level per piece, strongest first.
+fn levels_of(n: usize, kind: Kind) -> Vec<u8> {
+    let mut out: Vec<u8> = camp(n).has.iter().filter(|h| h.0 == kind).flat_map(|h| std::iter::repeat(h.1).take(usize::from(h.2))).collect();
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out
 }
 
 /// The tiles a layout has taken, and which walled-off area each free tile
 /// is in (tiles joined side to side without crossing a wall).
 struct Board {
     used: Vec<bool>,
-    area: Vec<u32>,
 }
 
 impl Board {
     fn new(walls: &[(i32, i32)]) -> Board {
-        let g = GRID as usize;
-        let mut used = vec![false; g * g];
+        let mut used = vec![false; (GRID * GRID) as usize];
         for &(x, z) in walls {
-            used[z as usize * g + x as usize] = true;
+            used[(z * GRID + x) as usize] = true;
         }
-        let mut area = vec![u32::MAX; g * g];
-        let mut next = 0;
-        for start in 0..g * g {
-            if used[start] || area[start] != u32::MAX {
-                continue;
-            }
-            area[start] = next;
-            let mut todo = vec![start];
-            while let Some(i) = todo.pop() {
-                let (x, z) = ((i % g) as i32, (i / g) as i32);
-                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let (nx, nz) = (x + dx, z + dz);
-                    if (0..GRID).contains(&nx) && (0..GRID).contains(&nz) {
-                        let j = nz as usize * g + nx as usize;
-                        if !used[j] && area[j] == u32::MAX {
-                            area[j] = next;
-                            todo.push(j);
-                        }
-                    }
-                }
-            }
-            next += 1;
-        }
-        Board { used, area }
-    }
-
-    /// The area of cell (c, r) of a sketch (its first tile off any wall).
-    fn area_of_cell(&self, c: i32, r: i32) -> Option<u32> {
-        (tile(r)..tile(r + 1).max(tile(r) + 1)).rev().find_map(|z| {
-            (tile(c)..tile(c + 1).max(tile(c) + 1)).rev().find_map(|x| {
-                let i = (z * GRID + x) as usize;
-                (self.area[i] != u32::MAX).then_some(self.area[i])
-            })
-        })
+        Board { used }
     }
 
     /// The free spot for an `s`-tile footprint nearest the doubled centre
-    /// (wx, wz), inside `area` when given. Ties go by z, then x.
-    fn nearest(&self, s: i32, wx: i32, wz: i32, area: Option<u32>) -> Option<(i32, i32)> {
+    /// (wx, wz), `EDGE` tiles in from the map's edge. Ties go by z, then x.
+    fn nearest(&self, s: i32, wx: i32, wz: i32) -> Option<(i32, i32)> {
         (EDGE..=GRID - EDGE - s)
             .flat_map(|z| (EDGE..=GRID - EDGE - s).map(move |x| (x, z)))
-            .filter(|&(x, z)| {
-                (0..s).all(|dz| {
-                    (0..s).all(|dx| {
-                        let i = ((z + dz) * GRID + x + dx) as usize;
-                        !self.used[i] && area.is_none_or(|a| self.area[i] == a)
-                    })
-                })
-            })
+            .filter(|&(x, z)| (0..s).all(|dz| (0..s).all(|dx| !self.used[((z + dz) * GRID + x + dx) as usize])))
             .min_by_key(|&(x, z)| {
                 let (dx, dz) = (i64::from(2 * x + s - wx), i64::from(2 * z + s - wz));
                 (dx * dx + dz * dz, z, x)
             })
     }
 
-    /// Puts an `s`-tile footprint as near (wx, wz) as fits, in its own area
-    /// first; the second value says it had to leave its area.
-    fn place(&mut self, s: i32, wx: i32, wz: i32, area: Option<u32>) -> Option<((i32, i32), bool)> {
-        let (at, moved) = match self.nearest(s, wx, wz, area) {
-            Some(at) => (at, false),
-            None => (self.nearest(s, wx, wz, None)?, area.is_some()),
-        };
+    /// Puts an `s`-tile footprint as near (wx, wz) as fits.
+    fn place(&mut self, s: i32, wx: i32, wz: i32) -> Option<(i32, i32)> {
+        let at = self.nearest(s, wx, wz)?;
         for dz in 0..s {
             for dx in 0..s {
                 self.used[((at.1 + dz) * GRID + at.0 + dx) as usize] = true;
             }
         }
-        Some((at, moved))
+        Some(at)
     }
 }
 
@@ -345,49 +232,99 @@ fn split(total: u32, n: usize) -> Vec<u32> {
 /// How many loot holders level `n` has (its Keep, Treasuries and Granaries,
 /// first in its plan): the looted bitmask's width.
 pub fn holders(n: usize) -> usize {
-    1 + count_cells(n, b"GE")
+    1 + count_of(n, Kind::GoldStorage) + count_of(n, Kind::ElixirStorage)
 }
 
-/// What a sketch letter stands for now (CAMPAIGN-LAYOUTS.md substitutions).
-fn kind_of(letter: u8) -> Option<Kind> {
-    Some(match letter {
-        b'G' => Kind::GoldStorage,
-        b'E' => Kind::ElixirStorage,
-        b'B' | b'T' => Kind::Cannon,
-        b'A' => Kind::ArcherTower,
-        b'M' => Kind::Mortar,
-        // Wizard Towers: the Mage Tower (Keep 2-5 pack piece 4; a Trebuchet before).
-        b'W' => Kind::MageTower,
-        // Air Defenses: the Skyguard (Keep 2-5 pack piece 3; a hut before).
-        b'D' => Kind::AirDefense,
-        b'H' => Kind::BuilderHut,
-        _ => return None,
-    })
-}
-
-/// Level `n`'s strongest wall level (its inner pieces').
+/// Level `n`'s strongest wall level (0 with no walls).
 pub fn wall_level(n: usize) -> u8 {
-    CAMPAIGN[n.min(CAMPAIGN.len() - 1)].wall.0
+    levels_of(n, Kind::Wall).first().copied().unwrap_or(0)
 }
 
-/// How many wall pieces level `n` may have: its Keep's count (Clash's
-/// cap), but 20 at level 2 (Keep 1 has none; the owner wants walls from
-/// the second camp, CAMPAIGN-HARDER.md 4b).
-pub fn wall_cap(n: usize) -> usize {
-    match n {
-        1 => 20,
-        _ => Kind::Wall.max_count(CAMPAIGN[n.min(CAMPAIGN.len() - 1)].keep),
+/// The side a camp's front (its funnel, the start of a short wall) faces:
+/// 0 right (+x), 90 bottom (+z), 180 left, 270 top (turns with the level).
+fn front(n: usize) -> i32 {
+    (n as i32 % 4) * 90
+}
+
+/// A point `r` tiles from the map's middle at `deg`, doubled.
+fn polar(r: i64, deg: i32) -> (i32, i32) {
+    let (c, s) = (sin_milli(deg + 90), sin_milli(deg));
+    ((i64::from(2 * MID) + 2 * r * c / 1000) as i32, (i64::from(2 * MID) + 2 * r * s / 1000) as i32)
+}
+
+/// Level `n`'s wall tiles: its count of pieces drawn as squares round the
+/// Keep in its style's order (`Compartments` adds arms from the inner
+/// square to the next, a `Funnel` leaves a door in each square on its
+/// front side). A square there aren't pieces enough to close is an arc
+/// centred on the camp's front. Deterministic, in reading order.
+pub fn walls_of(n: usize) -> Vec<(i32, i32)> {
+    let style = CAMPAIGN[n.min(CAMPAIGN.len() - 1)].style;
+    let want = count_of(n, Kind::Wall);
+    let squares: &[i32] = match style {
+        Style::Core => &[6, 11, 15, 18, 19],
+        Style::Ring => &[10, 15, 6, 18, 19],
+        Style::Spread => &[16, 11, 6, 19, 18],
+        Style::Compartments => &[7, 15, 11, 18, 19],
+        Style::Funnel => &[8, 13, 17, 5, 19],
+        Style::AirCore => &[6, 12, 17, 19, 18],
+    };
+    let f = front(n);
+    let mut grid = vec![false; (GRID * GRID) as usize];
+    let mut have = 0;
+    let lay = |line: Vec<(i32, i32)>, grid: &mut Vec<bool>, have: &mut usize| {
+        for (x, z) in line {
+            if *have >= want {
+                return;
+            }
+            let i = (z * GRID + x) as usize;
+            if (0..GRID).contains(&x) && (0..GRID).contains(&z) && !grid[i] {
+                grid[i] = true;
+                *have += 1;
+            }
+        }
+    };
+    for (k, &h) in squares.iter().enumerate() {
+        let (lo, hi) = (MID - h, MID + h - 1);
+        let mut line = ring(lo, lo, hi, hi);
+        // A door three tiles wide in the middle of the front side.
+        if style == Style::Funnel {
+            line.retain(|&(x, z)| {
+                let (mx, mz) = ((x - MID).abs().min((x - MID + 1).abs()), (z - MID).abs().min((z - MID + 1).abs()));
+                !match f {
+                    0 => x == hi && mz <= 1,
+                    90 => z == hi && mx <= 1,
+                    180 => x == lo && mz <= 1,
+                    _ => z == lo && mx <= 1,
+                }
+            });
+        }
+        // Start at the front side's middle and work out both ways, so a
+        // short square is an arc across the front.
+        let mid = match f {
+            0 => (hi, MID),
+            90 => (MID, hi),
+            180 => (lo, MID),
+            _ => (MID, lo),
+        };
+        let start = line.iter().position(|&p| p == mid).unwrap_or(0);
+        let len = line.len();
+        let mut arc = Vec::with_capacity(len);
+        for d in 0..len {
+            let i = if d % 2 == 0 { (start + d / 2) % len } else { (start + len - (d + 1) / 2) % len };
+            arc.push(line[i]);
+        }
+        lay(arc, &mut grid, &mut have);
+        // Compartments: arms from the first square out to the second.
+        if style == Style::Compartments && k == 0 {
+            let out = squares[1];
+            let mut arms = Vec::new();
+            for d in h..out {
+                arms.extend([(MID, MID - 1 - d), (MID + d, MID), (MID - 1, MID + d), (MID - 1 - d, MID - 1)]);
+            }
+            lay(arms, &mut grid, &mut have);
+        }
     }
-}
-
-/// Doubled distance squared from level `n`'s Keep (the middle of its 2 x 2
-/// sketch cells) to wall tile (x, z)'s middle.
-fn from_keep(n: usize, x: i32, z: i32) -> i64 {
-    let k = (0..SKETCH_CELLS * SKETCH_CELLS).find(|&i| sketch_cell(n, i % SKETCH_CELLS, i / SKETCH_CELLS) == b'K').unwrap_or(0);
-    let (kc, kr) = (k % SKETCH_CELLS, k / SKETCH_CELLS);
-    let (cx, cz) = (tile(kc) + tile(kc + 2), tile(kr) + tile(kr + 2));
-    let (dx, dz) = (i64::from(2 * x + 1 - cx), i64::from(2 * z + 1 - cz));
-    dx * dx + dz * dz
+    (0..GRID * GRID).filter(|&i| grid[i as usize]).map(|i| (i % GRID, i / GRID)).collect()
 }
 
 /// Level `n` (0-based) fully stocked: `campaign_plan` with nothing taken yet.
@@ -395,81 +332,65 @@ pub fn level_plan(n: usize) -> Vec<Plan> {
     campaign_plan(n, 0, 0)
 }
 
-/// Buildings of level `n` that didn't fit where its sketch puts them and
-/// went to the nearest free spot past a wall (a test keeps this at 0).
-pub fn misplaced(n: usize) -> usize {
-    lay_out(n, 0, 0).1
-}
-
-/// Level `n`'s layout: Clash's goblin level (`camps::SKETCH`),
-/// deterministic and the same for every raider, holding the loot not yet
-/// taken (`taken_gold` and `taken_grain` of its total are gone for good).
-/// Loot sits only in the Keep and the stores, split evenly (the remainder
-/// in the Keep); a side of 2,000 or less sits only in the Keep. Buildings
-/// come first (the holders first of all), then walls, then traps.
+/// Level `n`'s layout: Clash's goblin map n + 1's buildings, walls and
+/// traps at their levels (`camps::CAMPS`), laid out our own way by the
+/// level's `Style`; deterministic and the same for every raider, holding
+/// the loot not yet taken (`taken_gold` and `taken_grain` of its total
+/// are gone for good). Loot sits only in the Keep and the stores, split
+/// evenly (the remainder in the Keep); a side of 2,000 or less sits only
+/// in the Keep. The Keep comes first, then the stores (the loot holders),
+/// the other buildings, the walls, the traps.
 pub fn campaign_plan(n: usize, taken_gold: u32, taken_grain: u32) -> Vec<Plan> {
-    lay_out(n, taken_gold, taken_grain).0
-}
-
-fn lay_out(n: usize, taken_gold: u32, taken_grain: u32) -> (Vec<Plan>, usize) {
     let n = n.min(CAMPAIGN.len() - 1);
     let lv = CAMPAIGN[n];
-    let keep = lv.keep;
-    let (j, size) = band_pos(n);
-    // The band's second half is stronger: f = (j + 1) / size, "low" = f < 1/2.
-    let low = 2 * (j + 1) < size;
-    let top = |k: Kind| k.max_level_at(keep).max(1);
+    let style = lv.style;
     let walls = walls_of(n);
     let mut board = Board::new(&walls);
-    let mut moved = 0;
-    let mut plan: Vec<Plan> = Vec::new();
-    // Every letter by reading order: (letter, cell).
-    let mut cells = Vec::new();
-    for r in 0..SKETCH_CELLS {
-        for c in 0..SKETCH_CELLS {
-            cells.push((sketch_cell(n, c, r), c, r));
+    let turn = (n as i32 * 53).rem_euclid(360);
+    let mut placed: Vec<Plan> = Vec::new();
+    let put = |board: &mut Board, kind: Kind, level: u8, (wx, wz): (i32, i32), placed: &mut Vec<Plan>| {
+        if let Some((x, z)) = board.place(kind.size(), wx, wz) {
+            placed.push(Plan { kind, level, x, z, gold: 0, elixir: 0 });
+        }
+    };
+    put(&mut board, Kind::TownHall, camp(n).hall, (2 * MID, 2 * MID), &mut placed);
+    // Rings by role, tiles out from the Keep: splash, Skyguards, other
+    // defences, stores, huts and the rest. The nearest ring fills first.
+    let (splash, air, point, store, hut) = match style {
+        Style::Core => (4, 5, 7, 4, 14),
+        Style::Ring => (4, 6, 7, 5, 16),
+        Style::Spread => (8, 12, 14, 10, 17),
+        Style::Compartments => (5, 9, 10, 9, 16),
+        Style::Funnel => (4, 7, 9, 6, 15),
+        Style::AirCore => (8, 3, 9, 6, 15),
+    };
+    let mage = if style == Style::AirCore { air } else { splash };
+    let mut roles: Vec<(i64, &[Kind])> = vec![
+        (mage, &[Kind::MageTower]),
+        (splash, &[Kind::Mortar]),
+        (air, &[Kind::AirDefense]),
+        (point, &[Kind::Cannon, Kind::ArcherTower]),
+        (store, &[Kind::GoldStorage, Kind::ElixirStorage]),
+        (hut, &[Kind::GoldMine, Kind::ElixirCollector, Kind::BuilderHut]),
+    ];
+    roles.sort_by_key(|r| r.0);
+    for (k, &(r, kinds)) in roles.iter().enumerate() {
+        let all: Vec<(Kind, u8)> = kinds.iter().flat_map(|&kind| levels_of(n, kind).into_iter().map(move |l| (kind, l))).collect();
+        let m = all.len().max(1) as i32;
+        for (i, &(kind, level)) in all.iter().enumerate() {
+            let deg = turn + k as i32 * 29 + i as i32 * 360 / m;
+            put(&mut board, kind, level, polar(r, deg), &mut placed);
         }
     }
-    // The Keep, where its 2 x 2 cells are.
-    let &(_, kc, kr) = cells.iter().find(|x| x.0 == b'K').expect("every sketch has a Keep");
-    // A footprint's wanted centre, doubled: the middle of its cell (the
-    // Keep's 2 x 2 cells).
-    let want = |c: i32, s: i32| tile(c) + tile(c + if s >= 4 { 2 } else { 1 });
-    let ka = board.area_of_cell(kc, kr);
-    if let Some(((x, z), m)) = board.place(4, want(kc, 4), want(kr, 4), ka) {
-        moved += usize::from(m);
-        plan.push(Plan { kind: Kind::TownHall, level: keep, x, z, gold: 0, elixir: 0 });
-    }
-    // Then the stores, the defences and the huts, each group in reading order.
-    let mut def_left: Vec<(Kind, u8)> = lv.def.map(<[_]>::to_vec).unwrap_or_default();
-    let mut teslas = Vec::new();
-    for group in [&b"GE"[..], b"BATMWD", b"H"] {
-        for &(letter, c, r) in cells.iter().filter(|x| group.contains(&x.0)) {
-            let Some(mut kind) = kind_of(letter) else { continue };
-            // Skyguards past the Keep's count stand as huts (filler).
-            if kind == Kind::AirDefense && plan.iter().filter(|p| p.kind == kind).count() >= kind.max_count(keep) {
-                kind = Kind::BuilderHut;
-            }
-            let level = if kind.is_defense() {
-                match def_left.iter().position(|d| d.0 == kind) {
-                    Some(i) => def_left.remove(i).1,
-                    None => (top(kind) - u8::from(low)).max(1),
-                }
-            } else if kind == Kind::BuilderHut {
-                1
-            } else {
-                top(kind)
-            };
-            let s = kind.size();
-            if let Some(((x, z), m)) = board.place(s, want(c, s), want(r, s), board.area_of_cell(c, r)) {
-                moved += usize::from(m);
-                plan.push(Plan { kind, level, x, z, gold: 0, elixir: 0 });
-                if letter == b'T' {
-                    teslas.push((2 * x + s, 2 * z + s, board.area_of_cell(c, r)));
-                }
-            }
-        }
-    }
+    // The Keep, then the stores (the loot holders), then the rest.
+    let rank = |k: Kind| match k {
+        Kind::TownHall => 0,
+        Kind::GoldStorage => 1,
+        Kind::ElixirStorage => 2,
+        _ => 3,
+    };
+    placed.sort_by_key(|p| rank(p.kind));
+    let mut plan = placed;
     // Loot, in the Keep and the stores.
     let stores = |k: Kind| plan.iter().filter(|p| p.kind == k).count();
     let gold_left = lv.gold.saturating_sub(taken_gold);
@@ -491,54 +412,56 @@ fn lay_out(n: usize, taken_gold: u32, taken_grain: u32) -> (Vec<Plan>, usize) {
             _ => {}
         }
     }
-    // Walls: the nearer half (to the Keep) at the inner level, the rest at
-    // the outer one (the same for most levels).
-    let (inner, outer) = lv.wall;
-    let mut near: Vec<i64> = walls.iter().map(|&(x, z)| from_keep(n, x, z)).collect();
-    near.sort_unstable();
-    let median = near.get(near.len().saturating_sub(1) / 2).copied().unwrap_or(0);
-    for &(x, z) in &walls {
-        let level = if from_keep(n, x, z) <= median { inner } else { outer };
+    // Walls: the strongest pieces nearest the Keep.
+    let mut by_near = walls.clone();
+    by_near.sort_by_key(|&(x, z)| {
+        let (dx, dz) = (i64::from(2 * x + 1 - 2 * MID), i64::from(2 * z + 1 - 2 * MID));
+        (dx * dx + dz * dz, z, x)
+    });
+    let wall_levels = levels_of(n, Kind::Wall);
+    let mut level_at: Vec<((i32, i32), u8)> = by_near.iter().copied().zip(wall_levels.iter().copied()).collect();
+    level_at.sort_by_key(|&((x, z), _)| (z, x));
+    for ((x, z), level) in level_at {
         plan.push(Plan { kind: Kind::Wall, level, x, z, gold: 0, elixir: 0 });
     }
-    // Traps: a Great Keg beside each Hidden Tesla's Ballista, then the
-    // row's count (or the rule round(cap × f)) at the Keep's top level, on
-    // the sketch's marks first (x Powder Keg, s Snare), the rest spread
-    // round the Keep.
-    let great = (Kind::GiantBomb, Kind::GiantBomb.max_level_at(keep).max(1));
-    for &(wx, wz, area) in &teslas {
-        if let Some(((x, z), _)) = board.place(Kind::GiantBomb.size(), wx, wz, area) {
-            plan.push(Plan { kind: great.0, level: great.1, x, z, gold: 0, elixir: 0 });
+    // Traps out on the ways in: Powder Kegs just past the first wall
+    // square, Snares further out; a Funnel packs them all in its door's
+    // lane, a Spread scatters them wide.
+    let first = match style {
+        Style::Core | Style::AirCore => 7,
+        Style::Ring => 11,
+        Style::Spread => 13,
+        Style::Compartments => 8,
+        Style::Funnel => 9,
+    };
+    let f = front(n);
+    // Great Kegs: one beside each Hidden Tesla, the weakest Ballistas.
+    let mut teslas: Vec<Plan> = plan.iter().filter(|p| p.kind == Kind::Cannon).copied().collect();
+    teslas.sort_by_key(|p| (p.level, p.z, p.x));
+    for (i, level) in levels_of(n, Kind::GiantBomb).into_iter().enumerate() {
+        let at = teslas.get(i % teslas.len().max(1)).map_or((2 * MID, 2 * MID), |t| (2 * t.x + 3, 2 * t.z + 3));
+        put(&mut board, Kind::GiantBomb, level, at, &mut plan);
+    }
+    for (kind, out) in [(Kind::Bomb, 2), (Kind::SpringTrap, 4)] {
+        let all = levels_of(n, kind);
+        let m = all.len().max(1) as i32;
+        for (i, &level) in all.iter().enumerate() {
+            let at = if style == Style::Funnel {
+                // Down the door's lane, three abreast.
+                let (along, across) = (4 + (i as i64 / 3) * 2 + out / 2, i as i32 % 3 - 1);
+                let (wx, wz) = polar(along, f);
+                match f {
+                    0 | 180 => (wx, wz + 2 * across),
+                    _ => (wx + 2 * across, wz),
+                }
+            } else {
+                let deg = turn + 17 * out as i32 + i as i32 * 360 / m;
+                polar(first + out, deg)
+            };
+            put(&mut board, kind, level, at, &mut plan);
         }
     }
-    let rule = |k: Kind| ((k.max_count(keep) * (j + 1) * 2 + size) / (2 * size)) as u8;
-    let (kegs, snares) = lv.traps.unwrap_or((rule(Kind::Bomb), rule(Kind::SpringTrap)));
-    let greats = if lv.traps.is_some() { 0 } else { rule(Kind::GiantBomb) };
-    let mut traps: Vec<(Kind, u8, u8)> = Vec::new();
-    traps.extend(std::iter::repeat((great.0, great.1, 0)).take(usize::from(greats)));
-    traps.extend(std::iter::repeat((Kind::SpringTrap, Kind::SpringTrap.max_level_at(keep).max(1), b's')).take(usize::from(snares)));
-    traps.extend(std::iter::repeat((Kind::Bomb, Kind::Bomb.max_level_at(keep).max(1), b'x')).take(usize::from(kegs)));
-    let mut marks: Vec<(u8, i32, i32)> = cells.iter().filter(|x| matches!(x.0, b'x' | b's')).copied().collect();
-    let start = (n as i32 * 37).rem_euclid(360);
-    let cnt = traps.len().max(1) as i32;
-    for (i, &(kind, level, letter)) in traps.iter().enumerate() {
-        let s = kind.size();
-        let spot = match marks.iter().position(|m| m.0 == letter) {
-            Some(k) => {
-                let (_, c, r) = marks.remove(k);
-                board.place(s, want(c, s), want(r, s), board.area_of_cell(c, r))
-            }
-            None => {
-                let deg = start + 15 + i as i32 * 360 / cnt;
-                let (wx, wz) = (i64::from(MID2) + 14 * sin_milli(deg + 90) / 1000, i64::from(MID2) + 14 * sin_milli(deg) / 1000);
-                board.place(s, wx as i32, wz as i32, None)
-            }
-        };
-        if let Some(((x, z), _)) = spot {
-            plan.push(Plan { kind, level, x, z, gold: 0, elixir: 0 });
-        }
-    }
-    (plan, moved)
+    plan
 }
 
 /// The wall tiles of a ring (x0, z0)-(x1, z1), clockwise from its corner.
@@ -1975,8 +1898,8 @@ pub fn map_x(n: usize) -> u32 {
     (50 + 38 * sin_milli(n as i32 * 65 + 90) / 1000) as u32
 }
 
-/// How many defences level `n` has (Ballistas, Watchtowers, Trebuchets):
-/// cheap, from its row or the rule, without laying the level out.
+/// How many defences level `n` has (every defensive building): cheap,
+/// from its table, without laying the level out.
 pub fn level_defenses(n: usize) -> usize {
-    count_cells(n, b"BATMW")
+    camp(n).has.iter().filter(|h| h.0.is_defense()).map(|h| usize::from(h.2)).sum()
 }

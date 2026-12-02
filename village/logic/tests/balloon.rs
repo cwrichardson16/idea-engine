@@ -388,13 +388,11 @@ fn balloon_army(keep: u8) -> Vec<u32> {
 
 #[test]
 fn the_camps_skyguards_stand_where_clashs_air_defenses_are_and_shoot_balloonists() {
-    // Every 'D' in a sketch is a Skyguard now (a hut before), so a camp has
-    // as many as Clash's level has Air Defenses; Thunder Ridge's is level 1
-    // and Leaning Towers' level 3 (Clash's own). Past the Keep's count the
-    // rest stand as huts (camp walls run, 2026-12-02).
+    // A camp has as many Skyguards as Clash's map has Air Defenses
+    // (camps::CAMPS, 2026-12-02 camps-full); Thunder Ridge's is level 1
+    // and Leaning Towers' level 3 (the wiki's).
     for n in 0..42 {
-        let in_sketch = village_logic::camps::SKETCH[n].bytes().filter(|&c| c == b'D').count();
-        let want = in_sketch.min(Kind::AirDefense.max_count(CAMPAIGN[n].keep));
+        let want = count_of(n, Kind::AirDefense);
         let got = level_plan(n).iter().filter(|p| p.kind == Kind::AirDefense).count();
         assert_eq!(got, want, "level {} {}", n + 1, CAMPAIGN[n].name);
         if n < 13 {
