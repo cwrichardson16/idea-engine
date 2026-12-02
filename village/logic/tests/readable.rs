@@ -95,17 +95,20 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
 /// Trebuchet and traps (this wave now loses: 40%, no stars). Re-captured at
 /// step 5.6 chunk B: the four camps became the single-player map's first four
 /// levels (new layouts, edge drops, no clock, loot taken as holders are hurt).
+/// Re-captured 2026-12-02: camps copy Clash layouts (owner 2026-12-02),
+/// so these four levels have Clash's buildings, walls and spots.
 const BEFORE: [(&str, &str); 5] = [
-    ("bandit", "Destroyed trace=0x2b30f2627d740607 stars=3 pct=100 gold=500 elixir=500 looted=0b11111111 tick=973"),
-    ("outpost", "Destroyed trace=0x7d82dc845b9461f stars=3 pct=100 gold=500 elixir=500 looted=0b11111111 tick=1701"),
-    ("fort", "Destroyed trace=0xf255716748af0f0f stars=3 pct=100 gold=1500 elixir=1500 looted=0b111111111 tick=1413"),
-    ("citadel", "Destroyed trace=0xb2898cbfcb320711 stars=3 pct=100 gold=2500 elixir=2500 looted=0b11111111111111 tick=2043"),
-    ("outpost-big", "Destroyed trace=0xa9e47dd37cc48b3b stars=3 pct=100 gold=500 elixir=500 looted=0b11111111 tick=440"),
+    ("bandit", "Destroyed trace=0x172af5c9793331b1 stars=3 pct=100 gold=500 elixir=500 looted=0b11 tick=518"),
+    ("outpost", "Destroyed trace=0x6bb460737beef869 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=698"),
+    ("fort", "Destroyed trace=0x5f091b6b6745291 stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=959"),
+    ("citadel", "Destroyed trace=0x2db80fe5bc1a84d stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=879"),
+    ("outpost-big", "Destroyed trace=0x7f2f616836d34b03 stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=280"),
 ];
 
 #[test]
 fn fixed_drops_give_the_same_stars_percent_and_loot_as_before_step_3() {
     let got: Vec<(&str, String)> = cases().into_iter().map(|(n, b, e)| (n, summary(&b, e))).collect();
+    println!("now: {got:#?}");
     assert_eq!(got.len(), BEFORE.len());
     for ((name, now), (was_name, was)) in got.iter().zip(BEFORE) {
         assert_eq!(*name, was_name);

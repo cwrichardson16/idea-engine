@@ -3,6 +3,7 @@
 //! time (world time plus time spent away).
 
 pub mod battle;
+pub mod camps;
 pub mod economy;
 pub mod fight;
 pub mod cloud;
@@ -1295,6 +1296,7 @@ pub fn command(w: &mut World, cmd: &str) {
                 toast(w, why);
             }
         }
+        }
         "researchfinish" => {
             let done = w.resource_mut::<Town>().finish_research_with(now, pay_of(arg));
             if let Err(why) = done {
@@ -1341,6 +1343,7 @@ pub fn command(w: &mut World, cmd: &str) {
             "th" => w.resource_mut::<Town>().dev_town_hall(now),
             "army" => w.resource_mut::<Town>().dev_army(now),
             "spring" => w.resource_mut::<Town>().dev_spring(),
+            "camps" => w.resource_mut::<Town>().dev_camps(),
             _ => {}
         },
         "away" => {

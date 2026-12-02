@@ -1324,7 +1324,7 @@ component Village
               text "🏳 Surrender"
             // Dev only: drop one of the selected troop beside level 1's Ballista (page tests, screenshots).
             if hud.dev
-              button class=Press press=send("tap 35 21") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("tap 30 25") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).

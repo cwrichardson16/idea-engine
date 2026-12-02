@@ -1016,6 +1016,13 @@ impl Town {
         self.army[Troop::Fighter.index()] += room;
     }
 
+    /// Dev only: open every single-player level (a star on each unwon one).
+    pub fn dev_camps(&mut self) {
+        for s in self.stars.iter_mut().filter(|s| **s == 0) {
+            *s = 1;
+        }
+    }
+
     pub fn get(&self, id: u32) -> Option<&Building> {
         self.buildings.iter().find(|b| b.id == id)
     }

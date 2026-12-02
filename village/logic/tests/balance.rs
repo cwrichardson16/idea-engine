@@ -87,7 +87,10 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 /// ticks, one more troop lost).
 /// Re-pinned at 5.6 chunk B: Rebel Fort is now level 3 of the map (its own
 /// layout at Keep 2, loot 1,500 + 1,500 paid as holders are hurt): 824 ticks.
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 824, 3, 100, 1500, 1500, 33);
+/// Re-pinned 2026-12-02: camps copy Clash layouts (owner 2026-12-02); Rebel
+/// Fort is Clash's two C-shaped walls round a Keep, 2 Ballistas and a hut:
+/// 591 ticks, one more troop lost.
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 591, 3, 100, 1500, 1500, 32);
 
 // ---- The fixed strategy ----
 

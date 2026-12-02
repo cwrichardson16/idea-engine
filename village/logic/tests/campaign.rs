@@ -92,14 +92,15 @@ fn hash(plan: &[Plan]) -> u64 {
 }
 
 /// One hash per level: a layout change shows up here (then re-pin on purpose).
+// Re-pinned 2026-12-02: camps copy Clash layouts (owner 2026-12-02; camps.rs sketches).
 const LAYOUTS: [u64; 42] = [
-    0xc0d82e54557ea82, 0xf4ea248bec9b641, 0x1f1177a11a32fb48, 0xfc38fe7f3f69df16, 0x9d0299b7b36f8ecd, 0xbf7bf47a1484b77b,
-    0x5ef0e0aa75d16f15, 0x6e61117348f43a86, 0x7dcaccb1c093d407, 0x817c3b198dcbf611, 0x582923d7550c37dc, 0x657faf7dadf47c5,
-    0xc4244426a9d64a04, 0x4efee8cb43c96717, 0x413941772d59bee, 0x48fc00a12c35dae9, 0x821a53dda0ea3f38, 0xa42456a2d21268f4,
-    0x7d0288a3520462a7, 0x3ec7f6c0e33db9b5, 0xa0c1469f1e4c029e, 0x2c9399cd0f05c361, 0xc87bc4785f511e56, 0x33db76beeb198bfc,
-    0xa917997664f000b7, 0x49d777629ec3415a, 0xd4a87a481dba3cd9, 0xb95189fe2cae7ad5, 0xd14de38793297f25, 0x2507c02b842b129e,
-    0xa9218d375b6f1487, 0xca2bd73f29f8cd9, 0x8aeac8569d0a9e6d, 0xca7ba0d94033fd3e, 0xc8292e3455545ee9, 0xe7c3bbf3e8f982dd,
-    0x43024e659f446538, 0x3b0209dd294edc7a, 0x2b8b8e5067d3fa78, 0x9f772a6eb7cfa883, 0xf467b8203c720825, 0xef1334caf7f6464f,
+    0x9ff98985e27b0a67, 0x7bdc689ef8ff5ee6, 0x305e2d8b028841bd, 0xd14379b4806b83df, 0x7d9245ec97cbc677, 0x3a8f2b79ded4a200,
+    0x57194be1af0f4b7c, 0x3ad5da38c6cc24da, 0xea54d81ac0800496, 0x72bf4d04f083c1e7, 0xdb5e742a85475723, 0x34cefd2e4560fd2c,
+    0xece15b9e424cb4e8, 0x53f75180d9fba1e6, 0x1b559ba8b0c75854, 0xa49d56fca7c4856a, 0x5bfdf743b79146bb, 0x3066b4c89fff146f,
+    0xc614b73465cb2fba, 0x76794097885c2e71, 0x9574e76fc176d20a, 0x5fc77c40c09a6a43, 0x40728ea336199da1, 0x7004b5643a7a59ae,
+    0xf1f18fe61031ec99, 0x328c7abe9169fddc, 0x1ff4f57275c8d30a, 0x36472199d1178bc8, 0xaffc725df1be7deb, 0x718a12333271f19f,
+    0x70e2967e5e372449, 0x617dae047ee9f036, 0xfa54dc764fcf48f, 0x9898402aa5a17d1d, 0x4c5450d599ec750f, 0xff04e7b770176fff,
+    0x9ace68b9ced0034a, 0x4b8fc3c7f64d5ef4, 0x13225b0008479a82, 0xc7fe196686036e98, 0x5a71edcfd3347312, 0xd357893b78a65d24,
 ];
 
 #[test]
@@ -161,7 +162,14 @@ fn every_layout_is_valid() {
             assert_eq!(plan.iter().filter(|p| p.kind == Kind::Bomb).count(), usize::from(kegs), "{name} kegs");
             assert_eq!(plan.iter().filter(|p| p.kind == Kind::SpringTrap).count(), usize::from(snares), "{name} snares");
         }
-        assert_eq!(plan.iter().any(|p| p.kind == Kind::Wall), l.shape != Shape::Open, "{name} walls");
+        assert_eq!(plan.iter().any(|p| p.kind == Kind::Wall), village_logic::camps::SKETCH[n].contains('#'), "{name} walls");
+        // Every building sits where its sketch puts it, on the right side of its walls.
+        assert_eq!(misplaced(n), 0, "{name}: a building left its walled area");
+        // No Mints, Farms or army buildings in a camp (Clash's have none).
+        assert!(
+            plan.iter().all(|p| !matches!(p.kind, Kind::GoldMine | Kind::ElixirCollector | Kind::Barracks | Kind::ArmyCamp | Kind::Lab)),
+            "{name}"
+        );
         assert!(plan.iter().any(|p| p.kind.is_defense()), "{name} has defences");
     }
     // The 2,000 side of levels 30 and 38 sits only in the Keep.
@@ -184,14 +192,26 @@ fn run(b: &mut Battle) -> End {
 /// The whole army dropped in three groups on the map's left edge (left
 /// free on every level), Brutes first.
 fn drop_all(b: &mut Battle, army: [u32; 3]) {
+    drop_on(b, army, 0);
+}
+
+/// The whole army in three groups along one edge: 0 left, 1 top, 2 right,
+/// 3 bottom (the map's edge tiles stay free on every level).
+fn drop_on(b: &mut Battle, army: [u32; 3], side: u8) {
     let spots = [14, 22, 30];
-    for (g, &z) in spots.iter().enumerate() {
+    for (g, &along) in spots.iter().enumerate() {
         for t in [Troop::Brute, Troop::Fighter, Troop::Archer] {
             let n = army[t.index()];
             let share = n / 3 + u32::from((g as u32) < n % 3);
             for k in 0..share {
-                let z = z + (k as i32 % 3) - 1;
-                b.deploy(t, 0, z).unwrap_or_else(|e| panic!("drop at 0,{z}: {e}"));
+                let a = along + (k as i32 % 3) - 1;
+                let (x, z) = match side {
+                    0 => (0, a),
+                    1 => (a, 0),
+                    2 => (GRID - 1, a),
+                    _ => (a, GRID - 1),
+                };
+                b.deploy(t, x, z).unwrap_or_else(|e| panic!("drop at {x},{z}: {e}"));
             }
         }
     }
@@ -220,10 +240,19 @@ fn every_level_is_winnable_at_its_keep() {
     for n in 0..42 {
         let keep = CAMPAIGN[n].keep;
         let army = army_at(keep);
-        let mut b = Battle::level(n, (0, 0), research_at(keep), army.to_vec());
-        drop_all(&mut b, army);
-        run(&mut b);
-        report.push((n + 1, b.stars(), b.percent()));
+        // A player picks the side to attack from: the best of the four
+        // (the left first; the others only when it gives no star).
+        let mut best = (0, 0);
+        for side in 0..4u8 {
+            let mut b = Battle::level(n, (0, 0), research_at(keep), army.to_vec());
+            drop_on(&mut b, army, side);
+            run(&mut b);
+            best = best.max((b.stars(), b.percent()));
+            if best.0 > 0 {
+                break;
+            }
+        }
+        report.push((n + 1, best.0, best.1));
     }
     let fails: Vec<_> = report.iter().filter(|r| r.1 == 0).collect();
     assert!(fails.is_empty(), "levels with no star at their Keep: {fails:?}\nall: {report:?}");
@@ -381,4 +410,39 @@ fn the_taken_loot_round_trips_and_decode_clamps_it() {
     let short = t.encode().replacen(&format!("#{}#", t.stars.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(",")), "#3,1#", 1);
     let s = Town::decode(&short).expect("padded");
     assert_eq!((s.stars.len(), s.stars[0], s.stars[1]), (42, 3, 1));
+}
+
+/// Draws every layout as text (`cargo test --test campaign -- --ignored --nocapture draw`).
+#[test]
+#[ignore]
+fn draw_every_layout() {
+    for n in 0..42 {
+        let mut g = vec![b'.'; (GRID * GRID) as usize];
+        for p in level_plan(n) {
+            let ch = match p.kind {
+                Kind::TownHall => b'K',
+                Kind::GoldStorage => b'G',
+                Kind::ElixirStorage => b'E',
+                Kind::Cannon => b'B',
+                Kind::ArcherTower => b'A',
+                Kind::Mortar => b'M',
+                Kind::BuilderHut => b'H',
+                Kind::Wall => b'#',
+                Kind::Bomb => b'x',
+                Kind::SpringTrap => b's',
+                Kind::GiantBomb => b'g',
+                _ => b'?',
+            };
+            for z in p.z..p.z + p.kind.size() {
+                for x in p.x..p.x + p.kind.size() {
+                    g[(z * GRID + x) as usize] = ch;
+                }
+            }
+        }
+        let walls = level_plan(n).iter().filter(|p| p.kind == Kind::Wall).count();
+        println!("== {} {} (walls {walls}, misplaced {})", n + 1, CAMPAIGN[n].name, misplaced(n));
+        for z in 0..GRID {
+            println!("{}", String::from_utf8_lossy(&g[(z * GRID) as usize..((z + 1) * GRID) as usize]));
+        }
+    }
 }

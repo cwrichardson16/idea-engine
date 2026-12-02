@@ -786,8 +786,8 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     let gold_before = sim.world().resource::<Town>().gold;
     command(sim.world_mut(), "attack 0");
     assert!(fight::active(sim.world()));
-    // Inside the red border is refused and takes nothing.
-    command(sim.world_mut(), "tap 21 21");
+    // Inside the red border (the Bandit Camp's Keep at 23, 27) is refused and takes nothing.
+    command(sim.world_mut(), "tap 24 28");
     assert_eq!(sim.world().resource::<Town>().army[0], 8);
     for x in 0..8 {
         command(sim.world_mut(), &format!("tap {x} 0"));
@@ -1505,10 +1505,11 @@ fn damaged_things_show_hp_bars_and_ranged_hits_fly() {
 fn melee_draws_no_shots() {
     let mut sim = raid_world();
     command(sim.world_mut(), "attack 0");
-    for x in 2..8 {
-        command(sim.world_mut(), &format!("tap {x} 2"));
+    // From the far corner, out of the Ballista's reach while they hit the Keep.
+    for x in 36..42 {
+        command(sim.world_mut(), &format!("tap {x} 42"));
     }
-    sim.run(20_000.0);
+    sim.run(12_000.0);
     let f = sim.world().resource::<fight::Fight>();
     assert_eq!(f.shots_drawn, 0);
     assert!(f.battle.as_ref().unwrap().targets.iter().any(|t| t.hp < t.max_hp), "they did hit");
