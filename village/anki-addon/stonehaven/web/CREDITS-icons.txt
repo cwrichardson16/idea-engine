@@ -1,0 +1,18 @@
+HUD icons (assets/icons/*.png)
+
+Painted with Google Gemini image generation, on the Stonehaven owner's own
+Gemini account, for this game; downscaled to 128 px. Not taken from any
+other game or icon set. Owned by the Stonehaven owner; use under Google's
+generative AI terms for that account.
+
+The HUD font is separate: Lilita One, SIL Open Font License, see
+assets/fonts/LICENSE-LilitaOne-OFL.txt.
+
+Building pictures (assets/icons/b-*.png): cropped from our own design sheets
+(artifacts/design-sheets, painted the same way for this game), 128 px.
+
+Trebuchet, trap and Scholar's Hall pictures (b-trebuchet, b-powderkeg,
+b-snare, b-greatkeg, b-scholarshall; b-skyguard, piece 3, b-magetower,
+piece 4, and b-chapel and b-skykeg, piece 5, 2026-12-02):
+cropped from this game's own in-game render of its shape-built models
+(step 5.5); placeholders until the art pass paints them.

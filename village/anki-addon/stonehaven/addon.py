@@ -11,15 +11,17 @@ from aqt.qt import (QAction, QColor, QDialog, QHBoxLayout, QLabel, QMenu, QPaint
                     QTimer, QVBoxLayout)
 from aqt.utils import getText, showInfo, tooltip
 
-from . import core, qr
+from . import core, panel, qr
 
 MODULE = __name__.split(".")[0]
 TIMER_S = 5 * 60  # catch-up timer while a profile is open
 AFTER_ANSWER_S = 60  # debounce after a review
 AFTER_SYNC_S = 5
 LINK_WINDOW_DELAY_S = 3  # after a profile opens unlinked, the "Link Stonehaven" window pops up
+PANEL_AFTER_SYNC_S = 2  # debounce: a sync burst redraws the home-screen panel once
 
-_state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None}
+_state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None,
+          "panel_hooked": False, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
 
 
 # ---------------------------------------------------------------- config (the add-on's own, never the collection)
@@ -107,7 +109,7 @@ def _send():
         # Main thread: only state and the result (no SQLite; the sent-id store is written in the background).
         def done(fut):
             _state["busy"] = False
-            _record(core.send_result(fut), prof)
+            _record(core.send_result(fut), prof, prep["body"])
 
         _bg(lambda: core.send_background(prep, store), done)
 
@@ -119,7 +121,7 @@ def _send():
     QueryOp(parent=mw, op=gather, success=gathered).failure(failed).run_in_background()
 
 
-def _record(res, prof):
+def _record(res, prof, body=None):
     link = _link(prof)
     now = time.time()
     if res["status"] is not None:
@@ -132,6 +134,11 @@ def _record(res, prof):
             link["today"] = {"day": today.get("day"), "counted": today.get("counted"),
                              "credited_min": today.get("credited_min"), "raw_min": today.get("raw_min"),
                              "queue": today.get("queue"), "streak": today.get("streak")}
+        body = body or {}
+        cache = panel.cache_from_reply(res.get("resp"), body.get("anki_day"), body.get("utc_offset_min"),
+                                       body.get("rollover_hour", 4), now)
+        if cache is not None:
+            link["panel"] = cache
         link["last_error"] = None
     if res["error"]:
         link["last_error"] = res["error"]
@@ -142,6 +149,8 @@ def _record(res, prof):
     _save_link(link, prof)
     if res["retry_s"] and prof == _profile():
         _schedule(res["retry_s"])
+    if prof == _profile():
+        _panel_refresh()
 
 
 def _note_error(msg):
@@ -420,8 +429,259 @@ def _update_notice(new):
     d.show()
 
 
+# ---------------------------------------------------------------- the home-screen panel (ANKI-PANEL-PLAN.md)
+# Rules from the plan's pressure test: never refresh the whole deck browser for our updates (in place, web.eval);
+# pass every other add-on's pycmd through untouched; register late (profile_did_open) and only append; every
+# hook body in try/except (Anki drops a hook that raises); image via setWebExports; no network or SQLite here.
+
+def _log(msg):
+    try:
+        print("Stonehaven panel: " + str(msg)[:300])
+    except Exception:
+        pass
+
+
+def panel_on():
+    """The off switch: config "show_panel" (default on), also Tools > Stonehaven > Show panel on home screen."""
+    try:
+        return _conf().get("show_panel", True) is not False
+    except Exception:
+        return False
+
+
+def _panel_web():
+    return f"/_addons/{MODULE}/web/"
+
+
+def panel_html():
+    """Our block for the current profile, or None (off, no profile, no collection, any error).
+    Config "panel_collapsed" (remembered from the toggle) and "village_iframe" (default off: the live game
+    inside the deck screen, an experiment; measured in the harness) shape it."""
+    try:
+        if not panel_on() or not mw.pm or not mw.pm.name or not mw.col:
+            return None
+        c = _conf()
+        frame = core.GAME_URL if c.get("village_iframe") is True and _link().get("device_key") else None
+        return panel.render(panel.view(_link()), _panel_web(), collapsed=c.get("panel_collapsed") is True,
+                            iframe_url=frame)
+    except Exception as e:
+        _log(e)
+        return None
+
+
+def _on_deck_browser_render(deck_browser, content):
+    try:
+        block = panel_html()
+        if block:
+            content.stats = (content.stats or "") + block
+    except Exception as e:
+        _log(e)
+
+
+def _panel_refresh():
+    """Update our element in place when the deck list is showing (no refresh, no scroll jump)."""
+    try:
+        if not mw.col or getattr(mw, "state", None) != "deckBrowser":
+            return
+        web = getattr(getattr(mw, "deckBrowser", None), "web", None)
+        if web is None:
+            return
+        web.eval(panel.update_js(panel_html()))
+    except Exception as e:
+        _log(e)
+
+
+def _panel_after_sync():
+    """Debounced: a burst of sync_did_finish redraws the panel once, PANEL_AFTER_SYNC_S later."""
+    try:
+        t = _state["panel_timer"]
+        if t is None:
+            t = QTimer(mw)
+            t.setSingleShot(True)
+            t.timeout.connect(_panel_refresh)
+            _state["panel_timer"] = t
+        t.start(PANEL_AFTER_SYNC_S * 1000)
+    except Exception as e:
+        _log(e)
+
+
+def _on_js_message(handled, message, context):
+    """Only "stonehaven:" messages are ours; everything else goes back exactly as it came."""
+    try:
+        if not isinstance(message, str) or not message.startswith("stonehaven:"):
+            return handled
+        what = message[len("stonehaven:"):]
+        if what in ("village", "open"):
+            open_village()
+        elif what == "link":
+            _link_window()
+        elif what in ("collapse", "expand"):
+            c = _conf()
+            c["panel_collapsed"] = what == "collapse"
+            mw.addonManager.writeConfig(MODULE, c)
+            _panel_refresh()
+        return (True, None)
+    except Exception as e:
+        _log(e)
+        return handled if not (isinstance(message, str) and message.startswith("stonehaven:")) else (True, None)
+
+
+# ---------------------------------------------------------------- "Open my village": the live game in its own window
+def _web_classes():
+    try:
+        from aqt.qt import QWebEnginePage, QWebEngineProfile, QWebEngineView
+    except ImportError:
+        from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+        from PyQt6.QtWebEngineWidgets import QWebEngineView
+    return QWebEnginePage, QWebEngineProfile, QWebEngineView
+
+
+def _game_profile():
+    """One persistent browser profile for the game (its own cookies and storage under the add-on's
+    user_files, so a sign-in survives closing the window and restarting Anki). Kept for the session:
+    a page must never outlive its profile. One per Anki profile (each may be a different player)."""
+    safe = "".join(ch if ch.isalnum() else "_" for ch in _profile())
+    profiles = _state.setdefault("game_profiles", {})
+    if profiles.get(safe) is None:
+        _, QWebEngineProfile, _ = _web_classes()
+        path = os.path.join(mw.addonManager.addonsFolder(MODULE), "user_files", "game-web-" + safe)
+        os.makedirs(path, exist_ok=True)
+        prof = QWebEngineProfile("stonehaven-game-" + safe, mw)
+        prof.setPersistentStoragePath(path)
+        prof.setCachePath(os.path.join(path, "cache"))
+        try:
+            prof.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        except Exception as e:
+            _log(e)
+        profiles[safe] = prof
+    return profiles[safe]
+
+
+class VillageWindow(QDialog):
+    """The live game in a separate, non-modal Anki window (never inside the deck screen). Closing it
+    deletes the page and the view, which ends the game's renderer, timers and GPU work."""
+
+    def __init__(self, url):
+        super().__init__(None)
+        QWebEnginePage, _, QWebEngineView = _web_classes()
+        self.setWindowTitle("Stonehaven")
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.console = []  # (level, message) from the page, for the Status view and the harness
+
+        win = self
+
+        class Page(QWebEnginePage):
+            def javaScriptConsoleMessage(self, level, message, line, source):
+                try:
+                    lv = getattr(level, "name", str(level))
+                    win.console.append((lv, str(message)[:300]))
+                    del win.console[:-200]
+                except Exception:
+                    pass
+
+        self.page = Page(_game_profile(), self)
+        self.view = QWebEngineView(self)
+        self.view.setPage(self.page)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.view)
+        self.resize(1000, 700)
+        from aqt.qt import QUrl
+        self.view.setUrl(QUrl(url))
+
+    def _teardown(self):
+        """Free the page and view once, however the window goes away (close button, Esc, profile close)."""
+        if _state.get("village") is self:
+            _state["village"] = None
+        if getattr(self, "_gone", False):
+            return
+        self._gone = True
+        try:
+            self.view.setPage(None)
+            self.page.deleteLater()
+            self.view.deleteLater()
+        except Exception as e:
+            _log(e)
+
+    def closeEvent(self, ev):
+        self._teardown()
+        super().closeEvent(ev)
+
+    def done(self, r):
+        # Esc / reject() closes a QDialog without a closeEvent on Qt 6.3+ (and WA_DeleteOnClose deletes it).
+        self._teardown()
+        super().done(r)
+
+
+def _alive(w):
+    try:
+        w.isVisible()  # a deleted C++ object raises RuntimeError
+        return True
+    except Exception:
+        return False
+
+
+def window_supported():
+    """The in-Anki game window needs Qt 6.3+: on Qt 6.2 (Anki 2.1.50) closing a QWebEngineView that uses
+    its own profile crashes Anki (harness, 2026-12-02)."""
+    try:
+        from PyQt6.QtCore import QT_VERSION_STR
+        return tuple(int(x) for x in QT_VERSION_STR.split(".")[:2]) >= (6, 3)
+    except Exception:
+        return False
+
+
+def open_village():
+    """Panel "Open my village". Default: the game in the player's own browser. The game needs WebGPU, and
+    no Anki version's built-in browser (Qt WebEngine) gives it a WebGPU adapter yet (harness, 2026-12-02),
+    so the in-Anki window (config "village_in_anki": true, Qt 6.3+) only shows "needs WebGPU" today."""
+    if _conf().get("village_in_anki") is not True or not window_supported():
+        from aqt.utils import openLink
+        openLink(core.GAME_URL)
+        return None
+    w = _state.get("village")
+    if w is None or not _alive(w):
+        w = _state["village"] = VillageWindow(core.GAME_URL)
+    w.show()
+    w.raise_()
+    w.activateWindow()
+    return w
+
+
+def _toggle_panel(checked=None):
+    try:
+        c = _conf()
+        c["show_panel"] = not panel_on() if checked is None else bool(checked)
+        mw.addonManager.writeConfig(MODULE, c)
+        a = _state["panel_action"]
+        if a is not None:
+            a.setChecked(c["show_panel"])
+        _panel_refresh()
+    except Exception as e:
+        _log(e)
+
+
+def _hook_panel():
+    """Late registration (first profile_did_open), once; always appended, so content.stats set by other
+    add-ons' hooks earlier in the list is kept and we add after it."""
+    if _state["panel_hooked"]:
+        return
+    try:
+        mw.addonManager.setWebExports(__name__, r"web/.*\.(png|ttf)")
+    except Exception as e:
+        _log(e)
+    gui_hooks.deck_browser_will_render_content.append(_on_deck_browser_render)
+    _state["panel_hooked"] = True
+    # Older Anki draws the deck list before profile_did_open: add our block to that page in place.
+    _panel_refresh()
+
+
 # ---------------------------------------------------------------- hooks
 def _on_profile_open():
+    try:
+        _hook_panel()
+    except Exception as e:
+        _log(e)
     t = QTimer(mw)
     t.timeout.connect(lambda: _schedule(0))
     t.start(TIMER_S * 1000)
@@ -436,12 +696,21 @@ def _on_profile_open():
 
 
 def _on_profile_close():
-    for k in ("tick", "timer"):
-        if _state[k] is not None:
-            _state[k].stop()
-            _state[k] = None
-    if _state["window"] is not None:
-        _state["window"].close()
+    # Never raise here: Anki removes a raising hook and skips closing the collection.
+    for k in ("tick", "timer", "panel_timer"):
+        try:
+            if _state[k] is not None:
+                _state[k].stop()
+        except Exception as e:
+            _log(e)
+        _state[k] = None
+    for k in ("window", "village"):
+        try:
+            if _state.get(k) is not None and _alive(_state[k]):
+                _state[k].close()
+        except Exception as e:
+            _log(e)
+        _state[k] = None
 
 
 def _selftest(path):
@@ -470,6 +739,12 @@ def setup():
         a = QAction(label, mw)
         a.triggered.connect(fn)
         menu.addAction(a)
+    a = QAction("Show panel on home screen", mw)
+    a.setCheckable(True)
+    a.setChecked(panel_on())
+    a.triggered.connect(_toggle_panel)
+    menu.addAction(a)
+    _state["panel_action"] = a
     mw.form.menuTools.addMenu(menu)
     _state["menu"] = menu
     gui_hooks.profile_did_open.append(_on_profile_open)
@@ -477,3 +752,5 @@ def setup():
     gui_hooks.reviewer_did_answer_card.append(lambda *a: _schedule(AFTER_ANSWER_S))
     # Debounced: one timer; a sync burst only ever moves the next send, never stacks sends or windows.
     gui_hooks.sync_did_finish.append(lambda: _schedule(AFTER_SYNC_S))
+    gui_hooks.sync_did_finish.append(_panel_after_sync)
+    gui_hooks.webview_did_receive_js_message.append(_on_js_message)
