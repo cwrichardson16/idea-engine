@@ -187,7 +187,9 @@ pub fn step(w: &mut World, net: &str) {
         c.send("mkcode", &t, &[]);
         return;
     }
-    if !c.anki_claim.is_empty() && !c.token.is_empty() {
+    // A QR claim waits until sign-in has finished (the village fetched, Ready),
+    // so a "Link" tapped while signing in is kept, then sent after the state read.
+    if !c.anki_claim.is_empty() && !c.token.is_empty() && c.step == Step::Ready {
         let (t, token) = (c.token.clone(), std::mem::take(&mut c.anki_claim));
         c.anki_claim_sent = token.clone();
         c.send("ankiqr", &t, &[&token]);
