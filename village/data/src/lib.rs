@@ -13,9 +13,56 @@
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
 use serde_json::{json, Value as Json};
 
-pub const URL: &str = "https://lqcecndhhmbifrxbexne.supabase.co";
-pub const KEY: &str = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY";
-const GRANTS: &str = "net.fetch https://lqcecndhhmbifrxbexne.supabase.co";
+/// Which Supabase a build talks to, fixed at compile time:
+/// - the release build (`EXACT_UPDATE_TRUST=production`, as `tools/release-build.sh`
+///   makes it) talks to the production project;
+/// - every other build (`test web`, `agent web`, `web`, `test-rust`, local native
+///   builds: development trust) talks to `OFFLINE_URL`, a `.invalid` host that
+///   never resolves, so a test or agent run can never make a production account.
+///   Page tests answer its requests with `answer fetch "https://stonehaven.invalid/…"`;
+///   an unanswered one fails as offline.
+/// - `STONEHAVEN_SUPA_URL` and `STONEHAVEN_SUPA_KEY` (compile time) point a build
+///   at another stack, e.g. a local one (`http://127.0.0.1:54321`).
+pub const PROD_URL: &str = "https://lqcecndhhmbifrxbexne.supabase.co";
+pub const PROD_KEY: &str = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY";
+pub const OFFLINE_URL: &str = "https://stonehaven.invalid";
+const OFFLINE_KEY: &str = "sb_publishable_offline";
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// True only in a production-trust (release) build.
+pub const RELEASE: bool = match option_env!("EXACT_UPDATE_TRUST") {
+    Some(t) => same(t, "production"),
+    None => false,
+};
+pub const URL: &str = match option_env!("STONEHAVEN_SUPA_URL") {
+    Some(u) => u,
+    None if RELEASE => PROD_URL,
+    None => OFFLINE_URL,
+};
+pub const KEY: &str = match option_env!("STONEHAVEN_SUPA_KEY") {
+    Some(k) => k,
+    None if RELEASE => PROD_KEY,
+    None => OFFLINE_KEY,
+};
+
+fn grants() -> &'static str {
+    static G: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    G.get_or_init(|| format!("net.fetch {URL}"))
+}
 
 #[derive(Default)]
 pub struct Supa;
@@ -222,7 +269,7 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
 
 impl DataSource for Supa {
     fn grants(&self) -> &str {
-        GRANTS
+        grants()
     }
 
     fn query(&mut self, source: &str, _: &[Value]) -> Result<Value, DataError> {
@@ -273,6 +320,21 @@ impl DataSource for Supa {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_release_build_talks_to_production() {
+        // A test, agent or dev build (development trust) never names production.
+        if option_env!("STONEHAVEN_SUPA_URL").is_none() {
+            if RELEASE {
+                assert_eq!((URL, KEY), (PROD_URL, PROD_KEY));
+            } else {
+                assert_eq!((URL, KEY), (OFFLINE_URL, OFFLINE_KEY));
+                assert!(!grants().contains("lqcecndhhmbifrxbexne"));
+            }
+        }
+        assert_eq!(grants(), format!("net.fetch {URL}"));
+        assert!(same("production", "production") && !same("production", "development") && !same("prod", "production"));
+    }
 
     #[test]
     fn asks_become_supabase_calls() {
