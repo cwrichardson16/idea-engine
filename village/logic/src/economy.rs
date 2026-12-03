@@ -1727,20 +1727,68 @@ impl Town {
     /// Where each wall of row `ids` lands when wall `anchor` goes to tile
     /// (x, z) and the rest keep their places beside it: (id, x, z).
     pub fn row_moved(&self, ids: &[u32], anchor: u32, x: i32, z: i32) -> Result<Vec<(u32, i32, i32)>, String> {
+        self.row_moved_turned(ids, anchor, x, z, 0)
+    }
+
+    /// Each wall of row `ids` as its offset from `anchor`, the shape turned
+    /// `turn` quarter turns about the anchor (owner 2026-12-03 #11: Rotate
+    /// while a lifted row floats).
+    pub fn row_offsets(&self, ids: &[u32], anchor: u32, turn: u8) -> Result<Vec<(u32, i32, i32)>, String> {
         let a = self.get(anchor).ok_or("No such building")?;
         if !ids.contains(&anchor) {
             return Err("Not in the row".into());
         }
-        let (dx, dz) = (x - a.x, z - a.z);
         ids.iter()
-            .map(|&id| self.get(id).map(|b| (id, b.x + dx, b.z + dz)).ok_or_else(|| "No such building".to_string()))
+            .map(|&id| {
+                let b = self.get(id).ok_or_else(|| "No such building".to_string())?;
+                let (mut dx, mut dz) = (b.x - a.x, b.z - a.z);
+                for _ in 0..turn % 4 {
+                    (dx, dz) = (-dz, dx);
+                }
+                Ok((id, dx, dz))
+            })
             .collect()
+    }
+
+    /// Where row `ids` lands with `anchor` at (x, z), turned `turn` quarter turns.
+    pub fn row_moved_turned(&self, ids: &[u32], anchor: u32, x: i32, z: i32, turn: u8) -> Result<Vec<(u32, i32, i32)>, String> {
+        Ok(self.row_offsets(ids, anchor, turn)?.into_iter().map(|(id, dx, dz)| (id, x + dx, z + dz)).collect())
+    }
+
+    /// Turning a floating row a quarter about its middle: the anchor's new
+    /// spot (x, z) for the next turn, so the row's centre stays where it is,
+    /// or why not (a wall would leave the map).
+    pub fn turn_row_spot(&self, ids: &[u32], anchor: u32, x: i32, z: i32, turn: u8) -> Result<(i32, i32), String> {
+        let before = self.row_offsets(ids, anchor, turn)?;
+        let after = self.row_offsets(ids, anchor, turn.wrapping_add(1))?;
+        let n = before.len().max(1) as i32;
+        // Centres in n-ths of a tile (sum of offsets), so no rounding until the end.
+        let sum = |v: &[(u32, i32, i32)]| v.iter().fold((0, 0), |(sx, sz), &(_, dx, dz)| (sx + dx, sz + dz));
+        let ((bx, bz), (ax, az)) = (sum(&before), sum(&after));
+        // The anchor shifts by the centre's drift, rounded half toward zero:
+        // an even row's middle sits between tiles, so it wobbles half a tile
+        // and comes back rather than creeping one way turn after turn.
+        let round = |v: i32| {
+            let (q, r) = (v / n, v % n);
+            if 2 * r.abs() > n { q + v.signum() } else { q }
+        };
+        let (nx, nz) = (x + round(bx - ax), z + round(bz - az));
+        let off = after.iter().any(|&(_, dx, dz)| !(0..GRID).contains(&(nx + dx)) || !(0..GRID).contains(&(nz + dz)));
+        if off {
+            return Err("Off the edge".into());
+        }
+        Ok((nx, nz))
     }
 
     /// Why wall row `ids` can't move as one piece with `anchor` at (x, z):
     /// every wall must land on a free tile (the row's own tiles count as free).
     pub fn can_move_row(&self, ids: &[u32], anchor: u32, x: i32, z: i32) -> Result<(), String> {
-        for (id, nx, nz) in self.row_moved(ids, anchor, x, z)? {
+        self.can_move_row_turned(ids, anchor, x, z, 0)
+    }
+
+    /// As `can_move_row`, the row turned `turn` quarter turns.
+    pub fn can_move_row_turned(&self, ids: &[u32], anchor: u32, x: i32, z: i32, turn: u8) -> Result<(), String> {
+        for (id, nx, nz) in self.row_moved_turned(ids, anchor, x, z, turn)? {
             let kind = self.get(id).map(|b| b.kind).ok_or("No such building")?;
             self.fits_skipping(kind, nx, nz, ids)?;
         }
@@ -1750,8 +1798,13 @@ impl Town {
     /// Moves wall row `ids` as one piece (Clash: Select row, then Move): all
     /// of it or, refused, none of it.
     pub fn move_row(&mut self, ids: &[u32], anchor: u32, x: i32, z: i32) -> Result<(), String> {
-        self.can_move_row(ids, anchor, x, z)?;
-        for (id, nx, nz) in self.row_moved(ids, anchor, x, z)? {
+        self.move_row_turned(ids, anchor, x, z, 0)
+    }
+
+    /// As `move_row`, the row turned `turn` quarter turns.
+    pub fn move_row_turned(&mut self, ids: &[u32], anchor: u32, x: i32, z: i32, turn: u8) -> Result<(), String> {
+        self.can_move_row_turned(ids, anchor, x, z, turn)?;
+        for (id, nx, nz) in self.row_moved_turned(ids, anchor, x, z, turn)? {
             if let Some(i) = self.index(id) {
                 self.buildings[i].x = nx;
                 self.buildings[i].z = nz;

@@ -111,6 +111,13 @@ pub struct Ui {
     /// A wall row lifted whole (Select row, then Move; Clash): its ids, with
     /// `moving` the wall it hangs from. Empty when one building moves.
     pub move_row: Vec<u32>,
+    /// Quarter turns given to a lifted wall row while it floats (Rotate,
+    /// owner 2026-12-03 #11): its walls keep their shape turned this many
+    /// times about the one it hangs from. 0 when nothing turned.
+    pub move_turn: u8,
+    /// Until when (village ms) a raid's no-drop mask shows bright: a drop
+    /// refused for being too close flashes it.
+    pub mask_flash_until: u64,
     pub toast: String,
     pub toast_until: u64,
     /// True once the page has sent what it kept (or that it kept nothing);
@@ -358,6 +365,12 @@ pub struct Shown {
     pub pad: Vec<Entity>,
     pub pad_sig: String,
     pub pad_at: Vec3,
+    /// A raid's no-drop mask: one strip per run of blocked tiles in a row,
+    /// each tile once (no stacked, z-fighting squares).
+    pub mask: Vec<Entity>,
+    pub mask_sig: String,
+    /// The buildings drawn see-through while one is placed or moved.
+    pub faded: Vec<u32>,
     /// Whether the grid shows its tile lines (only while placing).
     pub grid_lines: bool,
     pub hud: Hud,
@@ -372,6 +385,23 @@ pub struct Shown {
 pub const SAVE_PREFIX: &str = "v2";
 /// Even with no changes, re-save this often so time away is measured well.
 pub const SAVE_EVERY_MS: u64 = 10_000;
+
+/// A Build list row for an upgrade that can start now (owner 2026-12-03
+/// #4): affordable, a mason free (when it takes time), the Keep allows it.
+/// Buildings of one kind and level share a row (`count`); Upgrade picks `id`.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct UpRow {
+    pub id: u32,
+    pub key: String,
+    pub name: String,
+    pub level: u32,
+    pub count: u32,
+    pub cost: u32,
+    /// "gold" or "elixir".
+    pub res: String,
+    pub pic: String,
+    pub time: String,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct ShopRow {
@@ -626,6 +656,12 @@ pub struct Hud {
     pub place_x: u32,
     pub place_y: u32,
     pub shop: Vec<ShopRow>,
+    /// Upgrades that can start now, for the Build list (owner 2026-12-03 #4).
+    pub ups: Vec<UpRow>,
+    /// Buildings drawn see-through while one is placed or moved (#10).
+    pub faded: u32,
+    /// A lifted wall row floats: Rotate turns it (#11).
+    pub move_rotate: bool,
     pub has_selected: bool,
     pub selected: Selected,
     pub toast: String,
@@ -686,6 +722,13 @@ pub struct Hud {
     pub raid_cast: u32,
     pub raid_bolts_drawn: u32,
     pub raid_sky_kegs: u32,
+    /// The no-drop mask as drawn: tiles covered, strips, tiles covered more
+    /// than once (always 0: the old per-building squares stacked), and
+    /// whether it flashes bright after a refused drop. 0/false while hidden.
+    pub raid_mask: u32,
+    pub raid_mask_strips: u32,
+    pub raid_mask_overlap: u32,
+    pub raid_mask_flash: bool,
     pub has_result: bool,
     pub result_stars: u32,
     pub result_percent: u32,
@@ -848,6 +891,15 @@ impl Game for Village {
 
     fn present(p: &mut Present<'_>, _: &Options) {
         look::present(p);
+        // Placing or moving (owner 2026-12-03 #10): everything else goes
+        // see-through, so the piece in hand can go exactly where it is wanted.
+        let faded: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {
+            let ids = s.faded.clone();
+            s.buildings.iter().filter(|d| ids.contains(&d.id)).flat_map(|d| d.parts.clone()).collect()
+        });
+        for e in faded {
+            p.insert(e, Opacity(FADED));
+        }
         // The map stays under the finger between ticks (see `steer`).
         let pan = p.resource::<CamView>().and_then(|v| pointer_pan(&v));
         if let (Some(pan), Some(camera)) = (pan, p.named("camera")) {
@@ -1086,6 +1138,105 @@ fn observe_epoch(w: &mut World, epoch: f64) {
     c.epoch_tick = tick;
 }
 
+/// A drop the battle refused: say why, and when it was too close to a
+/// building, flash the no-drop mask so the player sees where they can't.
+fn refused_drop(w: &mut World, why: String) {
+    if why.starts_with("Too close") {
+        let now = now_ms(w);
+        w.resource_mut::<Ui>().mask_flash_until = now + MASK_FLASH_MS;
+    }
+    toast(w, why);
+}
+
+/// How see-through the other buildings are while one is placed or moved.
+pub const FADED: f32 = 0.35;
+
+/// How long a refused drop shows the no-drop mask bright.
+pub const MASK_FLASH_MS: u64 = 1200;
+
+/// A raid's no-drop tiles, each once, by row then column: the one-tile
+/// border round every building that scores, as `Battle::can_deploy` refuses
+/// a troop there (a standing wall blocks only its own tile and draws none;
+/// a hidden trap never blocks). Drawing only: the rule lives in `can_deploy`.
+pub fn no_drop_tiles(targets: &[(Kind, i32, i32)]) -> Vec<(i32, i32)> {
+    let mut on = vec![false; (GRID * GRID) as usize];
+    for &(kind, x, z) in targets {
+        if !kind.scores() {
+            continue;
+        }
+        let s = kind.size();
+        for tz in (z - 1).max(0)..(z + s + 1).min(GRID) {
+            for tx in (x - 1).max(0)..(x + s + 1).min(GRID) {
+                on[(tz * GRID + tx) as usize] = true;
+            }
+        }
+    }
+    (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
+}
+
+/// The mask's strips: each run of side-by-side tiles in a row as
+/// (first x, z, length). Strips never overlap; together they cover each tile once.
+pub fn mask_strips(tiles: &[(i32, i32)]) -> Vec<(i32, i32, i32)> {
+    let mut out: Vec<(i32, i32, i32)> = Vec::new();
+    for &(x, z) in tiles {
+        match out.last_mut() {
+            Some(last) if last.1 == z && last.0 + last.2 == x => last.2 += 1,
+            _ => out.push((x, z, 1)),
+        }
+    }
+    out
+}
+
+/// The raid's mask now: its strips and whether it flashes bright, or None
+/// when it is hidden (no raid, the battle over, or a spell picked: a spell
+/// casts anywhere).
+pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
+    let f = w.resource::<fight::Fight>();
+    let b = f.battle.as_ref()?;
+    let spell = (f.troop as usize) >= TROOPS.len() && (f.troop as usize) < TROOPS.len() + SPELLS.len();
+    if b.over || spell {
+        return None;
+    }
+    let targets: Vec<(Kind, i32, i32)> = b.targets.iter().map(|t| (t.kind, t.x, t.z)).collect();
+    let flash = now < w.resource::<Ui>().mask_flash_until;
+    Some((mask_strips(&no_drop_tiles(&targets)), flash))
+}
+
+/// Draws the no-drop mask: faint, see-through red strips just over the
+/// ground, one per run of blocked tiles (bright for a moment after a refused
+/// drop). Redrawn only when it changes.
+fn draw_mask(w: &mut World, now: u64) {
+    let mask = raid_mask(w, now);
+    let sig = match &mask {
+        Some((strips, flash)) => format!("{flash}{strips:?}"),
+        None => String::new(),
+    };
+    if w.resource::<Shown>().mask_sig == sig {
+        return;
+    }
+    let old = std::mem::take(&mut w.resource_mut::<Shown>().mask);
+    for e in old {
+        w.despawn(e);
+    }
+    let mut parts = Vec::new();
+    if let Some((strips, flash)) = mask {
+        let half = GRID as f32 / 2.0;
+        let (alpha, glow) = if flash { (0.5, 0.45) } else { (0.2, 0.18) };
+        for (x, z, n) in strips {
+            let cx = x as f32 + n as f32 / 2.0 - half;
+            let cz = z as f32 + 0.5 - half;
+            parts.push(w.spawn((
+                Transform::at(cx, 0.02, cz),
+                Mesh::plane(n as f32, 1.0),
+                Material::hex("#e53935").emissive(glow, 0.03, 0.03).alpha(alpha),
+            )));
+        }
+    }
+    let mut shown = w.resource_mut::<Shown>();
+    shown.mask = parts;
+    shown.mask_sig = sig;
+}
+
 fn toast(w: &mut World, msg: impl Into<String>) {
     let until = now_ms(w) + 2500;
     let mut ui = w.resource_mut::<Ui>();
@@ -1167,7 +1318,7 @@ pub fn command(w: &mut World, cmd: &str) {
                 let z = words.next().and_then(|s| s.parse().ok());
                 if let (Ok(x), Some(z)) = (arg.parse(), z) {
                     if let Err(why) = fight::deploy_at(w, x, z) {
-                        toast(w, why);
+                        refused_drop(w, why);
                     }
                 }
             }
@@ -1246,19 +1397,42 @@ pub fn command(w: &mut World, cmd: &str) {
                 ui.moving = selected;
                 ui.move_x = x;
                 ui.move_z = z;
+                ui.move_turn = 0;
+            }
+        }
+        // Rotate while a lifted wall row floats (owner 2026-12-03 #11): a
+        // quarter turn about its middle. It may land on something (then ✓
+        // greys with why, as for a drag); off the map it refuses.
+        "rotatemove" => {
+            let (id, x, z, turn, row) = {
+                let ui = w.resource::<Ui>();
+                (ui.moving, ui.move_x, ui.move_z, ui.move_turn, ui.move_row.clone())
+            };
+            if id == 0 || row.len() < 2 {
+                return;
+            }
+            let spot = w.resource::<Town>().turn_row_spot(&row, id, x, z, turn);
+            match spot {
+                Ok((nx, nz)) => {
+                    let mut ui = w.resource_mut::<Ui>();
+                    ui.move_turn = (turn + 1) % 4;
+                    ui.move_x = nx;
+                    ui.move_z = nz;
+                }
+                Err(why) => toast(w, format!("Can't turn it: {}", why.to_lowercase())),
             }
         }
         // ✓ while moving: the building lands where it floats, if it fits.
         "place" if w.resource::<Ui>().moving != 0 => {
-            let (id, x, z) = {
+            let (id, x, z, turn) = {
                 let ui = w.resource::<Ui>();
-                (ui.moving, ui.move_x, ui.move_z)
+                (ui.moving, ui.move_x, ui.move_z, ui.move_turn)
             };
             let row = w.resource::<Ui>().move_row.clone();
             let moved = if row.is_empty() {
                 w.resource_mut::<Town>().move_to(id, x, z)
             } else {
-                w.resource_mut::<Town>().move_row(&row, id, x, z)
+                w.resource_mut::<Town>().move_row_turned(&row, id, x, z, turn)
             };
             match moved {
                 Ok(()) => {
@@ -1558,6 +1732,20 @@ pub fn command(w: &mut World, cmd: &str) {
                 away(w, s * 1000);
             }
         }
+        // `select <id>`: the Build list's Upgrade picks that building (no
+        // collecting), so the upgrade window can open on it.
+        "select" => {
+            if let Some(id) = arg.parse::<u32>().ok().filter(|&id| w.resource::<Town>().get(id).is_some()) {
+                let busy = w.resource::<Town>().get(id).is_some_and(|b| b.busy());
+                let mut ui = w.resource_mut::<Ui>();
+                ui.selected = id;
+                ui.row.clear();
+                // Picked on purpose with its window: the selection change
+                // must not close the window the page is opening for it.
+                ui.last_sel = id;
+                ui.last_sel_busy = busy;
+            }
+        }
         // A collect bubble's tap: the same as tapping its building.
         "tapbuilding" => {
             if let Ok(id) = arg.parse::<u32>() {
@@ -1614,13 +1802,69 @@ pub fn missing(town: &Town, selected: u32, row: &[u32], what: &str) -> Option<(R
             b.kind.cost(b.level + 1)
         }
         "row" => town.row_cost(row).ok()?,
+        key if key.contains(':') => (Res::Elixir, grain_job_cost(town, key)?),
         key => town.price(Kind::from_key(key)?),
     };
     Some((r, screens::short(town, r, cost)))
 }
 
+/// A grain job the popup can cover (owner 2026-12-03): `train:<troop>`,
+/// `research:<troop or spell>` or `brew:<spell>`. Its grain price now, or
+/// None for anything else (an unknown key, a top level).
+pub fn grain_job_cost(town: &Town, key: &str) -> Option<u32> {
+    let (verb, k) = key.split_once(':')?;
+    match verb {
+        "train" => Some(Troop::from_key(k)?.cost()),
+        "research" => match (Troop::from_key(k), Spell::from_key(k)) {
+            (Some(t), _) => Some(t.research(town.troop_level(t) + 1)?.0),
+            (None, Some(sp)) => Some(sp.research(town.spell_level(sp) + 1)?.0),
+            _ => None,
+        },
+        "brew" => {
+            let sp = Spell::from_key(k)?;
+            Some(sp.cost(town.spell_level(sp)))
+        }
+        _ => None,
+    }
+}
+
+/// Starts grain job `key` (see `grain_job_cost`).
+pub fn start_grain_job(town: &mut Town, key: &str, now: u64) -> Result<(), String> {
+    let (verb, k) = key.split_once(':').ok_or("Nothing to start")?;
+    match (verb, Troop::from_key(k), Spell::from_key(k)) {
+        ("train", Some(t), _) => town.train(t, now),
+        ("research", Some(t), _) => town.start_research(t, now),
+        ("research", None, Some(sp)) => town.start_spell_research(sp, now),
+        ("brew", _, Some(sp)) => town.brew(sp, now),
+        _ => Err("Nothing to start".into()),
+    }
+}
+
+/// Why grain job `key` can't start even with the grain it lacks (the
+/// Barracks level, a full queue, research already running…), or Ok when
+/// only grain is missing: checked on a copy given exactly the price.
+pub fn grain_job_blocked(town: &Town, key: &str) -> Result<(), String> {
+    let cost = grain_job_cost(town, key).ok_or("Max level")?;
+    let mut t = town.clone();
+    t.elixir = t.elixir.max(cost);
+    let (verb, k) = key.split_once(':').ok_or("Nothing to start")?;
+    match (verb, Troop::from_key(k), Spell::from_key(k)) {
+        ("train", Some(tr), _) => t.can_train(tr),
+        ("research", Some(tr), _) => t.can_research(tr),
+        ("research", None, Some(sp)) => t.can_research_spell(sp),
+        ("brew", _, Some(sp)) => t.can_brew(sp),
+        _ => Err("Nothing to start".into()),
+    }
+}
+
 /// The popup's offer for `what`: what is short, its price, or why not.
 pub fn offer_for(town: &Town, selected: u32, row: &[u32], what: &str) -> Option<screens::Offer> {
+    // A grain job blocked by something grain can't fix is not for sale.
+    if what.contains(':') {
+        if let Err(why) = grain_job_blocked(town, what) {
+            return Some(screens::Offer { what: what.into(), reason: why, ..Default::default() });
+        }
+    }
     let (r, n) = missing(town, selected, row, what)?;
     let res = match r {
         Res::Gold => "gold",
@@ -1644,6 +1888,7 @@ fn carry_on(w: &mut World, what: &str, now: u64) {
     let needs_mason = |t: &Town| match what {
         "upgrade" => t.get(selected).is_some_and(|b| b.kind.build_secs(b.level + 1) > 0),
         "row" => false,
+        key if key.contains(':') => false,
         key => Kind::from_key(key).is_some_and(|k| k.build_secs(1) > 0),
     };
     let busy = {
@@ -1660,6 +1905,7 @@ fn carry_on(w: &mut World, what: &str, now: u64) {
             let row = w.resource::<Ui>().row.clone();
             w.resource_mut::<Town>().upgrade_row(&row)
         }
+        key if key.contains(':') => start_grain_job(&mut w.resource_mut::<Town>(), key, now),
         key => {
             if let Some(kind) = Kind::from_key(key) {
                 lift_new(w, kind);
@@ -1673,6 +1919,26 @@ fn carry_on(w: &mut World, what: &str, now: u64) {
         Ok(()) => {}
         Err(why) => toast(w, why),
     }
+}
+
+/// Collects building `id` and every other producer of the same resource
+/// (all Mints, or all Farms); returns the total. A building that makes
+/// nothing collects only itself (nothing).
+pub fn collect_like(w: &mut World, id: u32, now: u64) -> u32 {
+    let ids: Vec<u32> = {
+        let town = w.resource::<Town>();
+        let res = town.get(id).and_then(|b| b.kind.production(b.level.max(1))).map(|p| p.0);
+        match res {
+            Some(r) => town
+                .buildings
+                .iter()
+                .filter(|b| b.id == id || b.kind.production(b.level.max(1)).is_some_and(|p| p.0 == r))
+                .map(|b| b.id)
+                .collect(),
+            None => vec![id],
+        }
+    };
+    ids.into_iter().map(|i| w.resource_mut::<Town>().collect(i, now)).sum()
 }
 
 /// A tap on tile (x, z): move the ghost there while placing; otherwise
@@ -1707,7 +1973,9 @@ pub fn tap_tile(w: &mut World, x: i32, z: i32) {
                 _ => false,
             })
         };
-        let got = w.resource_mut::<Town>().collect(hit, now);
+        // One tap collects every Mint (or every Farm) at once (owner
+        // 2026-12-03 #1): one flight, from the tapped one, with the total.
+        let got = collect_like(w, hit, now);
         if full {
             toast(w, "Storage full: build or upgrade storage");
         }
@@ -2037,7 +2305,7 @@ fn press(w: &mut World, view: Vec2, pointer: u64, at: Vec2) {
                     vec![(ui.move_x, ui.move_z)]
                 } else {
                     let town = w.resource::<Town>();
-                    town.row_moved(&ui.move_row, b.id, ui.move_x, ui.move_z).unwrap_or_default().into_iter().map(|(_, x, z)| (x, z)).collect()
+                    town.row_moved_turned(&ui.move_row, b.id, ui.move_x, ui.move_z, ui.move_turn).unwrap_or_default().into_iter().map(|(_, x, z)| (x, z)).collect()
                 };
                 let on = spots.iter().any(|&(x, z)| (x..x + s).contains(&tile.0) && (z..z + s).contains(&tile.1));
                 on.then_some((b.id, ui.move_x, ui.move_z))
@@ -2098,7 +2366,7 @@ fn follow(w: &mut World, view: Vec2, at: Vec2) {
         if id == 0 {
             town.can_place(kind, tile.0, tile.1)
         } else if !ui.move_row.is_empty() && ui.moving == id {
-            town.can_move_row(&ui.move_row, id, tile.0, tile.1)
+            town.can_move_row_turned(&ui.move_row, id, tile.0, tile.1, ui.move_turn)
         } else {
             town.can_move(id, tile.0, tile.1)
         }
@@ -2165,7 +2433,7 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
                     continue;
                 }
                 if let Err(why) = fight::deploy_at(w, x, z) {
-                    toast(w, why);
+                    refused_drop(w, why);
                 }
             } else {
                 tap_tile(w, x, z);
@@ -3325,9 +3593,9 @@ fn draw(w: &mut World) {
         let ui = w.resource::<Ui>();
         (ui.selected, ui.placing.clone(), ui.ghost_x, ui.ghost_z)
     };
-    let (moving, mx, mz) = {
+    let (moving, mx, mz, turn) = {
         let ui = w.resource::<Ui>();
-        (ui.moving, ui.move_x, ui.move_z)
+        (ui.moving, ui.move_x, ui.move_z, ui.move_turn)
     };
     let move_row = w.resource::<Ui>().move_row.clone();
     let move_reason = if moving == 0 {
@@ -3335,19 +3603,18 @@ fn draw(w: &mut World) {
     } else if move_row.is_empty() {
         w.resource::<Town>().can_move(moving, mx, mz).err().unwrap_or_default()
     } else {
-        w.resource::<Town>().can_move_row(&move_row, moving, mx, mz).err().unwrap_or_default()
+        w.resource::<Town>().can_move_row_turned(&move_row, moving, mx, mz, turn).err().unwrap_or_default()
     };
     // What floats: the moved building, or every wall of a lifted row, with
-    // each one's offset from the one it hangs from.
+    // each one's offset from the one it hangs from (turned by Rotate).
     let lifted: Vec<(u32, i32, i32)> = {
         let town = w.resource::<Town>();
-        let anchor = town.get(moving).map(|b| (b.x, b.z)).unwrap_or_default();
         if moving == 0 {
             Vec::new()
         } else if move_row.is_empty() {
             vec![(moving, 0, 0)]
         } else {
-            move_row.iter().filter_map(|&id| town.get(id).map(|b| (id, b.x - anchor.0, b.z - anchor.1))).collect()
+            town.row_offsets(&move_row, moving, turn).unwrap_or_default()
         }
     };
     let is_lifted = |id: u32| lifted.iter().any(|l| l.0 == id);
@@ -3425,7 +3692,7 @@ fn draw(w: &mut World) {
             // A camp building: `ready` carries whether it still stands.
             let (cx, cz) = centre(x, z, kind.size());
             let s = kind.size() as f32;
-            let mut parts = if kind.is_trap() {
+            let parts = if kind.is_trap() {
                 // Hidden from the attacker until it fires; then what is left.
                 if ready { Vec::new() } else { spawn_trap(w, kind, cx, cz, false, false) }
             } else if ready && kind == Kind::Wall {
@@ -3474,15 +3741,8 @@ fn draw(w: &mut World) {
                     Material::hex("#5d4037"),
                 ))]
             };
-            // Walls have no red border (troops may drop right beside them),
-            // and a trap gives itself away by none.
-            if kind.scores() {
-                parts.push(w.spawn((
-                    Transform::at(cx, 0.008, cz),
-                    Mesh::plane(s + 2.0, s + 2.0),
-                    Material::hex("#e53935").emissive(0.35, 0.05, 0.05),
-                )));
-            }
+            // The red no-drop border is one merged mask (`draw_mask`), not a
+            // square per building: overlapping squares z-fought and stacked.
             parts
         } else if kind == Kind::Wall {
             let j = if is_lifted(id) { 0 } else { joins(&wall_tiles, x, z) };
@@ -3576,7 +3836,13 @@ fn draw(w: &mut World) {
             shift_to(w, d, want);
         }
     }
+    // Placing or moving (owner 2026-12-03 #10): every other building is
+    // drawn see-through (`Game::present` applies it).
+    let fade = raid.is_none() && (!placing.is_empty() || moving != 0);
+    let faded: Vec<u32> = if fade { shown.iter().map(|d| d.id).filter(|&id| !is_lifted(id)).collect() } else { Vec::new() };
+    w.resource_mut::<Shown>().faded = faded;
     w.resource_mut::<Shown>().buildings = shown;
+    draw_mask(w, now);
 
     // The ghost of what's being placed: green where it fits, red (floating
     // above what's in the way) where it doesn't. Redrawn only when that
@@ -3833,6 +4099,28 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             }
         })
         .collect::<Vec<ShopRow>>();
+    let mut ups: Vec<UpRow> = Vec::new();
+    for b in town.buildings.iter().filter(|b| b.level > 0 && town.can_upgrade(b.id).is_ok()) {
+        if let Some(r) = ups.iter_mut().find(|r| r.key == b.kind.key() && r.level == u32::from(b.level)) {
+            r.count += 1;
+            continue;
+        }
+        let (res, cost) = b.kind.cost(b.level + 1);
+        let secs = b.kind.build_secs(b.level + 1);
+        ups.push(UpRow {
+            id: b.id,
+            key: b.kind.key().into(),
+            name: b.kind.name().into(),
+            level: u32::from(b.level),
+            count: 1,
+            cost,
+            res: res_name(res),
+            pic: screens::pic(b.kind).into(),
+            time: if secs == 0 { "Instant".into() } else { duration(secs) },
+        });
+    }
+    let faded = w.resource::<Shown>().faded.len() as u32;
+    let move_rotate = ui.moving != 0 && ui.move_row.len() > 1;
     let sel = town.get(ui.selected);
     let row: Vec<u32> = if ui.row.contains(&ui.selected) { ui.row.clone() } else { Vec::new() };
     let selected = sel
@@ -3962,6 +4250,9 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         place_x: ui.place_x,
         place_y: ui.place_y,
         shop,
+        ups,
+        faded,
+        move_rotate,
         has_selected: sel.is_some(),
         selected,
         toast: if now < ui.toast_until { ui.toast.clone() } else { String::new() },
@@ -4269,6 +4560,13 @@ fn raid_hud(w: &World) -> Hud {
         raid_cast: b.cast,
         raid_bolts_drawn: f.bolts_drawn,
         raid_sky_kegs: b.targets.iter().filter(|t| t.kind == economy::Kind::AirBomb && !t.alive()).count() as u32,
+        raid_mask: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| m.iter().map(|s| s.2 as u32).sum()),
+        raid_mask_strips: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| m.len() as u32),
+        raid_mask_overlap: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| {
+            let mut seen = std::collections::BTreeSet::new();
+            m.iter().flat_map(|&(x, z, n)| (x..x + n).map(move |t| (t, z))).filter(|t| !seen.insert(*t)).count() as u32
+        }),
+        raid_mask_flash: raid_mask(w, now_ms(w)).is_some_and(|(_, f)| f),
         has_result: f.result.is_some(),
         result_stars: u32::from(r.stars),
         result_percent: r.percent,
