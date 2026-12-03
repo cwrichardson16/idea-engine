@@ -1,0 +1,10 @@
+# Owner play-test feedback 2026-12-03 ~05:55 (after PvP went live)
+1. Tapping one coin/wheat collect bubble should collect ALL coins (resp. all wheat) at once.
+2. Attack button → side panel to choose Campaign or Multiplayer.
+3. Campaign map "looks horrible" — redesign.
+4. Build side panel should also prompt UPGRADES available (not only new buildings).
+5. BUG: starting a multiplayer battle "looks so glitchy and everything is red". Investigate first (priority).
+6. Army training should look closer to Clash: troop portrait icons, queue, etc. Study Clash wiki UX patterns + open-source clones' UX — patterns only; never copy Clash art, names or code.
+7. Spending gems or Knowledge must ask "Are you sure?" first.
+8. (Hero + Lore not live yet — deploying now.)
+9. Base edit mode: a button that picks up all buildings so you can rearrange freely; plus pre-made layout templates (e.g. farming, defense) you can apply.
