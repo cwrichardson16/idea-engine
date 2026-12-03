@@ -1437,9 +1437,9 @@ component Village
                     text (d.spell ? `⚡ ${d.name} ×${d.count}` : `${d.name} ×${d.count}`)
             button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
               text "🏳 Surrender"
-            // Dev only: drop one of the selected troop beside level 1's Ballista (page tests, screenshots).
+            // Dev only: drop one of the selected troop on the map's middle, else on the free tile nearest it (fight::dev_drop_tile; page tests, screenshots).
             if hud.dev
-              button class=Press press=send("tap 22 21") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
               // Dev only: drop one on the map's left edge (free on every level).
               button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=120 right=12 padding=8 border-radius=10 background-color="#5d4037"

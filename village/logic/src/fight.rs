@@ -366,6 +366,21 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             }
             Ok(true)
         }
+        // Dev only (page tests): `devdrop` drops the selected troop (or casts
+        // the selected spell) on `dev_drop_tile`: the map's middle
+        // where that is free, else the free tile nearest it, so it lands on
+        // every camp's layout.
+        "devdrop" if w.resource::<crate::DevMode>().0 => {
+            let f = w.resource::<Fight>();
+            let tile = f.battle.as_ref().and_then(|b| {
+                let t = TROOPS.get(f.troop as usize).copied();
+                t.and_then(|t| dev_drop_tile(b, t))
+            });
+            drop(f);
+            let (x, z) = tile.unwrap_or(DEV_DROP);
+            deploy_at(w, x, z)?;
+            Ok(true)
+        }
         "surrender" => {
             if let Some(b) = w.resource_mut::<Fight>().battle.as_mut() {
                 b.surrender();
@@ -382,6 +397,20 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         }
         _ => Ok(false),
     }
+}
+
+/// Dev drop's first choice: the map's middle (once beside level 1's Ballista).
+pub const DEV_DROP: (i32, i32) = (22, 21);
+
+/// Dev only: where Dev drop puts troop `t` on `b`: `DEV_DROP` when `t` may
+/// drop there, else the nearest tile it may drop on (ties: smaller z, then
+/// smaller x). None when there is none (no `t` left, or the raid is over).
+pub fn dev_drop_tile(b: &Battle, t: Troop) -> Option<(i32, i32)> {
+    let (cx, cz) = DEV_DROP;
+    (0..GRID)
+        .flat_map(|z| (0..GRID).map(move |x| (x, z)))
+        .filter(|&(x, z)| b.can_deploy(t, x, z).is_ok())
+        .min_by_key(|&(x, z)| ((x - cx).pow(2) + (z - cz).pow(2), z, x))
 }
 
 /// A tap on tile (x, z) during a raid drops the selected troop there.
