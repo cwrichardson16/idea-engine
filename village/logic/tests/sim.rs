@@ -1517,7 +1517,7 @@ fn signed_in_sim() -> Sim<Village> {
     sim
 }
 
-fn cloud_of(sim: &Sim<Village>) -> &village_logic::cloud::Cloud {
+fn cloud_of(sim: &Sim<Village>) -> impl std::ops::Deref<Target = village_logic::cloud::Cloud> + '_ {
     sim.world().resource::<village_logic::cloud::Cloud>()
 }
 
@@ -1627,13 +1627,15 @@ fn the_action_log_keeps_the_last_twenty_names_only() {
     sim.post("buy goldmine");
     sim.post("bug my password is hunter2");
     sim.run(100.0);
-    let log = &sim.world().resource::<Ui>().actions;
+    let ui = sim.world().resource::<Ui>();
+    let log = &ui.actions;
     assert_eq!(log.len(), ACTIONS_KEPT);
     assert_eq!(log[log.len() - 2..], ["buy".to_string(), "bug".to_string()]);
     assert!(log.iter().all(|a| a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')));
     assert!(!log.iter().any(|a| a == "cred" || a == "tz"), "the page's own messages aren't player actions");
     // The old Settings box still files a broken report, without its words in the meta.
-    let q = &cloud_of(&sim).feedback;
+    let c = cloud_of(&sim);
+    let q = &c.feedback;
     assert_eq!((q[0].kind.as_str(), q[0].text.as_str()), ("broken", "my password is hunter2"));
     assert!(q[0].meta.contains("\"screen\":\"settings\"") && !q[0].meta.contains("hunter2"), "{}", q[0].meta);
 }
