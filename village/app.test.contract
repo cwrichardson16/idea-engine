@@ -141,6 +141,7 @@ test "Link Anki shows an 8-letter code and the steps"
   expect tree missing "link-anki"
 
 // Easy linking: Anki's QR code opens the game at /?link=<token>; it asks before linking.
+// After yes, sign-in finishes first (join, token, the state read), then the claim goes.
 test "Opened from Anki's QR code, the game asks, then links on yes"
   size 844x390
   at "/?link=AbCdEfGhIjKlMnOpQrStUv"
@@ -155,6 +156,10 @@ test "Opened from Anki's QR code, the game asks, then links on yes"
   expect text "link-ask-title" == "Link this Anki to your village?"
   tap "link-yes"
   expect tree missing "link-ask"
+  clock +500
+  clock data
+  clock +500
+  clock data
   clock +500
   clock data
   clock +500

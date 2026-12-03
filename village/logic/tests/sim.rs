@@ -1355,6 +1355,9 @@ fn link_anki_shows_a_code_and_the_study_panel_reads_the_servers_state() {
 #[test]
 fn a_qr_link_claim_goes_once_signed_in_and_says_so() {
     let mut sim = new_sim();
+    // The page's arguments first (as a real page binds them before any message): the first bind
+    // changes `seed`, which rebuilds the world, so a message posted before it would be wiped.
+    net(&mut sim, "");
     // The page asked first ("Link this Anki to your village?" → Link), before sign-in finished.
     sim.post("anki claim AbCdEfGhIjKlMnOpQrStUv");
     signed_in(&mut sim);
@@ -1382,7 +1385,10 @@ fn a_qr_link_claim_goes_once_signed_in_and_says_so() {
     assert!(!ask(&sim).contains("ankiqr"), "{:?}", ask(&sim));
     // Junk in the link is dropped before it reaches the server.
     sim.post("anki claim <script>");
-    assert_eq!(sim.world().resource::<village_logic::cloud::Cloud>().anki_claim, "script");
+    sim.run(100.0);
+    let c = sim.world().resource::<village_logic::cloud::Cloud>();
+    // Queued, or already out (signed in and idle): either way only the clean token.
+    assert!(c.anki_claim == "script" || c.anki_claim_sent == "script", "{:?} {:?}", c.anki_claim, c.anki_claim_sent);
 }
 
 #[test]
