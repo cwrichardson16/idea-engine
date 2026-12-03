@@ -95,10 +95,10 @@ test "The dev review button pays 1 Knowledge"
 // Step 4C: the server's Anki events pay here (stubbed: no real account).
 test "A study reward from Anki shows up as Knowledge and a chest"
   size 844x390
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"knowledge","n":30,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"knowledge","n":30,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
   tap "play"
   clock +500
   clock data
@@ -113,12 +113,12 @@ test "A study reward from Anki shows up as Knowledge and a chest"
 
 test "Link Anki shows an 8-letter code and the steps"
   size 844x390
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki?a=state" with 200 {"paired":false}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki?a=make" with 200 {"code":"ABCD2345","expires_ms":1}
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=state" with 200 {"paired":false}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=make" with 200 {"code":"ABCD2345","expires_ms":1}
   tap "play"
   clock +500
   clock data
@@ -142,11 +142,11 @@ test "Link Anki shows an 8-letter code and the steps"
 
 test "The study panel says counted X of Y minutes, the queue and the gap"
   size 844x390
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki?a=state" with 200 {"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":9},"flags":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=state" with 200 {"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":9},"flags":[]}
   tap "play"
   clock +500
   clock data
