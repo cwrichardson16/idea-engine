@@ -10,7 +10,7 @@
 set -euo pipefail
 C=${1:?container name}
 case "${API_URL:-}" in http://127.0.0.1:*|http://localhost:*) ;; *) echo "refusing: API_URL must be a local stack"; exit 1 ;; esac
-: "${PUBLISHABLE_KEY:?the stack's publishable key}"
+: "${PUBLISHABLE_KEY:?the publishable key of the stack}"
 q() { docker exec -i "$C" psql -U postgres -d postgres -X -q -At -v ON_ERROR_STOP=1 -c "$1"; }
 fail() { echo "FAIL: $*"; exit 1; }
 js() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }

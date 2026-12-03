@@ -96,7 +96,7 @@ insert into auth.users (id, instance_id, aud, role, email, encrypted_password, r
          '{}', '{}', now(), now()
   from unnest(array['A','A2','D','E1','E2','E3']) n;
 insert into public.players (id) select launch_t.id(n) from unnest(array['A','A2','D','E1','E2','E3']) n;
-create temp table names_before as select id, name, keep, plan, walls, traps from public.bots;
+create temp table names_before as select id, name, keep, trophies, plan, walls, traps from public.bots;
 
 select no_plan();
 
@@ -183,13 +183,13 @@ create temp table v1 as select public.finish_raid_referee(raid, launch_t.id('A')
 select is((select res ->> 'stars' from v1), '2', 'the referee''s stars, not the client''s 3');
 select is((select res ->> 'percent' from v1), '50', 'the referee''s %');
 select is((select res -> 'destroyed' from v1), '[0, 1]'::jsonb, 'the referee''s destroyed buildings');
-select is((select (res ->> 'gold')::int from v1, ri), (select (plan -> 0 ->> 'gold')::int + (plan -> 1 ->> 'gold')::int / 2 from ri), 'the referee''s loot');
+select is((select (v1.res ->> 'gold')::int from v1), (select (plan -> 0 ->> 'gold')::int + (plan -> 1 ->> 'gold')::int / 2 from ri), 'the referee''s loot');
 select is((select judged_by from public.raids, ri where id = ri.raid), 'referee', 'judged by the referee');
 select ok((select 'referee_differs' = any (flags) from public.raids, ri where id = ri.raid), 'the client''s claim differed: flagged');
 select is((select sprung from public.raids, ri where id = ri.raid), '{77}'::int[], 'sprung traps sent on as building ids');
 select is((select n from public.events e, ri where e.raid_id = ri.raid and kind = 'lost_gold'),
           (select (res ->> 'gold')::int from v1), 'the defender loses the referee''s loot');
-select is((select res ->> 'repeat' from (select public.finish_raid_referee(raid, launch_t.id('A'), '{}', null) as res from ri) x), 'true', 'a repeat returns the stored result');
+select is((select again ->> 'repeat' from (select public.finish_raid_referee(ri.raid, launch_t.id('A'), '{}', null) as again from ri) x), 'true', 'a repeat returns the stored result');
 select is((select count(*)::int from public.events e, ri where e.raid_id = ri.raid and kind in ('loot_gold', 'loot_grain')),
           (select ((res ->> 'gold')::int > 0)::int + ((res ->> 'grain')::int > 0)::int from v1), 'loot events once');
 
@@ -218,11 +218,11 @@ select launch_t.reset(array['D']);
 update public.bots set active = false;
 select is(launch_t.find('A') ->> 'ok', 'true', 'another match');
 select launch_t.go('A');
+create temp table p2 as select launch_t.plan('A') as plan;
 create temp table v2 as select public.finish_raid_referee(launch_t.open_raid('A'), launch_t.id('A'), launch_t.claim('A', '{1}', 0, 25),
   jsonb_build_object('destroyed_ids', '[1]'::jsonb, 'stars', 0, 'percent', 25, 'steps', 3000,
-                     'loot', '[[1, 999999, 999999], [-1, 5, 5], [99, 5, 5]]'::jsonb, 'sprung', '[]'::jsonb)) as res,
-                     launch_t.plan('A') as plan;
-select is((select (res ->> 'gold')::int from v2), (select (plan -> 1 ->> 'gold')::int from v2), 'loot clamped to the holder''s allotment');
+                     'loot', '[[1, 999999, 999999], [-1, 5, 5], [99, 5, 5]]'::jsonb, 'sprung', '[]'::jsonb)) as res;
+select is((select (res ->> 'gold')::int from v2), (select (plan -> 1 ->> 'gold')::int from p2), 'loot clamped to the holder''s allotment');
 select ok((select 'loot' = any (flags) from public.raids where id = (select (res ->> 'raid')::uuid from v2)), 'and flagged');
 
 -- No verdict (the replay failed): the client's result under 010's limits, flagged.
@@ -314,7 +314,7 @@ select ok(has_function_privilege('authenticated', 'public.finish_raid(uuid, json
 
 -- ===== Cleanup: names and debts back as generated; the launch row stays =====
 select launch_t.reset();
-update public.bots b set name = n.name from names_before n where n.id = b.id;
+update public.bots b set name = n.name, trophies = n.trophies from names_before n where n.id = b.id;
 delete from public.bot_weeks;
 update public.pvp_launch set launched_at = now();
 delete from public.raids where attacker in (select launch_t.id(n) from unnest(launch_t.names()) n);

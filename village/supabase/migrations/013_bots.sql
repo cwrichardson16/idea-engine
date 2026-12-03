@@ -1001,11 +1001,14 @@ begin
       'grain', (select coalesce(sum((e ->> 'grain')::bigint), 0) from jsonb_array_elements(pl) e));
   end loop;
   if use_bots then
-    -- Bots: unshielded, not under attack, not raided by me in 12 h; nearest
-    -- Keep, then nearest trophies; random among the best 5.
+    -- Bots: unshielded, not under attack, not raided by me in 12 h; ones I
+    -- wasn't shown in the last 10 minutes first (so Next moves on), then
+    -- nearest Keep, then nearest trophies; random among the best 5.
     for c in
       select q.id, q.trophies, q.keep, q.name from (
         select o.id, o.trophies, o.keep, o.name,
+               exists (select 1 from public.raids x where x.attacker = me and x.bot = o.id
+                       and x.started_at > now() - interval '10 minutes') as seen,
                row_number() over (order by abs(o.keep - my_keep), abs(o.trophies - my_tr)) as rn
         from public.bots o join public.bot_state s on s.bot = o.id
         where o.active and o.id is distinct from prev_bot
@@ -1014,7 +1017,7 @@ begin
           and not exists (select 1 from public.raids x where x.attacker = me and x.bot = o.id and x.status = 'done'
                           and x.ended_at > now() - interval '12 hours')
       ) q
-      order by (q.rn > 5), random()
+      order by q.seen, (q.rn > 5), random()
     loop
       perform 1 from public.bot_state where bot = c.id for update skip locked;
       if not found then
