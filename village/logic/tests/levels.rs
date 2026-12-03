@@ -114,3 +114,38 @@ fn every_kind_spans_the_ladder() {
         }
     }
 }
+
+/// What shows at game zoom: the recolours of big surfaces (stone, a roof,
+/// timber or earth standing in for one, glow, a wall's cap), the model, and
+/// the big parts (pennants, braziers, height, spikes, a trap's bands). Trim
+/// (`roof_dark`, iron, the model's banners) and ornaments don't count.
+fn big(kind: Kind, level: u8) -> String {
+    use village_logic::levels::trap_band;
+    const SMALL: &[&str] = &["roof_dark", "iron", "banner", "banner_blue"];
+    let models = level_models(kind, level);
+    let lk = look(kind, level);
+    let mut s = format!("{models:?}");
+    for m in &models {
+        let (mats, _) = model_art(m).unwrap();
+        let shown: Vec<_> = recolours(mats, &lk).into_iter().filter(|(name, ..)| !SMALL.contains(name)).collect();
+        s += &format!("{shown:?}");
+    }
+    if kind.is_trap() {
+        return s + &format!("{:?}", trap_band(level));
+    }
+    if models.is_empty() {
+        s += &format!("stone{} roof{}", lk.stone, lk.roof);
+    }
+    s + &format!(" flags{}{} braziers{} tall{} spikes{}", lk.flags, lk.flag, lk.braziers, lk.tall, lk.spikes)
+}
+
+/// Neighbouring levels differ in something big, not only in trim or an
+/// ornament (the skeptic's Ballista 2 vs 3, 2026-12-02).
+#[test]
+fn neighbours_differ_in_something_big() {
+    for kind in KINDS {
+        for level in 2..=top(kind) {
+            assert_ne!(big(kind, level - 1), big(kind, level), "{kind:?} levels {} and {level} differ only in trim", level - 1);
+        }
+    }
+}

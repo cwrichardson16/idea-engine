@@ -51,6 +51,11 @@ come on top:
 | 11 | Deep amethyst | stone turns white marble |
 | 12 | Obsidian | a bigger crystal; glowing parts turn lava orange |
 
+Buildings with stone but no roof of their own (Ballista, Mint, Skyguard) are mostly stone at game
+zoom, so their stone takes a new colour at every step instead (sandstone, pale grey, blue-grey,
+rose granite, steel, sea-green, dark granite, midnight, lilac, marble, obsidian); a test checks
+that neighbours differ in a big surface or part, not only in trim.
+
 Buildings without a roof take the roof colour on their timber or earth (Farm, Skyguard, Mint's
 earth, Trebuchet's frame); glowing parts (Mage Tower crystal, Chapel cauldron and windows) take a
 matching glow at every step.

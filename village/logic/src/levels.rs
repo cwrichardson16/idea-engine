@@ -27,6 +27,27 @@ const STONE: [[&str; 3]; 5] = [
     ["#8a8692", "#696571", "#78747f"],
     ["#f7f4ef", "#ddd6cc", "#ebe5dc"],
 ];
+/// A model with stone but no roof of its own (the Ballista's platform, the
+/// Mint's frame, the Skyguard's base) shows mostly stone, so its stone takes a
+/// new colour at every step instead of the slower ladder above: sandstone,
+/// pale grey, blue-grey, rose granite, steel, sea-green, dark granite,
+/// midnight, lilac crystal, marble, obsidian.
+const STONE_STEP: [[&str; 3]; 12] = [
+    ["", "", ""],
+    ["#b98d62", "#94704e", "#a67e58"],
+    ["#d3cfca", "#a8a5a1", "#bdbab5"],
+    ["#a9b8cc", "#8793a3", "#98a5b7"],
+    ["#c98f80", "#a07266", "#b48073"],
+    ["#8f98a3", "#727982", "#808892"],
+    ["#8fb3a6", "#728f84", "#80a195"],
+    ["#6f6b77", "#58555f", "#63606b"],
+    ["#55607f", "#444c65", "#4c5672"],
+    ["#b9a6d8", "#9484ac", "#a695c2"],
+    ["#f4f1ec", "#c3c0bc", "#dbd8d4"],
+    ["#3d3944", "#302d36", "#36333d"],
+];
+/// The materials that make a model's own roof (`roof_dark` alone is trim).
+pub const MAIN_ROOF: &[&str] = &["roof", "thatch", "band", "roof_blue", "awning_b"];
 /// Roof ladder, one colour per step so every level shows a new roof (the
 /// biggest surface at game zoom): (light, dark). Step 1 keeps the model's
 /// terracotta; then timber, slate, lead, royal red, gilt, dark slate,
@@ -90,6 +111,8 @@ pub struct Look {
     pub braziers: bool,
     /// Height scale (milestone levels stand taller).
     pub tall: f32,
+    /// The ladder step (`step`).
+    pub step: u8,
     /// Walls: spikes on the posts and runs (0 none, 1 iron, 2 gold).
     pub spikes: u8,
     /// Walls: the full recolour (material, colour, emission), ladder aside.
@@ -161,6 +184,7 @@ pub fn look(kind: Kind, level: u8) -> Look {
         },
         spikes: 0,
         wall: Vec::new(),
+        step: l,
     }
 }
 
@@ -209,7 +233,14 @@ pub fn recolours(mats: &[&str], lk: &Look) -> Vec<(&'static str, &'static str, [
     }
     let has = |list: &[(&str, usize)]| list.iter().any(|(m, _)| mats.contains(m));
     let mut out = Vec::new();
-    if lk.stone > 0 {
+    let roofless = !MAIN_ROOF.iter().any(|m| mats.contains(m));
+    if roofless && has(STONE_MATS) && lk.step > 1 {
+        for &(m, shade) in STONE_MATS {
+            if mats.contains(&m) {
+                out.push((m, STONE_STEP[usize::from(lk.step.min(12)) - 1][shade], [0.0; 3]));
+            }
+        }
+    } else if lk.stone > 0 {
         let list = if has(STONE_MATS) { STONE_MATS } else { STONE_ALT };
         for &(m, shade) in list {
             if mats.contains(&m) {
