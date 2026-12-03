@@ -195,6 +195,7 @@ Replaces the count-based daily credit, the 1,500 caps and the review-count chest
 
 ### Daily cap and ramp
 - Daily credit cap = `min(120, ramp_min)` credited minutes. No 24 h window of row timestamps may hold more than 120 credited minutes.
+- SUPERSEDED 2026-12-02 (owner): no ramp; a flat 90 counted minutes a day free, 180 Pro, from the first day (KNOWLEDGE-DESIGN.md "CURRENT"). The old rule, for history:
 - `ramp_min = min(120, 60 + 15 × min(d, 2) + 1.5 × max(d − 2, 0))`, where for day D, `d = review_days` = COMPLETED past Anki days (strictly before D) since pairing, by row timestamp, with at least 10 credited minutes, never more than calendar days since `paired_at`. Day D's own study never raises day D's ramp (v3 fix after skeptic, owner decision 2026-11-28). So a player studying daily from day 1 has d = 2 on day 3 and d = 22 on day 23. Values: d = 0 → 60, 1 → 75, 2 → 90, 12 → 105, 22 → 120. Why two speeds: the top daily chest (90 min) is reachable from the 3rd day for a real heavy studier (the reviewed chest-retune goal), while the full cap still takes about 3 weeks, so a fresh forged account earns at most 60 to 90 minutes a day for its first weeks.
 - Backfill budget (from the second pass) is now in minutes: rows for Anki days older than yesterday can credit at most `2 × ramp_min` minutes in total per arrival day; the rest queue as before.
 

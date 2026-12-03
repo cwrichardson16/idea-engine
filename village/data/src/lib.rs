@@ -4,7 +4,11 @@
 //! its live `net` argument. The world never sees HTTP or JSON.
 //!
 //! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save, bug,
+<<<<<<< HEAD
 //!        mkcode, claim, ankicode, anki, match, begin, finish)
+=======
+//!        mkcode, claim, ankicode, anki, ankiqr)
+>>>>>>> origin/claude/release-study
 //! Reply: `id \t ok \t fields…` | `id \t conflict \t version \t text` |
 //!        `id \t auth` (sign in again) | `id \t offline` | `id \t error \t why`
 //!
@@ -92,6 +96,8 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
         // page tests can answer each one separately; the function reads the body.
         "ankicode" => ("/functions/v1/anki?a=make".to_string(), json!({ "action": "make" })),
         "anki" => ("/functions/v1/anki?a=state".to_string(), json!({ "action": "state" })),
+        // QR linking: claim Anki's one-time token for this account (after the player said yes).
+        "ankiqr" => ("/functions/v1/anki?a=qr_claim".to_string(), json!({ "action": "qr_claim", "token": args.first()? })),
         "bug" => (
             "/rest/v1/bug_reports".to_string(),
             json!({ "text": args.first()?, "save": args.get(1).copied().unwrap_or("") }),
@@ -192,7 +198,7 @@ fn reason_sentence(code: &str, n: u64) -> String {
     let cards = if one { "card" } else { "cards" };
     match code {
         "fast" => format!("{n} {answers} {were} too fast to count (under 1.5 seconds)"),
-        "cap" => format!("{n} {answers} went past today's minute cap"),
+        "cap" => format!("{n} {answers} went past today's minute limit"),
         "budget" => format!("{n} late {answers} will count tomorrow"),
         "early" => format!("{n} {cards} {were} reviewed before {} due", if one { "it was" } else { "they were" }),
         "uncounted" => format!("{n} new {cards} {were} past the 50 new cards a day that count"),
@@ -202,6 +208,7 @@ fn reason_sentence(code: &str, n: u64) -> String {
         "stuck" => format!("{n} Good or Easy {answers} didn't grow the interval"),
         "filtered" => format!("{n} {answers} {were} in a filtered deck"),
         "order" => format!("{n} {answers} arrived out of order"),
+        "claimed" => format!("{n} {answers} {were} already counted for another village"),
         _ => format!("{n} {answers} didn't meet the study rules"),
     }
 }
@@ -237,7 +244,7 @@ fn anki_line(id: u64, j: &Json) -> String {
         why.extend(rs.into_iter().take(3).map(|(k, n)| reason_sentence(&k, n)));
     }
     if why.is_empty() && raw > credited && cap > 0 && credited >= cap {
-        why.push(format!("Today's cap is {cap} minutes"));
+        why.push(format!("Today's limit is {cap} counted minutes"));
     }
     let gap = why.join(". ");
     format!(
@@ -272,7 +279,7 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             return format!("{id}\tauth");
         }
         let why = j["error"].as_str().or(j["msg"].as_str()).or(j["message"].as_str()).unwrap_or("error");
-        if kind == "claim" || kind == "mkcode" || kind == "bug" || kind == "ankicode" || kind == "anki" {
+        if kind == "claim" || kind == "mkcode" || kind == "bug" || kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
             // Shown to the player as is ("no account has that code").
             return format!("{id}\terror\t{}", clean(why));
         }
@@ -280,6 +287,7 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
     }
     match kind {
         "anki" => anki_line(id, &j),
+        "ankiqr" => format!("{id}\tok"),
         "mkcode" | "ankicode" => match j["code"].as_str() {
             Some(c) => format!("{id}\tok\t{}", clean(c)),
             None => format!("{id}\terror\tno code"),
@@ -514,6 +522,21 @@ mod tests {
         assert_eq!(normalize(6, "anki", 401, b""), "6\tauth");
         assert_eq!(normalize(7, "claim", 404, br#"{"error":"no account has that code"}"#), "7\terror\tno account has that code");
         assert_eq!(normalize(7, "claim", 200, br#"{"email":"a@b","password":"q/+="}"#), "7\tok\ta@b\tq/+=");
+        let (_, path, _, body) = request("9\tankiqr\ttok\tAbCd_-12345678901234").unwrap();
+        assert_eq!(
+            (path.as_str(), body["action"].as_str(), body["token"].as_str()),
+            ("/functions/v1/anki?a=qr_claim", Some("qr_claim"), Some("AbCd_-12345678901234"))
+        );
+        assert_eq!(normalize(9, "ankiqr", 200, br#"{"ok":true}"#), "9\tok");
+        assert_eq!(
+            normalize(9, "ankiqr", 404, br#"{"error":"That Anki link has expired or was already used. Scan the fresh QR code Anki shows."}"#),
+            "9\terror\tThat Anki link has expired or was already used. Scan the fresh QR code Anki shows."
+        );
+        assert_eq!(normalize(9, "ankiqr", 401, b""), "9\tauth");
+        assert_eq!(
+            normalize(6, "anki", 200, br#"{"paired":true,"credited_min":90,"raw_min":120,"cap_min":90,"queue":{"cleared":false,"due":0,"remaining":0},"streak":1,"reasons":{},"flags":[]}"#),
+            "6\tok\t1\t90\t120\t90\t0\t0\t0\t1\tToday's limit is 90 counted minutes"
+        );
         let (_, path, _, body) = request("8\tclaim\t\tABCD2345").unwrap();
         assert_eq!((path.as_str(), body["code"].as_str()), ("/functions/v1/restore", Some("ABCD2345")));
     }

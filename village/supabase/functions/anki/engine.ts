@@ -6,8 +6,12 @@
 export const DAY_MS = 86_400_000;
 export const CARD_CAP_MS = 30_000; // each review is worth at most 30 s
 export const FLOOR_MS = 1_500; // reviews under 1.5 s are worth nothing
-export const DAY_CAP_MIN = 120;
-export const WINDOW_MS = DAY_MS; // no 24 h window may hold more than 120 min
+// Daily limits (owner decision 2026-12-02 18:30, ROADMAP "study limits and Anki linking"):
+// free players count 90 minutes a day from day one (no ramp); Pro counts 180.
+// 1 counted minute = 1 Knowledge. Pro is anki_links.pro (default false; nothing sets it yet).
+export const DAY_CAP_MIN = 90;
+export const PRO_DAY_CAP_MIN = 180;
+export const WINDOW_MS = DAY_MS; // no 24 h window may hold more than the day's limit
 export const NEW_PER_DAY = 50;
 export const TIERS_MIN = [10, 30, 60, 90];
 export const QC_BIT = 1 << 4;
@@ -42,6 +46,12 @@ export type Input = {
   budgetUsed: number; // backfill budget already used on `today`
   weeks: Set<number>;
   lastStreak: number;
+  pro?: boolean; // Pro: 180 counted minutes a day instead of 90
+  // When the link was made. On a first link, rows from earlier that Anki day count too (index.ts
+  // count_from_ms); the snapshot was taken AFTER them, so for a snapshot card whose first row is
+  // before pairing, that row's own last_ivl is the card's state, and a first-ever learning answer
+  // (type 0, last_ivl 0) makes it a new card of that day (the 50 new cards a day rule).
+  pairedMs?: number;
 };
 export type Output = {
   newCards: Card[];
@@ -54,7 +64,14 @@ export type Output = {
 };
 
 export const ivlDays = (ivl: number) => (ivl > 0 ? ivl : 0);
-export const rampMin = (d: number) => Math.min(DAY_CAP_MIN, 60 + 15 * Math.min(d, 2) + 1.5 * Math.max(d - 2, 0));
+/** The day's limit in counted minutes: 90 free, 180 Pro, the same from the first day (no ramp). */
+export const capMin = (pro = false) => (pro ? PRO_DAY_CAP_MIN : DAY_CAP_MIN);
+/** The link day counts reviews from before pairing, but never more than 12 h before it: the add-on reports
+ *  its own UTC offset at pairing, and a faked one could otherwise stretch "today" to almost a whole day. */
+export const EARLY_MAX_MS = 12 * 3_600_000;
+/** Where a first link starts counting: the start of the Anki day, but at most EARLY_MAX_MS before pairing. */
+export const linkDayStart = (nowMs: number, dayStartMs: number) =>
+  Math.min(nowMs, Math.max(dayStartMs, nowMs - EARLY_MAX_MS));
 export const capMs = (t: number) => Math.min(t, CARD_CAP_MS);
 
 type Status = {
@@ -96,6 +113,22 @@ export function run(inp: Input): Output {
   }
   const firsts = [...byCard.entries()].filter(([k]) => !cards.has(k)).map(([k, l]) => [k, l.find((r) => !skipped.has(r.id)) ?? l[0]] as const)
     .sort((a, b) => a[1].id - b[1].id);
+  // Link-day snapshot cards first answered before pairing: state from that row (not stored; recomputed each run).
+  const earlyFirst = new Set<string>();
+  const effOrigin = new Map<string, Card["origin"]>();
+  if (inp.pairedMs != null) {
+    const early = [...byCard.entries()]
+      .map(([k, l]) => [k, l.find((r) => !skipped.has(r.id))] as const)
+      .filter(([k, r]) => r && r.id < inp.pairedMs! && cards.get(k)?.origin === "snapshot")
+      .sort((a, b) => a[1]!.id - b[1]!.id);
+    for (const [card, r] of early) {
+      earlyFirst.add(card);
+      if (r!.type === 0 && r!.last_ivl === 0) {
+        const n = newPerDay.get(r!.day) ?? 0;
+        if (n < NEW_PER_DAY) { effOrigin.set(card, "new_counted"); newPerDay.set(r!.day, n + 1); } else effOrigin.set(card, "new_uncounted");
+      }
+    }
+  }
   for (const [card, r] of firsts) {
     let origin: Card["origin"] = "unknown";
     if (r.type === 0 && r.ease > 0) {
@@ -122,9 +155,12 @@ export function run(inp: Input): Output {
     marks.set(card, mk);
     let tampered = false, tamperId = 0;
     let last: Row | null = null; // last answer (ease > 0, types 0-2)
-    let expIvl = c.snap_ivl ?? 0; // expected interval in days
-    let lastIvl = c.snap_ivl ?? 0; // last scored interval in days (lapse rule)
-    let lastIvlRaw: number | null = c.snap_ivl;
+    const early = earlyFirst.has(card);
+    const origin = effOrigin.get(card) ?? c.origin;
+    const first = early ? list.find((r) => !skipped.has(r.id))! : null;
+    let expIvl = first ? ivlDays(first.last_ivl) : c.snap_ivl ?? 0; // expected interval in days
+    let lastIvl = first ? ivlDays(first.last_ivl) : c.snap_ivl ?? 0; // last scored interval in days (lapse rule)
+    let lastIvlRaw: number | null = first ? first.last_ivl : c.snap_ivl;
     let resched = false;
     const perDay = new Map<number, number[]>(); // day -> credited [t0, t1, t2]
     for (const r of list) {
@@ -163,7 +199,7 @@ export function run(inp: Input): Output {
           // Rescheduled before any answer: judged from the snapshot day, with the new interval.
           const base = c.snap_due != null && c.snap_ivl != null ? c.snap_due - c.snap_ivl : r.day;
           if (r.day < base + 0.8 * expIvl - 0.5) no("early");
-        } else if (c.origin === "snapshot" && c.snap_due != null) {
+        } else if (c.origin === "snapshot" && c.snap_due != null && !early) {
           if (r.day < c.snap_due - 1) no("early");
         }
         // Rule 7: Good/Easy must grow the interval (Hard may honestly stay at 1 day).
@@ -186,7 +222,7 @@ export function run(inp: Input): Output {
         if (r.last_ivl !== lastIvlRaw) ch.broken++;
       }
       let eligible = valid;
-      if (eligible && (c.origin === "new_uncounted" || c.origin === "unknown")) { eligible = false; reason = "uncounted"; }
+      if (eligible && (origin === "new_uncounted" || origin === "unknown")) { eligible = false; reason = "uncounted"; }
       if (eligible && r.type === 1 && r.ease === 1 && lastIvl < 2) { eligible = false; reason = "lapse_short"; }
       if (eligible) {
         const k = add(perDay, r.day, () => [0, 0, 0]);
@@ -218,7 +254,8 @@ export function run(inp: Input): Output {
     }
   }
 
-  // Days, in order: ramp, day cap, 24 h window, flags, queue cleared, streak.
+  // Days, in order: day limit, 24 h window, flags, queue cleared, streak.
+  const capM = capMin(inp.pro);
   let maxRowDay = inp.pairDay;
   for (const r of rows) if (r.day > maxRowDay) maxRowDay = r.day; // no spread: ledgers can hold 100k+ rows
   const last = Math.max(inp.today, maxRowDay);
@@ -237,9 +274,7 @@ export function run(inp: Input): Output {
   for (let D = inp.pairDay; D <= last; D++) {
     const prev = inp.days.get(D);
     const prior = prev?.prior_ms ?? 0;
-    let d = 0;
-    for (let x = inp.pairDay; x < D; x++) if ((earnedBy.get(x) ?? 0) >= STREAK_MIN_MS) d++;
-    const ramp = rampMin(d);
+    const ramp = capM; // stored as ramp_min (the column predates the flat limit)
     const cap = ramp * 60_000;
     const list = rowsByDay.get(D) ?? [];
     let total = prior, rawN = 0, rawMs = 0, credN = 0;
@@ -248,7 +283,7 @@ export function run(inp: Input): Output {
       if (r.type <= 2 && r.ease > 0 && r.time_ms >= FLOOR_MS) { rawN++; rawMs += capMs(r.time_ms); }
       if (!s.eligible) continue;
       while (winHead < window.length && window[winHead].id <= r.id - WINDOW_MS) { winSum -= window[winHead].c; winHead++; }
-      const allowed = Math.max(0, Math.min(s.credit, cap - total, DAY_CAP_MIN * 60_000 - winSum));
+      const allowed = Math.max(0, Math.min(s.credit, cap - total, cap - winSum));
       if (allowed < s.credit) s.reason = "cap";
       s.credit = allowed;
       if (allowed > 0) { total += allowed; credN++; window.push({ id: r.id, c: allowed }); winSum += allowed; }
@@ -374,10 +409,8 @@ export function run(inp: Input): Output {
     pending.push({ d: dayOut, prev, flagged: flags.length > 0 });
   }
 
-  // Backfill budget: days older than yesterday release at most 2 x today's ramp per arrival day, oldest first.
-  let dToday = 0;
-  for (let x = inp.pairDay; x < inp.today; x++) if ((earnedBy.get(x) ?? 0) >= STREAK_MIN_MS) dToday++;
-  const budget = 2 * rampMin(dToday) * 60_000;
+  // Backfill budget: days older than yesterday release at most 2 x the day's limit per arrival day, oldest first.
+  const budget = 2 * capM * 60_000;
   let used = inp.budgetUsed;
   for (const p of pending) {
     const want = p.d.earned_ms;

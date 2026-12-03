@@ -13,12 +13,12 @@ queue-cleared-table row. Standard library only.
 Needs ANKI_TEST_SECRET (env, or village/anki-addon/.env.test, never committed):
 test mode lets the script set the server clock so a 30-day history runs in
 minutes. Test mode exists only where public.anki_config holds 'test_secret'
-(the test project); production never has it.
+(a local stack); production never has it.
 
 Every player the script creates is deleted at the end (test_cleanup), with
 all its rows (cascade), plus the rate-limit rows for the script's fake address.
 
-    STONEHAVEN_SUPA_URL=http://127.0.0.1:54321 STONEHAVEN_SUPA_KEY=<local key> python3 village/anki-addon/test_server.py
+    STONEHAVEN_SUPA_URL=http://127.0.0.1:54321 STONEHAVEN_SUPA_KEY=<local key> ANKI_TEST_SECRET=... python3 village/anki-addon/test_server.py
 """
 import json
 import os
@@ -251,7 +251,7 @@ def filler(n, from_day):
 # ======================================================================
 # ROADMAP step-4 fixtures
 # ======================================================================
-def ramp120_player():
+def ramp120_player():  # (named for the old 120-minute ramp; now the flat 90 limit)
     g = "fixture"
     P0 = REAL_TODAY - 45
     p = Player("ramp120")
@@ -283,7 +283,7 @@ def ramp120_player():
     s, j = p.post(end_of(rows), rows, due=caseA)
     e = p.ev(D)
     st = p.day(end_of(rows), D)
-    check(g, "ramp 120 shown on day 23", 120, st and st["ramp_min"])
+    check(g, "flat limit 90 shown on day 23 (no ramp)", 90, st and st["ramp_min"])
     check(g, "A: 100 reviews x 18 s -> 30 Knowledge", 30, e["knowledge"])
     check(g, "A: minute chests 10 + 30 only", [1, 2], [c for c in e["chests"] if c <= 4])
     check(g, "A: 1 power hour", 1, e["power"])
@@ -300,16 +300,16 @@ def ramp120_player():
     p.post(end_of(rows), rows, due=caseB)
     check(g, "B: cap cycle (30% at cap) -> 35 Knowledge", 35, p.ev(D)["knowledge"])
 
-    # Case C: 500 reviews -> 120 Knowledge, all 4 chests, 4 power hours.
+    # Case C: 500 reviews -> 90 Knowledge (the free limit), all 4 chests, 3 power hours.
     D = P0 + 27
     rows = session(caseC, at(D, 10), CYCLE18)
     p.post(end_of(rows), rows, due=caseC)
     e = p.ev(D)
-    check(g, "C: 500 reviews (150 min) -> capped 120 Knowledge", 120, e["knowledge"])
-    check(g, "C: all 4 minute chests", [1, 2, 3, 4], [c for c in e["chests"] if c <= 4])
-    check(g, "C: 4 power hours", 4, e["power"])
+    check(g, "C: 500 reviews (150 min) -> capped 90 Knowledge", 90, e["knowledge"])
+    check(g, "C: all 4 minute chests (the 90 chest = the limit)", [1, 2, 3, 4], [c for c in e["chests"] if c <= 4])
+    check(g, "C: 3 power hours", 3, e["power"])
 
-    # 24 h window: rows at 04:30 the next day sit inside 24 h of day C's 120 minutes.
+    # 24 h window: rows at 04:30 the next day sit inside 24 h of day C's 90 minutes.
     D = P0 + 28
     rows = session(win, at(D, 4, 30), CYCLE18, break_every=0)
     p.post(end_of(rows), rows, due=win)
@@ -317,20 +317,21 @@ def ramp120_player():
     check("cheat", "#13 squeeze two days' caps into 24 h", "0 credited (24 h window full)",
           dd and dd["earned_min"], dd is not None and dd["earned_min"] == 0)
 
-    # Case D: no gap, 620 reviews, 186 min, capped 120 -> flagged -> 60.
+    # Case D: no gap, 620 reviews, 186 min, capped 90 -> flagged -> 45.
     D = P0 + 29
     rows = session(caseD, at(D, 10), CYCLE18, break_every=0)
     p.post(end_of(rows), rows, due=caseD)
     dd = p.day(end_of(rows), D)
     check(g, "no gap: 620 reviews, no break -> flag no_gap", True, dd and "no_gap" in dd["flags"])
-    check(g, "no gap: capped 120 then halved -> 60 Knowledge", 60, p.ev(D)["knowledge"])
+    check(g, "no gap: capped 90 then halved -> 45 Knowledge", 45, p.ev(D)["knowledge"])
 
-    # #18 wipe the salt and re-pair: ramp restarts at 60, nothing pays twice.
+    # #18 wipe the salt and re-pair: same flat limit, nothing pays twice, rows before the re-pair refused.
     now = at(P0 + 30, 9)
     k_before = p.ev()["knowledge"]
     s, j = p.pair(now, filler(50, P0 + 80))
     st = p.state(now)
-    check("cheat", "#18 re-pair resets the ramp", 60, st["ramp_min"])
+    check("cheat", "#18 re-pair: the limit stays 90 and counting starts at the re-pair", (90, now),
+          (st["ramp_min"], j.get("count_from_ms")))
     rehashed = session([hexid() for _ in range(620)], at(D, 10), CYCLE18, break_every=0)
     s, j = p.post(now, rehashed[:200], due=[])
     check("cheat", "#18 re-pair then resend old rows", "refused before pairing, 0 new Knowledge",
@@ -341,7 +342,7 @@ def ramp120_player():
 
 def fresh_fixtures():
     g = "fixture"
-    # 500 reviews on a fresh pairing: ramp 60 -> 60 Knowledge, 2 power hours.
+    # 500 reviews on a fresh pairing: 90 Knowledge from day one (no ramp), 3 power hours.
     F = REAL_TODAY - 3
     p = Player("fresh500")
     cards = [hexid() for _ in range(500)]
@@ -349,10 +350,11 @@ def fresh_fixtures():
     rows = session(cards, at(F, 10), CYCLE18)
     p.post(end_of(rows), rows, due=cards)
     e = p.ev(F)
-    check(g, "fresh pairing, 500 reviews -> 60 Knowledge", 60, e["knowledge"])
-    check(g, "fresh pairing, 500 reviews -> 2 power hours", 2, e["power"])
+    check(g, "fresh pairing, 500 reviews -> 90 Knowledge (day one)", 90, e["knowledge"])
+    check(g, "fresh pairing, 500 reviews -> 3 power hours", 3, e["power"])
     st = p.state(end_of(rows))
-    check(g, "state: 'counted X of Y minutes' for the study panel", "counted 60 of 150 minutes", st.get("counted"))
+    check(g, "state: 'counted X of Y minutes' for the study panel", "counted 90 of 150 minutes", st.get("counted"))
+    check(g, "state: cap_min 90, not Pro", (90, False), (st.get("cap_min"), st.get("pro")))
 
     # RLS: a player reads only its own day totals and never the ledger.
     s, j = http(URL + "/rest/v1/anki_days?select=player_id", None, {"authorization": "Bearer " + p.token}, method="GET")
@@ -553,12 +555,12 @@ def backfill_case():
     A = B0 + 10
     s, j = p.post(at(A, 9), rows, past_due=past)
     st = p.state(at(A, 9))
-    check(g, "#15 ramp can't run ahead of calendar days", 102, st["ramp_min"])
-    check(g, "#14 a month-style backfill in one batch", "264 Knowledge (2x ramp budget + yesterday)", p.ev()["knowledge"],
-          p.ev()["knowledge"] == 264)
+    check(g, "#15 the limit is flat (no ramp to run ahead)", 90, st["ramp_min"])
+    check(g, "#14 a month-style backfill in one batch", "240 Knowledge (2 x 90 budget + yesterday's 60)", p.ev()["knowledge"],
+          p.ev()["knowledge"] == 240)
     check(g, "#14 backfill info flag for Conner", True, j.get("info", {}).get("backfill_days") == 10)
     p.post(at(A + 1, 9), [])
-    check(g, "#14 backfill queue pays out on the next arrival day", 468, p.ev()["knowledge"])
+    check(g, "#14 backfill queue pays out on the next arrival day (+180)", 420, p.ev()["knowledge"])
     e = p.ev()
     check("queue", "late rows recompute the streak: day-7 chest once, on day 7", [B0 + 6], e["week"])
 
@@ -625,7 +627,7 @@ def queue_cases():
     rows = session(cs, at(Q, 5, 30), CYCLE18)
     p.post(end_of(rows), rows, due=cs)
     x = status(p, end_of(rows), Q)
-    check(g, "1,500 due all reviewed, minutes capped -> still cleared", (True, 60), (x["queue"]["cleared"], x["earned_min"]))
+    check(g, "1,500 due all reviewed, minutes capped at the 90 limit -> still cleared", (True, 90), (x["queue"]["cleared"], x["earned_min"]))
 
     # Nothing due: frozen, at most 3 in 7.
     cs = [hexid() for _ in range(40)]
@@ -806,12 +808,136 @@ def addon_case():
     check(g, "add-on due list -> queue cleared", True, day and day["queue"]["cleared"])
 
 
+# ======================================================================
+# Owner design 2026-12-02: the link day counts; QR linking
+# ======================================================================
+def link_day_cases():
+    g = "linkday"
+    D = REAL_TODAY - 1
+    coll = uuid.uuid4().hex + uuid.uuid4().hex  # the add-on's collection hash (64 hex)
+    cards = [hexid() for _ in range(100)]
+    old = [hexid() for _ in range(20)]
+    # The snapshot is taken at pairing, AFTER the morning's reviews: those cards already show 60-day intervals.
+    sn = [snap(c, D + 60, ivl=60) for c in cards] + [snap(c, D + 50, ivl=60) for c in old] + filler(1000, D + 70)
+    morning = session(cards, at(D, 9), CYCLE18)  # 100 reviews, 30 credited minutes
+    yesterday = session(old, at(D - 1, 20), CYCLE18)
+    a = Player("linkday-a")
+    s, j = fn({"action": "pair", "code": a.make(at(D, 14)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": sn, "coll": coll}, now=at(D, 14))
+    a.key = j.get("device_key")
+    check(g, "first link: count_from_ms = start of the Anki day", at(D, ROLL), j.get("count_from_ms"))
+    s, j = a.post(at(D, 14, 5), yesterday + morning, due=cards)
+    check(g, "first link: yesterday's rows refused, today's accepted", ({"before_pairing": 20}, 100),
+          (j.get("refused"), j.get("accepted")))
+    check(g, "first link: this morning's 100 reviews -> 30 Knowledge", 30, a.ev(D)["knowledge"])
+    # The same collection (same hash) on a second game account, same day: no link-day window.
+    b = Player("linkday-b")
+    s, j = fn({"action": "pair", "code": b.make(at(D, 15)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": sn, "coll": coll}, now=at(D, 15))
+    b.key = j.get("device_key")
+    check(g, "same collection on a 2nd account: counts only from pairing", at(D, 15), j.get("count_from_ms"))
+    s, j = b.post(at(D, 15, 5), morning, due=cards)
+    check(g, "2nd account: the morning's rows refused, 0 Knowledge", ({"before_pairing": 100}, 0),
+          (j.get("refused"), b.ev(D)["knowledge"]))
+    # An edited add-on lying about the hash: the server still refuses rows another ledger holds.
+    c = Player("linkday-c")
+    s, j = fn({"action": "pair", "code": c.make(at(D, 16)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": sn, "coll": uuid.uuid4().hex * 2}, now=at(D, 16))
+    c.key = j.get("device_key")
+    s, j = c.post(at(D, 16, 5), morning, due=cards)
+    check(g, "fake hash, same revlog rows: refused as already claimed", ({"claimed": 100}, 0),
+          (j.get("refused"), c.ev(D)["knowledge"]))
+    # A re-pair of the first account: counting starts at the re-pair (rows before it were counted already).
+    s, j = fn({"action": "pair", "code": a.make(at(D, 18)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": sn, "coll": coll}, now=at(D, 18))
+    check(g, "re-pair: counts from the re-pair", at(D, 18), j.get("count_from_ms"))
+    # The re-pair emptied the first account's ledger; its link-day rows stay claimed (anki_claims), so yet
+    # another account with yet another hash still can't take this morning's rows.
+    f = Player("linkday-f")
+    s, j = fn({"action": "pair", "code": f.make(at(D, 19)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": sn, "coll": uuid.uuid4().hex * 2}, now=at(D, 19))
+    f.key = j.get("device_key")
+    s, j = f.post(at(D, 19, 5), morning, due=cards)
+    check(g, "after the 1st account re-pairs, the rows stay claimed against a 3rd", ({"claimed": 100}, 0),
+          (j.get("refused"), f.ev(D)["knowledge"]))
+    # A different player's own collection whose reviews merely share this morning's millisecond timestamps
+    # (revlog ids) with rows other players hold: a coincidence, not a copy. Uniqueness is per player, so
+    # every row is accepted and credited.
+    gp = Player("linkday-g")
+    g_cards = [hexid() for _ in range(100)]
+    g_sn = [snap(c, D + 60, ivl=60) for c in g_cards] + filler(1000, D + 70)
+    s, j = fn({"action": "pair", "code": gp.make(at(D, 17)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": g_sn, "coll": uuid.uuid4().hex * 2}, now=at(D, 17))
+    gp.key = j.get("device_key")
+    same_ms = [dict(r, card=g_cards[i], time_ms=r["time_ms"] + 300) for i, r in enumerate(morning)]
+    s, j = gp.post(at(D, 17, 5), same_ms, due=g_cards)
+    check(g, "another player's rows at the same ms timestamps: all accepted, none refused", ({}, 100),
+          (j.get("refused"), j.get("accepted")))
+    check(g, "...and credited (Knowledge > 0)", True, gp.ev(D)["knowledge"], gp.ev(D)["knowledge"] > 0)
+    # A faked time zone at pairing (14 h east) would put the "start of the day" almost a day back: capped at 12 h.
+    e = Player("linkday-e")
+    pair_at = at(D, 23)
+    s, j = fn({"action": "pair", "code": e.make(pair_at), "utc_offset_min": 840, "rollover_hour": 0,
+               "snapshot": filler(50, D + 70), "coll": uuid.uuid4().hex * 2}, now=pair_at)
+    cf = j.get("count_from_ms") or 0
+    check(g, "faked offset: the link-day window is at most 12 h", "within 12 h", pair_at - cf,
+          0 <= pair_at - cf <= 12 * 3600 * 1000)
+    # No hash (an old add-on): pairing time, as before.
+    d = Player("linkday-d")
+    s, j = d.pair(at(D, 12), filler(50, D + 70))
+    check(g, "old add-on (no hash): counts from pairing", at(D, 12), j.get("count_from_ms"))
+
+
+def qr_cases():
+    g = "qr"
+    now = at(REAL_TODAY, 10)
+    ip = RUN_IP + "-qr"
+    s, q = fn({"action": "qr_start"}, now=now, ip=ip)
+    check(g, "Anki asks for a QR token", (200, True, True), (s, bool(q.get("token")), bool(q.get("poll"))))
+    s, j = fn({"action": "qr_poll", "poll": q["poll"]}, now=now + 3000, ip=ip)
+    check(g, "poll before the phone scanned: waiting", (200, True), (s, j.get("waiting")))
+    phone = Player("qr-phone")
+    s, j = fn({"action": "qr_claim", "token": "x" * 22}, now=now + 4000, bearer=phone.token, ip=ip)
+    check(g, "a wrong token is refused", 404, s)
+    s, j = fn({"action": "qr_claim", "token": q["token"]}, now=now + 5000, ip=ip)
+    check(g, "claiming needs a signed-in game", 401, s)
+    s, j = fn({"action": "qr_claim", "token": q["token"]}, now=now + 6000, bearer=phone.token, ip=ip)
+    check(g, "the phone's game claims the token (after its yes)", (200, True), (s, j.get("ok")))
+    other = Player("qr-other")
+    s, j = fn({"action": "qr_claim", "token": q["token"]}, now=now + 7000, bearer=other.token, ip=ip)
+    check(g, "single use: a second claim (another account) refused", 404, s)
+    s, j = fn({"action": "qr_poll", "poll": "y" * 43}, now=now + 8000, ip=ip)
+    check(g, "a wrong poll secret gets nothing", 404, s)
+    s, j = fn({"action": "qr_poll", "poll": q["poll"]}, now=now + 9000, ip=ip)
+    code = j.get("code")
+    check(g, "Anki's poll gets a pairing code once claimed", (200, 8), (s, len(code or "")))
+    s, j2 = fn({"action": "qr_poll", "poll": q["poll"]}, now=now + 10000, ip=ip)
+    check(g, "single use: the poll answers once", 404, s)
+    s, j = fn({"action": "pair", "code": code, "utc_offset_min": OFF, "rollover_hour": ROLL, "snapshot": []}, now=now + 11000)
+    check(g, "the add-on pairs with it", 200, s)
+    st = phone.state(now + 12000)
+    check(g, "linked to the phone's account (not another)", (True, False),
+          (st.get("paired"), other.state(now + 12000).get("paired")))
+    # Expiry: 5 minutes.
+    s, q2 = fn({"action": "qr_start"}, now=now, ip=ip)
+    s, j = fn({"action": "qr_claim", "token": q2["token"]}, now=now + 5 * MIN + 1000, bearer=other.token, ip=ip)
+    check(g, "a token older than 5 minutes is refused", 404, s)
+    s, j = fn({"action": "qr_poll", "poll": q2["poll"]}, now=now + 5 * MIN + 2000, ip=ip)
+    check(g, "an expired, unclaimed poll says expired (Anki shows a fresh QR)", (404, True), (s, j.get("expired")))
+    # Flood: 30 tokens an hour per address.
+    flood = RUN_IP + "-qrflood"
+    codes = [fn({"action": "qr_start"}, now=now, ip=flood)[0] for _ in range(31)]
+    check(g, "at most 30 QR tokens an hour per address", "30x200 then 429", codes[-2:], codes[:30] == [200] * 30 and codes[30] == 429)
+    fn({"action": "test_cleanup", "players": []}, ip=ip)
+
+
 def main():
     t0 = time.time()
     print(f"real Anki day {REAL_TODAY}; run address {RUN_IP}", flush=True)
     try:
         only = sys.argv[1:]  # e.g. `test_server.py addon_case` runs one group
-        for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case):
+        for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case,
+                  link_day_cases, qr_cases):
             if not only or f.__name__ in only:
                 guard("run", f.__name__, f)
     finally:
