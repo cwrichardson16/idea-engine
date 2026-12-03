@@ -57,11 +57,11 @@ create function bots_t.put(n text, snap jsonb) returns jsonb language sql as $$
   select bots_t.j(bots_t.id(n), format('select public.put_save(p_text => %L, p_contract => 17, p_base => coalesce((select version from public.saves where player_id = %L), 0), p_snapshot => %L::jsonb)::text',
     'village', bots_t.id(n), snap)) $$;
 -- Nothing open, no shields, no trophies; real players pvp_on only if named; every bot fresh and active.
-create function bots_t.reset(real text[] default '{}') returns void language sql as $$
+create function bots_t.reset(reals text[] default '{}') returns void language sql as $$
   delete from public.events where player_id in (select bots_t.id(n) from unnest(bots_t.names()) n);
   delete from public.raids where attacker in (select bots_t.id(n) from unnest(bots_t.names()) n);
   update public.players set trophies = 0, shield_until = null, last_seen = now() - interval '10 minutes',
-    pvp_on = (id in (select bots_t.id(n) from unnest(real) n))
+    pvp_on = (id in (select bots_t.id(n) from unnest(reals) n))
     where id in (select bots_t.id(n) from unnest(bots_t.names()) n);
   update public.bot_state set debt_gold = 0, debt_grain = 0, as_of = now(), shield_until = null, born = now();
   update public.bots set active = true;
@@ -118,6 +118,7 @@ select is((select array[users, players, saves, events, raids, bases]::bigint[] f
 select ok(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name in ('bots', 'bot_state')
                       and data_type = 'uuid'), 'bot tables hold no user ids');
 select ok(not exists (select 1 from public.bots where name ~* '(bot|npc|test|fake)'), 'no bot tag in any name');
+select ok(not exists (select 1 from public.bots where name !~ '^Resident [1-9][0-9]{3}$'), 'named like players (who can''t rename yet): Resident NNNN');
 
 -- ===== 120 bots, about 15 per Keep, extra at Keep 2-5 =====
 select is((select count(*)::int from public.bots), 120, '120 bots');

@@ -464,12 +464,17 @@ const LAST: [&str; 32] = [
 ];
 const TITLES: [&str; 8] = ["Sir ", "Lady ", "Old ", "Captain ", "Lord ", "Dame ", "Young ", "Brother "];
 
-/// A name like a player's: most pick a handle, some keep the starting
-/// "Resident NNNN" (players can't rename yet, so many real ones do).
+/// Bots may pick fantasy handles only once players can rename themselves:
+/// until then every real player is "Resident NNNN" (001_init.sql), so a
+/// handle would give a bot away (owner: "no tag, look like real players").
+pub const HANDLES: bool = false;
+
+/// A name like a player's: the starting "Resident NNNN" (1000-9999, as the
+/// server gives players), or with `HANDLES` a fantasy handle for most.
 fn name(rng: &mut Rng, taken: &mut Vec<String>) -> String {
     loop {
         let roll = rng.range(0, 99);
-        let n = if roll < 22 {
+        let n = if !HANDLES || roll < 22 {
             format!("Resident {}", rng.range(1000, 9999))
         } else {
             let a = FIRST[rng.range(0, FIRST.len() as i64 - 1) as usize];
