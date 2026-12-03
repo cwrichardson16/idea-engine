@@ -90,8 +90,22 @@ const HOUR_MS: u64 = 3_600_000;
 /// to 20; and spells: a `#counts;start;queue;levels[;spell,start,done]`
 /// section of brewed spells, the brewing queue, researched spell levels
 /// and a spell's research running. An older village has no Chapel, no
-/// Sky Kegs and no spells (level 1) and keeps everything it had.
-pub const SAVE_CONTRACT: u32 = 17;
+/// Sky Kegs and no spells (level 1) and keeps everything it had;
+/// v18 = PvP slice S1b (MULTIPLAYER-SPEC section 5): a `#raid:kind,...`
+/// section, the per-raid guard (the (raid id, event kind) pairs already
+/// applied here, so a raid's loot or loss lands once). An older village has
+/// applied none (an empty list) and keeps everything it had.
+pub const SAVE_CONTRACT: u32 = 18;
+
+/// The per-raid guard keeps at least this many applied (raid id, kind)
+/// pairs once the server has confirmed the save holding them (MULTIPLAYER-SPEC 4).
+pub const RAID_SEEN_KEEP: usize = 64;
+
+/// The server's raid event kinds (MULTIPLAYER-SPEC 2.1, 3): loot and
+/// refunds add (up to storage), losses and claw-backs take (floored at 0),
+/// `trap` marks a trap sprung (n = its building id).
+pub const RAID_KINDS: [&str; 9] =
+    ["loot_gold", "loot_grain", "lost_gold", "lost_grain", "trap", "clawback_gold", "clawback_grain", "refund_gold", "refund_grain"];
 
 /// Crowns to finish `secs` of a timer now: Clash's gem curve, straight lines
 /// between 1 min = 1, 1 h = 20, 1 day = 260, 1 week = 1,000 (the last line
@@ -943,6 +957,14 @@ pub struct Town {
     /// research at a time: at most one of `research` and this is set; the
     /// timer is `research_start` to `research_done`).
     pub research_spell: Option<Spell>,
+    /// PvP (v18): the (raid id, event kind) pairs applied here, oldest
+    /// first, as "raid:kind" (all of one raid's `trap` events share one).
+    pub raid_seen: Vec<String>,
+    /// PvP (v18): Gold and Grain lost to raids since "You were raided" was
+    /// last closed; the popup shows while either is above 0 (kept in the
+    /// save, so a tab closed before OK still shows it, once).
+    pub raided_gold: u32,
+    pub raided_grain: u32,
 }
 
 /// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
@@ -996,6 +1018,9 @@ impl Town {
             spell_start: 0,
             spell_levels: vec![1; SPELLS.len()],
             research_spell: None,
+            raid_seen: Vec::new(),
+            raided_gold: 0,
+            raided_grain: 0,
         }
     }
 
@@ -2076,6 +2101,12 @@ impl Town {
         if let Some(sp) = self.research_spell {
             out += &format!(";{},{},{}", sp.index(), self.research_start, self.research_done);
         }
+        // Since SAVE_CONTRACT 18: "#raid:kind,..." the per-raid guard, then
+        // ";gold.grain" while "You were raided" is still to be closed.
+        out += &format!("#{}", self.raid_seen.join(","));
+        if self.raided_gold > 0 || self.raided_grain > 0 {
+            out += &format!(";{}.{}", self.raided_gold, self.raided_grain);
+        }
         out
     }
 
@@ -2091,8 +2122,8 @@ impl Town {
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
         // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
-        // 11 = + spells (v17 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11) {
+        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -2285,6 +2316,36 @@ impl Town {
                 (counts, start, queue, levels, running, times)
             }
         };
+        // The per-raid guard: only in its own section, and only from contract 18.
+        // Its ";gold.grain" tail: "You were raided" not closed yet.
+        let (guard, (raided_gold, raided_grain)) = match sections.get(11).copied() {
+            Some(sec) => match sec.split_once(';') {
+                Some((g, r)) => {
+                    let (a, b) = r.split_once('.')?;
+                    (Some(g), (a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))
+                }
+                None => (Some(sec), (0, 0)),
+            },
+            None => (None, (0, 0)),
+        };
+        let raid_seen = match guard {
+            Some(_) if version < 18 => return None,
+            None if version >= 18 => return None,
+            None => Vec::new(),
+            Some(rs) if rs.is_empty() => Vec::new(),
+            Some(rs) => {
+                let pairs: Vec<String> = rs.split(',').map(str::to_string).collect();
+                let ok = |p: &String| {
+                    p.split_once(':').is_some_and(|(id, kind)| {
+                        !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') && RAID_KINDS.contains(&kind)
+                    })
+                };
+                if !pairs.iter().all(ok) {
+                    return None;
+                }
+                pairs
+            }
+        };
         // A spell's research and a troop's never run together: that save
         // isn't one play could make.
         if research.is_some() && research_spell.is_some() {
@@ -2317,6 +2378,9 @@ impl Town {
             spell_start,
             spell_levels,
             research_spell,
+            raid_seen,
+            raided_gold,
+            raided_grain,
         };
         town.migrate(version);
         town.clamp();
@@ -2400,6 +2464,13 @@ impl Town {
             self.spell_start = 0;
             self.spell_levels = vec![1; SPELLS.len()];
             self.research_spell = None;
+        }
+        if from < 18 {
+            // v17 → v18 (PvP S1b): the per-raid guard arrived. No raid has
+            // paid or taken anything here yet: an empty list.
+            self.raid_seen.clear();
+            self.raided_gold = 0;
+            self.raided_grain = 0;
         }
     }
 
@@ -2819,6 +2890,53 @@ impl Town {
             self.study.power_until = now + add;
         } else {
             self.study.power_until += add;
+        }
+    }
+
+    /// Whether raid `raid`'s `kind` events were applied here already.
+    pub fn raid_applied(&self, raid: &str, kind: &str) -> bool {
+        let pair = format!("{raid}:{kind}");
+        self.raid_seen.iter().any(|p| *p == pair)
+    }
+
+    /// Applies one raid's events of one `kind` (MULTIPLAYER-SPEC 4), once:
+    /// a (raid, kind) pair already applied changes nothing and returns None.
+    /// Loot and refunds add up to the storage caps, losses and claw-backs
+    /// take from storage down to 0, and `trap` marks each trap (n = its
+    /// building id) sprung. Returns the total that changed hands.
+    pub fn apply_raid(&mut self, raid: &str, kind: &str, ns: &[u32]) -> Option<u32> {
+        if raid.is_empty() || !RAID_KINDS.contains(&kind) || self.raid_applied(raid, kind) {
+            return None;
+        }
+        let total = ns.iter().fold(0u32, |a, &n| a.saturating_add(n));
+        let moved = match kind {
+            "loot_gold" | "refund_gold" => self.earn(Res::Gold, total),
+            "loot_grain" | "refund_grain" => self.earn(Res::Elixir, total),
+            "lost_gold" | "clawback_gold" => {
+                let take = total.min(self.gold);
+                self.gold -= take;
+                take
+            }
+            "lost_grain" | "clawback_grain" => {
+                let take = total.min(self.elixir);
+                self.elixir -= take;
+                take
+            }
+            _ => {
+                self.spring_traps(ns);
+                ns.len() as u32
+            }
+        };
+        self.raid_seen.push(format!("{raid}:{kind}"));
+        Some(moved)
+    }
+
+    /// The server has the save holding every pair: keep the newest
+    /// `RAID_SEEN_KEEP` (its events are marked applied there, never sent again).
+    pub fn trim_raid_seen(&mut self) {
+        let n = self.raid_seen.len();
+        if n > RAID_SEEN_KEEP {
+            self.raid_seen.drain(..n - RAID_SEEN_KEEP);
         }
     }
 

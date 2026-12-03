@@ -8,6 +8,7 @@ pub mod economy;
 pub mod fight;
 pub mod referee;
 pub mod cloud;
+pub mod pvp;
 pub mod look;
 pub mod screens;
 
@@ -704,6 +705,28 @@ pub struct Hud {
     /// Store's Resources offers.
     pub offer: screens::Offer,
     pub fills: Vec<screens::FillRow>,
+    /// PvP (MULTIPLAYER-SPEC 4, slice S1b). `pvp_on`: the server has it
+    /// (its `get_state` carries the `pvp` block); nothing PvP shows without.
+    pub pvp_on: bool,
+    /// Find a Match's Gold (by this Keep), a search out now, and this
+    /// player's trophies.
+    pub pvp_cost: u32,
+    pub pvp_searching: bool,
+    pub pvp_trophies: u32,
+    /// The raid in hand is another player's village: its owner's Keep and
+    /// trophies, the trophies a win offers and a loss costs.
+    pub pvp: bool,
+    pub pvp_keep: u32,
+    pub pvp_their_trophies: u32,
+    pub pvp_win: u32,
+    pub pvp_lose: u32,
+    /// The result waits for the server; then the trophies it gave (signed).
+    pub pvp_waiting: bool,
+    pub result_trophies: i32,
+    /// "You were raided": what was lost.
+    pub raided: bool,
+    pub raided_gold: u32,
+    pub raided_grain: u32,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -831,6 +854,7 @@ impl Game for Village {
         w.insert_resource(DevMode::default());
         w.insert_resource(Tz::default());
         w.insert_resource(cloud::Cloud::default());
+        w.insert_resource(pvp::Pvp::default());
         draw(w);
     }
 
@@ -857,6 +881,7 @@ impl Game for Village {
         steer(w, input, &owned);
         taps(w, input, &dropped);
         fight::step(w);
+        pvp::step(w);
         roll_counters(w);
         save(w);
         cloud::step(w, &args.net);
@@ -1003,6 +1028,31 @@ fn toast(w: &mut World, msg: impl Into<String>) {
     ui.toast_until = until;
 }
 
+/// A raid starts (a level or another player's village) with nothing
+/// placed or selected; its army is the one "Train last army" brings back.
+pub fn raid_started(w: &mut World) {
+    let army = w.resource::<Town>().army.clone();
+    {
+        let mut ui = w.resource_mut::<Ui>();
+        ui.last_army = army;
+        ui.stars_seen = 0;
+    }
+    clear_hands(w);
+}
+
+fn clear_hands(w: &mut World) {
+    let mut ui = w.resource_mut::<Ui>();
+    ui.placing.clear();
+    ui.selected = 0;
+    ui.moving = 0;
+    ui.move_row.clear();
+    ui.row.clear();
+    ui.chain = None;
+    ui.get_for.clear();
+    drop(ui);
+    *w.resource_mut::<Lift>() = Lift::default();
+}
+
 /// One HUD command: `buy goldmine`, `place`, `cancel`, `upgrade`, `collect`,
 /// `collectall`, `skip gems`, `skip knowledge`, `review`, `away 60`, `tap 12 7`.
 pub fn command(w: &mut World, cmd: &str) {
@@ -1025,6 +1075,9 @@ pub fn command(w: &mut World, cmd: &str) {
     if cmd == "study open" || cmd == "study close" {
         return cloud::watch_anki(w, cmd == "study open");
     }
+    if pvp::command(w, cmd) {
+        return;
+    }
     let now = now_ms(w);
     let mut words = cmd.split_whitespace();
     let verb = words.next().unwrap_or("");
@@ -1032,23 +1085,11 @@ pub fn command(w: &mut World, cmd: &str) {
     match fight::command(w, verb, arg) {
         Err(why) => return toast(w, why),
         Ok(true) => {
-            // A raid starts with nothing placed or selected; its army is the
-            // one "Train last army" brings back.
-            let army = w.resource::<Town>().army.clone();
-            let mut ui = w.resource_mut::<Ui>();
             if verb == "attack" {
-                ui.last_army = army;
-                ui.stars_seen = 0;
+                raid_started(w);
+            } else {
+                clear_hands(w);
             }
-            ui.placing.clear();
-            ui.selected = 0;
-            ui.moving = 0;
-            ui.move_row.clear();
-            ui.row.clear();
-            ui.chain = None;
-            ui.get_for.clear();
-            drop(ui);
-            *w.resource_mut::<Lift>() = Lift::default();
             return;
         }
         // During a raid, village commands (buy, upgrade, skip…) do nothing;
@@ -3880,6 +3921,13 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 })
             })
             .collect(),
+        pvp_on: w.resource::<pvp::Pvp>().on,
+        pvp_cost: pvp::search_cost(town.town_hall_level()),
+        pvp_searching: w.resource::<pvp::Pvp>().searching,
+        pvp_trophies: w.resource::<pvp::Pvp>().trophies,
+        raided: w.resource::<pvp::Pvp>().on && (town.raided_gold > 0 || town.raided_grain > 0),
+        raided_gold: town.raided_gold,
+        raided_grain: town.raided_grain,
         ..raid_hud(w)
     }
 }
@@ -3889,9 +3937,17 @@ fn raid_hud(w: &World) -> Hud {
     let f = w.resource::<fight::Fight>();
     let Some(b) = &f.battle else { return Hud::default() };
     let r = f.result.clone().unwrap_or_default();
+    let p = w.resource::<pvp::Pvp>();
     Hud {
         raiding: true,
-        raid_camp: battle::CAMPAIGN[(b.camp as usize).min(battle::CAMPAIGN.len() - 1)].name.into(),
+        raid_camp: if f.pvp { p.name.clone() } else { battle::CAMPAIGN[(b.camp as usize).min(battle::CAMPAIGN.len() - 1)].name.into() },
+        pvp: f.pvp,
+        pvp_keep: if f.pvp { p.keep } else { 0 },
+        pvp_their_trophies: if f.pvp { p.their_trophies } else { 0 },
+        pvp_win: if f.pvp { p.win } else { 0 },
+        pvp_lose: if f.pvp { p.lose } else { 0 },
+        pvp_waiting: f.pvp && p.waiting,
+        result_trophies: if f.pvp { p.trophies_won } else { 0 },
         raid_level: b.camp,
         raid_timed: !b.untimed,
         raid_scouting: b.scouting(),

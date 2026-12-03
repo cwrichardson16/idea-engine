@@ -360,8 +360,10 @@ pub const KEEP5_BARRACKS7: &str = "3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7
 
 /// A contract 16 save as contract 17 writes it back: the same, with no
 /// spells (Keep 2-5 pack piece 5).
+/// A v16 save as today's format writes it: contract 17's spells section
+/// (none, level 1) and contract 18's per-raid guard (empty).
 fn v17(save: &str) -> String {
-    format!("{}#0;0;;1", save.replacen("#16,0#", "#17,0#", 1))
+    format!("{}#0;0;;1#", save.replacen("#16,0#", "#18,0#", 1))
 }
 
 fn loaded(save: &str) -> Sim<Village> {
