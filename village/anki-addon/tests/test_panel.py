@@ -75,11 +75,11 @@ class Data(unittest.TestCase):
         self.assertEqual(h.count('<b class=""'), 1)
 
     def test_full_layout_from_the_tier_server(self):
-        r = reply(cards=212, next_chest={"name": "Silver", "at": 300, "lore": 40})
+        r = reply(cards=212, card_chests=[100])  # the exact fields claude/lore-hero ed91e51 sends
         r["player"] = {"xp": 149, "name": "Conner"}
         r["wallet"] = {"gold": 12345, "grain": 800, "crowns": 25, "knowledge_total": 410, "lore": 60}
         r["builder_free"] = True
-        r["rank"] = {"rank": 3, "of": 12, "group": "friends"}
+        r["rank"] = {"rank": 3, "of": 12, "group": "friends"}  # owner: no rank line, even when sent
         v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
         self.assertEqual((v["cards"], v["chest"], v["level"], v["xp_into"], v["xp_need"], v["name"]),
                          (212, {"name": "Silver", "at": 300, "lore": 40}, 2, 99, 100, "Conner"))
@@ -92,9 +92,11 @@ class Data(unittest.TestCase):
         for icon, val in (("coin", "12,345"), ("wheat", "800"), ("crown", "25"), ("scroll", "410"), ("study", "60")):
             self.assertIn(f'src="{WEB}{icon}.png" alt="">{val}', h)
         self.assertIn("Builder free", h)
-        self.assertIn("This week: #3 of 12 in friends", h)
+        self.assertNotIn("This week", h)
+        self.assertNotIn("of 12", h)
+        self.assertNotIn("rank", v)
         order = [h.index(s) for s in ('class="sh-name"', "min counted", "to Silver", 'class="sh-wallet"', "Builder free",
-                                      "This week", "Open my village")]
+                                      "Open my village")]
         self.assertEqual(order, sorted(order))
         r["upgrade_ready"] = True
         v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
@@ -123,20 +125,35 @@ class Data(unittest.TestCase):
         self.assertNotIn("<iframe", panel.render({"linked": False}, WEB, iframe_url="https://example.invalid/"))
 
     def test_all_chests_open(self):
-        r = reply(cards=1300, next_chest=None, level=7, xp_into=20, xp_need=350)
+        r = reply(cards=1300, ramp_min=180, level=7, xp_into=20, xp_need=350)
         v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
         self.assertEqual((v["chest"], v["level"], v["xp_into"], v["xp_need"]), (None, 7, 20, 350))
         self.assertIn("1,300 cards, every chest open", panel.render(v, ""))
 
-    def test_next_chest_from_cards_when_server_sends_none(self):
-        self.assertEqual(panel.next_chest(0, False), {"name": "Bronze", "at": 100})
-        self.assertEqual(panel.next_chest(100, False), {"name": "Silver", "at": 300})
-        self.assertIsNone(panel.next_chest(600, False))  # free top is Gold
-        self.assertEqual(panel.next_chest(600, True), {"name": "Diamond", "at": 1000})
-        self.assertEqual(panel.next_chest(1000, True), {"name": "Mythic", "at": 1200})
-        self.assertIsNone(panel.next_chest(1200, True))
-        v = panel.view(linked(panel.cache_from_reply(reply(cards=650, ramp_min=180), None, 0, 4, NOW_S)), NOW_S)
-        self.assertEqual(v["chest"], {"name": "Diamond", "at": 1000})
+    def test_card_tier_boundaries(self):
+        def line(cards, pro=False):
+            r = reply(cards=cards, ramp_min=180 if pro else 90)
+            return panel.cards_line(panel.view(linked(panel.cache_from_reply(r, None, 0, 4, NOW_S)), NOW_S))
+        self.assertEqual(line(0), "0 cards, 100 to Bronze (20 Lore)")
+        self.assertEqual(line(99), "99 cards, 1 to Bronze (20 Lore)")
+        self.assertEqual(line(100), "100 cards, 200 to Silver (40 Lore)")
+        self.assertEqual(line(230), "230 cards, 70 to Silver (40 Lore)")
+        self.assertEqual(line(299), "299 cards, 1 to Silver (40 Lore)")
+        self.assertEqual(line(300), "300 cards, 300 to Gold (80 Lore)")
+        self.assertEqual(line(599), "599 cards, 1 to Gold (80 Lore)")
+        self.assertEqual(line(600), "600 cards, every chest open")  # Gold is the free top tier
+        self.assertEqual(line(5000), "5,000 cards, every chest open")
+        self.assertEqual(line(600, pro=True), "600 cards, 400 to Diamond (70 Lore)")
+        self.assertEqual(line(999, pro=True), "999 cards, 1 to Diamond (70 Lore)")
+        self.assertEqual(line(1000, pro=True), "1,000 cards, 200 to Mythic (70 Lore)")
+        self.assertEqual(line(1199, pro=True), "1,199 cards, 1 to Mythic (70 Lore)")
+        self.assertEqual(line(1200, pro=True), "1,200 cards, every chest open")
+        self.assertEqual(line(9999, pro=True), "9,999 cards, every chest open")
+        # a chest the server already paid is never "next" (e.g. a flagged day halved the count afterwards)
+        self.assertEqual(panel.next_chest(80, False, opened=[100]), {"name": "Silver", "at": 300, "lore": 40})
+        # without the tier server's `cards`, no chest line at all
+        v = panel.view(linked(panel.cache_from_reply(reply(), None, 0, 4, NOW_S)), NOW_S)
+        self.assertNotIn("chest", v)
 
     def test_level_from_xp(self):
         self.assertEqual(panel.level_from_xp(0), (1, 0, 50))
@@ -146,17 +163,17 @@ class Data(unittest.TestCase):
         self.assertEqual(panel.level_from_xp(10 ** 12)[0] > 100, True)
 
     def test_yesterday_reads_zero_but_level_and_wallet_stay(self):
-        r = reply(cards=500, next_chest={"name": "Gold", "at": 600})
+        r = reply(cards=500, card_chests=[100, 300])
         r["xp"] = 60
         r["gold"] = 9
         c = panel.cache_from_reply(r, None, -420, 4, NOW_S)
         v = panel.view(linked(c), NOW_S + 86_400)
         self.assertEqual((v["minutes"], v["knowledge"], v["cards"], v["chests"], v["level"], v["gold"]),
                          (0, 0, 0, [], 2, 9))
-        self.assertEqual(v["chest"], {"name": "Bronze", "at": 100})  # recomputed for a fresh day
+        self.assertEqual(v["chest"], {"name": "Bronze", "at": 100, "lore": 20})  # a fresh day
 
     def test_junk_is_missing_not_shown(self):
-        r = reply(knowledge="lots", cards=True, credited_reviews=-3, next_chest={"name": 5, "at": 1},
+        r = reply(knowledge="lots", cards=True, credited_reviews=-3, card_chests=["x", 7, True],
                   chests="all")
         r["today"].pop("credited_min")
         r["xp"] = float("nan")
@@ -386,7 +403,7 @@ class Glue(unittest.TestCase):
 
     def test_send_reply_updates_cache_and_panel(self):
         a = self.addon
-        r = reply(time.time(), cards=120, next_chest={"name": "Silver", "at": 300})
+        r = reply(time.time(), cards=120, card_chests=[100])
         r["xp"] = 75
         res = {"sent": 5, "status": 200, "resp": r, "error": None, "unpaired": False, "retry_s": None}
         a._record(res, "User 1", {"anki_day": 1, "utc_offset_min": -420, "rollover_hour": 4})
