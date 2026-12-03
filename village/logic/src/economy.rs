@@ -2227,8 +2227,9 @@ impl Town {
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
         // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
-        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on); 13 = + Lore, XP, heroes (v19 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13) {
+        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on); 13 = + Lore, XP, heroes (v19 on);
+        // 14 = + the Grain paid per queued troop (v20 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
