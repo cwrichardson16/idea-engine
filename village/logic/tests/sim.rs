@@ -1352,6 +1352,39 @@ fn link_anki_shows_a_code_and_the_study_panel_reads_the_servers_state() {
 }
 
 #[test]
+fn a_qr_link_claim_goes_once_signed_in_and_says_so() {
+    let mut sim = new_sim();
+    // The page asked first ("Link this Anki to your village?" → Link), before sign-in finished.
+    sim.post("anki claim AbCdEfGhIjKlMnOpQrStUv");
+    signed_in(&mut sim);
+    sim.run(100.0);
+    let a = ask(&sim);
+    assert!(a.ends_with("\tankiqr\tTOKEN\tAbCdEfGhIjKlMnOpQrStUv"), "{a:?}");
+    let id = a.split('\t').next().unwrap().to_string();
+    // The token expired: the player is told, nothing else changes.
+    net(&mut sim, &format!("{id}\terror\tThat Anki link has expired or was already used. Scan the fresh QR code Anki shows."));
+    assert_eq!(hud_after(&sim).anki_error, "That Anki link has expired or was already used. Scan the fresh QR code Anki shows.");
+    // A fresh scan: claimed, and the toast says Anki finishes linking.
+    sim.post("anki claim ZZZZ_-1234567890123456");
+    sim.run(6000.0);
+    accept_saves(&mut sim, 1);
+    let a = ask(&sim);
+    assert!(a.contains("\tankiqr\tTOKEN\tZZZZ_-1234567890123456"), "{a:?}");
+    let id = a.split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok"));
+    let h = hud_after(&sim);
+    assert_eq!(h.anki_error, "");
+    assert!(h.toast.contains("Anki is linking to this village"), "{:?}", h.toast);
+    // Sent once: no second claim.
+    sim.run(6000.0);
+    accept_saves(&mut sim, 1);
+    assert!(!ask(&sim).contains("ankiqr"), "{:?}", ask(&sim));
+    // Junk in the link is dropped before it reaches the server.
+    sim.post("anki claim <script>");
+    assert_eq!(sim.world().resource::<village_logic::cloud::Cloud>().anki_claim, "script");
+}
+
+#[test]
 fn offline_keeps_playing_and_retries() {
     let mut sim = new_sim();
     net(&mut sim, "");
