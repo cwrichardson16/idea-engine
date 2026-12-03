@@ -2001,3 +2001,117 @@ test "Backlog: after the last spell a stray tap drops nothing"
   clock +300
   expect text "troop-6" == "Wizard ×4"
   screenshot "artifacts/camp-walls/last-spell-844.png"
+
+// Cards -> Lore + XP (ROADMAP "cards -> Lore + uncapped XP"): the server's
+// xp and card_chest events pay here; the study panel shows the level, XP,
+// Lore and today's card chests (stubbed: no real account).
+test "The study panel shows level, XP, Lore and today's card chests"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":51,"kind":"xp","n":340,"day":20454},{"id":52,"kind":"card_chest","n":1,"day":20454},{"id":53,"kind":"card_chest","n":2,"day":20454}]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=state" with 200 {"paired":true,"credited_min":40,"raw_min":42,"cap_min":90,"queue":{"cleared":false,"due":120,"remaining":30,"frozen":false},"streak":2,"reasons":{},"flags":[],"cards":340,"card_tiers":[100,300,600],"card_chests":[100,300]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect state hud.lore == 60
+  expect state hud.xp == 340
+  tap "study"
+  clock +300
+  clock data
+  clock +300
+  expect text "player-level" == "⭐ Level 4"
+  expect text "study-lore" == "📜 60 Lore"
+  expect text "xp-text" == "40 of 200 XP to level 5 (1 card = 1 XP)"
+  expect text "anki-cards" == "Cards today: 340"
+  expect text "anki-card-next" == "260 more cards for the Gold chest (+80 Lore)"
+  expect tree has "card-chest-0"
+  expect tree has "card-chest-4"
+  expect state hud.card_chests[1].done == true
+  expect state hud.card_chests[2].done == false
+  expect state hud.card_chests[3].pro == true
+  screenshot "artifacts/lore/study-panel-844.png"
+  size 1440x900
+  clock +300
+  screenshot "artifacts/lore/study-panel-1440.png"
+
+test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him with Lore"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  expect tree missing "heroes-open"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  clock +300
+  expect state hud.town_hall == 4
+  expect tree has "heroes-open"
+  tap "heroes-open"
+  clock +300
+  expect tree has "heroes-panel"
+  expect text "hero-name-dragonknight" == "Dragon Knight"
+  expect text "hero-level-dragonknight" == "Not recruited"
+  expect tree missing "hero-plaguedoctor"
+  expect tree missing "hero-huntress"
+  expect tree missing "hero-gargoyle"
+  tap "hero-up-dragonknight"
+  clock +300
+  expect text "hero-level-dragonknight" == "Level 1 of 5"
+  expect text "hero-reason-dragonknight" == "Need 50 more Lore"
+  expect disabled "hero-up-dragonknight"
+  tap "heroes-close"
+  tap "dev-lore"
+  clock +200
+  tap "heroes-open"
+  clock +300
+  expect text "heroes-lore" == "📜 500 Lore"
+  expect enabled "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  clock +300
+  expect text "hero-level-dragonknight" == "Level 2 of 5"
+  expect text "heroes-lore" == "📜 450 Lore"
+  expect state hud.heroes[0].level == 2
+  screenshot "artifacts/lore/heroes-844.png"
+  size 1440x900
+  clock +300
+  screenshot "artifacts/lore/heroes-1440.png"
+
+test "The Dragon Knight joins a raid once and breathes Dragonfire"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-army"
+  clock +300
+  tap "heroes-open"
+  clock +300
+  tap "hero-up-dragonknight"
+  clock +200
+  tap "heroes-close"
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +300
+  expect text "hero-dragonknight" == "🛡️ Dragon Knight"
+  tap "hero-dragonknight"
+  tap "dev-drop"
+  clock +300
+  expect tree missing "hero-dragonknight"
+  expect tree has "hero-ability"
+  expect enabled "hero-ability"
+  clock +1500
+  tap "hero-ability"
+  clock +200
+  expect disabled "hero-ability"
+  expect state hud.raid_ability_reason == "Dragonfire is used up"
+  screenshot "artifacts/lore/hero-raid-844.png"
