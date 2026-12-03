@@ -8,3 +8,4 @@
 7. Spending gems or Knowledge must ask "Are you sure?" first.
 8. (Hero + Lore not live yet — deploying now.)
 9. Base edit mode: a button that picks up all buildings so you can rearrange freely; plus pre-made layout templates (e.g. farming, defense) you can apply.
+10. When placing walls (and ideally any building), make all other buildings semi-transparent and not clickable, so the wall can go exactly where you want.
