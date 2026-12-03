@@ -559,6 +559,13 @@ fn old_saves_decode() {
     assert!(v18.lore == 0 && v18.xp == 0 && v18.hero_levels.iter().all(|&l| l == 0));
     let v19 = Town::decode(FROZEN[19].1).unwrap();
     assert_eq!((v19.lore, v19.xp, v19.hero_level(Hero::DragonKnight)), (350, 1234, 3));
+    // The Anki panel reads this same string on the server (supabase/functions/anki/panel_view_test.ts).
+    assert_eq!((v19.gold, v19.elixir, v19.gems, v19.knowledge, v19.builders(), v19.builders_free()), (1900, 1500, 40, 52, 1, 1));
+    assert_eq!(v19.card_event, 0, "no card cursor written until a card event is applied");
+    let mut cursor = v19.clone();
+    cursor.card_event = 77;
+    assert!(cursor.encode().ends_with("#350,1234,77;dragonknight.3"), "{}", cursor.encode());
+    assert_eq!(Town::decode(&cursor.encode()).unwrap(), cursor);
     let mut same = v19.clone();
     same.lore = 0;
     same.xp = 0;

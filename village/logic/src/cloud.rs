@@ -577,22 +577,16 @@ fn fetched(w: &mut World, rest: &[&str]) {
             raid_events.push((id, kind.to_string(), n, raid.to_string()));
             continue;
         }
-        if id <= w.resource::<Town>().study.last_event {
-            // Counted here already (a reload before the server heard): mark it applied.
+        let now = now_ms(w);
+        let said = w.resource_mut::<Town>().apply_event(id, kind, n, day, now);
+        {
+            // Applied now, or here already (a reload before the server heard).
             let mut c = w.resource_mut::<Cloud>();
             if !c.applied.contains(&id) {
                 c.applied.push(id);
             }
-            continue;
         }
-        let now = now_ms(w);
-        let said = {
-            let mut t = w.resource_mut::<Town>();
-            t.study.last_event = id;
-            t.apply_study(kind, n, day, now)
-        };
-        w.resource_mut::<Cloud>().applied.push(id);
-        if !said.is_empty() {
+        if let Some(said) = said.filter(|s| !s.is_empty()) {
             told.push(said);
         }
     }

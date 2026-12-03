@@ -2,8 +2,12 @@
 -- Additive only: four new anki_days columns with defaults (existing rows read 0), and new bodies for
 -- anki_commit and anki_pair_v2 that also write them. No new tables, no new policies: anki_days keeps its
 -- RLS (players select only their own rows, as 007); both functions stay service_role only (as 007/011).
--- Safe in either order with the `anki` function: the commit coalesces the new keys to 0 when a function
--- built before this migration sends days without them. Apply AFTER 011 (it replaces anki_pair_v2).
+-- Order: apply this BEFORE deploying the `anki` function that pays cards (rollout: 012, the game, the function).
+-- Either order is still safe: a function from before 012 sends days without the card keys (the commit
+-- coalesces them to 0 and never lowers what is stored), and the new function checks for these columns
+-- and pays no card rewards until they exist (functions/anki/cards_gate.ts), as without them it couldn't
+-- remember what it paid. Replaces anki_commit from 010 (keeps its lock_player_events) and anki_pair_v2
+-- from 011: apply AFTER 011.
 
 alter table public.anki_days add column if not exists prior_cards int not null default 0;      -- cards from an earlier pairing (re-pair keeps them)
 alter table public.anki_days add column if not exists cards int not null default 0;            -- counted cards that day (prior_cards included)
@@ -87,6 +91,8 @@ begin
     select p_player, x::text::int from jsonb_array_elements(coalesce(p -> 'weeks', '[]')) x
     on conflict do nothing;
 
+  -- As 010: the player's event lock first, so one player's event ids commit in id order.
+  perform public.lock_player_events(p_player);
   for ev in select * from jsonb_array_elements(coalesce(p -> 'events', '[]')) loop
     insert into public.events (player_id, kind, n, source, day)
       values (p_player, ev ->> 0, (ev ->> 1)::int, 'anki', (ev ->> 2)::int);
@@ -116,12 +122,14 @@ declare
   count_from bigint := p_now;
 begin
   if p_coll is not null then
+    -- Two accounts pairing the same collection at once: one at a time.
     perform pg_advisory_xact_lock(hashtext('anki_coll:' || p_coll));
   end if;
   first_link := not exists (select 1 from public.anki_links where player_id = p_player);
   if first_link and p_coll is not null and p_day_start is not null and p_day_start <= p_now
      and p_now - p_day_start < 86400000
      and not exists (select 1 from public.anki_colls where coll = p_coll and player_id <> p_player) then
+    -- At most 12 h before pairing, whatever offset the add-on reported (the function also caps it).
     count_from := greatest(p_day_start, p_now - 43200000);
   end if;
   if p_coll is not null then

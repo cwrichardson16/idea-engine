@@ -23,6 +23,16 @@ export const STREAK_MIN_MS = 10 * 60_000;
 // >= 1.5 s; plus order, early, stuck, tampered, the 50 new cards a day and the per-card-per-day limit)
 // EXCEPT the two lapse rules: an honest "Again" counts. No minute limit, no 24 h window, no backfill budget.
 // A day a pattern flag halves counts half its cards too.
+// "no_gap" (3 h+ without a 5-minute break) halves a day only when that stretch's answer times have a
+// spread (standard deviation / mean) under this: a robot's. People's answer times spread far more.
+export const NO_GAP_CV = 0.4;
+/** Spread of times: standard deviation / mean (0 for none). */
+export function cv(times: number[]): number {
+  if (times.length === 0) return 0;
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  if (mean <= 0) return 0;
+  return Math.sqrt(times.reduce((a, b) => a + (b - mean) ** 2, 0) / times.length) / mean;
+}
 export const CARD_TIERS = [100, 300, 600, 1000, 1200];
 export const CARD_LORE = [20, 40, 80, 70, 70];
 export const CARD_TIER_NAMES = ["Bronze", "Silver", "Gold", "Diamond", "Mythic"];
@@ -353,7 +363,13 @@ export function run(inp: Input): Output {
       let start = 0;
       for (let i = 0; i < ans.length; i++) {
         if (i > 0 && ans[i].id - ans[i - 1].id > 5 * 60_000) start = i;
-        if (ans[i].id - (ans[start].id - ans[start].time_ms) > 3 * 3_600_000) { flags.push("no_gap"); break; }
+        if (ans[i].id - (ans[start].id - ans[start].time_ms) > 3 * 3_600_000) {
+          // 3 h+ without a 5-minute break: on its own a long honest day (info only). It halves the day
+          // only when that stretch's answer times are also near-constant (a robot's; see NO_GAP_CV).
+          if (cv(ans.slice(start, i + 1).map((r) => capMs(r.time_ms))) < NO_GAP_CV) flags.push("no_gap");
+          else info.push("long_session");
+          break;
+        }
       }
     }
     {
