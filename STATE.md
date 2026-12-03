@@ -88,3 +88,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-03 03:50 Art weak-spot fixes done+committed; strips3 review: good; Farm L11/L12 windmill now shorter than L9/L10 → redo. Next art agent: Farm L11/12 + R3.
 - 12-03 04:40 Art: Farm L11/12 redone, Ballista L1–9 done; Gemini hit usage limit (Ballista L10, Mint, Treasury left). Retry art after ~5h window (≈08:30).
 - 12-03 05:00 release-lore 9087b61 built (lore w/o art + panel B1-d v3; rust 303, app 82, pvp 3, deno 47, addon 67, Anki 2.1.50–25.9.5 PASS, stack 011→013→012 ok). Panel screenshot matches mockup (I checked). Skeptic running; then verifier; then deploy after PvP live.
+- 12-03 05:25 release-lore skeptic BLOCK: (1) gate failure drops card events but commits paid_cards → lost XP/chests; (2) 012 rollback+reapply double pays. Builder fixing. 012/raid-check/game steps fine; anki fn step blocked until fixed.
