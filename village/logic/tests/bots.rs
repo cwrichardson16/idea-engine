@@ -294,7 +294,16 @@ fn names_trophies_and_loot_vary_and_never_say_bot() {
         assert!(b.name.len() <= 24 && !b.name.contains('\'') && !b.name.contains('"'));
     }
     let residents = all.iter().filter(|b| b.name.starts_with("Resident ")).count();
-    assert!((10..=45).contains(&residents), "some keep the starting name like real players: {residents}");
+    if HANDLES {
+        assert!((10..=45).contains(&residents), "some keep the starting name like real players: {residents}");
+    } else {
+        // Players can't rename yet: every real one is "Resident NNNN", so every bot is too.
+        assert_eq!(residents, all.len(), "bots named as players are");
+        for b in &all {
+            let n: u32 = b.name["Resident ".len()..].parse().expect("Resident + a number");
+            assert!((1000..=9999).contains(&n), "{}", b.name);
+        }
+    }
     for k in 1..=8u8 {
         let mut t: Vec<u32> = all.iter().filter(|b| b.keep == k).map(|b| b.trophies).collect();
         t.sort();
