@@ -81,12 +81,24 @@ select ok((select at > now() - interval '1 minute' and notified_at is null from 
 select ok((fb_t.file(fb_t.id(1), 'better', 'x', '{"source":"anki-addon"}')::jsonb ->> 'ok')::boolean, 'a better report');
 select is((select meta ->> 'source' from public.bug_reports where player_id = fb_t.id(1) and kind = 'better'), 'game',
           'a client can''t claim to be the add-on');
--- Anki linked: the server checks the device table.
+-- Anki linked: the server checks the device table; the add-on version is the one the link last saw.
 insert into public.anki_devices (player_id, salt, key_hash) values (fb_t.id(1), 's', 'h');
-insert into public.bug_reports (player_id, text, kind, meta) values (fb_t.id(1), 'addon says hi', 'broken', '{"source":"anki-addon","addon_version":4}');
+insert into public.anki_links (player_id, paired_ms, pair_day, utc_offset_min, rollover_hour, info)
+  values (fb_t.id(1), 1, 1, 0, 4, '{"snapshot_cards": 12}');
+select ok((fb_t.file(fb_t.id(1), 'idea', 'linked, old add-on')::jsonb ->> 'ok')::boolean, 'linked with an old add-on');
+select is((select meta -> 'server' from public.bug_reports where player_id = fb_t.id(1) and text = 'linked, old add-on'),
+          '{"anki_linked": true, "addon_version": null}'::jsonb, 'an old add-on (no version sent): version unset');
+select public.anki_addon_seen(fb_t.id(1), 4, 1795850000000);
+select is((select info from public.anki_links where player_id = fb_t.id(1)),
+          '{"snapshot_cards": 12, "addon_version": 4, "addon_seen_ms": 1795850000000}'::jsonb,
+          'anki_addon_seen records the version and time in info, keeping its other keys');
+select public.anki_addon_seen(fb_t.id(1), 0, 5);
+select is((select info ->> 'addon_seen_ms' from public.anki_links where player_id = fb_t.id(1)), '1795850000000', 'a version of 0 is ignored');
+select matches(fb_t.call(fb_t.id(1), format('select public.anki_addon_seen(%L, 99, 1)::text', fb_t.id(1))), 'permission denied', 'players can''t set it');
 select ok((fb_t.file(fb_t.id(1), 'broken', 'linked now')::jsonb ->> 'ok')::boolean, 'a broken report');
 select is((select meta -> 'server' from public.bug_reports where player_id = fb_t.id(1) and text = 'linked now'),
-          '{"anki_linked": true, "addon_version": "4"}'::jsonb, 'linked, and the add-on version an add-on report gave');
+          '{"anki_linked": true, "addon_version": "4"}'::jsonb, 'linked, and the add-on version the link last saw');
+delete from public.anki_links where player_id = fb_t.id(1);
 delete from public.anki_devices where player_id = fb_t.id(1);
 
 -- ===== Size caps =====

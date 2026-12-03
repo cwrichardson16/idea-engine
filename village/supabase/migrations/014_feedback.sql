@@ -19,6 +19,9 @@
 --    notify_feedback_secret); missing either, nothing is sent and inserts still
 --    work. A failed ping never blocks an insert.
 --  * Retention: a daily pg_cron job deletes reports older than 90 days.
+--  * anki_addon_seen: the anki function records the add-on's version and when it
+--    was last seen in anki_links.info (addon_version, addon_seen_ms); file_feedback
+--    reports it. Unset means the add-on is v3 or older (they send no version).
 -- Rollback: rollback/014_feedback_down.sql. Needs 001 + 004 (and 007 for the
 -- Anki link check in file_feedback).
 
@@ -156,11 +159,10 @@ begin
   if p_save is not null and length(p_save) > 20000 then
     p_save := null;  -- 004's cap: a huge save is dropped, the report still goes
   end if;
-  -- What the server knows: is Anki linked, and the add-on version an add-on report gave.
+  -- What the server knows: is Anki linked, and the add-on version it last synced with
+  -- (anki_links.info, section 6; null: never seen, i.e. v3 or older, or not linked).
   select exists (select 1 from public.anki_devices d where d.player_id = me and not d.revoked) into linked;
-  select b.meta ->> 'addon_version' into addon from public.bug_reports b
-    where b.player_id = me and b.meta ->> 'source' = 'anki-addon' and b.meta ? 'addon_version'
-    order by b.at desc limit 1;
+  select l.info ->> 'addon_version' into addon from public.anki_links l where l.player_id = me;
   m := m || jsonb_build_object('source', 'game', 'server', jsonb_build_object('anki_linked', linked, 'addon_version', addon));
   if octet_length(m::text) > 32768 then
     raise exception 'Too much detail attached' using errcode = 'P0001';
@@ -189,3 +191,19 @@ revoke all on function public.feedback_retention() from public, anon, authentica
 -- 15:00 UTC = 8 am in Utah (MST); retention at 09:30 UTC.
 select cron.schedule('feedback-digest', '0 15 * * *', $$select public.feedback_ping('{"mode":"digest"}'::jsonb)$$);
 select cron.schedule('feedback-retention', '30 9 * * *', $$select public.feedback_retention()$$);
+
+------------------------------------------------------------------------------
+-- 6. Which add-on version a player runs: the anki function records it on every
+-- add-on call that carries one (v4+), in anki_links.info (no new column). Old
+-- add-ons send none, so an unset addon_version means v3 or older.
+create function public.anki_addon_seen(p_player uuid, p_version int, p_ms bigint)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  update public.anki_links
+    set info = coalesce(info, '{}'::jsonb) || jsonb_build_object('addon_version', p_version, 'addon_seen_ms', p_ms)
+    where player_id = p_player and p_version between 1 and 100000
+$$;
+revoke all on function public.anki_addon_seen(uuid, int, bigint) from public, anon, authenticated;

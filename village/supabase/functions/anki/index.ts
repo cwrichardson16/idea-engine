@@ -18,6 +18,11 @@
 //  state    game, bearer token          → today's credited minutes, "counted X of Y minutes", chests, queue, streak,
 //                                         today's counted cards and card chests (card_tiers: the thresholds this
 //                                         player can open, 3 free / 5 Pro; card_chests: those opened today)
+//  report   add-on, {key, text, last_error?, addon_version?}
+//                                       → {ok, id}: a "Report a problem" from Anki's Tools menu, filed in
+//                                         bug_reports as 'broken' (014_feedback.sql caps it at 5 a day)
+// Every add-on call may carry addon_version (v4+); pair, snapshot, reviews and report record it, with
+// the time, in anki_links.info (addon_version, addon_seen_ms). Unset means v3 or older.
 // Wrong codes/keys: 10 per hour per address. One batch per device every 20 s, at most 2,000 rows.
 // Test mode (only where public.anki_config holds 'test_secret'): header x-anki-test lets the caller set the
 // server clock (x-anki-now), the rate-limit address (x-anki-ip) and skip the 20 s gap (x-anki-norate);
@@ -124,6 +129,15 @@ Deno.serve(async (req) => {
       .eq("id", id).maybeSingle();
     if (!data || data.revoked) return null;
     return same(await sha256(data.salt + secret), data.key_hash) ? data : null;
+  };
+
+  // The add-on's version (v4+ sends it), recorded on the link; best effort, never fails a call.
+  const addonVersion = isInt(body.addon_version, 1, 100_000) ? body.addon_version as number : null;
+  const seenAddon = async (player: string) => {
+    if (addonVersion === null) return;
+    try {
+      await admin.rpc("anki_addon_seen", { p_player: player, p_version: addonVersion, p_ms: Date.now() });
+    } catch { /* 014 not applied yet: nothing recorded */ }
   };
 
   // A one-time 8-letter pairing code for a player (a new one replaces the old).
@@ -242,6 +256,10 @@ Deno.serve(async (req) => {
     const secret = b64url(secretBytes);
     const salt = pick(16);
     if (!coll) info.no_coll = true;
+    if (addonVersion !== null) {
+      info.addon_version = addonVersion;
+      info.addon_seen_ms = Date.now();
+    }
     const { data: res, error } = await admin.rpc("anki_pair_v2", {
       p_player: player, p_salt: salt, p_key_hash: await sha256(salt + secret), p_now: now, p_day: pairDay,
       p_offset: off, p_rollover: roll, p_baseline: cleanBaseline(body.baseline), p_cards: snap, p_info: info,
@@ -260,6 +278,7 @@ Deno.serve(async (req) => {
       await wrong();
       return json({ error: "this add-on isn't paired any more (pair again from the game)" }, 401);
     }
+    await seenAddon(dev.player_id);
     if (body.action === "snapshot") {
       const snap = cleanSnapshot(body.snapshot);
       if (snap === null) return json({ error: "bad snapshot" }, 400);
@@ -278,6 +297,30 @@ Deno.serve(async (req) => {
       if (res !== "conflict") return res;
     }
     return json({ error: "busy, try again" }, 503);
+  }
+
+  if (body.action === "report") {
+    const dev = await device(body.key);
+    if (!dev) {
+      if (await tooManyWrong()) return json({ error: "too many wrong keys, wait an hour" }, 429);
+      await wrong();
+      return json({ error: "this add-on isn't linked any more (link it again from the game)" }, 401);
+    }
+    await seenAddon(dev.player_id);
+    const text = typeof body.text === "string" ? body.text.replace(/\s+/g, " ").trim() : "";
+    if (!text) return json({ error: "say what went wrong first" }, 400);
+    if (text.length > 2000) return json({ error: "keep it under 2,000 characters" }, 400);
+    const meta: Record<string, unknown> = { source: "anki-addon" };
+    if (addonVersion !== null) meta.addon_version = addonVersion;
+    if (typeof body.last_error === "string" && body.last_error.trim()) meta.last_error = body.last_error.trim().slice(0, 500);
+    const { data, error } = await admin.from("bug_reports")
+      .insert({ player_id: dev.player_id, text, kind: "broken", meta }).select("id").single();
+    if (error) {
+      // The 014 guard's limits read as sentences ("That's 5 reports from Anki today...").
+      if (/reports (from Anki )?today/.test(error.message ?? "")) return json({ error: error.message }, 429);
+      return json({ error: "could not file the report, try again later" }, 500);
+    }
+    return json({ ok: true, id: data.id });
   }
 
   return json({ error: "unknown action" }, 400);

@@ -18,6 +18,7 @@ end $$;
 
 drop trigger if exists bug_reports_notify on public.bug_reports;
 drop trigger if exists bug_reports_guard on public.bug_reports;
+drop function if exists public.anki_addon_seen(uuid, int, bigint);
 drop function if exists public.file_feedback(text, text, jsonb, text);
 drop function if exists public.feedback_retention();
 drop function if exists public.bug_reports_notify();

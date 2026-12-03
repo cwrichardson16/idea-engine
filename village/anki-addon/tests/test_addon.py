@@ -629,5 +629,90 @@ class MainThreadNoSqlite(unittest.TestCase):
         self.assertNotIn("store", done.replace("sent-id store", ""))
 
 
+class AddonVersion(unittest.TestCase):
+    """v4+ tells the server its version on every call (pair, snapshot, reviews, report); the
+    server keeps it in anki_links.info, so an unset version there means v3 or older."""
+
+    def test_every_sync_call_carries_the_version(self):
+        db = FakeDB()
+        db.card(2, due=SCHED_TODAY + 3, ivl=12)
+        db.rev(NOW - 60_000, 2)
+        srv = Server()
+        link, _ = core.pair_step(reader(db), "ABCDEFGH", http=srv)
+        core.send_step(reader(db), {"device_key": "k", "paired_ms": NOW - DAY_MS, "pair_day": TODAY - 1},
+                       core.SentStore(os.path.join(tempfile.mkdtemp(), "s")), http=srv)
+        self.assertEqual([p["action"] for p in srv.posts], ["pair", "reviews"])
+        for p in srv.posts:
+            self.assertEqual(p["addon_version"], core.local_version())
+        self.assertGreaterEqual(core.local_version(), 4)
+
+    def test_extra_snapshot_posts_carry_it_too(self):
+        first = {"action": "pair", "utc_offset_min": 0, "rollover_hour": 4, "snapshot": []}
+        srv = Server(replies=[(200, {"ok": True, "device_key": "d.k", "paired_ms": NOW, "pair_day": TODAY}),
+                              (200, {"ok": True, "added": 1})])
+        link, msg = core.pair_network(first, [[["h", 2, 2, 1, TODAY]]], http=srv)
+        self.assertIsNone(msg)
+        self.assertEqual((srv.posts[1]["action"], srv.posts[1]["addon_version"]), ("snapshot", core.local_version()))
+
+    def test_build_batch_takes_an_explicit_version(self):
+        db = FakeDB()
+        db.rev(NOW - 60_000, 2)
+        r = reader(db)
+        body, _ = core.build_batch(r, r.revlog_rows(0), TODAY - 1, "k", version=7)
+        self.assertEqual(body["addon_version"], 7)
+
+
+class Report(unittest.TestCase):
+    """Tools > "Stonehaven: Report a problem...": the words, the last error and the version."""
+    LINK = {"device_key": "dev.key", "last_error": "Can't reach Stonehaven (timed out)", "paired_ms": 1}
+
+    def test_body_has_the_words_last_error_and_version_and_nothing_else(self):
+        body = core.report_body(self.LINK, "  my reviews\n didn't count  ", version=4)
+        self.assertEqual(body, {"action": "report", "key": "dev.key", "text": "my reviews didn't count",
+                                "addon_version": 4, "last_error": "Can't reach Stonehaven (timed out)"})
+        self.assertNotIn("last_error", core.report_body({"device_key": "k"}, "x", version=4))
+        self.assertEqual(len(core.report_body(self.LINK, "w" * 5000, version=4)["text"]), core.REPORT_MAX)
+        self.assertEqual(len(core.report_body(dict(self.LINK, last_error="e" * 900), "x", version=4)["last_error"]), 500)
+
+    def test_nothing_to_send(self):
+        self.assertIsNone(core.report_body(self.LINK, "   "))
+        self.assertIsNone(core.report_body({}, "it broke"))
+        srv = Server()
+        self.assertEqual(core.report_step({}, "it broke", http=srv)[0], False)
+        self.assertIn("Link Stonehaven first", core.report_step({}, "it broke", http=srv)[1])
+        self.assertEqual(core.report_step(self.LINK, "  ", http=srv), (False, "Say what went wrong first."))
+        self.assertEqual(srv.posts, [])
+
+    def test_sent_and_thanked(self):
+        srv = Server(replies=[(200, {"ok": True, "id": 12})])
+        self.assertEqual(core.report_step(self.LINK, "it broke", http=srv), (True, "Thanks, we got it."))
+        self.assertEqual(srv.posts[0]["action"], "report")
+        self.assertEqual(srv.posts[0]["addon_version"], core.local_version())
+
+    def test_refusals_and_offline_read_as_sentences(self):
+        limit = "That's 5 reports from Anki today. Thank you! Send more tomorrow."
+        srv = Server(replies=[(429, {"error": limit}), core.Offline("timed out"), (401, {"error": "this add-on isn't linked any more"}),
+                              (418, "not json")])
+        self.assertEqual(core.report_step(self.LINK, "a", http=srv), (False, limit))
+        ok, msg = core.report_step(self.LINK, "a", http=srv)
+        self.assertFalse(ok)
+        self.assertIn("Can't reach Stonehaven", msg)
+        self.assertEqual(core.report_step(self.LINK, "a", http=srv), (False, "this add-on isn't linked any more"))
+        self.assertIn("(418)", core.report_step(self.LINK, "a", http=srv)[1])
+
+    def test_never_reads_the_collection(self):
+        src = open(os.path.join(os.path.dirname(HERE), "stonehaven", "core.py")).read()
+        block = src[src.index("def report_body"):src.index("# ---------------------------------------------------------------- QR linking")]
+        for bad in ("reader", "col.", "db.", "revlog", "snapshot"):
+            self.assertNotIn(bad, block)
+
+    def test_the_tools_menu_has_the_item(self):
+        src = open(os.path.join(os.path.dirname(HERE), "stonehaven", "addon.py")).read()
+        setup = src[src.index("def setup():"):]
+        self.assertIn('QAction("Stonehaven: Report a problem...", mw)', setup)
+        self.assertIn("mw.form.menuTools.addAction(a)", setup)
+        self.assertIn("a.triggered.connect(_report)", setup)
+
+
 if __name__ == "__main__":
     unittest.main()

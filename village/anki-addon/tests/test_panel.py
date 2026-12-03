@@ -592,9 +592,9 @@ class Glue(unittest.TestCase):
 
 
 class Package(unittest.TestCase):
-    def test_version_3_and_image(self):
+    def test_version_4_and_image(self):
         m = json.load(open(os.path.join(SRC, "manifest.json")))
-        self.assertEqual((m["version"], m["human_version"]), (3, "3"))
+        self.assertEqual((m["version"], m["human_version"]), (4, "4"))
         img = os.path.join(SRC, "web", "village.png")
         self.assertLess(os.path.getsize(img), 150_000)
         self.assertEqual(open(img, "rb").read(8), b"\x89PNG\r\n\x1a\n")
