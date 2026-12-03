@@ -960,6 +960,11 @@ pub struct Town {
     /// PvP (v18): the (raid id, event kind) pairs applied here, oldest
     /// first, as "raid:kind" (all of one raid's `trap` events share one).
     pub raid_seen: Vec<String>,
+    /// PvP (v18): Gold and Grain lost to raids since "You were raided" was
+    /// last closed; the popup shows while either is above 0 (kept in the
+    /// save, so a tab closed before OK still shows it, once).
+    pub raided_gold: u32,
+    pub raided_grain: u32,
 }
 
 /// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
@@ -1014,6 +1019,8 @@ impl Town {
             spell_levels: vec![1; SPELLS.len()],
             research_spell: None,
             raid_seen: Vec::new(),
+            raided_gold: 0,
+            raided_grain: 0,
         }
     }
 
@@ -2080,8 +2087,12 @@ impl Town {
         if let Some(sp) = self.research_spell {
             out += &format!(";{},{},{}", sp.index(), self.research_start, self.research_done);
         }
-        // Since SAVE_CONTRACT 18: "#raid:kind,..." the per-raid guard.
+        // Since SAVE_CONTRACT 18: "#raid:kind,..." the per-raid guard, then
+        // ";gold.grain" while "You were raided" is still to be closed.
         out += &format!("#{}", self.raid_seen.join(","));
+        if self.raided_gold > 0 || self.raided_grain > 0 {
+            out += &format!(";{}.{}", self.raided_gold, self.raided_grain);
+        }
         out
     }
 
@@ -2292,7 +2303,18 @@ impl Town {
             }
         };
         // The per-raid guard: only in its own section, and only from contract 18.
-        let raid_seen = match sections.get(11) {
+        // Its ";gold.grain" tail: "You were raided" not closed yet.
+        let (guard, (raided_gold, raided_grain)) = match sections.get(11).copied() {
+            Some(sec) => match sec.split_once(';') {
+                Some((g, r)) => {
+                    let (a, b) = r.split_once('.')?;
+                    (Some(g), (a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))
+                }
+                None => (Some(sec), (0, 0)),
+            },
+            None => (None, (0, 0)),
+        };
+        let raid_seen = match guard {
             Some(_) if version < 18 => return None,
             None if version >= 18 => return None,
             None => Vec::new(),
@@ -2343,6 +2365,8 @@ impl Town {
             spell_levels,
             research_spell,
             raid_seen,
+            raided_gold,
+            raided_grain,
         };
         town.migrate(version);
         town.clamp();
@@ -2431,6 +2455,8 @@ impl Town {
             // v17 → v18 (PvP S1b): the per-raid guard arrived. No raid has
             // paid or taken anything here yet: an empty list.
             self.raid_seen.clear();
+            self.raided_gold = 0;
+            self.raided_grain = 0;
         }
     }
 

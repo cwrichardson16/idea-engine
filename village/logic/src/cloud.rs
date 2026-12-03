@@ -516,7 +516,8 @@ fn fetched(w: &mut World, rest: &[&str]) {
     };
     {
         let mut p = w.resource_mut::<pvp::Pvp>();
-        p.on = !pvp_block.is_empty();
+        // The ship switch AND the server's block (pvp.rs `PVP_LIVE`).
+        p.on = p.live && !pvp_block.is_empty();
         if let Some(t) = pvp_block.split(',').next().and_then(|t| t.parse().ok()) {
             p.trophies = t;
         }
@@ -563,6 +564,10 @@ fn fetched(w: &mut World, rest: &[&str]) {
         // raid committed late must still land, once).
         let raid = p.next().unwrap_or("");
         if !raid.is_empty() && RAID_KINDS.contains(&kind) {
+            // PvP off here: leave them on the server, unapplied, for a build that has it.
+            if !w.resource::<pvp::Pvp>().on {
+                continue;
+            }
             raid_events.push((id, kind.to_string(), n, raid.to_string()));
             continue;
         }

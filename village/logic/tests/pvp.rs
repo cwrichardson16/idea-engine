@@ -51,9 +51,16 @@ fn until(sim: &mut Sim<Village>, kind: &str, pvp_block: &str) -> u64 {
 }
 
 /// Signed in on a fresh village, the server's first state answered with
-/// (`Some`) or without (`None`, production before 010) its PvP block.
+/// (`Some`) or without (`None`, production before 010) its PvP block, in a
+/// build with PvP switched on (the test-only path; `PVP_LIVE` stays false).
 fn signed_in(pvp_block: Option<&str>) -> Sim<Village> {
+    signed_in_as(true, pvp_block)
+}
+
+fn signed_in_as(live: bool, pvp_block: Option<&str>) -> Sim<Village> {
+    pvp::live_for_tests_on_this_thread(live);
     let mut sim = new_sim();
+    assert_eq!(sim.world().resource::<Pvp>().live, live || pvp::test_live());
     net(&mut sim, "");
     sim.post("cred p@players.invalid secret");
     sim.post("load 1795850000000 ");
@@ -98,6 +105,46 @@ fn pvp_ui_is_gated_off_without_the_servers_pvp_block() {
     let a = ask(&sim);
     let snap = a.split('\t').nth(8).expect("a snapshot after the tz");
     assert!(snap.starts_with("{\"v\":1,\"keep\":1,") && snap.contains("[\"townhall\",1,"), "{snap}");
+}
+
+#[test]
+fn the_ship_switch_keeps_pvp_off_even_when_the_server_has_it() {
+    // Shipped builds: PVP_LIVE is false and only a test build turns it on.
+    assert!(!pvp::PVP_LIVE, "the ship switch stays off until PvP launches");
+    assert_eq!(new_sim().world().resource::<Pvp>().live, pvp::test_live());
+    // Live production's get_state carries the pvp block; the switch is off.
+    let mut sim = signed_in_as(false, Some("0,0"));
+    assert!(!hud_now(&sim).pvp_on, "no Find a Match while the switch is off");
+    {
+        let mut t = sim.world_mut().resource_mut::<Town>();
+        t.army[0] = 10;
+        t.gold = 700;
+        t.buildings[0].mark = TRICKLE_PAUSED;
+    }
+    sim.post("findmatch");
+    let mut saves = 0;
+    for _ in 0..30 {
+        sim.run(1000.0);
+        let a = ask(&sim);
+        assert!(!a.contains("\tmatch\t") && !a.contains("\tbegin\t") && !a.contains("\tfinish\t"), "a PvP request: {a:?}");
+        let id = a.split('\t').next().unwrap_or("").to_string();
+        if a.contains("\tsave\t") {
+            saves += 1;
+            assert!(a.split('\t').count() <= 8, "a save carried a snapshot: {a:?}");
+            net(&mut sim, &format!("{id}\tok\t1"));
+        } else if a.contains("\tstate\t") {
+            // A raid's events reach a switched-off build: left on the server.
+            net(&mut sim, &format!("{id}\tok\t2\t50:lost_gold:300:0:{RAID}\t0,0\t"));
+        }
+    }
+    assert!(saves > 0, "the save loop ran");
+    let t = sim.world().resource::<Town>();
+    assert_eq!(t.gold, 700, "nothing taken");
+    assert!(t.raid_seen.is_empty());
+    assert!(!sim.world().resource::<Cloud>().applied.contains(&50), "not marked applied");
+    drop(t);
+    assert!(!hud_now(&sim).raided, "no popup");
+    assert!(sim.world().resource::<Ui>().toast.contains("coming soon"));
 }
 
 /// The answers a raid needs, in the data crate's line format.
@@ -219,9 +266,14 @@ fn the_defender_loses_once_and_sees_you_were_raided() {
     let h = hud_now(&sim);
     assert!(h.raided);
     assert_eq!((h.raided_gold, h.raided_grain), (300, 100), "what was really taken");
+    // The tab closes before OK: the save keeps the popup, which shows once.
+    let kept = Town::decode(&sim.world().resource::<Town>().encode()).unwrap();
+    assert_eq!((kept.raided_gold, kept.raided_grain), (300, 100));
     sim.post("raidedok");
     sim.run(100.0);
     assert!(!hud_now(&sim).raided);
+    let closed = Town::decode(&sim.world().resource::<Town>().encode()).unwrap();
+    assert_eq!((closed.raided_gold, closed.raided_grain), (0, 0), "closed: never again");
 }
 
 #[test]
