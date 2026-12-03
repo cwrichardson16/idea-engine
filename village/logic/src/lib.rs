@@ -3,6 +3,7 @@
 //! time (world time plus time spent away).
 
 pub mod battle;
+pub mod bots;
 pub mod camps;
 pub mod economy;
 pub mod fight;
