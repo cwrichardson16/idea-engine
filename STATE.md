@@ -86,3 +86,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-03 03:05 pvp delta skeptic SHIP at 3388dce. Verifier re-run started (b,d,g + quick a,c,f). If PASS → deploy per PVP-LAUNCH.md (pre-approved).
 - 12-03 03:10 OWNER: B1-d + locked 180 FINAL. Overnight standing permission to merge+deploy (after SHIP+PASS). Queue in HANDOFF.md.
 - 12-03 03:50 Art weak-spot fixes done+committed; strips3 review: good; Farm L11/L12 windmill now shorter than L9/L10 → redo. Next art agent: Farm L11/12 + R3.
+- 12-03 04:40 Art: Farm L11/12 redone, Ballista L1–9 done; Gemini hit usage limit (Ballista L10, Mint, Treasury left). Retry art after ~5h window (≈08:30).
