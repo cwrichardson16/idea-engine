@@ -66,6 +66,8 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   tap "dev-army"
   clock +200
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   tap "camp-attack"
   clock +200
@@ -225,6 +227,8 @@ test "A battle shows HP bars that match HP and visible shots"
   tap "dev-army"
   clock +200
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   tap "camp-attack"
   clock +200
   tap "dev-drop"
@@ -586,6 +590,7 @@ test "A building site shows its name, level and timer; with every mason busy, Up
   expect text "get-gems-price" == "2"
   expect text "get-knowledge-price" == "2"
   tap "get-gems"
+  tap "sure-yes"
   clock +300
   expect tree missing "get-window"
   expect state hud.gold == 1000
@@ -594,6 +599,7 @@ test "A building site shows its name, level and timer; with every mason busy, Up
   expect tree has "busy-ask"
   expect state busyName == "Keep upgrade"
   tap "busy-gems"
+  tap "sure-yes"
   clock +300
   expect tree missing "busy-window"
   expect state hud.jobs.length == 1
@@ -615,6 +621,7 @@ test "A job ending while All masons busy is open offers Start for nothing"
   tap "upgrade"
   clock +300
   tap "get-gems"
+  tap "sure-yes"
   clock +300
   expect tree has "busy-ask"
   clock +11000
@@ -652,6 +659,7 @@ test "Confirm while short opens Get missing; paying starts the upgrade"
   expect tree has "get-window"
   expect disabled "get-knowledge"
   tap "get-gems"
+  tap "sure-yes"
   clock +300
   expect tree missing "get-window"
   expect tree missing "upgrade-window"
@@ -664,14 +672,16 @@ test "The Store's Resources tab fills 10% for Crowns, and full storage greys Fil
   tap "play"
   clock +500
   tap "store-open"
-  tap "store-tab-resources"
+  tap "store-tab-gold"
   expect tree has "fill-gold-10"
   expect state hud.fills.0.n == 100
   tap "fill-gold-10-gems"
+  tap "sure-yes"
   clock +300
   expect state hud.gold == 850
   expect state hud.gems == 249
   tap "fill-gold-100-gems"
+  tap "sure-yes"
   clock +300
   expect state hud.gold == 1000
   expect text "fill-line-gold-100" == "Storage full"
@@ -707,6 +717,8 @@ test "The Store has tabs that switch"
   clock +500
   tap "gems-plus"
   expect tree has "store"
+  expect tree has "store-crowns"
+  tap "store-tab-offers"
   expect tree has "store-offers"
   tap "store-tab-crowns"
   expect tree has "store-crowns"
@@ -727,14 +739,14 @@ test "Every HUD button opens something or says what is coming"
   expect text "note-text" == "Shields come with raids between players: coming soon."
   tap "note"
   tap "bar-gold"
-  expect text "note-text" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
-  tap "note"
+  expect text "store-res-line" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
+  tap "store-close"
   tap "bar-elixir"
-  expect tree has "note"
-  tap "note"
+  expect tree has "store-grain"
+  tap "store-close"
   tap "bar-knowledge"
-  expect tree has "note"
-  tap "note"
+  expect tree has "store-crowns"
+  tap "store-close"
   tap "bar-gems"
   expect tree has "store"
   tap "store-close"
@@ -751,6 +763,8 @@ test "Every HUD button opens something or says what is coming"
   expect tree has "note"
   tap "note"
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   tap "campaign-close"
   tap "cloud"
@@ -792,6 +806,8 @@ test "A single-player battle has no scouting and no clock"
   tap "dev-army"
   clock +200
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   tap "camp-attack"
   clock +1000
   expect state hud.raid_scouting == false
@@ -803,7 +819,7 @@ test "Opening a panel dismisses a note"
   size 844x390
   tap "play"
   clock +500
-  tap "bar-knowledge"
+  tap "log-open"
   expect tree has "note"
   tap "study"
   expect tree has "study-panel"
@@ -1245,6 +1261,8 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   clock +300
   expect tree missing "army-short"
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   tap "camp-attack"
   clock +300
   tap "dev-drop"
@@ -1283,6 +1301,8 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
   clock +300
   // Use 3 Spearmen on a raid, then queue 3 more.
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   tap "camp-attack"
   clock +300
   tap "dev-drop"
@@ -1331,6 +1351,8 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
   tap "dev-army"
   clock +200
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +300
   expect tree has "campaign-map"
   expect text "campaign-stars" == "★ 0 / 126"
@@ -1471,6 +1493,8 @@ test "Raid: a Sapper runs at a wall and blows a gap in it"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   expect state hud.campaign_next == 3
   tap "camp-attack"
@@ -1586,6 +1610,8 @@ test "Raid: a Balloonist flies over the walls"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   expect state hud.campaign_next == 3
   tap "camp-attack"
@@ -1699,6 +1725,8 @@ test "Raid: Wizards cast fireballs at a camp"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   expect state hud.campaign_next == 3
   tap "camp-attack"
@@ -1793,6 +1821,8 @@ test "Pack 5 raid: a Thunderbolt cast on a camp takes hit points off its buildin
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   tap "camp-attack"
   clock +300
   expect state hud.raid_level == 3
@@ -1828,6 +1858,8 @@ test "Pack 5 raid: a Sky Keg bursts on Balloonists"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   tap "camp-attack"
   clock +1500
   tap "dev-keg"
@@ -1863,6 +1895,8 @@ test "Camps full: camp 3 (Keep 2) in the battle view"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +1500
@@ -1876,6 +1910,8 @@ test "Camps full: camp 14 (Keep 5) in the battle view"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +1500
@@ -1892,6 +1928,8 @@ test "Camps full: camp 30 in the battle view"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +1500
@@ -1905,6 +1943,8 @@ test "Camps full: camp 42 (Keep 8) in the battle view"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +1500
@@ -1921,6 +1961,8 @@ test "Backlog: a result with full storage says Storage full"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +300
@@ -1986,6 +2028,8 @@ test "Backlog: after the last spell a stray tap drops nothing"
   tap "play"
   clock +700
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +300
@@ -2090,6 +2134,8 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   clock +200
   tap "heroes-close"
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   clock +800
   tap "camp-attack"
   clock +300
@@ -2106,3 +2152,255 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   expect disabled "hero-ability"
   expect state hud.raid_ability_reason == "Dragonfire is used up"
   screenshot "artifacts/lore/hero-raid-844.png"
+
+// Owner quick wins 2026-12-03 (OWNER-FEEDBACK-2026-12-03.md).
+test "Quick wins: one Mint's bubble collects every Mint"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "dev-th"
+  clock +200
+  tap "shop-open"
+  tap "buy-goldmine"
+  clock +300
+  tap "place"
+  clock +300
+  clock +900000
+  expect tree has "bubble-2"
+  expect tree has "bubble-5"
+  screenshot "artifacts/quick-wins/01-two-mint-bubbles.png"
+  // Close the new Mint's card first: a tap with a card open only closes it.
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  expect state hud.has_selected == false
+  // The dev buttons cover the bubble's top here: tap the Mint itself.
+  tap "world" drag 2 0 from 348 128
+  clock +300
+  expect tree missing "bubble-2"
+  expect tree missing "bubble-5"
+  expect state hud.flies.length == 1
+  expect state hud.flies.0.res == "gold"
+  screenshot "artifacts/quick-wins/02-collected-all.png"
+
+test "Quick wins: Attack opens a side panel, Campaign opens the map"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "raid-open"
+  clock +300
+  expect tree has "attack-panel"
+  expect tree has "attack-campaign"
+  expect tree has "attack-multiplayer"
+  expect tree missing "campaign-map"
+  expect text "attack-multiplayer-soon" == "Opens soon"
+  screenshot "artifacts/quick-wins/03-attack-panel.png"
+  tap "attack-multiplayer"
+  clock +200
+  expect tree missing "attack-panel"
+  expect text "note-text" == "Raids between players open soon."
+  tap "note"
+  tap "raid-open"
+  clock +300
+  tap "attack-close"
+  expect tree missing "attack-panel"
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  clock +300
+  expect tree missing "attack-panel"
+  expect tree has "campaign-map"
+
+test "Quick wins: the Build list offers upgrades ready now, and Upgrade opens its window"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "shop-open"
+  clock +200
+  expect tree has "shop-ups"
+  expect tree has "upgrade-row-townhall-1"
+  screenshot "artifacts/quick-wins/04-build-upgrades.png"
+  tap "upgrade-go-townhall-1"
+  clock +300
+  expect tree missing "shop"
+  expect tree has "upgrade-window"
+  expect text "up-title" == "Upgrade Keep to level 2?"
+  tap "up-confirm"
+  clock +300
+  expect state hud.jobs.0.name == "Keep"
+  tap "shop-open"
+  clock +200
+  expect tree missing "upgrade-row-townhall-1"
+
+test "Quick wins: spending Crowns asks Are you sure; Cancel spends nothing"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "store-open"
+  tap "store-tab-gold"
+  tap "fill-gold-10-gems"
+  expect tree has "sure-window"
+  expect text "sure-title" == "Are you sure?"
+  expect text "sure-cost" == "1 Crown"
+  clock +300
+  screenshot "artifacts/quick-wins/05-are-you-sure.png"
+  tap "sure-no"
+  clock +300
+  expect tree missing "sure-window"
+  expect state hud.gems == 250
+  expect state hud.gold == 750
+  tap "fill-gold-10-gems"
+  tap "sure-yes"
+  clock +300
+  expect state hud.gems == 249
+  expect state hud.gold == 850
+
+test "Quick wins: Get missing asks before Crowns go; Cancel spends nothing and starts nothing"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  clock +300
+  expect tree has "get-window"
+  tap "get-gems"
+  expect tree has "sure-window"
+  expect text "sure-cost" == "2 Crowns"
+  expect text "sure-what" == "Get 250 gold"
+  tap "sure-no"
+  clock +300
+  expect tree has "get-window"
+  expect state hud.gems == 250
+  expect state hud.gold == 750
+  expect state hud.jobs.length == 0
+
+test "Quick wins: finishing with Knowledge asks first"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  tap "skip-knowledge"
+  expect tree has "sure-window"
+  expect state sureCmd == "skip knowledge"
+  tap "sure-no"
+  clock +300
+  expect state hud.town_hall == 1
+  expect tree missing "sure-window"
+
+test "Quick wins: a resource in the top bar opens its Store tab"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "bar-gold"
+  expect tree has "store-gold"
+  expect text "store-res-line" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
+  screenshot "artifacts/quick-wins/06-store-gold.png"
+  tap "store-close"
+  tap "bar-elixir"
+  expect tree has "store-grain"
+  expect tree has "fill-grain-10"
+  screenshot "artifacts/quick-wins/07-store-grain.png"
+  tap "store-close"
+  tap "bar-gems"
+  expect tree has "store-crowns"
+  tap "store-close"
+  tap "gems-plus"
+  expect tree has "store-crowns"
+  tap "store-close"
+  tap "bar-knowledge"
+  expect tree has "store-crowns"
+  expect tree has "store-crowns-line"
+
+test "Quick wins: placing makes the other buildings see-through and untappable"
+  size 844x390
+  tap "play"
+  clock +500
+  expect state hud.faded == 0
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  expect state hud.faded == 4
+  screenshot "artifacts/quick-wins/08-placing-faded.png"
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.has_selected == false
+  expect state hud.placing == "Treasury"
+  tap "cancel"
+  clock +300
+  expect state hud.faded == 0
+
+test "Quick wins: a campaign raid's no-drop mask covers each tile once and flashes on a refused drop"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  tap "camp-attack"
+  clock +1000
+  expect state hud.raid_mask >= 1
+  expect state hud.raid_mask_overlap == 0
+  expect state hud.raid_mask_flash == false
+  screenshot "artifacts/quick-wins/09-raid-mask.png"
+  tap "world" drag 2 0 from 422 195
+  clock +100
+  expect state hud.raid_mask_flash == true
+  screenshot "artifacts/quick-wins/10-raid-mask-flash.png"
+  clock +1500
+  expect state hud.raid_mask_flash == false
+
+test "Quick wins: a moving wall row has Rotate; it turns the row and check places it"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 3
+  tap "move"
+  clock +300
+  expect state hud.moving == "3 walls"
+  expect state hud.move_rotate == true
+  expect tree has "rotate-move"
+  screenshot "artifacts/quick-wins/15-wall-row-before-rotate.png"
+  tap "rotate-move"
+  clock +300
+  expect state hud.moving == "3 walls"
+  screenshot "artifacts/quick-wins/16-wall-row-rotated.png"
+  tap "place"
+  clock +300
+  expect state hud.moving == ""
