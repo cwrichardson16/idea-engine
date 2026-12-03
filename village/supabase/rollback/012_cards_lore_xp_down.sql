@@ -2,9 +2,18 @@
 -- schema dumps exactly as before 012). One transaction. Puts back anki_commit as 010 left it (with its
 -- lock_player_events) and anki_pair_v2 as 011 left it, both copied here verbatim, then drops the four card
 -- columns. What it loses: the per-day card counts (cards, prior_cards, paid_cards, paid_card_chests). XP,
--- Lore and card chests already paid stay in events and saves. With the columns gone, an `anki` function
+-- Lore and card chests already paid stay in events and saves. ONLY before any xp/card_chest event exists:
+-- re-applying 012 after this brings paid_cards back as 0 and pays every past day again (LORE-LAUNCH.md).
+-- With the columns gone, an `anki` function
 -- from this release pays no card rewards (functions/anki/cards_gate.ts), so it may stay deployed.
 begin;
+
+-- Roll-forward only once anything was paid: refuse (nothing changes) when a card payout exists.
+do $$ begin
+  if exists (select 1 from public.events where kind in ('xp', 'card_chest')) then
+    raise exception 'refusing the 012 rollback: card rewards were already paid (xp/card_chest events); 012 is roll-forward only (LORE-LAUNCH.md step 1)';
+  end if;
+end $$;
 
 create or replace function public.anki_commit(p_player uuid, p_version int, p jsonb)
 returns jsonb

@@ -75,6 +75,13 @@ dump > "$SB/after012down.sql"
 if diff -u "$SB/before012.sql" "$SB/after012down.sql" > "$SB/rollback012.diff"; then echo "012 rollback: schema identical to before 012"
 else echo "FAIL: schema after the 012 rollback differs"; head -40 "$SB/rollback012.diff"; rc=1; fi
 ap "$WT/supabase/migrations/012_cards_lore_xp.sql" || { echo "FAIL: 012 did not re-apply"; rc=1; }
+# Roll-forward only once anything was paid: with an xp event present the rollback must refuse and change nothing.
+q "set session_replication_role = replica; insert into public.events (player_id, kind, n, day) values ('00000000-0000-4000-8000-00000000ffff', 'xp', 1, 1); set session_replication_role = origin;" >/dev/null
+if ap "$WT/supabase/rollback/012_cards_lore_xp_down.sql" > "$SB/rollback-refused.out" 2>&1; then echo "FAIL: the 012 rollback ran although a card payout exists"; rc=1
+elif grep -q "refusing the 012 rollback" "$SB/rollback-refused.out" && [ "$(q "select count(*) from information_schema.columns where table_name='anki_days' and column_name in ('prior_cards','cards','paid_cards','paid_card_chests')")" = 4 ]; then
+  echo "012 rollback refused once a card payout exists (columns kept)"
+else echo "FAIL: 012 rollback guard"; cat "$SB/rollback-refused.out"; rc=1; fi
+q "delete from public.events where player_id = '00000000-0000-4000-8000-00000000ffff'" >/dev/null
 q "select 'anki_days card columns: ' || count(*) from information_schema.columns where table_name='anki_days' and column_name in ('prior_cards','cards','paid_cards','paid_card_chests');
    select 'anki_commit takes the event lock: ' || (pg_get_functiondef('public.anki_commit(uuid,int,jsonb)'::regprocedure) like '%lock_player_events(p_player)%');
    select 'commit/pair_v2 executable by anon: ' || has_function_privilege('anon', 'public.anki_commit(uuid,int,jsonb)', 'execute') || '/' || has_function_privilege('anon', 'public.anki_pair_v2(uuid,text,text,bigint,int,int,int,jsonb,jsonb,jsonb,text,bigint)', 'execute');

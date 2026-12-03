@@ -38,13 +38,19 @@ Check after:
   (same for `anki_pair_v2`); `anki_days` RLS still on; `get_advisors` (security): nothing new.
 - The live add-on still sends: a linked player's `anki_days.updated_at` keeps moving.
 
-Rollback: `supabase/rollback/012_cards_lore_xp_down.sql` (one transaction: 010's `anki_commit` and 011's
-`anki_pair_v2` verbatim, the four columns dropped). Checked locally: the public schema dumps exactly as
-before 012. Safe at any time: this release's `anki` function checks for the columns on every batch
-(cards_gate.ts, never cached; test "not cached: columns seen, then dropped"), so with them gone it pays
-no card rewards and everything else keeps working. To be doubly safe, roll back step 4 first if it is
-done (the release-pvp `anki` function pays no card rewards at all). Loses only the per-day card counts; XP, Lore and
-chests already paid stay in `events` and saves.
+Rollback: ONLY BEFORE STEP 4 HAS PAID ANYTHING. Once any `xp` or `card_chest` event exists
+(`select count(*) from public.events where kind in ('xp','card_chest')` > 0), 012 is ROLL-FORWARD ONLY:
+fix on this branch and redeploy, never run the rollback. Why: the rollback drops `paid_cards` /
+`paid_card_chests` (what each day has already paid), and re-applying 012 later brings them back as 0, so
+the next batch would pay every past day's XP and card chests a second time.
+
+Before any card payout (count = 0): `supabase/rollback/012_cards_lore_xp_down.sql` (one transaction: 010's
+`anki_commit` and 011's `anki_pair_v2` verbatim, the four columns dropped). Checked locally: the public
+schema dumps exactly as before 012. If step 4 is deployed, roll it back first (its section). This release's
+`anki` function would also be safe without the columns: it checks for them on every batch (cards_gate.ts,
+never cached), and when the check says no it pays no card rewards and records none as paid, so a check
+that fails for a moment only delays a payout to the next batch (tests in cards_gate_test.ts and
+cards_gate_payout_test.ts).
 
 ## 2. Edge function raid-check (`supabase/functions/raid-check`)
 
@@ -92,6 +98,7 @@ Rollback: careful, saves are v19 after the first save. The v18 build can't read 
 and never uploads over it, so nothing is lost, but those players see "couldn't load"). So:
 - within minutes (`select count(*) from public.saves where contract = 19` = 0): redeploy the release-pvp dist;
 - after that: roll forward (fix on this branch, release build, deploy). Steps 1, 2 and 4 don't need undoing.
+  (Step 1 is roll-forward only once step 4 has paid anything; see step 1.)
 
 ## 4. Edge function anki (`supabase/functions/anki`)
 
@@ -115,7 +122,7 @@ Check after:
 Rollback: redeploy the release-pvp `anki` function (`git checkout origin/claude/release-pvp --
 village/supabase/functions/anki`, deploy, restore). Card rewards stop; events already written stay and
 the game still applies them. Add-on v3 then shows only what the old reply sends (minutes, chests,
-cards); its other parts stay hidden.
+cards); its other parts stay hidden. Leave 012 in place (step 1: roll-forward only once anything was paid).
 
 ## Tests behind this (branch claude/release-lore)
 
