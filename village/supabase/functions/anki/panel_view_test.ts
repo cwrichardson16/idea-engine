@@ -44,3 +44,15 @@ Deno.test("panel: the reply shape panel.py reads (player, wallet, builders) adds
     player: { level: 1, xp: 0, xp_into: 0, xp_need: 50, dragon_knight_level: 0 },
   });
 });
+
+// The verifier's case: after a raid the panel showed Gold 1,900 next to "lost 1,100". Waiting raid events
+// move gold and grain the way the game applies them (economy.rs apply_raid), in event order, never below 0.
+Deno.test("panel: the wallet takes waiting raid losses and credits as the game will", () => {
+  const save = readSave(kept(V19), 0);
+  const w = (ev: { id: number; kind: string; n: number; applied: boolean }[]) => panelBlock(null, save, ev).wallet;
+  assertEquals(w([{ id: 1, kind: "lost_gold", n: 1100, applied: false }]).gold, 800);
+  assertEquals(w([{ id: 1, kind: "lost_gold", n: 1100, applied: true }]).gold, 1900, "applied: already in the save");
+  // Grain 1500: lose 2000 (down to 0, not -500), then a 300 refund -> 300. Order is by id, not by row order.
+  assertEquals(w([{ id: 9, kind: "refund_grain", n: 300, applied: false }, { id: 4, kind: "lost_grain", n: 2000, applied: false }]).grain, 300);
+  assertEquals(w([{ id: 1, kind: "loot_gold", n: 250, applied: false }, { id: 2, kind: "clawback_gold", n: 50, applied: false }]).gold, 2100);
+});

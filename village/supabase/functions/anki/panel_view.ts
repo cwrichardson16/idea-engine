@@ -2,7 +2,10 @@
 // `reviews` reply. Read-only: it reads the player's name and shield, their last cloud save, their event
 // rows and their last 7 Anki days, and writes nothing. Every read is filtered to the paired player.
 // The wallet is the last cloud save (the server holds no other) plus the rewards still waiting in `events`
-// (not yet applied by the game); XP and Lore the same way.
+// (not yet applied by the game); XP and Lore the same way. Gold and grain take the waiting raid events as
+// the game applies them (economy.rs apply_raid), in event order: loot_* / refund_* add, lost_* / clawback_*
+// take down to 0. (Storage caps aren't in the panel's view of the save, so a credit isn't capped; study and
+// week chests, whose gold depends on the Keep, streak and caps, show once the game opens them.)
 // Field names are panel.py's: player {name, level, xp, xp_into, xp_need, dragon_knight_level},
 // wallet {gold, grain, crowns, knowledge_total, lore}, builder_free (bool), builders_free (count),
 // builders (count), streak {days, week: 7 bools, oldest first, today last} and news (a list, most
@@ -106,7 +109,7 @@ export function readSave(kept: unknown, nowMs: number): SaveView | null {
   };
 }
 
-type Ev = { kind: string; n: number; applied: boolean };
+type Ev = { kind: string; n: number; applied: boolean; id?: number };
 
 /** The streak block from the last 7 Anki days' rows ({day, streak}) as of `today`. A day counts when its
  *  row's streak is above 0 (engine.ts: the run grows on a day that qualifies, resets to 0 on one that
@@ -177,8 +180,17 @@ export function panelBlock(name: unknown, save: SaveView | null, events: Ev[]) {
     },
   };
   if (save) {
+    let gold = save.gold, grain = save.grain;
+    for (const e of [...events].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0))) {
+      if (e.applied) continue;
+      const n = Math.max(0, Number(e.n) || 0);
+      if (e.kind === "loot_gold" || e.kind === "refund_gold") gold += n;
+      else if (e.kind === "loot_grain" || e.kind === "refund_grain") grain += n;
+      else if (e.kind === "lost_gold" || e.kind === "clawback_gold") gold = Math.max(0, gold - n);
+      else if (e.kind === "lost_grain" || e.kind === "clawback_grain") grain = Math.max(0, grain - n);
+    }
     out.wallet = {
-      gold: save.gold, grain: save.grain, crowns: save.crowns,
+      gold, grain, crowns: save.crowns,
       knowledge_total: save.knowledge + waitingKnowledge, lore: save.lore + waitingLore,
     };
     out.builders_free = Math.max(0, save.builders - save.builders_busy);
@@ -189,7 +201,8 @@ export function panelBlock(name: unknown, save: SaveView | null, events: Ev[]) {
 }
 
 /** The event kinds the panel reads (unapplied rows only). */
-export const PANEL_EVENT_KINDS = ["xp", "knowledge", "card_chest", "lost_gold", "lost_grain", "refund_gold", "refund_grain"];
+export const PANEL_EVENT_KINDS = ["xp", "knowledge", "card_chest", "lost_gold", "lost_grain", "refund_gold", "refund_grain",
+  "loot_gold", "loot_grain", "clawback_gold", "clawback_grain"];
 
 /** Reads what the panel needs for `player` (four selects, no writes). Never throws: {} on failure; a
  *  part whose read fails is left out (the panel then doesn't show it). `today`: the player's Anki day. */
@@ -198,7 +211,7 @@ export async function loadPanel(admin: Any, player: string, nowMs: number, today
     const [p, s, ev, days] = await Promise.all([
       admin.from("players").select("display_name, shield_until").eq("id", player).maybeSingle(),
       admin.from("saves").select("text").eq("player_id", player).maybeSingle(),
-      admin.from("events").select("kind, n, applied").eq("player_id", player).eq("applied", false).in("kind", PANEL_EVENT_KINDS),
+      admin.from("events").select("id, kind, n, applied").eq("player_id", player).eq("applied", false).in("kind", PANEL_EVENT_KINDS),
       today === undefined ? Promise.resolve({ data: null }) :
         admin.from("anki_days").select("day, streak").eq("player_id", player).gte("day", today - 6).lte("day", today),
     ]);
