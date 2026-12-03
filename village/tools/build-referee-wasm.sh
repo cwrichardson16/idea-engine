@@ -5,10 +5,11 @@
 # stamped with a hash of the game logic it was built from. The function's
 # tests (deno test supabase/functions/raid-check) fail when logic/src or
 # referee/src changed since: rerun this, then redeploy raid-check.
-# Usage (from village/): tools/build-referee-wasm.sh   (needs `bun exact.mjs shells` once)
+# Usage (from village/): tools/build-referee-wasm.sh, or on the Mac mini
+# `tools/mini-test.sh . referee-wasm` (app.json), then copy the file back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -d .shells/logic ] || { echo "run: bun exact.mjs shells"; exit 1; }
+[ -d .shells/logic ] || bun exact.mjs shells
 (cd referee && cargo build --release --target wasm32-unknown-unknown --lib)
 WASM=referee/target/wasm32-unknown-unknown/release/village_referee.wasm
 HASH=$(tools/referee-source-hash.sh)

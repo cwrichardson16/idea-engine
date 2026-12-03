@@ -23,6 +23,10 @@
     "release-build": [
       "bash",
       "tools/release-build.sh"
+    ],
+    "referee-wasm": [
+      "bash",
+      "tools/build-referee-wasm.sh"
     ]
   }
 }
