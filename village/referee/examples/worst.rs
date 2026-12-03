@@ -7,7 +7,7 @@ use std::time::Instant;
 use village_logic::battle::{campaign_plan, Battle, Plan, CAMPAIGN};
 use village_logic::economy::{Kind, Troop, GRID, SPELLS, SPELL_TOP, TROOPS};
 use village_logic::referee::{replay, start, Act, Drop, Raid};
-use village_referee::{outcome_to_json, raid_to_json, replay_json};
+use village_referee::{raid_to_json, replay_json, verdict_json};
 
 /// Housing and spell space of a maxed Keep 8.
 fn keep8_space() -> (u32, u32) {
@@ -120,7 +120,7 @@ fn main() {
         let b0 = start(r);
         assert!(!b0.untimed);
         // Warm once, then take the best of 5 (the CPU the work needs).
-        let (_, o) = replay(r);
+        let (b, o) = replay(r);
         let mut best = f64::MAX;
         for _ in 0..5 {
             let t = Instant::now();
@@ -132,7 +132,7 @@ fn main() {
         let t = Instant::now();
         let via_json = replay_json(&json);
         let json_ms = t.elapsed().as_secs_f64() * 1000.0;
-        assert_eq!(via_json, outcome_to_json(&o), "the JSON door gives the same verdict");
+        assert_eq!(via_json, verdict_json(&b, &o), "the JSON door gives the same verdict");
         println!(
             "{name:28} units {:3} plan {:3} steps {:4} {}% {}* refused {:2}  native {best:7.2} ms (json door {json_ms:7.2} ms)",
             r.army.iter().sum::<u32>(),
@@ -146,7 +146,7 @@ fn main() {
             worst = (best, name.clone());
         }
         std::fs::write(format!("{out}/{name}.json"), &json).unwrap();
-        index.push(format!("{{\"name\":\"{name}\",\"native_ms\":{best:.3},\"expect\":{}}}", outcome_to_json(&o)));
+        index.push(format!("{{\"name\":\"{name}\",\"native_ms\":{best:.3},\"expect\":{}}}", verdict_json(&b, &o)));
     }
     std::fs::write(format!("{out}/index.json"), format!("[{}]", index.join(","))).unwrap();
     println!("worst native: {:.2} ms ({})", worst.0, worst.1);

@@ -1,6 +1,6 @@
 -- Bot villages (013_bots.sql; MULTIPLAYER-SPEC D2, slice S6).
 -- LOCAL DATABASE ONLY (creates and deletes auth users, commits). Run in the
--- local Supabase db container, after migrations 001-011 (+012) + 013:
+-- local Supabase db container, after migrations 001-011 (012 not needed) + 013:
 --   docker exec -i supabase_db_<project> psql -U supabase_admin -d postgres -X -q -f - < village/supabase/tests/013_bots_test.sql
 \set QUIET on
 \pset format unaligned
@@ -112,6 +112,11 @@ insert into auth.users (id, instance_id, aud, role, email, encrypted_password, r
   from unnest(bots_t.names()) n;
 
 select no_plan();
+
+-- The launch step has run (D4; 013_launch_test.sql tests it) and players
+-- finish raids themselves here (the referee's path is 013_launch_test.sql's).
+select public.pvp_launch_shield();
+update public.pvp_settings set referee_required = false;
 
 -- ===== The seed: no real-user data =====
 select is((select array[users, players, saves, events, raids, bases]::bigint[] from bots_t.before), array[0, 0, 0, 0, 0, 0]::bigint[],
@@ -350,6 +355,7 @@ select ok(not has_function_privilege('anon', 'public.find_match(uuid[])', 'execu
 select ok(not has_function_privilege('authenticated', 'public.pvp_score(uuid, int, int, int, int, int[], int[], jsonb, text[], text)', 'execute'), 'pvp_score still internal');
 
 -- ===== Cleanup =====
+update public.pvp_settings set referee_required = true;
 select bots_t.reset();
 delete from public.raids where bot is not null and attacker is null;
 delete from auth.users where id in (select bots_t.id(n) from unnest(bots_t.names()) n);

@@ -5,10 +5,12 @@
 //! raid (no `record_raid`): the attacker's loot and the defender's loss
 //! arrive only as raid events (cloud.rs), each applied once per (raid, kind).
 //!
-//! Gated twice: the ship switch `PVP_LIVE` (false until PvP launches) AND
+//! Gated twice: the ship switch `PVP_LIVE` (on since the PvP launch build) AND
 //! the server's `pvp` block in `get_state` (migration 010). While either is
 //! off nothing here asks the server for anything, saves carry no base
-//! snapshot, and raid events are left on the server.
+//! snapshot, and raid events are left on the server. Until the launch step
+//! (PVP-LAUNCH.md, `pvp_launch_shield`) the server answers Find a Match with
+//! "soon" (migration 013).
 
 use crate::battle::{Battle, Plan};
 use crate::economy::*;
@@ -19,21 +21,29 @@ use crate::*;
 /// (MULTIPLAYER-SPEC 1.4; the server's `pvp_keeps.search_cost`).
 pub const SEARCH_COST: [u32; 8] = [5, 10, 50, 100, 150, 250, 350, 550];
 
-/// The ship switch: PvP for real players. False until launch (no starter
-/// shield, referee or practice targets yet); AND'd with the server's block.
-/// Tests turn PvP on only through `test_live` or `live_for_tests_on_this_thread`,
-/// never by changing this.
-pub const PVP_LIVE: bool = false;
+/// The ship switch: PvP for real players. On for the launch build (starter
+/// shields, the referee and bots are on the server: migration 013 and the
+/// raid-check function); AND'd with the server's block. Tests override it
+/// only through `test_live` (on) or `live_for_tests_on_this_thread` (on or
+/// off), never by changing this.
+pub const PVP_LIVE: bool = true;
 
 thread_local! {
-    static TEST_LIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TEST_LIVE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Hostless tests only: worlds set up on this thread may play PvP (each
-/// test runs on its own thread, so a switched-off test isn't affected).
+/// Hostless tests only: worlds set up on this thread play PvP (`true`) or
+/// act as a switched-off build (`false`), whatever `PVP_LIVE` says (each
+/// test runs on its own thread, so other tests aren't affected).
 #[doc(hidden)]
 pub fn live_for_tests_on_this_thread(on: bool) {
-    TEST_LIVE.with(|c| c.set(on));
+    TEST_LIVE.with(|c| c.set(Some(on)));
+}
+
+/// Whether this build plays PvP: the thread's test override if set, else the
+/// ship switch or a `STONEHAVEN_PVP_TEST=1` build.
+pub fn build_live() -> bool {
+    TEST_LIVE.with(|c| c.get()).unwrap_or(PVP_LIVE || test_live())
 }
 
 /// A dev or test build compiled with `STONEHAVEN_PVP_TEST=1` (page tests,
@@ -82,7 +92,7 @@ pub struct Pvp {
 impl Default for Pvp {
     fn default() -> Self {
         Pvp {
-            live: PVP_LIVE || test_live() || TEST_LIVE.with(|c| c.get()),
+            live: build_live(),
             on: false,
             trophies: 0,
             want_match: false,
@@ -394,6 +404,7 @@ fn matched(w: &mut World, rest: &[&str]) {
     if rest.first() != Some(&"1") {
         let why = match rest.get(1).copied().unwrap_or("") {
             "none" => "No one to raid right now: try again soon".to_string(),
+            "soon" => "Raids between players open soon".to_string(),
             "no base" => "Your village is still being saved: try again in a moment".to_string(),
             other => format!("Couldn't search: {other}"),
         };

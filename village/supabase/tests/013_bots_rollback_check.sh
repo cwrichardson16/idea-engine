@@ -28,10 +28,15 @@ q <<SQL
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
   values ('$U', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'rb@bots.test', '', '{}', '{}', now(), now());
 SQL
+# The launch step (D4) opens find_match; it gives every player the 3-day shield.
+q -c "select public.pvp_launch_shield()" >/dev/null
 q -c "begin; set local \"request.jwt.claims\" = '{\"sub\":\"$U\",\"role\":\"authenticated\"}'; set local role authenticated;
       select public.put_save(p_text => 'v', p_contract => 17, p_base => 0, p_snapshot => '{\"v\":1,\"keep\":2,\"gold\":100,\"grain\":100,\"plan\":[[\"townhall\",2,20,20,0,0]]}'::jsonb);
       select public.find_match(); commit;" >/dev/null
 [ "$(q -c "select count(*) from public.raids where bot is not null")" = 1 ] || fail "a bot raid expected"
+# A weekly promotion row and a refused player finish, so the rollback meets launch data too.
+q -c "update public.pvp_launch set launched_at = now() - interval '8 days'; select public.bots_weekly();" >/dev/null
+[ "$(q -c "select count(*) from public.bot_weeks")" = 1 ] || fail "a weekly promotion row expected"
 
 echo "roll back"
 qp < "$HERE/rollback/013_bots_down.sql"

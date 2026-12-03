@@ -20,6 +20,11 @@
 -- loosened constraint: raids.defender may now be null on a bot raid), and
 -- find_match / pvp_score / pvp_raid_plan replaced with versions that behave
 -- exactly as 010's for players. Rollback: rollback/013_bots_down.sql.
+-- Also the PvP launch (section "PvP launch" at the end; PVP-LAUNCH.md): the
+-- one-time launch shield (D4) that opens find_match, the new-village shield,
+-- the server replay (raid-check; finish_raid refuses players while the
+-- referee is required, D7), the claw-back (D7) and the bots' weekly Keep
+-- promotion. Needs 010 (and 011); does not need 012.
 
 ------------------------------------------------------------------------------
 create table public.bots (
@@ -892,6 +897,7 @@ $$;
 
 ------------------------------------------------------------------------------
 -- 010's find_match, plus D2: when fewer than 3 real players could be matched
+-- (and the launch gate and the weekly bot promotion, section "PvP launch" below)
 -- (the pool, before Next's skip), bots fill in after any real ones (each real
 -- one is shown once per 10 minutes, then Next moves on to bots). A bot is
 -- offered in the same shape as a player (name, Keep, trophies, plan, loot).
@@ -919,9 +925,16 @@ begin
   if me is null then
     raise exception 'not signed in';
   end if;
+  -- Launch (D4): nobody raids before the one-time launch step has given
+  -- every existing player the 3-day shield (pvp_launch_shield, PVP-LAUNCH.md).
+  if not exists (select 1 from public.pvp_launch) then
+    return jsonb_build_object('ok', false, 'reason', 'soon', 'cost', 0);
+  end if;
   -- Documented lock order: pvp_lock(me) first, then settle (raids -> players -> events).
   perform public.pvp_lock(me);
   perform public.settle_expired();
+  -- The bots' weekly Keep promotion, when one is due (cheap when not).
+  perform public.bots_weekly();
   if exists (select 1 from public.raids where attacker = me and status = 'fighting') then
     raise exception 'finish your raid first' using errcode = 'P0001';
   end if;
@@ -1034,3 +1047,482 @@ revoke all on function public.pvp_plan_from(int, jsonb, jsonb, jsonb, bigint, bi
 revoke all on function public.bot_now(int) from public, anon, authenticated;
 revoke all on function public.bot_plan_now(int) from public, anon, authenticated;
 revoke all on function public.bot_raid_plan(int, int) from public, anon, authenticated;
+
+------------------------------------------------------------------------------
+-- PvP launch (village/PVP-LAUNCH.md; owner decisions D4, D7, D8 and the bots'
+-- weekly promotion, ROADMAP 2026-12-02). Everything here is additive except
+-- finish_raid, which now refuses players while the referee is required (the
+-- raid-check edge function finishes raids for them), and find_match above.
+
+-- D4: the launch, written once by pvp_launch_shield() (service role only).
+-- Until this row exists find_match answers 'soon', so no raid can happen
+-- before every existing player holds the 3-day shield; the shield runs from
+-- the recorded launch time, never from when a migration or deploy ran.
+create table public.pvp_launch (
+  id boolean primary key default true check (id),
+  launched_at timestamptz not null,
+  shield_until timestamptz not null,
+  players int not null
+);
+
+-- D7: the referee switch. On: a player can't finish a raid with their own
+-- result (finish_raid refuses); raid-check replays it on the server. Off
+-- (the rollback lever for the function, PVP-LAUNCH.md): finish_raid judges
+-- the client's result with 010's limits, as before.
+create table public.pvp_settings (
+  id boolean primary key default true check (id),
+  referee_required boolean not null default true
+);
+insert into public.pvp_settings default values;
+
+-- The bots' weekly Keep promotion (ROADMAP 2026-12-02, bots: "~1 bot/week
+-- promotes to next Keep and a fresh low bot replaces it so the per-Keep
+-- spread stays even"). One row per week since the launch.
+create table public.bot_weeks (
+  week int primary key check (week >= 1),
+  from_keep int not null,
+  promoted text,          -- the name that moved up (null: nobody could move that week)
+  from_bot int,           -- the village it left (now the fresh bot's)
+  to_bot int,             -- the village it took over at the next Keep
+  retired text,           -- the name that lived there before
+  fresh text,             -- the fresh bot's name in the village left behind
+  at timestamptz not null default now()
+);
+
+-- D7 backup: a raid clawed back once (clawback_raid).
+alter table public.raids add column clawed_at timestamptz;
+
+alter table public.pvp_launch enable row level security;
+alter table public.pvp_settings enable row level security;
+alter table public.bot_weeks enable row level security;
+revoke all on public.pvp_launch, public.pvp_settings, public.bot_weeks from public, anon, authenticated;
+
+------------------------------------------------------------------------------
+-- D4: the launch step. Every existing player gets a shield to launch + 3 days
+-- (a longer shield they already hold is kept). Idempotent: a second call
+-- changes nothing and returns the first call's numbers.
+create function public.pvp_launch_shield()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  l public.pvp_launch;
+  n int;
+begin
+  lock table public.pvp_launch in exclusive mode;
+  select * into l from public.pvp_launch;
+  if found then
+    return jsonb_build_object('ok', true, 'already', true, 'launched_at', l.launched_at,
+                              'shield_until', l.shield_until, 'players', l.players);
+  end if;
+  l.launched_at := now();
+  l.shield_until := l.launched_at + interval '3 days';
+  update public.players set shield_until = greatest(coalesce(shield_until, l.shield_until), l.shield_until);
+  get diagnostics n = row_count;
+  insert into public.pvp_launch (launched_at, shield_until, players) values (l.launched_at, l.shield_until, n);
+  return jsonb_build_object('ok', true, 'already', false, 'launched_at', l.launched_at,
+                            'shield_until', l.shield_until, 'players', n);
+end;
+$$;
+
+-- MULTIPLAYER-SPEC 1.7: a new village starts with a 3-day shield. Players
+-- made after the launch get it as their row is made (before the launch the
+-- launch step covers them).
+create function public.pvp_new_village_shield()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.pvp_launch) then
+    new.shield_until := greatest(coalesce(new.shield_until, now()), now() + interval '3 days');
+  end if;
+  return new;
+end;
+$$;
+create trigger players_new_village_shield before insert on public.players
+  for each row execute function public.pvp_new_village_shield();
+
+------------------------------------------------------------------------------
+-- D7: the server replay. raid-check (supabase/functions/raid-check) calls
+-- raid_referee_input, replays the raid in village/referee (wasm: the game's
+-- own battle maths), then finish_raid_referee with the verdict. Both are
+-- service role only; the attacker comes from the caller's verified token.
+
+-- Phase 1: what the referee replays, or the final answer when there is
+-- nothing to replay (a repeat, a void raid, someone else's raid).
+create function public.raid_referee_input(p_raid uuid, p_attacker uuid, p_result jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.raids;
+  drops jsonb;
+  army jsonb;
+  spells jsonb;
+begin
+  select * into r from public.raids where id = p_raid and attacker = p_attacker;
+  if not found then
+    return jsonb_build_object('final', jsonb_build_object('ok', false, 'reason', 'no such raid'));
+  end if;
+  if r.status = 'done' then
+    return jsonb_build_object('final', r.result || jsonb_build_object('repeat', true));
+  end if;
+  if r.status = 'void' then
+    return jsonb_build_object('final', jsonb_build_object('ok', false, 'reason', 'void'));
+  end if;
+  -- The drops the judge lets through (kinds and levels the attacker has,
+  -- housing and spell space, on the map, inside the clock), in time order.
+  drops := public.pvp_judge(r.id, p_result) -> 'drops';
+  select coalesce(jsonb_object_agg(k, n), '{}') into army
+    from (select x ->> 'troop' as k, count(*) as n from jsonb_array_elements(drops) x where x ? 'troop' group by 1) t;
+  select coalesce(jsonb_object_agg(k, n), '{}') into spells
+    from (select x ->> 'spell' as k, count(*) as n from jsonb_array_elements(drops) x where x ? 'spell' group by 1) t;
+  return jsonb_build_object('input', jsonb_build_object(
+    'plan', r.plan, 'army', army, 'troop_levels', coalesce(r.att_levels -> 'troops', '{}'),
+    'spells', spells, 'spell_levels', coalesce(r.att_levels -> 'spells', '{}'),
+    'untimed', false, 'camp', 0, 'looted', 0, 'drops', drops));
+end;
+$$;
+
+-- Phase 2: the raid's end with the referee's verdict (p_ref: the referee's
+-- JSON, or null / {error} when it couldn't run). The verdict decides the
+-- destroyed buildings, stars, % and loot; the loot caps stay as the backup
+-- (each holder's allotment, the attacker's daily cap). Without a verdict the
+-- client's result is judged by 010's limits and flagged 'no_referee'.
+-- Otherwise like finish_raid: idempotent, leases, the same scoring.
+create function public.finish_raid_referee(p_raid uuid, p_attacker uuid, p_result jsonb, p_ref jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.raids;
+  kr public.pvp_keeps;
+  j jsonb;
+  flags text[];
+  n_scoring int;
+  destroyed int[];
+  pct int;
+  stars int;
+  gold bigint := 0;
+  grain bigint := 0;
+  earned_g bigint;
+  earned_r bigint;
+  sprung int[];
+  claimed int[];
+  l jsonb;
+  e jsonb;
+  idx int;
+  g bigint;
+  gr bigint;
+begin
+  if p_attacker is null then
+    raise exception 'no attacker';
+  end if;
+  perform public.pvp_lock(p_attacker);
+  select * into r from public.raids where id = p_raid and attacker = p_attacker for update;
+  if not found then
+    raise exception 'no such raid' using errcode = 'P0002';
+  end if;
+  if r.status = 'done' then
+    return r.result || jsonb_build_object('repeat', true);
+  end if;
+  if r.status = 'void' then
+    return jsonb_build_object('ok', false, 'reason', 'void');
+  end if;
+  update public.players set last_seen = now() where id = p_attacker;
+  if r.lease_until < now() then
+    if r.status = 'scouting' then
+      update public.raids set status = 'void', ended_at = now() where id = r.id;
+      return jsonb_build_object('ok', false, 'reason', 'expired');
+    end if;
+    return public.pvp_score(r.id, 0, 0, 0, 0, '{}', '{}', null, array['expired'], 'expired');
+  end if;
+  -- The client's result as 010 judges it: the legal drops and their flags.
+  j := public.pvp_judge(r.id, p_result);
+  if r.status = 'scouting' and not exists (select 1 from jsonb_array_elements(j -> 'drops') x where not x ? 'surrender') then
+    update public.raids set status = 'void', ended_at = now() where id = r.id;
+    return jsonb_build_object('ok', true, 'void', true);
+  end if;
+  if p_ref is null or p_ref ? 'error' or jsonb_typeof(p_ref -> 'destroyed_ids') is distinct from 'array'
+     or jsonb_typeof(p_ref -> 'loot') is distinct from 'array' then
+    return public.pvp_score(r.id, (j ->> 'stars')::int, (j ->> 'percent')::int, (j ->> 'gold')::int, (j ->> 'grain')::int,
+      array(select jsonb_array_elements_text(j -> 'destroyed')::int), array(select jsonb_array_elements_text(j -> 'sprung')::int),
+      j -> 'drops', array(select distinct f from unnest(array(select jsonb_array_elements_text(j -> 'flags')) || array['no_referee']) f order by f),
+      'client');
+  end if;
+
+  -- The verdict. Flags kept from the judge: the ones about the drops and the clock.
+  select coalesce(array_agg(f), '{}') into flags from jsonb_array_elements_text(j -> 'flags') f
+    where f in ('bad_drop', 'housing', 'spells', 'clock', 'steps', 'bad_result', 'no_drops');
+  n_scoring := (select count(*) from jsonb_array_elements(r.plan) x join public.pvp_kinds k on k.kind = x ->> 'kind' where k.scores);
+  begin
+    select coalesce(array_agg(distinct v::int order by v::int), '{}') into destroyed
+      from jsonb_array_elements_text(p_ref -> 'destroyed_ids') v
+      where exists (select 1 from jsonb_array_elements(r.plan) with ordinality as t(x, i)
+                    join public.pvp_kinds k on k.kind = x ->> 'kind' and k.scores where (i - 1)::int = v::int);
+  exception when others then
+    destroyed := '{}';
+    flags := array_append(flags, 'bad_verdict');
+  end;
+  pct := case when n_scoring = 0 then 0 else ceil(cardinality(destroyed) * 100.0 / n_scoring)::int end;
+  stars := (pct >= 50)::int
+         + (exists (select 1 from jsonb_array_elements(r.plan) with ordinality as t(x, i)
+                    where x ->> 'kind' = 'townhall' and (i - 1)::int = any (destroyed)))::int
+         + (cardinality(destroyed) = n_scoring and n_scoring > 0)::int;
+  if (p_ref ->> 'stars') is distinct from stars::text or (p_ref ->> 'percent') is distinct from pct::text then
+    flags := array_append(flags, 'referee_mismatch');
+  end if;
+  -- Loot per holder, never past its allotment (a standing Keep pays nothing).
+  for l in select x from jsonb_array_elements(p_ref -> 'loot') x loop
+    begin
+      idx := (l ->> 0)::int;
+      g := greatest(coalesce((l ->> 1)::bigint, 0), 0);
+      gr := greatest(coalesce((l ->> 2)::bigint, 0), 0);
+      e := r.plan -> idx;
+      if e is null or idx < 0 then
+        flags := array_append(flags, 'loot');
+        continue;
+      end if;
+      if e ->> 'kind' = 'townhall' and not idx = any (destroyed) then
+        g := 0;
+        gr := 0;
+      end if;
+      if g > (e ->> 'gold')::bigint or gr > (e ->> 'grain')::bigint then
+        flags := array_append(flags, 'loot');
+        g := least(g, (e ->> 'gold')::bigint);
+        gr := least(gr, (e ->> 'grain')::bigint);
+      end if;
+      gold := gold + g;
+      grain := grain + gr;
+    exception when others then
+      flags := array_append(flags, 'loot');
+    end;
+  end loop;
+  -- The attacker's daily cap (as pvp_judge): 3 x the per-raid cap of their Keep, rolling 24 h.
+  select * into kr from public.pvp_keeps where keep = r.att_keep;
+  select coalesce(sum(x.gold), 0), coalesce(sum(x.grain), 0) into earned_g, earned_r
+    from public.raids x where x.attacker = r.attacker and x.status = 'done' and x.ended_at > now() - interval '24 hours';
+  if gold > greatest(3 * kr.loot_cap - earned_g, 0) or grain > greatest(3 * kr.loot_cap - earned_r, 0) then
+    flags := array_append(flags, 'daily');
+    gold := least(gold, greatest(3 * kr.loot_cap - earned_g, 0));
+    grain := least(grain, greatest(3 * kr.loot_cap - earned_r, 0));
+  end if;
+  -- Sprung traps: plan indexes of traps, sent on as their building ids.
+  begin
+    select coalesce(array_agg(distinct (x ->> 'id')::int), '{}') into sprung
+      from jsonb_array_elements(r.plan) with ordinality as t(x, i)
+      where x ? 'id' and (i - 1)::int in (select v::int from jsonb_array_elements_text(coalesce(p_ref -> 'sprung', '[]')) v);
+  exception when others then
+    sprung := '{}';
+  end;
+  -- What the client said, against the verdict.
+  begin
+    select coalesce(array_agg(distinct v::int order by v::int), '{}') into claimed
+      from jsonb_array_elements_text(coalesce(p_result -> 'destroyed', '[]')) v;
+  exception when others then
+    claimed := null;
+  end;
+  if claimed is distinct from destroyed or (p_result ->> 'stars') is distinct from stars::text
+     or (p_result ->> 'percent') is distinct from pct::text then
+    flags := array_append(flags, 'referee_differs');
+  end if;
+  select coalesce(array_agg(distinct f order by f), '{}') into flags from unnest(flags) f;
+  return public.pvp_score(r.id, stars, pct, gold::int, grain::int, destroyed, sprung, j -> 'drops', flags, 'referee');
+end;
+$$;
+
+-- finish_raid (010) for players: refused while the referee is required.
+create or replace function public.finish_raid(p_raid uuid, p_result jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+  r public.raids;
+  j jsonb;
+begin
+  if me is null then
+    raise exception 'not signed in';
+  end if;
+  if coalesce((select referee_required from public.pvp_settings), true) then
+    return jsonb_build_object('ok', false, 'reason', 'referee');
+  end if;
+  perform public.pvp_lock(me);
+  select * into r from public.raids where id = p_raid and attacker = me for update;
+  if not found then
+    raise exception 'no such raid' using errcode = 'P0002';
+  end if;
+  if r.status = 'done' then
+    return r.result || jsonb_build_object('repeat', true);
+  end if;
+  if r.status = 'void' then
+    return jsonb_build_object('ok', false, 'reason', 'void');
+  end if;
+  update public.players set last_seen = now() where id = me;
+  if r.lease_until < now() then
+    if r.status = 'scouting' then
+      update public.raids set status = 'void', ended_at = now() where id = r.id;
+      return jsonb_build_object('ok', false, 'reason', 'expired');
+    end if;
+    return public.pvp_score(r.id, 0, 0, 0, 0, '{}', '{}', null, array['expired'], 'expired');
+  end if;
+  j := public.pvp_judge(r.id, p_result);
+  -- Ended before the first drop: no battle, no penalty.
+  if r.status = 'scouting' and not exists (select 1 from jsonb_array_elements(j -> 'drops') x where not x ? 'surrender') then
+    update public.raids set status = 'void', ended_at = now() where id = r.id;
+    return jsonb_build_object('ok', true, 'void', true);
+  end if;
+  return public.pvp_score(r.id, (j ->> 'stars')::int, (j ->> 'percent')::int, (j ->> 'gold')::int, (j ->> 'grain')::int,
+    array(select jsonb_array_elements_text(j -> 'destroyed')::int), array(select jsonb_array_elements_text(j -> 'sprung')::int),
+    j -> 'drops', array(select jsonb_array_elements_text(j -> 'flags')), 'client');
+end;
+$$;
+
+------------------------------------------------------------------------------
+-- D7 backup: claw a raid back (MULTIPLAYER-SPEC section 3), once, by the
+-- agent with the owner's yes per raid. The attacker gets clawback_gold /
+-- clawback_grain events (taken in game, floored at 0), a real defender
+-- refund_gold / refund_grain (added in game, up to storage); a bot's debt
+-- shrinks instead. Both trophy changes are reversed (never below 0).
+create function public.clawback_raid(p_raid uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.raids;
+  n record;
+  t int;
+  da int := 0;
+  dd int := 0;
+begin
+  select * into r from public.raids where id = p_raid for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'no such raid');
+  end if;
+  if r.status <> 'done' then
+    return jsonb_build_object('ok', false, 'reason', r.status);
+  end if;
+  if r.clawed_at is not null then
+    return jsonb_build_object('ok', true, 'already', true, 'clawed_at', r.clawed_at);
+  end if;
+  perform 1 from public.players where id in (r.attacker, r.defender) order by id for update;
+  select trophies into t from public.players where id = r.attacker;
+  da := greatest(t - coalesce(r.trophies_att, 0), 0) - t;
+  update public.players set trophies = trophies + da where id = r.attacker;
+  if r.defender is not null then
+    select trophies into t from public.players where id = r.defender;
+    dd := greatest(t - coalesce(r.trophies_def, 0), 0) - t;
+    update public.players set trophies = trophies + dd where id = r.defender;
+    perform public.lock_player_events(least(r.attacker, r.defender));
+    perform public.lock_player_events(greatest(r.attacker, r.defender));
+  else
+    select * into n from public.bot_now(r.bot);
+    update public.bot_state set debt_gold = greatest(n.debt_gold - r.gold, 0), debt_grain = greatest(n.debt_grain - r.grain, 0),
+                                as_of = now()
+      where bot = r.bot;
+    perform public.lock_player_events(r.attacker);
+  end if;
+  insert into public.events (player_id, kind, n, source, raid_id)
+    select v.p, v.k, v.n, 'clawback', r.id
+    from (values (r.attacker, 'clawback_gold', r.gold), (r.attacker, 'clawback_grain', r.grain),
+                 (r.defender, 'refund_gold', r.gold), (r.defender, 'refund_grain', r.grain)) v(p, k, n)
+    where v.n > 0 and v.p is not null;
+  update public.raids set clawed_at = now(), flags = array_append(flags, 'clawback') where id = r.id;
+  return jsonb_build_object('ok', true, 'already', false, 'raid', r.id, 'gold', r.gold, 'grain', r.grain,
+                            'trophies_att', da, 'trophies_def', dd);
+end;
+$$;
+
+------------------------------------------------------------------------------
+-- The bots' weekly Keep promotion. Week w (w >= 1) is due 7 x w days after
+-- the launch; find_match runs any due weeks. Week w promotes at Keep
+-- k = 1 + (w - 1) % 7: the Keep-k bot with the most trophies (not under
+-- attack) moves into the Keep k+1 village that has been in place longest,
+-- whose old name retires; a fresh bot with a new "Resident NNNN" name takes
+-- the village it left, with no debt and its slow upgrades starting over.
+-- Villages never change Keep, so the per-Keep spread and the no-duplicate
+-- layouts stay exactly as generated.
+create function public.bots_weekly()
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  l public.pvp_launch;
+  due int;
+  wk int;
+  k int;
+  a public.bots;
+  b public.bots;
+  fresh text;
+  done int := 0;
+begin
+  select * into l from public.pvp_launch;
+  if not found then
+    return 0;
+  end if;
+  due := floor(extract(epoch from now() - l.launched_at) / (7 * 86400))::int;
+  if due < 1 or exists (select 1 from public.bot_weeks where week = due) then
+    return 0;
+  end if;
+  perform pg_advisory_xact_lock(hashtext('bots_weekly'));
+  for wk in select g from generate_series(coalesce((select max(week) from public.bot_weeks), 0) + 1, due) g loop
+    k := 1 + (wk - 1) % 7;
+    a := null;
+    b := null;
+    select o.* into a from public.bots o
+      where o.active and o.keep = k
+        and not exists (select 1 from public.raids x where x.bot = o.id and x.status in ('scouting', 'fighting'))
+      order by o.trophies desc, o.id limit 1;
+    select o.* into b from public.bots o join public.bot_state s on s.bot = o.id
+      where o.active and o.keep = k + 1
+        and not exists (select 1 from public.raids x where x.bot = o.id and x.status in ('scouting', 'fighting'))
+      order by s.born, o.id limit 1;
+    if a.id is null or b.id is null then
+      insert into public.bot_weeks (week, from_keep) values (wk, k);
+      continue;
+    end if;
+    loop
+      fresh := 'Resident ' || floor(random() * 9000 + 1000)::int;
+      exit when not exists (select 1 from public.bots where name = fresh)
+            and not exists (select 1 from public.players where display_name = fresh);
+    end loop;
+    insert into public.bot_weeks (week, from_keep, promoted, from_bot, to_bot, retired, fresh)
+      values (wk, k, a.name, a.id, b.id, b.name, fresh);
+    update public.bots set name = a.name, trophies = greatest(a.trophies, b.trophies) where id = b.id;
+    update public.bots set name = fresh where id = a.id;
+    update public.bot_state set debt_gold = 0, debt_grain = 0, as_of = now(), born = now(), shield_until = null
+      where bot = a.id;
+    done := done + 1;
+  end loop;
+  return done;
+end;
+$$;
+
+------------------------------------------------------------------------------
+-- Grants: the launch, the referee's two steps, the claw-back and the weekly
+-- promotion are service role only (finish_raid keeps 010's grants).
+revoke all on function public.pvp_launch_shield() from public, anon, authenticated;
+revoke all on function public.pvp_new_village_shield() from public, anon, authenticated;
+revoke all on function public.raid_referee_input(uuid, uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.finish_raid_referee(uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.clawback_raid(uuid) from public, anon, authenticated;
+revoke all on function public.bots_weekly() from public, anon, authenticated;
+grant execute on function public.pvp_launch_shield() to service_role;
+grant execute on function public.raid_referee_input(uuid, uuid, jsonb) to service_role;
+grant execute on function public.finish_raid_referee(uuid, uuid, jsonb, jsonb) to service_role;
+grant execute on function public.clawback_raid(uuid) to service_role;
+grant execute on function public.bots_weekly() to service_role;

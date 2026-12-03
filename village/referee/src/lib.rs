@@ -143,10 +143,33 @@ pub fn outcome_to_json(o: &Outcome) -> String {
     .to_string()
 }
 
+/// What each holder paid by plan index, `[[index, gold, grain], ...]`, by
+/// the client's rule (pvp.rs `ended`): a standing Keep pays nothing.
+pub fn loot_of(b: &village_logic::battle::Battle) -> Vec<[u32; 3]> {
+    b.targets
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| (t.paid_gold > 0 || t.paid_elixir > 0) && (t.kind != Kind::TownHall || !t.alive()))
+        .map(|(i, t)| [i as u32, t.paid_gold.min(t.gold), t.paid_elixir.min(t.elixir)])
+        .collect()
+}
+
+/// The verdict plus what PvP's server needs to score it (raid-check): the
+/// loot per holder and the traps sprung (plan indexes).
+pub fn verdict_json(b: &village_logic::battle::Battle, o: &Outcome) -> String {
+    let mut v: Value = serde_json::from_str(&outcome_to_json(o)).expect("outcome JSON");
+    v["loot"] = json!(loot_of(b));
+    v["sprung"] = json!(b.sprung());
+    v.to_string()
+}
+
 /// The whole door: JSON in, JSON out (`{"error": ...}` on bad input).
 pub fn replay_json(text: &str) -> String {
     match raid_from_json(text) {
-        Ok(raid) => outcome_to_json(&replay(&raid).1),
+        Ok(raid) => {
+            let (b, o) = replay(&raid);
+            verdict_json(&b, &o)
+        }
         Err(e) => json!({ "error": e }).to_string(),
     }
 }

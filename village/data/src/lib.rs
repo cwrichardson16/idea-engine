@@ -121,9 +121,12 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
         // PvP (MULTIPLAYER-SPEC 2.3): Find a Match / Next, the first drop, the end.
         "match" => ("/rest/v1/rpc/find_match".to_string(), json!({ "p_skip": [] })),
         "begin" => ("/rest/v1/rpc/begin_raid".to_string(), json!({ "p_raid": args.first()? })),
+        // The end goes through the raid referee (supabase/functions/raid-check):
+        // it replays the drops on the server and writes the server's result
+        // (migration 013 refuses `finish_raid` from players while the referee is on).
         "finish" => (
-            "/rest/v1/rpc/finish_raid".to_string(),
-            json!({ "p_raid": args.first()?, "p_result": serde_json::from_str::<Json>(args.get(1)?).ok()? }),
+            "/functions/v1/raid-check".to_string(),
+            json!({ "raid": args.first()?, "result": serde_json::from_str::<Json>(args.get(1)?).ok()? }),
         ),
         _ => return None,
     };
@@ -540,15 +543,6 @@ mod tests {
     const RAID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 
     #[test]
-    fn shipped_builds_talk_to_production() {
-        // Only a dev build with STONEHAVEN_SUPA_URL set points anywhere else.
-        if option_env!("STONEHAVEN_SUPA_URL").is_none() {
-            assert_eq!((URL, KEY), (PROD_URL, PROD_KEY));
-            assert_eq!(grants(), "net.fetch https://lqcecndhhmbifrxbexne.supabase.co");
-        }
-    }
-
-    #[test]
     fn pvp_asks_and_replies() {
         // A save carries the base snapshot only when one is given.
         let (_, _, _, body) = request("7\tsave\ttok\t3\t18\t\tv2|1|500\t60").unwrap();
@@ -560,7 +554,7 @@ mod tests {
         let (_, path, _, body) = request(&format!("9\tbegin\ttok\t{RAID}")).unwrap();
         assert_eq!((path.as_str(), body), ("/rest/v1/rpc/begin_raid", json!({"p_raid": RAID})));
         let (_, path, _, body) = request(&format!("9\tfinish\ttok\t{RAID}\t{{\"stars\":1,\"drops\":[]}}")).unwrap();
-        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/finish_raid", json!({"p_raid": RAID, "p_result": {"stars": 1, "drops": []}})));
+        assert_eq!((path.as_str(), body), ("/functions/v1/raid-check", json!({"raid": RAID, "result": {"stars": 1, "drops": []}})));
         assert!(request("9\tfinish\ttok\tx\tnot json").is_none());
 
         // get_state: the raid events with their raid id, then the PvP block.

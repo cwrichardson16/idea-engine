@@ -21,7 +21,7 @@ case "${STONEHAVEN_SUPA_URL:-}" in
 esac
 : "${STONEHAVEN_SUPA_KEY:?the publishable key of the local stack}"
 export STONEHAVEN_SUPA_URL STONEHAVEN_SUPA_KEY
-# A test build: PvP switched on (pvp.rs `test_live`; shipped `PVP_LIVE` stays false).
+# A test build: PvP switched on (pvp.rs `test_live`; the launch build ships `PVP_LIVE` on too).
 export STONEHAVEN_PVP_TEST=1
 mkdir -p "$OUT"
 q() { docker exec -i "$C" psql -U postgres -d postgres -X -q -At -v ON_ERROR_STOP=1 -c "$1"; }
@@ -32,11 +32,16 @@ tag=${SIZE/x/-}
 # A local test database only: every player here was made by this script.
 q "delete from public.raids; delete from public.events where raid_id is not null"
 q "delete from auth.users where id in (select id from public.players)"
+# Migration 013: PvP opens at the launch step; the stack serves raid-check
+# (supabase/functions copied into the stack's project) for the raid's end.
+q "select public.pvp_launch_shield()" >/dev/null
 
 echo "B: a new village, saved with its base"
 ag --storage "pvpB$tag" --reset-storage "tap play" "clock data" "clock +8000 real" "clock data" "clock +8000 real" "clock data" >/dev/null
 B=$(q "select player_id from public.bases limit 1")
 [ -n "$B" ] || fail "B's base never reached the server"
+# B is a new village after the launch (3-day shield): lift it so A can find B.
+q "update public.players set shield_until = null where id = '$B'"
 echo "B = $B ($(q "select gold || ' gold, ' || grain || ' grain, keep ' || keep from public.bases where player_id = '$B'"))"
 
 echo "A: a new village, saved with its base"

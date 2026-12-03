@@ -52,7 +52,7 @@ fn until(sim: &mut Sim<Village>, kind: &str, pvp_block: &str) -> u64 {
 
 /// Signed in on a fresh village, the server's first state answered with
 /// (`Some`) or without (`None`, production before 010) its PvP block, in a
-/// build with PvP switched on (the test-only path; `PVP_LIVE` stays false).
+/// build with PvP switched on (`PVP_LIVE`, forced on by the test override).
 fn signed_in(pvp_block: Option<&str>) -> Sim<Village> {
     signed_in_as(true, pvp_block)
 }
@@ -60,7 +60,7 @@ fn signed_in(pvp_block: Option<&str>) -> Sim<Village> {
 fn signed_in_as(live: bool, pvp_block: Option<&str>) -> Sim<Village> {
     pvp::live_for_tests_on_this_thread(live);
     let mut sim = new_sim();
-    assert_eq!(sim.world().resource::<Pvp>().live, live || pvp::test_live());
+    assert_eq!(sim.world().resource::<Pvp>().live, live, "the thread's override wins");
     net(&mut sim, "");
     sim.post("cred p@players.invalid secret");
     sim.post("load 1795850000000 ");
@@ -109,10 +109,11 @@ fn pvp_ui_is_gated_off_without_the_servers_pvp_block() {
 
 #[test]
 fn the_ship_switch_keeps_pvp_off_even_when_the_server_has_it() {
-    // Shipped builds: PVP_LIVE is false and only a test build turns it on.
-    assert!(!pvp::PVP_LIVE, "the ship switch stays off until PvP launches");
-    assert_eq!(new_sim().world().resource::<Pvp>().live, pvp::test_live());
-    // Live production's get_state carries the pvp block; the switch is off.
+    // The launch build: PVP_LIVE is on, so a build with no override plays PvP.
+    assert!(pvp::PVP_LIVE, "the launch build ships with PvP on");
+    assert!(new_sim().world().resource::<Pvp>().live, "no override: the ship switch");
+    // The test-only override still switches a build off (and on, signed_in):
+    // a switched-off build ignores the server's pvp block.
     let mut sim = signed_in_as(false, Some("0,0"));
     assert!(!hud_now(&sim).pvp_on, "no Find a Match while the switch is off");
     {
@@ -348,4 +349,153 @@ fn the_base_snapshot_matches_the_village() {
     let s = pvp::snapshot(&t, 0);
     let holds = Kind::GoldMine.production(1).unwrap().2;
     assert!(s.contains(&format!("[\"goldmine\",1,{},{},{holds},0]", t.buildings[mine].x, t.buildings[mine].z)), "{s}");
+}
+
+/// The referee's way (supabase/functions/raid-check): replays a PvP raid from
+/// the server's plan, the attacker's levels and the drop log alone, with an
+/// army of exactly the troops dropped (the server never knows the rest). It
+/// must end in the battle the player's world played: the same destroyed
+/// buildings, stars, % and loot per holder (D7, the server replay).
+#[test]
+fn the_referee_replays_a_pvp_raid_from_its_drop_log() {
+    use village_logic::battle::Plan;
+    use village_logic::referee::{replay, Act, Drop, Raid};
+    let mut sim = signed_in(Some("0,0"));
+    {
+        let mut t = sim.world_mut().resource_mut::<Town>();
+        t.army[Troop::Fighter.index()] = 30;
+        t.army[Troop::Archer.index()] = 10;
+        t.gold = 600;
+    }
+    let plan_line = "townhall.1.20.20.0.0.0,goldstorage.1.12.12.300.0.0,elixirstorage.1.28.12.0.300.0,\
+                     goldmine.1.12.28.120.0.0,collector.1.28.28.0.120.0,cannon.1.16.20.0.0.0,wall.1.10.10.0.0.0,powderkeg.1.6.20.0.0.77";
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match", "0,0");
+    net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tR\t1\t0\t22\t7\t5\t500\t500\t{plan_line}"));
+    let taps: [(&str, f64); 9] = [
+        ("troop 0", 0.0),
+        ("tap 0 20", 400.0),
+        ("tap 0 20", 300.0),
+        ("tap 0 12", 1500.0),
+        ("troop 1", 0.0),
+        ("tap 0 28", 200.0),
+        ("tap 0 28", 2500.0),
+        ("troop 0", 0.0),
+        ("tap 43 20", 300.0),
+    ];
+    for (cmd, wait) in taps {
+        sim.post(cmd);
+        sim.run(100.0 + wait);
+        if ask(&sim).contains("\tbegin\t") {
+            let id = ask(&sim).split('\t').next().unwrap().to_string();
+            net(&mut sim, &format!("{id}\tok\t1"));
+        }
+    }
+    // Let it play out (3:00 at most), answering whatever the cloud asks.
+    for _ in 0..200 {
+        if sim.world().resource::<fight::Fight>().result.is_some() {
+            break;
+        }
+        sim.run(1000.0);
+        let a = ask(&sim);
+        let mut f = a.split('\t');
+        let (id, k) = (f.next().unwrap_or("").to_string(), f.next().unwrap_or(""));
+        match k {
+            "begin" => net(&mut sim, &format!("{id}\tok\t1")),
+            "save" => net(&mut sim, &format!("{id}\tok\t2")),
+            "state" => net(&mut sim, &format!("{id}\tok\t2\t\t0,0\t")),
+            _ => {}
+        }
+    }
+    let finish = sim.world().resource::<Pvp>().finish.clone();
+    assert!(!finish.is_empty(), "the raid ended and its finish is kept");
+    let field = |key: &str| -> String {
+        let at = finish.find(&format!("\"{key}\":")).unwrap_or_else(|| panic!("{key} in {finish}")) + key.len() + 3;
+        let rest = &finish[at..];
+        let end = if rest.starts_with('[') {
+            let mut depth = 0;
+            rest.char_indices()
+                .find(|&(_, c)| {
+                    depth += match c {
+                        '[' => 1,
+                        ']' => -1,
+                        _ => 0,
+                    };
+                    depth == 0
+                })
+                .map(|(i, _)| i + 1)
+                .unwrap()
+        } else {
+            rest.find([',', '}']).unwrap()
+        };
+        rest[..end].to_string()
+    };
+    // The server's input: the plan as find_match sent it, levels from the base, drops from the log.
+    let plan: Vec<Plan> = plan_line
+        .split(',')
+        .map(|e| {
+            let f: Vec<&str> = e.split('.').collect();
+            let n = |i: usize| f[i].parse::<u32>().unwrap();
+            Plan { kind: Kind::from_key(f[0]).unwrap(), level: n(1) as u8, x: n(2) as i32, z: n(3) as i32, gold: n(4), elixir: n(5) }
+        })
+        .collect();
+    let mut drops = Vec::new();
+    let mut army = vec![0u32; TROOPS.len()];
+    let log = field("drops");
+    for d in log.trim_matches(|c| c == '[' || c == ']').split("},{") {
+        let d = d.trim_matches(|c| c == '{' || c == '}');
+        let get = |k: &str| d.split(',').find_map(|kv| kv.strip_prefix(&format!("\"{k}\":"))).map(|v| v.trim_matches('"').to_string());
+        let at: u32 = get("at").unwrap().parse().unwrap();
+        if get("surrender").is_some() {
+            drops.push(Drop { at, act: Act::Surrender });
+            continue;
+        }
+        let t = Troop::from_key(&get("troop").expect("troop drops only here")).unwrap();
+        army[t.index()] += 1;
+        drops.push(Drop { at, act: Act::Troop(t, get("x").unwrap().parse().unwrap(), get("z").unwrap().parse().unwrap()) });
+    }
+    assert!(drops.len() >= 7, "the log has the drops: {finish}");
+    let raid = Raid {
+        plan,
+        army,
+        troop_levels: sim.world().resource::<Town>().army_levels(),
+        spells: vec![0; SPELLS.len()],
+        spell_levels: vec![1; SPELLS.len()],
+        drops,
+        ..Raid::default()
+    };
+    let (b, o) = replay(&raid);
+    let ids: Vec<String> = o.destroyed_ids.iter().map(|i| i.to_string()).collect();
+    assert_eq!(field("destroyed"), format!("[{}]", ids.join(",")), "same buildings destroyed");
+    assert_eq!(field("stars"), o.stars.to_string());
+    assert_eq!(field("percent"), o.percent.to_string());
+    assert!(o.destroyed > 0, "the raid did something: {o:?}");
+    let loot: Vec<String> = b
+        .targets
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| (t.paid_gold > 0 || t.paid_elixir > 0) && (t.kind != Kind::TownHall || !t.alive()))
+        .map(|(i, t)| format!("[{i},{},{}]", t.paid_gold.min(t.gold), t.paid_elixir.min(t.elixir)))
+        .collect();
+    assert!(!loot.is_empty(), "some loot taken");
+    assert_eq!(field("loot"), format!("[{}]", loot.join(",")), "same loot per holder");
+    let sprung: Vec<String> = b.sprung().iter().map(|i| i.to_string()).collect();
+    assert_eq!(field("sprung"), format!("[{}]", sprung.join(",")), "same traps sprung");
+}
+
+/// Migration 013: until the launch step the server answers Find a Match
+/// with "soon"; the game says so and charges nothing.
+#[test]
+fn before_the_launch_step_find_a_match_says_soon() {
+    let mut sim = signed_in(Some("0,0"));
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match", "0,0");
+    net(&mut sim, &format!("{id}\tok\t0\tsoon\t5"));
+    assert!(sim.world().resource::<Ui>().toast.contains("open soon"), "{}", sim.world().resource::<Ui>().toast);
+    assert_eq!(sim.world().resource::<Town>().gold, 600, "nothing charged");
+    assert!(!hud_now(&sim).raiding);
 }

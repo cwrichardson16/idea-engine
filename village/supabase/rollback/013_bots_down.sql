@@ -1,6 +1,6 @@
 -- Rollback of 013_bots.sql (NOT a migration: never put this in migrations/).
 -- Puts the schema back exactly as 010 (+011/012) left it: find_match,
--- pvp_score and pvp_raid_plan as in 010_pvp.sql (copied verbatim below),
+-- pvp_score, pvp_raid_plan and finish_raid as in 010_pvp.sql (copied verbatim below),
 -- then drops everything 013 added. Raids on bots are deleted (their loot
 -- events stay with the attackers as plain rows, raid_id set to null).
 -- One transaction: all or nothing. Checked locally by tests/013_bots_rollback_check.sh.
@@ -214,7 +214,65 @@ begin
 end;
 $$;
 
+-- 1b. 010's finish_raid (013 refuses players while the referee is required).
+-- The PvP launch (pvp_launch_shield) is not undone: shields already given stay.
+create or replace function public.finish_raid(p_raid uuid, p_result jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  me uuid := auth.uid();
+  r public.raids;
+  j jsonb;
+begin
+  if me is null then
+    raise exception 'not signed in';
+  end if;
+  perform public.pvp_lock(me);
+  select * into r from public.raids where id = p_raid and attacker = me for update;
+  if not found then
+    raise exception 'no such raid' using errcode = 'P0002';
+  end if;
+  if r.status = 'done' then
+    return r.result || jsonb_build_object('repeat', true);
+  end if;
+  if r.status = 'void' then
+    return jsonb_build_object('ok', false, 'reason', 'void');
+  end if;
+  update public.players set last_seen = now() where id = me;
+  if r.lease_until < now() then
+    if r.status = 'scouting' then
+      update public.raids set status = 'void', ended_at = now() where id = r.id;
+      return jsonb_build_object('ok', false, 'reason', 'expired');
+    end if;
+    return public.pvp_score(r.id, 0, 0, 0, 0, '{}', '{}', null, array['expired'], 'expired');
+  end if;
+  j := public.pvp_judge(r.id, p_result);
+  -- Ended before the first drop: no battle, no penalty.
+  if r.status = 'scouting' and not exists (select 1 from jsonb_array_elements(j -> 'drops') x where not x ? 'surrender') then
+    update public.raids set status = 'void', ended_at = now() where id = r.id;
+    return jsonb_build_object('ok', true, 'void', true);
+  end if;
+  return public.pvp_score(r.id, (j ->> 'stars')::int, (j ->> 'percent')::int, (j ->> 'gold')::int, (j ->> 'grain')::int,
+    array(select jsonb_array_elements_text(j -> 'destroyed')::int), array(select jsonb_array_elements_text(j -> 'sprung')::int),
+    j -> 'drops', array(select jsonb_array_elements_text(j -> 'flags')), 'client');
+end;
+$$;
+
 -- 2. Drop 013's additions.
+drop trigger players_new_village_shield on public.players;
+drop function public.pvp_new_village_shield();
+drop function public.pvp_launch_shield();
+drop function public.raid_referee_input(uuid, uuid, jsonb);
+drop function public.finish_raid_referee(uuid, uuid, jsonb, jsonb);
+drop function public.clawback_raid(uuid);
+drop function public.bots_weekly();
+alter table public.raids drop column clawed_at;
+drop table public.bot_weeks;
+drop table public.pvp_settings;
+drop table public.pvp_launch;
 drop function public.bot_raid_plan(int, int);
 drop function public.bot_plan_now(int);
 drop function public.bot_now(int);
