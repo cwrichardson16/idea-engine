@@ -16,3 +16,6 @@ b-snare, b-greatkeg, b-scholarshall; b-skyguard, piece 3, b-magetower,
 piece 4, and b-chapel and b-skykeg, piece 5, 2026-12-02):
 cropped from this game's own in-game render of its shape-built models
 (step 5.5); placeholders until the art pass paints them.
+
+Panel fonts (web/*.ttf): Lilita One, Nunito (Bold, ExtraBold) and Cinzel (Bold), SIL Open Font License
+(LICENSE-*-OFL.txt), from github.com/google/fonts, cut to their Latin letters (fonttools subset).
