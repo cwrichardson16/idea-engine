@@ -881,6 +881,8 @@ test "Check and cross float above the new building, not in the bottom bar"
   expect layout "place-pair" bottom <= layout "placing" top
   expect layout "place" width >= 44
   expect layout "place-pair" top >= 0
+  // Never over the shield badge (owner 2026-12-03 #14).
+  expect layout "place-pair" top >= layout "hud-centre" bottom
 
 test "The Build list keeps its rows while open when a timer ends"
   stored guideSeen true
@@ -1625,7 +1627,8 @@ test "Style B army: troop cards, queue runs with cancel, Finish now asks first"
   expect text "train-count-fighter" == "×3"
   expect text "train-count-archer" == "×2"
   expect tree missing "locked-wizard"
-  expect tree has "train-next"
+  // Seven troops and a spell fill two rows: no empty "next" cell.
+  expect tree missing "train-next"
   expect text "spell-count" == "Spells · 0/2 ready"
   expect tree has "queue-empty"
   tap "train-fighter"
@@ -2903,12 +2906,15 @@ test "Feedback: choose, write, send, thanks; the report goes up and the game pla
   expect disabled "feedback-send"
   type "feedback-text" "More wall shapes please"
   tap "feedback-send"
+  // No thanks until the server has taken it.
+  expect tree missing "feedback-thanks"
+  expect text "feedback-title" == "Sending…"
+  clock +500
+  clock data
+  clock +500
+  clock data
   expect tree has "feedback-thanks"
   expect text "feedback-title" == "Thanks, we got it"
-  clock +500
-  clock data
-  clock +500
-  clock data
   expect state hud.feedback_sent == 1
   expect state hud.feedback_waiting == 0
   expect tree missing "feedback-waiting"
@@ -2940,13 +2946,14 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   tap "feedback-kind-broken"
   type "feedback-text" "The shop froze"
   tap "feedback-send"
-  expect tree has "feedback-thanks"
   clock +500
   clock data
   clock +500
   clock data
   expect state hud.feedback_waiting == 1
   expect text "feedback-waiting" == "No connection right now: it will send by itself when you're back online."
+  expect text "feedback-title" == "Saved for later"
+  expect tree missing "feedback-thanks"
   expect state hud.feedback_sent == 0
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 200 {"ok":true,"id":42}
   clock +16000
@@ -2960,6 +2967,7 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   expect state hud.feedback_sent == 1
   expect state hud.feedback_waiting == 0
   expect tree missing "feedback-waiting"
+  expect text "feedback-title" == "Thanks, we got it"
 
 test "Feedback: a refusal from the server (daily limit) is said in a toast"
   stored guideSeen true
@@ -2986,6 +2994,19 @@ test "Feedback: a refusal from the server (daily limit) is said in a toast"
   clock data
   expect text "toast" == "Couldn't send your feedback: That's 10 reports today. Thank you! Send more tomorrow."
   expect state hud.feedback_waiting == 0
+  // The panel says so too, never "Thanks", and the words and kind are kept to send tomorrow.
+  expect tree missing "feedback-thanks"
+  expect text "feedback-title" == "Tell us"
+  expect text "feedback-refused" == "Couldn't send it: That's 10 reports today. Thank you! Send more tomorrow. Your words are kept below."
+  expect state fbDraft == "Bigger buttons"
+  expect state fbKind == "better"
+  expect layout "feedback-refused" bottom <= 390
+  expect layout "feedback-send" bottom <= 390
+  // Closing keeps them too.
+  tap "feedback-close"
+  tap "feedback-open"
+  expect state fbDraft == "Bigger buttons"
+  expect tree missing "feedback-refused"
 
 test "Feedback: Settings has a Send feedback button that opens the same panel"
   stored guideSeen true
@@ -3072,3 +3093,29 @@ test "Feedback: over the first-run guide, the guide steps aside and a dim layer 
   tap "feedback-close"
   expect tree missing "feedback-scrim"
   expect tree has "guide"
+
+test "Settings, style B: a wood title bar, two cards side by side, all on screen on a landscape phone and a desktop"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "cloud"
+  expect text "account-title" == "Settings"
+  expect layout "account" top >= 0
+  expect layout "account" bottom <= 390
+  expect layout "account" left >= 0
+  expect layout "account" right <= 844
+  expect layout "make-code" bottom <= 390
+  expect layout "bug-send" bottom <= 390
+  expect layout "claim" bottom <= 390
+  expect layout "make-code" right <= layout "claim-input" left
+  expect disabled "claim"
+  type "claim-input" "ABCD1234"
+  clock settle
+  expect enabled "claim"
+  resize 1440x900
+  expect layout "account" bottom <= 900
+  expect layout "bug-send" bottom <= 900
+  expect layout "make-code" right <= layout "claim-input" left
+  tap "account-close"
+  expect tree missing "account"

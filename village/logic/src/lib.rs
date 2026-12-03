@@ -608,6 +608,11 @@ pub struct Hud {
     /// The feedback queue is full (offline, earlier reports waiting): the panel
     /// keeps the draft and says so instead of sending.
     pub feedback_full: bool,
+    /// The last report number given, taken by the server, and refused (with why).
+    pub feedback_queued: u32,
+    pub feedback_ok_id: u32,
+    pub feedback_refused_id: u32,
+    pub feedback_refused: String,
     /// Dev shortcuts are on (only a `devmode on` message from a test or a
     /// local agent turns them on; the page never sends one).
     pub dev: bool,
@@ -4328,6 +4333,10 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         feedback_full: w.resource::<cloud::Cloud>().feedback_full(),
         feedback_note: w.resource::<cloud::Cloud>().feedback_note.clone(),
         feedback_sent: w.resource::<cloud::Cloud>().feedback_sent,
+        feedback_queued: w.resource::<cloud::Cloud>().feedback_queued,
+        feedback_ok_id: w.resource::<cloud::Cloud>().feedback_ok_id,
+        feedback_refused_id: w.resource::<cloud::Cloud>().feedback_refused_id,
+        feedback_refused: w.resource::<cloud::Cloud>().feedback_refused.clone(),
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
         streak: town.study.streak_on(today),

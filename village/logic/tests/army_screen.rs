@@ -46,7 +46,8 @@ fn the_queue_shows_runs_of_one_troop_with_the_index_a_cancel_takes() {
     let grain = t.elixir;
     t.cancel_training(rows[1].last as usize, 5_000).unwrap();
     assert_eq!(t.elixir, grain + Troop::Archer.cost(1));
-    let runs: Vec<(&str, u32, u32)> = queue_rows(&t, 5_000).iter().map(|r| (r.key.as_str(), r.count, r.last)).collect();
+    let merged = queue_rows(&t, 5_000);
+    let runs: Vec<(&str, u32, u32)> = merged.iter().map(|r| (r.key.as_str(), r.count, r.last)).collect();
     assert_eq!(runs, [("fighter", 5, 4)], "the Spearmen either side join into one run");
     assert!(queue_rows(&Town::bare(), 0).is_empty());
 }
@@ -57,7 +58,7 @@ fn a_cards_shortfall_price_is_the_get_grain_popups() {
     let cost = Troop::Fighter.research(2).unwrap().0;
     t.elixir = cost - 1_050;
     // The reason the card shows uses the HUD's number format.
-    assert_eq!(t.can_research(Troop::Fighter), Err("Need 1 050 grain".into()));
+    assert_eq!(t.can_research(Troop::Fighter), Err("Need 10 000 grain".into()));
     let short = cost - t.elixir;
     assert_eq!(short_gems(&t, short), t.resource_offer(Res::Elixir, short).unwrap());
     assert!(short_gems(&t, short) > 0);

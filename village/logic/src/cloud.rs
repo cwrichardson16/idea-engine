@@ -75,6 +75,13 @@ pub struct Cloud {
     pub feedback_wait: u64,
     pub feedback_note: String,
     pub feedback_sent: u32,
+    /// Each queued report's number (the last one given), the last the server
+    /// took, and the last it refused for good with its reason: the panel says
+    /// "Thanks" only for its own report once taken, and keeps the words when refused.
+    pub feedback_queued: u32,
+    pub feedback_ok_id: u32,
+    pub feedback_refused_id: u32,
+    pub feedback_refused: String,
     /// The next periodic fetch (village ms): new server events every 60 s, never mid-raid.
     pub next_poll: u64,
     /// The Anki link: the pairing code once made, a code asked for, whether
@@ -101,6 +108,8 @@ pub struct Feedback {
     pub text: String,
     pub meta: String,
     pub tries: u32,
+    /// Its number this session (`Cloud::feedback_queued`).
+    pub id: u32,
 }
 
 /// At most this many reports wait at once; the panel says to wait past it.
@@ -452,7 +461,9 @@ pub fn queue_feedback(w: &mut World, kind: &str, text: &str, meta: String) -> bo
         toast(w, "Hold on: your earlier feedback is still sending");
         return false;
     }
-    c.feedback.push(Feedback { kind: kind.to_string(), text, meta, tries: 0 });
+    c.feedback_queued += 1;
+    let id = c.feedback_queued;
+    c.feedback.push(Feedback { kind: kind.to_string(), text, meta, tries: 0, id });
     true
 }
 
@@ -463,6 +474,7 @@ fn feedback_answer(w: &mut World, what: &str, rest: &[&str], now: u64) {
         "ok" => {
             let mut c = w.resource_mut::<Cloud>();
             c.feedback_sent += 1;
+            c.feedback_ok_id = f.id;
             if c.feedback.is_empty() {
                 c.feedback_note.clear();
             }
@@ -488,8 +500,13 @@ fn feedback_answer(w: &mut World, what: &str, rest: &[&str], now: u64) {
         }
         _ => {
             // Refused for good (a limit, a cap): say why; it isn't sent again.
-            w.resource_mut::<Cloud>().feedback_note.clear();
-            toast(w, format!("Couldn't send your feedback: {}", rest.first().unwrap_or(&"try again later")));
+            let why = rest.first().unwrap_or(&"try again later").to_string();
+            let mut c = w.resource_mut::<Cloud>();
+            c.feedback_note.clear();
+            c.feedback_refused_id = f.id;
+            c.feedback_refused = why.clone();
+            drop(c);
+            toast(w, format!("Couldn't send your feedback: {why}"));
         }
     }
 }

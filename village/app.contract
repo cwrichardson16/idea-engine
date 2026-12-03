@@ -230,6 +230,10 @@ shape Hud
   feedback_note: string
   feedback_sent: number
   feedback_full: bool
+  feedback_queued: number
+  feedback_ok_id: number
+  feedback_refused_id: number
+  feedback_refused: string
   cloud: string
   restore_code: string
   streak: number
@@ -583,6 +587,8 @@ component Village
   state fbDraft = ""
   state fbFrom = "village"
   state fbDone = false
+  // The number the world gives the report this panel sent (its next one at Send).
+  state fbId = 0
   // Set when Send is refused because earlier reports are still waiting (the draft is kept).
   state fbFull = false
   // The village, kept by the page between visits (Rust writes it).
@@ -608,6 +614,10 @@ component Village
   derive compact = vp.width < 640
   // The map's row height (px): one level a row, room for its stars, fort and plaque.
   derive mapRow = big ? 110 : 96
+  // The feedback panel after Send: "thanks" only once the server took this report,
+  // "refused" (the words come back with why), "waiting" (offline, kept on the device),
+  // "sending"; "form" before Send.
+  derive fbState = not fbDone ? "form" : (hud.feedback_refused_id == fbId ? "refused" : (hud.feedback_ok_id >= fbId ? "thanks" : (hud.feedback_note != "" ? "waiting" : "sending")))
   // The map's height: 42 rows, sky over the last level, ground under the first.
   derive mapH = 42 * mapRow + 130
   // The road through every level in order, in % across by px down (S-curves).
@@ -756,16 +766,22 @@ component Village
     fbFull = false
     fbOpen = true
 
+  // Closing after a report went (or is queued) clears its words; a refused one keeps them.
   action closeFeedback
+    if fbState != "form" and fbState != "refused"
+      fbDraft = ""
+      fbKind = ""
     fbOpen = false
     fbDone = false
 
   action pickFb(k: string)
     fbKind = k
+    fbDone = false
 
   action editFb(v: string)
     fbDraft = v.slice(0, 2000)
     fbFull = false
+    fbDone = false
 
   // Send: the world adds the context (Keep, actions, build) and queues it; offline it waits and retries.
   // When the world's queue is full (offline, earlier reports still waiting) it would refuse the
@@ -776,11 +792,13 @@ component Village
     else if fbKind != "" and fbDraft.trim() != ""
       fbFull = false
       postMessage(`feedback ${fbKind} ${vp.width}x${vp.height} ${vp.gpuTier == "" ? "unknown" : vp.gpuTier} ${fbFrom} ${fbDraft}`, "world")
-      fbDraft = ""
-      fbKind = ""
+      // The words stay until the server takes them (a refusal hands them back).
+      fbId = hud.feedback_queued + 1
       fbDone = true
 
   action fbAgain
+    fbDraft = ""
+    fbKind = ""
     fbDone = false
 
   action showNote(t: string)
@@ -1240,32 +1258,46 @@ component Village
                 text "+ Review"
           if hud.toast != ""
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=4 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
+          // Settings (style B, owner 2026-12-03 #14): cream window in a stone frame, wood
+          // title bar, amber buttons. Landscape: the account side and the restore side as
+          // two cards next to each other.
           if hud.cloud != "" and accountOpen and not hud.raiding
-            column testId="account" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
-              text hud.cloud testId="cloud-status" font-size=13
-              row gap=8 align-items="center" justify-content="space-between"
-                text "New here, or forgot how it works?" font-size=13
-                button class=Press min-height=40 press=guideReplay testId="guide-replay" padding="6px 12px" border-radius=10 background-color="#ea7a3c" flex-shrink=0
-                  text "Replay guide"
-              text "Your village is saved online." font-size=16
-              text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=13
-              if hud.restore_code == ""
-                button class=Press min-height=44 press=send("restorecode") testId="make-code" padding=10 border-radius=10 background-color="#1f7a4d"
-                  text "Get my restore code"
-              else
-                text hud.restore_code testId="restore-code" font-size=28 letter-spacing=4 text-align="center"
-              text "Have a code from another device?" font-size=13
-              row gap=8
-                input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="claim-input" maxlength=8 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" font-size=18 letter-spacing=2 text-shadow="none"
-                button class=Press min-height=44 press=claimCode testId="claim" disabled=(claimDraft.length != 8) padding=10 border-radius=10 background-color="#1565c0"
-                  text "Restore"
-              text "Restoring replaces the village on this device." font-size=13
-              text "Something broken, an idea, or something that could be better?" font-size=13
-              button class=Press min-height=44 press=openFeedback testId="bug-send" padding=10 border-radius=10 background-color="#e3a52a" display="flex" align-items="center" justify-content="center" gap=6
-                Icon(name="bulb", size=24)
-                text "Send feedback"
-              button class=Press min-height=44 press=toggleAccount testId="account-close" padding=8 border-radius=10 background-color="#455a64"
-                text "Close"
+            box aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a8c" z-index=5
+          if hud.cloud != "" and accountOpen and not hud.raiding
+            column testId="account" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? "min(760px, calc(100% - 72px))" : "min(44rem, calc(100% - 28px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 18px)") box-sizing="border-box" border-radius=(big ? 30 : 18) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow=(big ? "0 0 0 8px #e9dcc2, 0 0 0 11px #a8977a, 0 0 0 13px #e9dcc2, 0 0 0 15px #7b6a52, 0 30px 60px #1e0f0080" : "0 0 0 3px #e9dcc2, 0 0 0 5px #a8977a, 0 0 0 6px #e9dcc2, 0 0 0 7px #7b6a52, 0 12px 26px #1e0f0080") color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 overflow="hidden" z-index=6
+              row flex-shrink=0 align-items="center" gap=8 padding=(big ? "12px 16px 12px 28px" : "5px 8px 5px 16px") background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a40"
+                column flex=1 min-width=0 gap=0
+                  text "Settings" testId="account-title" font-family=bTitle() font-weight=800 font-size=(big ? 36 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c"
+                  text hud.cloud testId="cloud-status" font-size=(big ? 14 : 11) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                button class=Press press=toggleAccount testId="account-close" aria-label="Close" width=(big ? 48 : 34) height=(big ? 48 : 34) flex-shrink=0 padding=0 border-radius=(big ? 14 : 10) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" display="flex" align-items="center" justify-content="center"
+                  svg width=(big ? 20 : 15) height=(big ? 20 : 15) viewBox="0 0 20 20" aria-hidden=true
+                    path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
+              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : 10) padding=(big ? "20px 22px 22px" : "9px 10px 10px") align-items="stretch" flex-wrap=(portrait ? "wrap" : "nowrap")
+                column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                  text "Your village is saved online" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                  text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=(big ? 14 : 11) color="#8a6a4a"
+                  if hud.restore_code == ""
+                    BButton(tid="make-code", kind="amber", h=(big ? 50 : 34), big=big, label="Get my restore code", press=send("restorecode"))
+                      text "Get my restore code"
+                  else
+                    text hud.restore_code testId="restore-code" font-family=bTitle() font-size=(big ? 34 : 24) letter-spacing=4 text-align="center" color="#3d220c" padding="2px 8px" border-radius=12 background-color="#f3e6cb"
+                  row gap=8 align-items="center" justify-content="space-between" margin-top="auto"
+                    text "New here, or forgot how it works?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
+                    button class=Press min-height=(big ? 44 : 32) press=guideReplay testId="guide-replay" flex-shrink=0 padding="0 14px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13)
+                      text "Replay guide"
+                column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                  text "Have a code from another device?" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                  row gap=8 align-items="center"
+                    input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="claim-input" maxlength=8 flex=1 min-width=0 height=(big ? 50 : 34) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 16) letter-spacing=2 text-shadow="none"
+                    box width=(big ? 140 : 96) flex-shrink=0
+                      BButton(tid="claim", kind=(claimDraft.length == 8 ? "amber" : "off"), h=(big ? 50 : 34), big=big, label="Restore", press=claimCode)
+                        text "Restore"
+                  text "Restoring replaces the village on this device." font-size=(big ? 13 : 10) color="#a8550a"
+                  row gap=8 align-items="center" margin-top="auto" padding-top=(big ? 10 : 4) border-top="2px dashed #e2d2b4"
+                    text "Something broken, an idea, or something better?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
+                    button class=Press press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
+                      Icon(name="bulb", size=(big ? 26 : 20))
+                      text "Send feedback"
           if studyOpen and not hud.raiding
             column testId="study-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text "Study with Anki" font-size=18
@@ -1409,7 +1441,7 @@ component Village
                 text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
             // ✓ and ✗ float just above the building being placed or moved,
             // and follow it (kept on screen).
-            row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(hud.place_y - (hud.move_rotate ? 84 : 64) < (big ? 100 : 66) ? hud.place_y + 36 : hud.place_y - (hud.move_rotate ? 84 : 64), vp.height - 72)}px` gap=12 z-index=4
+            row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(max(hud.place_y - (hud.move_rotate ? 84 : 64), big ? 96 : 60), vp.height - 72)}px` gap=12 z-index=4
               button class=Press press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
                 text "✕"
               // A lifted wall row turns a quarter about its middle (owner 2026-12-03 #11).
@@ -1761,14 +1793,17 @@ component Village
               row justify-content="space-between" align-items="center" gap=8
                 row gap=8 align-items="center" min-width=0
                   Icon(name="bulb", size=(low ? 28 : 36))
-                  text (fbDone ? "Thanks, we got it" : "Tell us") testId="feedback-title" font-size=(big ? 30 : (low ? 21 : 25)) color="#3d220c"
+                  text (fbState == "thanks" ? "Thanks, we got it" : (fbState == "waiting" ? "Saved for later" : (fbState == "sending" ? "Sending…" : "Tell us"))) testId="feedback-title" font-size=(big ? 30 : (low ? 21 : 25)) color="#3d220c"
                 button class=Press press=closeFeedback testId="feedback-close" aria-label="Close" width=(low ? 40 : 44) height=(low ? 40 : 44) flex-shrink=0 padding=0 border-radius=14 background-color="#fff3d6" border-width=2.5 border-style="solid" border-color="#c9a877" box-shadow="0 3px 0 #a8855a" color="#6b430b" display="flex" align-items="center" justify-content="center"
                   text "✕" font-size=20 color="#6b430b"
-              if fbDone
-                column testId="feedback-thanks" gap=(low ? 6 : 10) align-items="center" padding=(low ? 4 : 10) aria-live="polite"
-                  text "Thanks for helping make Stonehaven better. We read every one." font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
-                  if hud.feedback_note != ""
-                    text hud.feedback_note testId="feedback-waiting" font-size=14 color="#a8550a" text-align="center"
+              if fbState == "sending" or fbState == "thanks" or fbState == "waiting"
+                column testId=(fbState == "thanks" ? "feedback-thanks" : (fbState == "waiting" ? "feedback-saved" : "feedback-sending")) gap=(low ? 6 : 10) align-items="center" padding=(low ? 4 : 10) aria-live="polite"
+                  if fbState == "thanks"
+                    text "Thanks for helping make Stonehaven better. We read every one." font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
+                  else if fbState == "waiting"
+                    text hud.feedback_note testId="feedback-waiting" font-size=(low ? 15 : 17) color="#a8550a" text-align="center"
+                  else
+                    text "Sending your words…" font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
                   row gap=10 justify-content="center" flex-wrap="wrap"
                     button class=Press press=fbAgain testId="feedback-again" min-height=46 padding="0 16px" border-radius=16 background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b"
                       text "Send another" font-size=17 color="#6b430b"
@@ -1785,6 +1820,8 @@ component Village
                   button class=Press press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
                     text "✨" font-size=(low ? 20 : 26)
                     text "This could be better" font-size=(low ? 14 : 16) color=(fbKind == "better" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                if fbState == "refused"
+                  text `Couldn't send it: ${hud.feedback_refused} Your words are kept below.` testId="feedback-refused" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
                 if fbFull
                   text "Too many reports are waiting to send. Try again when you're back online: your words are kept." testId="feedback-full" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
                 textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family="system-ui, sans-serif" font-size=16 resize="none"
