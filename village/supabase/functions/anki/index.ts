@@ -13,13 +13,17 @@
 //  reviews  add-on, {key, anki_day, utc_offset_min, rollover_hour, reviews, due_list, held_list, past_due}
 //                                       → stores ledger rows (idempotent on revlog id), applies every v3 rule,
 //                                         recomputes the touched days and writes `events` rows the game applies
-//  state    game, bearer token          → today's credited minutes, "counted X of Y minutes", chests, queue, streak
+//  state    game, bearer token          → today's credited minutes, "counted X of Y minutes", chests, queue, streak,
+//                                         today's counted cards and card chests (card_tiers: the thresholds this
+//                                         player can open, 3 free / 5 Pro; card_chests: those opened today)
 // Wrong codes/keys: 10 per hour per address. One batch per device every 20 s, at most 2,000 rows.
 // Test mode (only where public.anki_config holds 'test_secret'): header x-anki-test lets the caller set the
 // server clock (x-anki-now), the rate-limit address (x-anki-ip) and skip the 20 s gap (x-anki-norate);
 // action test_cleanup deletes the given test players. Never put a test_secret row on production.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { type Card, type DayIn, type Row, capMin, DAY_MS, EARLY_MAX_MS, linkDayStart, run, TIERS_MIN } from "./engine.ts";
+import {
+  type Card, type DayIn, type Row, capMin, CARD_TIERS, cardTiers, DAY_MS, EARLY_MAX_MS, linkDayStart, run, TIERS_MIN,
+} from "./engine.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -496,6 +500,8 @@ function summary(d: Any) {
     power_hours: d.paid_power, knowledge: d.paid_knowledge,
     queue: { cleared: d.cleared, due: d.due_count, remaining: d.remaining, frozen: d.frozen },
     streak: d.streak, flags: d.flags, info: d.info,
+    cards: Math.max(0, Number(d.paid_cards ?? 0)),
+    card_chests: CARD_TIERS.filter((_, i) => Number(d.paid_card_chests ?? 0) & (1 << i)),
   };
 }
 
@@ -523,8 +529,10 @@ async function state(admin: Any, player: string, now: number, body: Any) {
   }
   return {
     paired: true, today, pair_day: link.pair_day, ramp_min: cap, cap_min: cap, pro: link.pro === true,
+    card_tiers: CARD_TIERS.slice(0, cardTiers(link.pro === true)),
     count_from_ms: link.count_from_ms == null ? null : Number(link.count_from_ms),
-    ...(t ? summary(t) : { credited_min: 0, raw_min: 0, counted: "counted 0 of 0 minutes", queue: { cleared: false, due: 0, remaining: 0, frozen: false } }),
+    ...(t ? summary(t) : { credited_min: 0, raw_min: 0, counted: "counted 0 of 0 minutes", queue: { cleared: false, due: 0, remaining: 0, frozen: false },
+      cards: 0, card_chests: [] }),
     streak, reasons, info: link.info,
     days: (days ?? []).map(summary),
   };
