@@ -31,3 +31,6 @@ Waves, one Gemini session at a time (owner's Chrome), each ends with my strip re
 - R7 troops (4 looks each: L1–2, L3, L4, L5; full-body character on the same grass tile style): Spearman, Bowman, Lancer, Cutpurse, Sapper, Balloonist, Wizard.
 - R8 Dragon Knight: knight + baby dragon growing over 5 looks.
 Output: village/artifacts/level-art/round2/<item>/L<n>.png. Gallery artifact after each 2 waves. Never live in the game until owner says.
+
+## Owner 2026-12-03 morning: "do the same thing to all of those… these get so much more grand as they go, it's great"
+Apply the round-2 recipe to EVERY remaining item (R4–R8): the last third of levels must get dramatically grander (bigger, taller, fortress, then gold trophy), like Keep/Barracks/Farm round 2.
