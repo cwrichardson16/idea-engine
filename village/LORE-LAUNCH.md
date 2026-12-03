@@ -40,8 +40,10 @@ Check after:
 
 Rollback: `supabase/rollback/012_cards_lore_xp_down.sql` (one transaction: 010's `anki_commit` and 011's
 `anki_pair_v2` verbatim, the four columns dropped). Checked locally: the public schema dumps exactly as
-before 012. Safe at any time: with the columns gone, this release's `anki` function pays no card rewards
-(cards_gate.ts) and everything else keeps working. Loses only the per-day card counts; XP, Lore and
+before 012. Safe at any time: this release's `anki` function checks for the columns on every batch
+(cards_gate.ts, never cached; test "not cached: columns seen, then dropped"), so with them gone it pays
+no card rewards and everything else keeps working. To be doubly safe, roll back step 4 first if it is
+done (the release-pvp `anki` function pays no card rewards at all). Loses only the per-day card counts; XP, Lore and
 chests already paid stay in `events` and saves.
 
 ## 2. Edge function raid-check (`supabase/functions/raid-check`)
@@ -93,11 +95,9 @@ and never uploads over it, so nothing is lost, but those players see "couldn't l
 
 ## 4. Edge function anki (`supabase/functions/anki`)
 
-Before deploying: no old (v18) game is still running. The release-pvp game marks every event it gets
-as applied, kinds it doesn't know included, so a tab still on the old build would take `xp` and
-`card_chest` events without paying them (that XP and Lore would be lost). Check that no v18 save
-arrived since step 3: `select count(*) from public.saves where contract < 19 and updated_at > '<step 3
-deploy time>'` → 0 (if not, wait, or ask those players to reload, and check again).
+An old (v18) tab still open is fine: the release-pvp game only reads the event kinds it knows
+(`data/src/lib.rs` EVENT_KINDS), so it leaves `xp` and `card_chest` events unapplied, and the v19 game
+pays them when that player reloads.
 
 `supabase functions deploy anki --no-verify-jwt --project-ref lqcecndhhmbifrxbexne` (as live: SPEC-3
 "verify_jwt = false"; the function checks the device key / player token itself).
