@@ -24,6 +24,12 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - `claude setup-token` on the Mac mini (optional).
 - Resend account for email login.
 
+## DEPLOY STEPS (since 12-02 no-prod-tests merge)
+1. cd village && EXACT=~/Projects/exact PATH="$HOME/.bun/bin:$HOME/.cargo/bin:$PATH" tools/release-build.sh → must print "ok: … talks to https://lqcecndhhmbifrxbexne.supabase.co" (builds target/release-dist).
+2. rsync target/release-dist (NEVER target/web-dist) into the deploy folder $D (same excludes as before), vercel deploy --prod --yes (retry once), curl 200.
+3. Live gpu_bg.wasm + app.wasm md5 == target/release-dist; live app.wasm contains the prod host; title screen check in Chrome.
+4. Never run the old `EXACT_UPDATE_TRUST=production bun exact.mjs web-build` (pollutes target/web-dist with a prod build).
+
 ## RULES THAT BIT US
 - Heavy tests run on the Mac mini: tools/mini-test.sh <worktree> <args> (one job at a time; killed waiters no longer jam the lock).
 - Can't tell a real player from test traffic in prod by a fresh save; identify by Anki link or a code the person gives (mistakes.md 12-02).
@@ -44,3 +50,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-02 21:00 no-prod-tests e69df46: test_server refuses non-local URLs; mini page suite 76/1 — fail 'A battle shows HP bars ... visible shots' (no shots drawn), likely from camps/art merge (base branch). Mini wasm: 0 prod mentions. Waiting for camps+art suite (web3.log) to confirm before deploy.
 - 12-02 21:10 Camps+art page suite on mini: 76/1, same fail 'HP bars ... visible shots'. Deploy blocked until claude/fix-shots-test lands + reruns. Asked owner whether art phase 1 should ship with camps.
 - 12-02 21:25 fix-shots-test 45f3d6c merged (test setup: camp 1 Ballista out of range of the Dev drop; check moved to 15 s, checks unchanged; groups pass on mini). Camps ready; deploy held per owner (no art live) pending camps-only decision.
+- 12-02 21:35 no-prod-tests merged (skeptic SHIP: release build → prod, dev/test → stonehaven.invalid, test_server refuses non-local). Deploy steps updated above. When merging mp-s1b: keep this branch's check-build-url.sh, drop shipped_builds_talk_to_production, rewrite 15 prod mocks in pvp.test.contract to stonehaven.invalid.
