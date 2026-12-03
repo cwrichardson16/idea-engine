@@ -4,6 +4,7 @@
 
 // Production before migration 010: get_state has no pvp block, so no PvP UI.
 test "Without the server's PvP there is no Find a Match"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -26,6 +27,7 @@ test "Without the server's PvP there is no Find a Match"
   expect tree missing "find-match"
 
 test "Find a Match: scout, Next costs gold, raid, the server's result"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -90,6 +92,7 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   expect tree missing "campaign-map"
 
 test "A defender sees You were raided and loses the loot once"
+  stored guideSeen true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
@@ -125,6 +128,7 @@ test "A defender sees You were raided and loses the loot once"
 
 // Owner quick wins 2026-12-03 #2: Attack, then Multiplayer, is Find a Match.
 test "Attack panel: Multiplayer finds a match, and the scout mask covers each tile once"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -163,6 +167,7 @@ test "Attack panel: Multiplayer finds a match, and the scout mask covers each ti
   screenshot "artifacts/quick-wins/12-pvp-scout-mask.png"
 
 test "Attack panel: during the launch shield Multiplayer says raids open soon"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -194,6 +199,7 @@ test "Attack panel: during the launch shield Multiplayer says raids open soon"
 // Owner bug 2026-12-03: a packed base went red and flickered (a square per
 // building, overlapping). One merged mask: each tile once, faint.
 test "A packed PvP base: the no-drop mask covers each tile once, scouting and in battle"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}

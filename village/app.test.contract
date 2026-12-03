@@ -1,6 +1,7 @@
 // The menus and HUD on a host: `bun exact.mjs test web` (also macos, ios).
 // Gameplay is tested hostless in logic/tests: `bun exact.mjs test-rust`.
 test "Play starts the village with its HUD"
+  stored guideSeen true
   size 844x390
   expect tree has "play"
   tap "play"
@@ -13,6 +14,7 @@ test "Play starts the village with its HUD"
   expect tree missing "review"
 
 test "A new village shows its Mint and Farm as owned and the shop sells neither"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -22,6 +24,7 @@ test "A new village shows its Mint and Farm as owned and the shop sells neither"
   expect state hud.shop.1.owned == 1
 
 test "Buying then cancelling spends nothing"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -35,6 +38,7 @@ test "Buying then cancelling spends nothing"
   expect text "hud-elixir" == "750"
 
 test "Five taps on the Keep badge unlock nothing for a player"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -48,6 +52,7 @@ test "Five taps on the Keep badge unlock nothing for a player"
   expect tree missing "dev-rich"
 
 test "Dev mode, turned on by the test harness, unlocks the dev shortcuts"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -58,6 +63,7 @@ test "Dev mode, turned on by the test harness, unlocks the dev shortcuts"
   expect text "hud-level" == "2"
 
 test "A raid: pick a camp, drop troops, see the result, go home"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -84,6 +90,7 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "campaign-map"
 
 test "The dev review button pays 1 Knowledge"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -96,6 +103,7 @@ test "The dev review button pays 1 Knowledge"
 
 // Step 4C: the server's Anki events pay here (stubbed: no real account).
 test "A study reward from Anki shows up as Knowledge and a chest"
+  stored guideSeen true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
@@ -114,6 +122,7 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
 
 test "Link Anki shows an 8-letter code and the steps"
+  stored guideSeen true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
@@ -145,6 +154,7 @@ test "Link Anki shows an 8-letter code and the steps"
 // Easy linking: Anki's QR code opens the game at /?link=<token>; it asks before linking.
 // After yes, sign-in finishes first (join, token, the state read), then the claim goes.
 test "Opened from Anki's QR code, the game asks, then links on yes"
+  stored guideSeen true
   size 844x390
   at "/?link=AbCdEfGhIjKlMnOpQrStUv"
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -173,6 +183,7 @@ test "Opened from Anki's QR code, the game asks, then links on yes"
   expect text "toast" == "🔗 Anki is linking to this village: it finishes in a few seconds"
 
 test "Opened from Anki's QR code, Not now links nothing"
+  stored guideSeen true
   size 844x390
   at "/?link=AbCdEfGhIjKlMnOpQrStUv"
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -192,6 +203,7 @@ test "Opened from Anki's QR code, Not now links nothing"
   expect tree missing "toast"
 
 test "The study panel says counted X of Y minutes, the queue and the gap"
+  stored guideSeen true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
@@ -219,6 +231,7 @@ test "The study panel says counted X of Y minutes, the queue and the gap"
 // from the bar's Transform in the world) is its battle.rs HP fraction ±5%
 // (thousandths: lo = hp − 50, hi = hp + 50), and the cannon's shots fly.
 test "A battle shows HP bars that match HP and visible shots"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -253,6 +266,7 @@ test "A battle shows HP bars that match HP and visible shots"
 // ROADMAP step 4.5: HUD only on the edges, nothing overlapping, at a
 // landscape phone and a desktop window.
 test "Landscape phone: the edge HUD fits without overlaps"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -277,6 +291,7 @@ test "Landscape phone: the edge HUD fits without overlaps"
   expect tree missing "turn-phone"
 
 test "Desktop: the edge HUD fits without overlaps"
+  stored guideSeen true
   size 1440x812
   tap "play"
   clock +500
@@ -293,6 +308,7 @@ test "Desktop: the edge HUD fits without overlaps"
   expect layout "shop-open" right <= 1440
 
 test "Edge buttons open their panel or say a feature is coming, and the note closes"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -311,6 +327,7 @@ test "Edge buttons open their panel or say a feature is coming, and the note clo
   expect tree has "study-panel"
 
 test "An upright phone is asked to turn sideways, and can play on"
+  stored guideSeen true
   size 390x844
   tap "play"
   clock +500
@@ -325,6 +342,7 @@ test "An upright phone is asked to turn sideways, and can play on"
 // is three tiles right, which keeps the reloaded camera's zoom), press Move,
 // drag it; letting go drops nothing; ✓ places it, ✗ puts it back.
 test "Move, drag and check moves the Keep, and it is still there after a reload"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -355,6 +373,7 @@ test "Move, drag and check moves the Keep, and it is still there after a reload"
   expect state hud.selected.name == "Keep"
 
 test "Move, drag and cross leaves the Keep where it was"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -376,6 +395,7 @@ test "Move, drag and cross leaves the Keep where it was"
   expect state hud.selected.name == "Keep"
 
 test "Check is greyed while the Keep floats over the Mint, and a drag on an unmoved building pans"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -400,6 +420,7 @@ test "Check is greyed while the Keep floats over the Mint, and a drag on an unmo
   expect state hud.has_selected == false
 
 test "The mouse moves the Keep to open ground, and a short press selects it there"
+  stored guideSeen true
   size 1440x812
   tap "play"
   clock +500
@@ -421,6 +442,7 @@ test "The mouse moves the Keep to open ground, and a short press selects it ther
 // ROADMAP step 5.2: fits the phone. Every edge control on screen and at
 // least 44 points (Apple's smallest comfortable target), upright and sideways.
 test "An upright phone shows every edge control on screen and finger-sized"
+  stored guideSeen true
   size 390x844
   tap "play"
   clock +500
@@ -438,6 +460,7 @@ test "An upright phone shows every edge control on screen and finger-sized"
   expect layout "cloud" height >= 44
 
 test "A sideways phone shows the building card's Move and Upgrade finger-sized and on screen"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -460,6 +483,7 @@ test "A sideways phone shows the building card's Move and Upgrade finger-sized a
 // ROADMAP step 5.3 (Clash screens). The Keep is at 408, 206 in a new
 // village at 844x390; the first building placed gets id 4.
 test "Tapping a building shows its name and level over it and the Info, Move, Upgrade row; empty ground closes it"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -481,6 +505,7 @@ test "Tapping a building shows its name and level over it and the Info, Move, Up
   expect tree missing "sel-tag"
 
 test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -493,6 +518,7 @@ test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
   expect state hud.flies.0.res == "gold"
 
 test "Tapping a Mint's collect bubble collects like tapping the Mint"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -509,6 +535,7 @@ test "Tapping a Mint's collect bubble collects like tapping the Mint"
   expect state hud.selected.name == "Mint"
 
 test "Desktop: tapping a Mint's collect bubble collects like tapping the Mint"
+  stored guideSeen true
   size 1440x812
   tap "play"
   clock +500
@@ -522,6 +549,7 @@ test "Desktop: tapping a Mint's collect bubble collects like tapping the Mint"
   expect state hud.selected.name == "Mint"
 
 test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the timer"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -550,6 +578,7 @@ test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the 
   expect tree has "site-time-1"
 
 test "The Build list slides in with x/y built and red prices; a row lifts the new building with check and cross"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -567,6 +596,7 @@ test "The Build list slides in with x/y built and red prices; a row lifts the ne
   expect tree has "cancel"
 
 test "A building site shows its name, level and timer; with every mason busy, Upgrade gets the missing gold, then finishes the soonest and starts it"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -608,6 +638,7 @@ test "A building site shows its name, level and timer; with every mason busy, Up
   expect state hud.gems == 247
 
 test "A job ending while All masons busy is open offers Start for nothing"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -634,6 +665,7 @@ test "A job ending while All masons busy is open offers Start for nothing"
   expect state hud.gems == 248
 
 test "Confirm while short opens Get missing; paying starts the upgrade"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -668,6 +700,7 @@ test "Confirm while short opens Get missing; paying starts the upgrade"
   expect state hud.gems == 248
 
 test "The Store's Resources tab fills 10% for Crowns, and full storage greys Fill storage"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -688,6 +721,7 @@ test "The Store's Resources tab fills 10% for Crowns, and full storage greys Fil
   expect tree missing "fill-gold-100-knowledge"
 
 test "Finish now asks before spending Crowns"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -712,6 +746,7 @@ test "Finish now asks before spending Crowns"
   expect state hud.town_hall == 2
 
 test "The Store has tabs that switch"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -729,6 +764,7 @@ test "The Store has tabs that switch"
   expect tree missing "store"
 
 test "Every HUD button opens something or says what is coming"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -776,6 +812,7 @@ test "Every HUD button opens something or says what is coming"
   expect tree missing "shop"
 
 test "A window opened for one building never pops up for the next"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -799,6 +836,7 @@ test "A window opened for one building never pops up for the next"
 
 // Verifier round (step 5.3).
 test "A single-player battle has no scouting and no clock"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -816,6 +854,7 @@ test "A single-player battle has no scouting and no clock"
   expect tree has "raid-percent"
 
 test "Opening a panel dismisses a note"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -831,6 +870,7 @@ test "Opening a panel dismisses a note"
   expect tree missing "note"
 
 test "Check and cross float above the new building, not in the bottom bar"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -843,6 +883,7 @@ test "Check and cross float above the new building, not in the bottom bar"
   expect layout "place-pair" top >= 0
 
 test "The Build list keeps its rows while open when a timer ends"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -859,6 +900,7 @@ test "The Build list keeps its rows while open when a timer ends"
   expect tree has "buy-goldstorage"
 
 test "Walls: check places one and offers the next, cross stops; Select row then Upgrade row charges once"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -917,6 +959,7 @@ test "Walls: check places one and offers the next, cross stops; Select row then 
   expect state hud.selected.level == 2
 
 test "Walls: Move after Select row lifts the whole row; cross puts it back, check places it all"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -958,6 +1001,7 @@ test "Walls: Move after Select row lifts the whole row; cross puts it back, chec
   expect state hud.moving == ""
 
 test "Walls: a row costing more than storage holds says so, not Max"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -994,6 +1038,7 @@ test "Walls: a row costing more than storage holds says so, not Max"
   expect text "up-reason" == "More than your storage holds"
 
 test "Walls: the chain stops at the Keep's limit and says why"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1062,6 +1107,7 @@ test "Walls: the chain stops at the Keep's limit and says why"
 
 // Step 5.5 chunk 2: traps and the Trebuchet.
 test "Traps: the Build list offers the Trebuchet and Powder Kegs at Keep 3; a Keg cancels with cross, places with check"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1109,6 +1155,7 @@ test "Traps: the Build list offers the Trebuchet and Powder Kegs at Keep 3; a Ke
   expect state hud.jobs.length == 1
 
 test "Traps: sprung traps show Re-arm all on the Keep, and re-arming is free"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1140,6 +1187,7 @@ test "Traps: sprung traps show Re-arm all on the Keep, and re-arming is free"
   expect tree missing "rearm-all"
 
 test "Research: build the Scholar's Hall at Keep 3, open Research, start, see the timer, finish now after a confirm"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1202,6 +1250,7 @@ test "Research: build the Scholar's Hall at Keep 3, open Research, start, see th
   expect text "research-level-fighter" == "Level 2 → 3"
 
 test "Quick-fix: a blocked upgrade says why and Go selects the Keep"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1227,6 +1276,7 @@ test "Quick-fix: a blocked upgrade says why and Go selects the Keep"
   expect state hud.selected.name == "Keep"
 
 test "Quick-fix: the two finish tiles have different names"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1244,6 +1294,7 @@ test "Quick-fix: the two finish tiles have different names"
   expect text "skip-knowledge-line" == "Finish 1"
 
 test "Quick-fix: after a raid the army shows ! and Train last army refills it"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1284,6 +1335,7 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   expect text "army-training" == "(2 training)"
 
 test "Hurry training: Finish now trains the whole queue for Crowns"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1343,6 +1395,7 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
 
 // Step 5.6b: the single-player map (Clash's goblin map).
 test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Home lands on the map"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1415,6 +1468,7 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
 // Barracks at 3, and Keep 2 with a Barracks at 4 (logic/tests/cutpurse.rs
 // KEEP2_BARRACKS4 checks the second decodes as that).
 test "Train panel: the Cutpurse is greyed with Barracks level 4 at Keep 1"
+  stored guideSeen true
   stored village "v2|5000|3000,1400,500,0,7;1,0,1,20,20,0,0,0,0;2,6,3,7,7,0,0,0,0;3,7,1,12,7,0,0,0,0;4,4,1,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1434,6 +1488,7 @@ test "Train panel: the Cutpurse is greyed with Barracks level 4 at Keep 1"
   screenshot "artifacts/pack-1/train-locked-1440.png"
 
 test "Train panel: at Barracks level 4 the Cutpurse trains"
+  stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,7;1,0,2,20,20,0,0,0,0;2,6,4,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1460,6 +1515,7 @@ test "Train panel: at Barracks level 4 the Cutpurse trains"
 // Keep 2-5 pack piece 2: the Sapper (Clash's Wall Breaker) at Barracks
 // level 5 (Keep 3). The save is logic/tests/sapper.rs KEEP3_BARRACKS5.
 test "Train panel: at Barracks level 5 the Sapper trains, 2 spaces each"
+  stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,7;1,0,3,20,20,0,0,0,0;2,6,5,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#14,0###1,1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1487,6 +1543,7 @@ test "Train panel: at Barracks level 5 the Sapper trains, 2 spaces each"
 // runs for the wall in its way and blows a gap (logic/tests/sapper.rs
 // KEEP3_SAPPERS and a_raid_sapper_from_the_left_edge_opens_warlords_citadel).
 test "Raid: a Sapper runs at a wall and blows a gap in it"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,8000,500,0,7;1,0,3,20,20,0,0,0,0;2,6,5,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#10,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#14,0###1,1,1,1,1@9000"
   size 844x390
@@ -1524,6 +1581,7 @@ test "Raid: a Sapper runs at a wall and blows a gap in it"
 // level 6 (Keep 4), the first flyer. The save is logic/tests/balloon.rs
 // KEEP4_BARRACKS6 (contract 15).
 test "Train panel: at Barracks level 6 the Balloonist trains, 5 spaces each"
+  stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,7;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###1,1,1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1549,6 +1607,7 @@ test "Train panel: at Barracks level 6 the Balloonist trains, 5 spaces each"
 // The Skyguard (Clash's Air Defense): in the Build list from Keep 4, one
 // allowed there, 22,000 gold and an hour's mason job.
 test "Build list: the Skyguard needs Keep 4, then one is placed for 22,000 gold"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1585,6 +1644,7 @@ test "Build list: the Skyguard needs Keep 4, then one is placed for 22,000 gold"
 
 // A Keep 4 village (contract 15) with a finished Skyguard beside the Keep.
 test "Village: a built Skyguard stands in a Keep 4 village"
+  stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,8;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,16,1,14,24,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###1,1,1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1604,6 +1664,7 @@ test "Village: a built Skyguard stands in a Keep 4 village"
 // any (logic/tests/balloon.rs KEEP4_BALLOONS and
 // a_raid_balloonist_flies_over_warlords_citadels_walls).
 test "Raid: a Balloonist flies over the walls"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,8000,500,0,7;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###1,1,1,1,1,1@9000"
   size 844x390
@@ -1638,6 +1699,7 @@ test "Raid: a Balloonist flies over the walls"
 // Keep 2-5 pack piece 4: the Wizard (Clash's Wizard) at Barracks level 7
 // (Keep 5). The save is logic/tests/wizard.rs KEEP5_BARRACKS7 (contract 16).
 test "Train panel: at Barracks level 7 the Wizard trains, 4 spaces each"
+  stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1663,6 +1725,7 @@ test "Train panel: at Barracks level 7 the Wizard trains, 4 spaces each"
 // The Mage Tower (Clash's Wizard Tower): in the Build list from Keep 5,
 // one allowed there, 100,000 gold and an hour's mason job.
 test "Build list: the Mage Tower needs Keep 5, then one is placed for 100,000 gold"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -1701,6 +1764,7 @@ test "Build list: the Mage Tower needs Keep 5, then one is placed for 100,000 go
 
 // A Keep 5 village (contract 16) with a finished Mage Tower beside the Keep.
 test "Village: a built Mage Tower stands in a Keep 5 village"
+  stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,8;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,17,1,14,24,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1@9000"
   size 844x390
   tap "play"
@@ -1719,6 +1783,7 @@ test "Village: a built Mage Tower stands in a Keep 5 village"
 // their fireballs burn buildings (logic/tests/wizard.rs KEEP5_WIZARDS and
 // a_raid_with_wizards_burns_through_warlords_citadel).
 test "Raid: Wizards cast fireballs at a camp"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1@9000"
   size 844x390
@@ -1754,6 +1819,7 @@ test "Raid: Wizards cast fireballs at a camp"
 
 // Keep 5, a Granary at level 8 and 160,000 Grain: a Chapel goes up for 150,000.
 test "Pack 5 build list: a Chapel is placed at Keep 5 for 150,000 grain"
+  stored guideSeen true
   stored village "v2|5000|10000,160000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,8,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
   tap "play"
@@ -1789,6 +1855,7 @@ test "Pack 5 build list: a Chapel is placed at Keep 5 for 150,000 grain"
 
 // A built Chapel: brew a Thunderbolt in the army panel, finish it with Crowns.
 test "Pack 5 army: a Thunderbolt brews in the Chapel and finishes now"
+  stored guideSeen true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
   tap "play"
@@ -1815,6 +1882,7 @@ test "Pack 5 army: a Thunderbolt brews in the Chapel and finishes now"
 // One of every troop and two Thunderbolts: the bar scrolls and stops short
 // of Surrender on a landscape phone; a Thunderbolt cast by the Keep hurts it.
 test "Pack 5 raid: a Thunderbolt cast on a camp takes hit points off its buildings"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#1,1,1,1,1,1,1,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#2;0;;1@9000"
   size 844x390
@@ -1852,6 +1920,7 @@ test "Pack 5 raid: a Thunderbolt cast on a camp takes hit points off its buildin
 
 // A Sky Keg (dev: hidden by the left edge) bursts on Balloonists.
 test "Pack 5 raid: a Sky Keg bursts on Balloonists"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,6,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
@@ -1877,6 +1946,7 @@ test "Pack 5 raid: a Sky Keg bursts on Balloonists"
 // A built Chapel and Sky Keg beside the Keep, zoomed in: the pictures for
 // assets/icons/b-chapel.png and b-skykeg.png are cropped from this.
 test "Pack 5 village: a built Chapel and Sky Keg up close"
+  stored guideSeen true
   stored village "v2|5000|3000,90000,500,0,10;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,25,20,0,0,0,0;9,19,1,18,21,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 1440x812
   tap "play"
@@ -1889,6 +1959,7 @@ test "Pack 5 village: a built Chapel and Sky Keg up close"
 // Camps full (2026-12-02): each camp holds its Clash map's buildings, walls
 // and traps at their levels, in our own layouts (Keep 2, 5 and 8 camps).
 test "Camps full: camp 3 (Keep 2) in the battle view"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 1440x812
@@ -1904,6 +1975,7 @@ test "Camps full: camp 3 (Keep 2) in the battle view"
   screenshot "artifacts/camps-full/camp-03-1440.png"
 
 test "Camps full: camp 14 (Keep 5) in the battle view"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 1440x812
@@ -1922,6 +1994,7 @@ test "Camps full: camp 14 (Keep 5) in the battle view"
   screenshot "artifacts/camps-full/camp-14-844.png"
 
 test "Camps full: camp 30 in the battle view"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 1440x812
@@ -1937,6 +2010,7 @@ test "Camps full: camp 30 in the battle view"
   screenshot "artifacts/camps-full/camp-30-1440.png"
 
 test "Camps full: camp 42 (Keep 8) in the battle view"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 1440x812
@@ -1955,6 +2029,7 @@ test "Camps full: camp 42 (Keep 8) in the battle view"
   screenshot "artifacts/camps-full/camp-42-844.png"
 
 test "Backlog: a result with full storage says Storage full"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,99999999,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
@@ -1982,6 +2057,7 @@ test "Backlog: a result with full storage says Storage full"
   screenshot "artifacts/camp-walls/result-storage-full-1440.png"
 
 test "Backlog: the training header counts troops, not spaces"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
@@ -1997,6 +2073,7 @@ test "Backlog: the training header counts troops, not spaces"
   screenshot "artifacts/camp-walls/training-count-844.png"
 
 test "Backlog: a Lancer an old save holds at Barracks 2 shows greyed with its count"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,2,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,1,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
@@ -2010,6 +2087,7 @@ test "Backlog: a Lancer an old save holds at Barracks 2 shows greyed with its co
   screenshot "artifacts/camp-walls/locked-lancer-count-844.png"
 
 test "Backlog: no Muster Ground says Build a Muster Ground, not full"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
   size 844x390
@@ -2022,6 +2100,7 @@ test "Backlog: no Muster Ground says Build a Muster Ground, not full"
   screenshot "artifacts/camp-walls/no-muster-ground-844.png"
 
 test "Backlog: after the last spell a stray tap drops nothing"
+  stored guideSeen true
   stored devHarness true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#2;0;;1@9000"
   size 844x390
@@ -2050,6 +2129,7 @@ test "Backlog: after the last spell a stray tap drops nothing"
 // xp and card_chest events pay here; the study panel shows the level, XP,
 // Lore and today's card chests (stubbed: no real account).
 test "The study panel shows level, XP, Lore and today's card chests"
+  stored guideSeen true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
@@ -2080,6 +2160,7 @@ test "The study panel shows level, XP, Lore and today's card chests"
   screenshot "artifacts/lore/study-panel-844.png"
 
 test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him with Lore"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2119,6 +2200,7 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   screenshot "artifacts/lore/heroes-844.png"
 
 test "The Dragon Knight joins a raid once and breathes Dragonfire"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2155,6 +2237,7 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
 
 // Owner quick wins 2026-12-03 (OWNER-FEEDBACK-2026-12-03.md).
 test "Quick wins: one Mint's bubble collects every Mint"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2184,6 +2267,7 @@ test "Quick wins: one Mint's bubble collects every Mint"
   screenshot "artifacts/quick-wins/02-collected-all.png"
 
 test "Quick wins: Attack opens a side panel, Campaign opens the map"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -2212,6 +2296,7 @@ test "Quick wins: Attack opens a side panel, Campaign opens the map"
   expect tree has "campaign-map"
 
 test "Quick wins: the Build list offers upgrades ready now, and Upgrade opens its window"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2236,6 +2321,7 @@ test "Quick wins: the Build list offers upgrades ready now, and Upgrade opens it
   expect tree missing "upgrade-row-townhall-1"
 
 test "Quick wins: spending Crowns asks Are you sure; Cancel spends nothing"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -2259,6 +2345,7 @@ test "Quick wins: spending Crowns asks Are you sure; Cancel spends nothing"
   expect state hud.gold == 850
 
 test "Quick wins: Get missing asks before Crowns go; Cancel spends nothing and starts nothing"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -2279,6 +2366,7 @@ test "Quick wins: Get missing asks before Crowns go; Cancel spends nothing and s
   expect state hud.jobs.length == 0
 
 test "Quick wins: finishing with Knowledge asks first"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2299,6 +2387,7 @@ test "Quick wins: finishing with Knowledge asks first"
   expect tree missing "sure-window"
 
 test "Quick wins: a resource in the top bar opens its Store tab"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -2323,6 +2412,7 @@ test "Quick wins: a resource in the top bar opens its Store tab"
   expect tree has "store-crowns-line"
 
 test "Quick wins: placing makes the other buildings see-through and untappable"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
@@ -2341,6 +2431,7 @@ test "Quick wins: placing makes the other buildings see-through and untappable"
   expect state hud.faded == 0
 
 test "Quick wins: a campaign raid's no-drop mask covers each tile once and flashes on a refused drop"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2364,6 +2455,7 @@ test "Quick wins: a campaign raid's no-drop mask covers each tile once and flash
   expect state hud.raid_mask_flash == false
 
 test "Quick wins: a moving wall row has Rotate; it turns the row and check places it"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   tap "play"
@@ -2404,3 +2496,122 @@ test "Quick wins: a moving wall row has Rotate; it turns the row and check place
   tap "place"
   clock +300
   expect state hud.moving == ""
+
+// First-run guide (day-1 onboarding): only a fresh save (no stored guideSeen) sees it.
+test "First-run guide: a fresh save shows five steps, Back works, Start playing closes it, and it stays closed"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  expect text "guide-step" == "Step 1 of 5"
+  expect text "guide-title" == "Welcome to your village"
+  expect tree missing "guide-back"
+  tap "guide-next"
+  expect text "guide-step" == "Step 2 of 5"
+  expect text "guide-title" == "Study in Anki, earn Knowledge"
+  tap "guide-back"
+  expect text "guide-step" == "Step 1 of 5"
+  tap "guide-next"
+  tap "guide-next"
+  expect text "guide-step" == "Step 3 of 5"
+  expect text "guide-title" == "Link your Anki"
+  expect tree has "guide-link"
+  expect tree has "guide-install"
+  tap "guide-next"
+  expect text "guide-title" == "Build and upgrade"
+  tap "guide-next"
+  expect text "guide-step" == "Step 5 of 5"
+  expect text "guide-title" == "Raid for loot"
+  tap "guide-next"
+  expect tree missing "guide"
+  expect state guideSeen == true
+  tap "shop-open"
+  expect tree has "shop"
+  reload
+  tap "play"
+  clock +500
+  expect tree has "world"
+  expect tree missing "guide"
+
+test "First-run guide: Skip closes it at once and it is not shown again"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  tap "guide-next"
+  tap "guide-skip"
+  expect tree missing "guide"
+  expect state guideSeen == true
+  reload
+  tap "play"
+  clock +500
+  expect tree missing "guide"
+
+test "First-run guide: Open the Study panel goes to Link Anki"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "guide-next"
+  tap "guide-next"
+  tap "guide-link"
+  expect tree missing "guide"
+  expect tree has "study-panel"
+  expect state guideSeen == true
+
+test "First-run guide: a player who has seen it doesn't get it, and Settings replays it"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree missing "guide"
+  tap "cloud"
+  expect tree has "account"
+  tap "guide-replay"
+  expect tree missing "account"
+  expect tree has "guide"
+  expect text "guide-step" == "Step 1 of 5"
+  tap "guide-skip"
+  expect tree missing "guide"
+
+test "First-run guide: a brand-new player from Anki's QR code answers the link prompt first, then gets the guide"
+  size 844x390
+  at "/?link=AbCdEfGhIjKlMnOpQrStUv"
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=qr_claim" with 200 {"ok":true}
+  tap "play"
+  clock +500
+  expect tree has "link-ask"
+  expect tree missing "guide"
+  tap "link-yes"
+  expect tree missing "link-ask"
+  expect tree has "guide"
+  expect text "guide-step" == "Step 1 of 5"
+  tap "guide-skip"
+  expect tree missing "guide"
+  expect state guideSeen == true
+
+test "First-run guide: it steps aside for placing and the Attack panel, then comes back"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  expect state hud.placing == "Treasury"
+  expect tree missing "guide"
+  tap "cancel"
+  clock +300
+  expect state hud.placing == ""
+  expect tree has "guide"
+  tap "raid-open"
+  clock +300
+  expect tree has "attack-panel"
+  expect tree missing "guide"
+  tap "attack-close"
+  clock +300
+  expect tree has "guide"
+  expect text "guide-step" == "Step 1 of 5"

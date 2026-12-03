@@ -530,6 +530,12 @@ component Village
   state cred = "" persist
   // A PvP raid's result the server hasn't answered yet (pvp.rs): sent again after a reload.
   state pvpKept = "" persist
+  // First-run guide: shown once to a brand-new player (no village and no account on this
+  // device when Play is pressed), remembered here on the device, not in the save.
+  // Settings has "Replay guide". Steps 0-4.
+  state guideSeen = false persist
+  state guideOpen = false
+  state guideStep = 0
   resource hud = exactSurface("world") as shape Hud
   // The cloud call the world asked for (village/data), answered into the world's `net`.
   resource reply = supa(hud.ask) as shape string
@@ -580,6 +586,9 @@ component Village
 
   action play
     playing = true
+    if village == "" and cred == "" and not guideSeen
+      guideStep = 0
+      guideOpen = true
     // The account first, so the world never makes a second one for this device.
     if cred != ""
       postMessage(`cred ${cred}`, "world")
@@ -618,6 +627,38 @@ component Village
   action toggleAccount
     note = ""
     accountOpen = not accountOpen
+
+  // The first-run guide: Next, Back, Skip (any step), and Replay from Settings.
+  action guideNext
+    if guideStep >= 4
+      guideOpen = false
+      guideSeen = true
+    else
+      guideStep = guideStep + 1
+
+  action guideBack
+    if guideStep > 0
+      guideStep = guideStep - 1
+
+  action guideSkip
+    guideOpen = false
+    guideSeen = true
+
+  action guideReplay
+    accountOpen = false
+    attackOpen = false
+    sureCmd = ""
+    note = ""
+    guideStep = 0
+    guideOpen = true
+
+  // Step 3's button: close the guide and open the Study panel, where Link Anki is.
+  action guideLink
+    guideOpen = false
+    guideSeen = true
+    note = ""
+    studyOpen = true
+    postMessage("study open", "world")
 
   // Heroes (levelled with Lore, from Anki's daily card chests).
   action toggleHeroes
@@ -1092,6 +1133,10 @@ component Village
           if hud.cloud != "" and accountOpen and not hud.raiding
             column testId="account" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text hud.cloud testId="cloud-status" font-size=13
+              row gap=8 align-items="center" justify-content="space-between"
+                text "New here, or forgot how it works?" font-size=13
+                button class=Press min-height=40 press=guideReplay testId="guide-replay" padding="6px 12px" border-radius=10 background-color="#ea7a3c" flex-shrink=0
+                  text "Replay guide"
               text "Your village is saved online." font-size=16
               text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=13
               if hud.restore_code == ""
@@ -1198,6 +1243,54 @@ component Village
                   text "Not now"
                 button class=Press press=linkAnki testId="link-yes" aria-label="Link Anki to this village" min-height=48 min-width=110 padding="6px 12px" border-radius=12 background-color="#43a047" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
                   text "Link"
+          // First-run guide (five steps), for a brand-new player or from Settings' Replay guide.
+          // It steps aside (and comes back after) while a building is being placed or
+          // moved, the Attack panel is open, or an Are-you-sure is up, so it never
+          // covers check/cross/Rotate or a spend confirm.
+          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == ""
+            column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" max-height="calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? 12 : 16) border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
+              row align-items="center" justify-content="space-between"
+                text `Step ${guideStep + 1} of 5` testId="guide-step" font-size=14 color="#c9d6e3"
+                button class=Press press=guideSkip testId="guide-skip" aria-label="Skip the guide" min-height=40 padding="4px 12px" border-radius=10 background-color="#455a64" border-width=0
+                  text "Skip" font-size=15
+              row gap=6 justify-content="center" aria-hidden=true
+                for i in range(5) key=i
+                  box width=(i == guideStep ? 22 : 10) height=10 border-radius=5 background-color=(i == guideStep ? "#ffd54f" : "#5d6b80")
+              if guideStep == 0
+                row justify-content="center"
+                  Icon(name="shield", size=(low ? 40 : 64))
+                text "Welcome to your village" testId="guide-title" font-size=22 text-align="center"
+                text "This is Stonehaven, your own keep. Mints make gold and Farms make grain over time: tap them to collect. Spend it to grow your village and your army." testId="guide-text" font-size=14 text-align="center"
+              if guideStep == 1
+                row justify-content="center"
+                  Icon(name="knowledge", size=(low ? 40 : 64))
+                text "Study in Anki, earn Knowledge" testId="guide-title" font-size=22 text-align="center"
+                text "Every minute you review in Anki earns 1 Knowledge (up to 90 a day), plus chests and power hours. Knowledge finishes timers early and buys what you're missing." testId="guide-text" font-size=14 text-align="center"
+              if guideStep == 2
+                row justify-content="center"
+                  Icon(name="book", size=(low ? 40 : 64))
+                text "Link your Anki" testId="guide-title" font-size=22 text-align="center"
+                text "Install the Stonehaven add-on in Anki on your computer, then link it here. The orange book tab on the left opens the Study panel, where Link Anki is." testId="guide-text" font-size=14 text-align="center"
+                button class=Press min-height=44 press=guideLink testId="guide-link" padding=10 border-radius=10 background-color="#1f7a4d"
+                  text "Open the Study panel"
+                link href="https://stonehaven-spike.vercel.app/install/" testId="guide-install" font-size=13 color="#9cffc4" text-align="center"
+                  text "How to install the add-on (step by step)"
+              if guideStep == 3
+                row justify-content="center"
+                  Icon(name="mason", size=(low ? 40 : 64))
+                text "Build and upgrade" testId="guide-title" font-size=22 text-align="center"
+                text "Tap Build (bottom right) to place new buildings. Tap any building to upgrade it. Masons take time to build; Knowledge or Crowns finish them now." testId="guide-text" font-size=14 text-align="center"
+              if guideStep == 4
+                row justify-content="center"
+                  Icon(name="swords", size=(low ? 40 : 64))
+                text "Raid for loot" testId="guide-title" font-size=22 text-align="center"
+                text "Build a Barracks and train troops. Then tap Attack! (bottom left) to raid camps on the map and other players' villages for gold and grain." testId="guide-text" font-size=14 text-align="center"
+              row gap=10 justify-content="center"
+                if guideStep > 0
+                  button class=Press press=guideBack testId="guide-back" aria-label="Back" min-height=48 min-width=100 padding="6px 12px" border-radius=12 background-color="#455a64" border-width=2 border-style="solid" border-color="#ffffff"
+                    text "Back"
+                button class=Press press=guideNext testId="guide-next" aria-label=(guideStep >= 4 ? "Start playing" : "Next") min-height=48 min-width=130 padding="6px 12px" border-radius=12 background-color="#43a047" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #00000044"
+                  text (guideStep >= 4 ? "Start playing" : "Next")
           // Placing a new building or moving one: it floats where it is
           // dragged; ✓ places it (greyed while red), ✗ cancels (bottom centre).
           if hud.placing != "" or hud.moving != ""
