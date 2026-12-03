@@ -19,7 +19,7 @@ AFTER_ANSWER_S = 60  # debounce after a review
 AFTER_SYNC_S = 5
 LINK_WINDOW_DELAY_S = 3  # after a profile opens unlinked, the "Link Stonehaven" window pops up
 
-_state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None}
+_state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None}
 
 
 # ---------------------------------------------------------------- config (the add-on's own, never the collection)
@@ -377,6 +377,49 @@ def _send_now():
     _schedule(0)
 
 
+# ---------------------------------------------------------------- "a new version is ready" (notice only)
+def _check_update():
+    """Background fetch of the published version file (short timeout, silent on any failure);
+    a newer version shows one non-blocking notice a day. Nothing is ever downloaded or installed."""
+
+    def done(fut):
+        try:
+            new = fut.result()
+        except Exception:
+            return
+        if not new or not mw.col:
+            return
+        c = _conf()
+        if not core.update_notice_due(c.get("update_notice_s")):
+            return
+        c["update_notice_s"] = time.time()
+        mw.addonManager.writeConfig(MODULE, c)
+        _update_notice(new)
+
+    _bg(core.check_update, done)
+
+
+def _update_notice(new):
+    from aqt.utils import openLink
+
+    d = QDialog(mw)
+    d.setWindowTitle("Stonehaven")
+    d.setModal(False)
+    lay = QVBoxLayout(d)
+    lay.addWidget(QLabel("A new Stonehaven version is ready."))
+    row = QHBoxLayout()
+    dl = QPushButton("Download")
+    dl.clicked.connect(lambda: (openLink(new["url"]), d.close()))
+    later = QPushButton("Later")
+    later.clicked.connect(d.close)
+    row.addWidget(dl)
+    row.addStretch(1)
+    row.addWidget(later)
+    lay.addLayout(row)
+    _state["update"] = d  # keep a reference while it shows
+    d.show()
+
+
 # ---------------------------------------------------------------- hooks
 def _on_profile_open():
     t = QTimer(mw)
@@ -386,6 +429,7 @@ def _on_profile_open():
     _schedule(10)
     if not _link().get("device_key"):
         QTimer.singleShot(LINK_WINDOW_DELAY_S * 1000, lambda: _link_window(auto=True))
+    _check_update()
     path = os.environ.get("STONEHAVEN_SELFTEST")
     if path:
         _selftest(path)

@@ -509,6 +509,58 @@ class QrLink(unittest.TestCase):
             qr.matrix("x" * 500)
 
 
+class UpdateNotice(unittest.TestCase):
+    """Only a newer published version gives a notice; everything else is silent."""
+
+    def test_manifest_has_a_version(self):
+        self.assertIsInstance(core.local_version(), int)
+        self.assertGreaterEqual(core.local_version(), 2)
+
+    def test_newer_same_unreachable_malformed(self):
+        url = "https://stonehaven-spike.vercel.app/stonehaven.ankiaddon"
+        asked = []
+
+        def get(value):
+            def f(u):
+                asked.append(u)
+                if isinstance(value, Exception):
+                    raise value
+                return value
+            return f
+
+        self.assertEqual(core.check_update(get({"version": 3, "url": url}), current=2), {"version": 3, "url": url})
+        self.assertEqual(asked, [core.UPDATE_URL])
+        self.assertIsNone(core.check_update(get({"version": 2, "url": url}), current=2))  # same
+        self.assertIsNone(core.check_update(get({"version": 1, "url": url}), current=2))  # older
+        self.assertIsNone(core.check_update(get(core.urllib.error.URLError("offline")), current=2))  # unreachable
+        self.assertIsNone(core.check_update(get(TimeoutError()), current=2))
+        for bad in (None, [], "x", {"version": "3", "url": url}, {"version": 3}, {"version": True, "url": url},
+                    {"version": 3, "url": "http://evil.example/x"}, {"version": 3, "url": 7}):
+            self.assertIsNone(core.check_update(get(bad), current=2), bad)  # malformed
+        self.assertIsNone(core.check_update(get(ValueError("bad json")), current=2))
+        # Real fetch path with an unreachable address: silent None, quickly.
+        old = core.UPDATE_URL
+        core.UPDATE_URL = "http://127.0.0.1:9/none.json"
+        try:
+            self.assertIsNone(core.check_update(current=2))
+        finally:
+            core.UPDATE_URL = old
+
+    def test_once_a_day(self):
+        self.assertTrue(core.update_notice_due(None, 1_000_000))
+        self.assertFalse(core.update_notice_due(1_000_000 - 3600, 1_000_000))
+        self.assertTrue(core.update_notice_due(1_000_000 - 86_400, 1_000_000))
+        self.assertTrue(core.update_notice_due("junk", 1_000_000))
+
+    def test_ui_shows_only_on_newer(self):
+        # The add-on's callback returns before any UI unless check_update gave a newer version.
+        src = open(os.path.join(os.path.dirname(HERE), "stonehaven", "addon.py")).read()
+        body = src[src.index("def _check_update():"):src.index("def _update_notice(")]
+        self.assertIn("if not new or not mw.col:\n            return", body)
+        self.assertIn("_bg(core.check_update, done)", body)
+        self.assertNotIn("urlopen", src)  # the network stays in core, on the background thread
+
+
 class MainThreadNoSqlite(unittest.TestCase):
     """The callback that runs on Anki's main thread does no SQLite I/O; the store is written in the background."""
 
