@@ -29,7 +29,7 @@ trap '"${SSH[@]}" "$MINI" "rmdir ~/.mini-test.lock" >/dev/null 2>&1 || true' EXI
 rsync -a --delete --exclude target --exclude node_modules --exclude '.env*' --exclude .mcp.json "$ENGINE/" "$MINI:Projects/exact/"
 rsync -a --delete "${EXCL[@]}" "$SRC/" "$MINI:Projects/runs/$NAME/"
 ARGS="$(printf '%q ' "$@")"
-"${SSH[@]}" "$MINI" "set -e; export CARGO_BUILD_JOBS=6; export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
+"${SSH[@]}" "$MINI" "set -e; export CARGO_BUILD_JOBS=6; ${STONEHAVEN_PVP_TEST:+export STONEHAVEN_PVP_TEST=$STONEHAVEN_PVP_TEST;} export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
   cd ~/Projects/runs/$NAME/village; mkdir -p .exact; ln -sfn ~/Projects/exact .exact/checkout;
   # Tests and agent drives must never reach production Supabase. The engine reuses target/web-dist
   # when sources match, whatever trust built it, so a release build left there is thrown away first.
