@@ -21,3 +21,4 @@ Housekeeping: 1,392 player rows, nearly all test junk; wipe all but the two keep
 7. Server-side sanity checks on saves (caps by Keep, currency vs time) — before any ranking.
 8. Round-2 art into game; then opt-in friends leaderboard ranked on server numbers only.
 Later: clans, Pro/Stripe, more heroes. Privacy note for study data before leaderboard.
+OWNER 2026-12-03 ~05:40: YES junk wipe (allow-list, backup first), YES Resend for login emails, NO AnkiWeb yet ("I want to test it first").
