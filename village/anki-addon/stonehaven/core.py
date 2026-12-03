@@ -3,11 +3,15 @@
 No Anki imports here, so the unit tests run without Anki. Every collection
 read is a SELECT through `db.all(sql, *args)`; the add-on never writes to the
 collection. What is sent follows ANTICHEAT.md "Design B" + "v3":
-  pair     {code, utc_offset_min, rollover_hour, snapshot, baseline}
+  pair     {code, utc_offset_min, rollover_hour, snapshot, baseline, coll}
+  qr_start {}  -> {token, poll}           (the "Link Stonehaven" window's QR code)
+  qr_poll  {poll} -> {waiting} | {code}   (then pair with that code)
   snapshot {key, snapshot}                (more cards, before the first batch)
   reviews  {key, anki_day, utc_offset_min, rollover_hour, reviews, due_list, held_list, past_due}
 Card ids leave the computer only as HMAC-SHA256(salt, cid) cut to 16 bytes
 (32 hex); the salt never leaves the computer. No card or deck content is sent.
+`coll` is SHA-256 of the collection's creation time and first review id: the
+server uses it only so two game accounts can't both claim the link day.
 """
 import hashlib
 import hmac
@@ -23,6 +27,8 @@ from . import revfilter
 from .revfilter import anki_day, day_start_ms
 
 FUNCTION_URL = "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/anki"
+# The game; the QR code opens it with a one-time token (`?link=`), and the game asks before linking.
+GAME_URL = "https://stonehaven-spike.vercel.app/"
 # Public by design (the game ships the same publishable key in data/src/lib.rs).
 PUBLISHABLE = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY"  # gitleaks:allow (public by design)
 
@@ -34,6 +40,7 @@ MAX_DUE = 30_000  # server: at most 30,000 due/held hashes per batch
 BASELINE_DAYS = 30
 SENT_KEEP_DAYS = 70  # server keeps raw rows 60 days; ids older than this are never resent
 HTTP_TIMEOUT_S = 30
+QR_POLL_S = 3  # the link window asks every 3 s whether the phone has claimed the QR code
 
 
 # ---------------------------------------------------------------- identity
@@ -60,8 +67,9 @@ class Reader:
     resched_off:  did -> True when that deck is a filtered deck with rescheduling off
     """
 
-    def __init__(self, db, sched_today, rollover, resched_off, salt, now_ms=None, utc_offset_min=None):
+    def __init__(self, db, sched_today, rollover, resched_off, salt, now_ms=None, utc_offset_min=None, crt=None):
         self.db = db
+        self.crt = int(crt) if crt is not None else None
         self.sched_today = int(sched_today)
         self.roll = int(rollover) if rollover is not None else 4
         if not 0 <= self.roll <= 23:
@@ -104,6 +112,15 @@ class Reader:
         return self._held_decks[did]
 
     # -- pairing
+    def coll_hash(self):
+        """SHA-256 of the collection's creation time and its first review id: the same collection gives the
+        same hash on any computer or profile copy. None when the creation time isn't known."""
+        if self.crt is None:
+            return None
+        rows = self.db.all("select min(id) from revlog")
+        first = int(rows[0][0]) if rows and rows[0][0] is not None else 0
+        return hashlib.sha256(f"stonehaven-coll:{self.crt}:{first}".encode()).hexdigest()
+
     def snapshot(self):
         """Every non-new card: {card, type, queue, ivl, due_day}."""
         out = []
@@ -230,6 +247,9 @@ def pair_bodies(reader, code):
         "action": "pair", "code": code, "utc_offset_min": reader.off, "rollover_hour": reader.roll,
         "snapshot": snap[:MAX_SNAPSHOT], "baseline": reader.baseline(),
     }
+    coll = reader.coll_hash()
+    if coll:
+        first["coll"] = coll
     more = [snap[i:i + MAX_SNAPSHOT] for i in range(MAX_SNAPSHOT, len(snap), MAX_SNAPSHOT)]
     return first, more
 
@@ -304,11 +324,17 @@ class SentStore:
             pass
 
 
+def count_from(link):
+    """Where sending starts: the start of the link day on a first link (the server's count_from_ms), else pairing."""
+    paired = int(link["paired_ms"])
+    return min(paired, int(link.get("count_from_ms") or paired))
+
+
 # ---------------------------------------------------------------- one send step
 def prepare_batch(reader, link, store):
     """Collection side of a send (run where the collection may be read).
     Returns None when nothing is unsent, else {"body", "ids", "more"}."""
-    since = max(int(link["paired_ms"]), reader.now_ms - SENT_KEEP_DAYS * 86_400_000)
+    since = max(count_from(link), reader.now_ms - SENT_KEEP_DAYS * 86_400_000)
     rows = unsent(reader, since, store.ids(since))
     if not rows:
         return None
@@ -350,6 +376,22 @@ def finish_batch(prep, status, resp, store):
     return out
 
 
+def send_background(prep, store, http=post):
+    """Background half of a send: the network post AND the sent-id store write (SQLite, up to a 10 s lock
+    wait), so neither ever runs on Anki's main thread. Returns finish_batch's result."""
+    status, resp = network_batch(prep, http)
+    return finish_batch(prep, status, resp, store)
+
+
+def send_result(fut):
+    """Main-thread half: the background result, or a retry-later error. No I/O."""
+    try:
+        return fut.result()
+    except Exception as e:  # never bother the player; retry later
+        return {"sent": 0, "more": True, "status": None, "resp": None, "error": "error: " + str(e)[:120],
+                "unpaired": False, "retry_s": 300}
+
+
 def send_step(reader, link, store, http=post):
     """Send at most one batch (all three halves, on one thread). None when nothing is unsent."""
     prep = prepare_batch(reader, link, store)
@@ -370,6 +412,7 @@ def pair_network(first, more, http=post):
         return None, err or f"Pairing failed ({status})."
     link = {
         "device_key": resp["device_key"], "paired_ms": int(resp["paired_ms"]), "pair_day": int(resp["pair_day"]),
+        "count_from_ms": int(resp.get("count_from_ms") or resp["paired_ms"]),
         "utc_offset_min": first["utc_offset_min"], "rollover_hour": first["rollover_hour"],
         "snapshot_cards": len(first["snapshot"]),
     }
@@ -387,3 +430,38 @@ def pair_network(first, more, http=post):
 def pair_step(reader, code, http=post):
     first, more = pair_bodies(reader, clean_code(code))
     return pair_network(first, more, http)
+
+
+# ---------------------------------------------------------------- QR linking
+def qr_url(token):
+    """The game link inside the QR code."""
+    return GAME_URL + "?link=" + token
+
+
+def qr_start(http=post):
+    """A fresh QR token. Returns ({"token", "poll", "url", "expires_ms"}, None) or (None, message)."""
+    try:
+        status, resp = http({"action": "qr_start"})
+    except Offline as e:
+        return None, "Can't reach Stonehaven (" + str(e) + "). Retrying..."
+    if status != 200 or not isinstance(resp, dict) or not resp.get("token") or not resp.get("poll"):
+        err = resp.get("error") if isinstance(resp, dict) else None
+        return None, err or f"Couldn't get a link code ({status})."
+    return {"token": resp["token"], "poll": resp["poll"], "url": qr_url(resp["token"]),
+            "expires_ms": int(resp.get("expires_ms") or 0)}, None
+
+
+def qr_poll(poll, http=post):
+    """("waiting", None) | ("code", "<8 letters>") | ("expired", None) | ("error", message)."""
+    try:
+        status, resp = http({"action": "qr_poll", "poll": poll})
+    except Offline as e:
+        return "error", "Can't reach Stonehaven (" + str(e) + "). Retrying..."
+    if status == 200 and isinstance(resp, dict) and resp.get("code"):
+        return "code", clean_code(resp["code"])
+    if status == 200 and isinstance(resp, dict) and resp.get("waiting"):
+        return "waiting", None
+    if status in (400, 404):
+        return "expired", None
+    err = resp.get("error") if isinstance(resp, dict) else None
+    return "error", err or f"server said {status}"

@@ -421,7 +421,7 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
   const out = run({
     pairDay, today, rows: [...rows, ...fresh], cards, due, days,
     budgetUsed: Number(s.budget?.[String(today)] ?? 0), weeks: new Set(s.weeks as number[]), lastStreak: link.streak,
-    pro: link.pro === true,
+    pro: link.pro === true, pairedMs: paired,
   });
   if (batchInfo.backfill_days) {
     for (const d of out.days) if (backDays.has(d.day) && !d.info.includes("backfill")) d.info.push("backfill");

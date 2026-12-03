@@ -100,3 +100,41 @@ Deno.test("a second day earns the same 90 (no ramp to wait for)", () => {
   const out = run(input(DAY0, DAY0 + 1, [...a.rows, ...b.rows], new Map([...a.cards, ...b.cards])));
   eq([knowledge(out.events, DAY0), knowledge(out.events, DAY0 + 1)], [90, 90], "two full days");
 });
+
+Deno.test("link day: rows from before pairing are judged by their own state, not the later snapshot", () => {
+  // Reviewed at 09:00, linked at 12:00: the snapshot already shows the card due in 30 days (ivl 30).
+  const pairedMs = at(DAY0, 12);
+  const mk = (i: number, type: number, ease: number, last_ivl: number, ivl: number): Row => ({
+    id: at(DAY0, 9, i), card: i.toString(16).padStart(32, "0"), type, ease, time_ms: 15_000, ivl, last_ivl, factor: 2500,
+    day: DAY0, received_ms: pairedMs, batch: 1, credited_ms: 0, reason: null,
+  });
+  const rows = [mk(1, 1, 3, 10, 30), mk(2, 1, 1, 10, 1), mk(3, 0, 3, 0, 1)];
+  const snapAfter = new Map<string, Card>([
+    [rows[0].card, { card: rows[0].card, origin: "snapshot", snap_type: 2, snap_queue: 2, snap_ivl: 30, snap_due: DAY0 + 30, first_day: null }],
+    [rows[1].card, { card: rows[1].card, origin: "snapshot", snap_type: 3, snap_queue: 1, snap_ivl: 1, snap_due: DAY0, first_day: null }],
+    [rows[2].card, { card: rows[2].card, origin: "snapshot", snap_type: 1, snap_queue: 1, snap_ivl: 0, snap_due: DAY0, first_day: null }],
+  ]);
+  const old = run(input(DAY0, DAY0, rows, snapAfter));
+  eq(rows.map((r) => old.status.get(r.id)!.reason), ["early", "lapse_short", null], "without pairedMs the snapshot judges them");
+  // Four more on-time Good answers keep the one lapse under the 20% lapse share.
+  const more = [4, 5, 6, 7].map((i) => mk(i, 1, 3, 10, 30));
+  for (const r of more) snapAfter.set(r.card, { ...snapAfter.get(rows[0].card)!, card: r.card });
+  const out = run({ ...input(DAY0, DAY0, [...rows, ...more], snapAfter), pairedMs });
+  eq(rows.map((r) => out.status.get(r.id)!.credited_ms), [15_000, 15_000, 15_000], "with pairedMs all three count");
+});
+
+Deno.test("link day: cards first learned before pairing use the 50 new cards a day", () => {
+  const pairedMs = at(DAY0, 23);
+  const rows: Row[] = [];
+  const cards = new Map<string, Card>();
+  for (let i = 0; i < 60; i++) {
+    const card = ("e" + i.toString(16)).padStart(32, "0");
+    rows.push({ id: at(DAY0, 8) + i * 20_000, card, type: 0, ease: 3, time_ms: 10_000 + (i % 7) * 1000, ivl: 1, last_ivl: 0,
+      factor: 2500, day: DAY0, received_ms: pairedMs, batch: 1, credited_ms: 0, reason: null });
+    cards.set(card, { card, origin: "snapshot", snap_type: 2, snap_queue: 2, snap_ivl: 1, snap_due: DAY0 + 1, first_day: null });
+  }
+  const out = run({ ...input(DAY0, DAY0, rows, cards), pairedMs });
+  const counted = rows.filter((r) => out.status.get(r.id)!.credited_ms > 0).length;
+  const uncounted = rows.filter((r) => out.status.get(r.id)!.reason === "uncounted").length;
+  eq([counted, uncounted], [50, 10], "50 counted, 10 past the daily new-card limit");
+});
