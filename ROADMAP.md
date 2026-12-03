@@ -226,3 +226,4 @@ Owner 2026-12-02: bots = 120 (≈15/Keep 1–8, extra at 2–5), 5 player types 
 - Proposed XP curve: level L→L+1 costs 50×L cards (cumulative 25·L·(L−1)).
 - Alec baseline (30 d): avg 900 cards/day, median 926, max 2,478; 300+ on 26 d, 600+ on 22, 1,000+ on 13.
 - Order: current study build (90/180, link day, QR) → hero + Lore chests + XP → league/leaderboard after bots.
+- Owner 2026-12-02: add a Stonehaven panel on Anki's home screen (village picture, minutes/Knowledge, cards, next chest, level/XP) — only if it loads reliably; plan in village/ANKI-PANEL-PLAN.md, pressure-tested before building. Owner approved the Lore chest amounts and XP curve as proposed.
