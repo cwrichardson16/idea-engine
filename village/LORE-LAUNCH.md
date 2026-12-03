@@ -93,6 +93,12 @@ and never uploads over it, so nothing is lost, but those players see "couldn't l
 
 ## 4. Edge function anki (`supabase/functions/anki`)
 
+Before deploying: no old (v18) game is still running. The release-pvp game marks every event it gets
+as applied, kinds it doesn't know included, so a tab still on the old build would take `xp` and
+`card_chest` events without paying them (that XP and Lore would be lost). Check that no v18 save
+arrived since step 3: `select count(*) from public.saves where contract < 19 and updated_at > '<step 3
+deploy time>'` → 0 (if not, wait, or ask those players to reload, and check again).
+
 `supabase functions deploy anki --no-verify-jwt --project-ref lqcecndhhmbifrxbexne` (as live: SPEC-3
 "verify_jwt = false"; the function checks the device key / player token itself).
 From now on counted cards pay XP (`xp` events) and the day's card chests (`card_chest` events: Bronze 100,
