@@ -232,7 +232,12 @@ test "A battle shows HP bars that match HP and visible shots"
   tap "dev-drop"
   tap "dev-drop"
   tap "dev-drop"
+  // Camp 1 (camps-full): Dev drop lands at (22, 18), north of the Keep;
+  // its only Ballista sits at (14, 33), out of range. The Spearmen fell the
+  // Keep, walk to the Ballista and it first fires at about 12.4 s (Rust
+  // sim); at 15 s all 5 still stand and the raid is on.
   clock +2500
+  clock +12500
   expect tree has "raid-top"
   expect state hud.raid_bars >= 1
   expect state hud.raid_bar_hp >= 1
