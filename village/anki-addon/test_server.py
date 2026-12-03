@@ -931,13 +931,95 @@ def qr_cases():
     fn({"action": "test_cleanup", "players": []}, ip=ip)
 
 
+def cards_of(p, d=None):
+    """(XP, card chests) the player's events paid, for Anki day `d` (all days when None)."""
+    xp, chests = 0, []
+    for e in p.events():
+        if d is not None and e["day"] != d:
+            continue
+        if e["kind"] == "xp":
+            xp += e["n"]
+        elif e["kind"] == "card_chest":
+            chests.append(e["n"])
+    return xp, sorted(chests)
+
+
+def card_cases():
+    """Cards -> Lore chests + uncapped XP (migration 012): tier boundaries, Again counts,
+    XP past the minute limit, no double pay on repeats, re-pairs keep the day's count."""
+    g = "cards"
+    P0 = REAL_TODAY - 8
+    days = {k: [hexid() for _ in range(1100)] for k in range(1, 6)}
+    p = Player("cards")
+    sn = []
+    for k, cs in days.items():
+        sn += [snap(c, P0 + k) for c in cs]
+    s, j = p.pair(at(P0, 5), sn + filler(500, P0 + 70))
+    check(g, "pair ok", 200, s)
+
+    # Day 1: 99 cards -> 99 XP, no chest; the 100th -> Bronze; the same rows again -> nothing.
+    D, cs = P0 + 1, days[1]
+    rows = session(cs[:99], at(D, 6), CYCLE18)
+    p.post(end_of(rows), rows, due=cs[:100])
+    check(g, "99 cards: 99 XP, no card chest", (99, []), cards_of(p, D))
+    check(g, "state shows 99 cards today", 99, (p.day(end_of(rows), D) or {}).get("cards"))
+    rows2 = session(cs[99:100], end_of(rows), CYCLE18)
+    p.post(end_of(rows2), rows2, due=cs[:100])
+    check(g, "100th card: Bronze (tier 1), 100 XP", (100, [1]), cards_of(p, D))
+    before = len(p.events())
+    p.post(end_of(rows2) + MIN, rows + rows2, due=cs[:100])
+    check(g, "the same 100 rows again pay nothing", 0, len(p.events()) - before)
+
+    # Day 2: 299 then 300; Day 3: 599 then 600 (one batch each step).
+    for k, lo, hi, want_lo, want_hi in ((2, 299, 300, [1], [1, 2]), (3, 599, 600, [1, 2], [1, 2, 3])):
+        D, cs = P0 + k, days[k]
+        rows = session(cs[:lo], at(D, 5), CYCLE18)
+        p.post(end_of(rows), rows, due=cs[:hi])
+        check(g, f"{lo} cards: chests {want_lo}", (lo, want_lo), cards_of(p, D))
+        more = session(cs[lo:hi], end_of(rows), CYCLE18)
+        p.post(end_of(more), more, due=cs[:hi])
+        check(g, f"{hi} cards: chests {want_hi}", (hi, want_hi), cards_of(p, D))
+    st = p.day(at(P0 + 3, 23), P0 + 3)
+    check(g, "state card_chests lists 100/300/600 opened", [100, 300, 600], st and st.get("card_chests"))
+    check(g, "free card_tiers stop at Gold", [100, 300, 600], p.state(at(P0 + 3, 23)).get("card_tiers"))
+
+    # Day 4: 1,000 cards on a free account: XP 1,000 (no 90-minute cap), still only 3 chests (Pro gating).
+    D, cs = P0 + 4, days[4]
+    rows = session(cs[:1000], at(D, 4, 5), CYCLE18)
+    s, j = p.post(end_of(rows), rows, due=cs[:1000])
+    e = p.ev(D)
+    check(g, "1,000 cards: 1,000 XP, Knowledge still at most 90", (1000, True), (cards_of(p, D)[0], 0 < e["knowledge"] <= 90))
+    check(g, "free: no Diamond chest at 1,000", [1, 2, 3], cards_of(p, D)[1])
+
+    # Day 5: honest Agains on young cards count as cards (minutes refuse them as lapse_short).
+    D, cs = P0 + 5, days[5]
+    rows = session(cs[:40], at(D, 9), CYCLE18, again_every=1, good={"last_ivl": 1, "ivl": 1})
+    p.post(end_of(rows), rows, due=cs[:40])
+    check(g, "40 Agains on young cards: 40 XP", 40, cards_of(p, D)[0])
+
+    # Re-pair the same day: the day's count is kept (prior_cards); 60 more cards pay 60 XP + Bronze.
+    q = Player("cards-repair")
+    T = REAL_TODAY - 1
+    qa = [hexid() for _ in range(160)]
+    s, j = q.pair(at(T, 5), [snap(c, T) for c in qa])
+    rows = session(qa[:80], at(T, 6), CYCLE18)
+    q.post(end_of(rows), rows, due=qa)
+    check(g, "before re-pair: 80 XP", (80, []), cards_of(q, T))
+    s, j = q.pair(end_of(rows) + MIN, [snap(c, T) for c in qa[80:]])
+    check(g, "re-pair ok", 200, s)
+    more = session(qa[80:140], end_of(rows) + 2 * MIN, CYCLE18)
+    q.post(end_of(more), more, due=qa[80:])
+    check(g, "after re-pair: +60 cards -> 140 XP total, Bronze once", (140, [1]), cards_of(q, T))
+    check(g, "state cards after re-pair", 140, (q.day(end_of(more), T) or {}).get("cards"))
+
+
 def main():
     t0 = time.time()
     print(f"real Anki day {REAL_TODAY}; run address {RUN_IP}", flush=True)
     try:
         only = sys.argv[1:]  # e.g. `test_server.py addon_case` runs one group
         for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case,
-                  link_day_cases, qr_cases):
+                  link_day_cases, qr_cases, card_cases):
             if not only or f.__name__ in only:
                 guard("run", f.__name__, f)
     finally:
