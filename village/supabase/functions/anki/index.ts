@@ -19,7 +19,7 @@
 // server clock (x-anki-now), the rate-limit address (x-anki-ip) and skip the 20 s gap (x-anki-norate);
 // action test_cleanup deletes the given test players. Never put a test_secret row on production.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { type Card, type DayIn, type Row, capMin, DAY_MS, run, TIERS_MIN } from "./engine.ts";
+import { type Card, type DayIn, type Row, capMin, DAY_MS, EARLY_MAX_MS, linkDayStart, run, TIERS_MIN } from "./engine.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -237,7 +237,7 @@ Deno.serve(async (req) => {
     const { data: res, error } = await admin.rpc("anki_pair_v2", {
       p_player: player, p_salt: salt, p_key_hash: await sha256(salt + secret), p_now: now, p_day: pairDay,
       p_offset: off, p_rollover: roll, p_baseline: cleanBaseline(body.baseline), p_cards: snap, p_info: info,
-      p_coll: coll, p_day_start: dayStartMs(pairDay, off, roll),
+      p_coll: coll, p_day_start: linkDayStart(now, dayStartMs(pairDay, off, roll)),
     });
     if (error || !res?.device) return json({ error: "could not pair" }, 500);
     const countFrom = Number(res.count_from_ms);
@@ -330,7 +330,7 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
 
   const paired = Number(link.paired_ms);
   // Rows count from the start of the link day on a first link (count_from_ms), else from pairing.
-  const countFrom = Math.min(paired, Number(link.count_from_ms ?? paired));
+  const countFrom = Math.min(paired, Math.max(paired - EARLY_MAX_MS, Number(link.count_from_ms ?? paired)));
   const pairDay: number = link.pair_day;
   const existing = new Set<number>();
   const rows: Row[] = (s.reviews as Any[]).map((r) => {
@@ -361,17 +361,31 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
 
   // Link-day rows from before pairing: never if another player's ledger already holds the same revlog row
   // (the same collection linked to a second account; the add-on's collection hash is the first check).
+  // anki_claims keeps every link-day row ever accepted (with the collection hash) and is never cleared by a
+  // re-pair, so an account that re-pairs (which empties its own ledger) still holds them against other accounts,
+  // whatever hash the other add-on sends.
   const early = fresh.filter((r) => r.id < paired);
   if (early.length) {
     const taken = new Set<number>();
     for (let i = 0; i < early.length; i += 500) {
-      const { data, error } = await admin.from("anki_reviews").select("id").neq("player_id", player)
-        .in("id", early.slice(i, i + 500).map((r) => r.id));
-      if (error) return json({ error: "could not check" }, 500);
-      for (const x of data ?? []) taken.add(Number(x.id));
+      const ids = early.slice(i, i + 500).map((r) => r.id);
+      const [a, b] = await Promise.all([
+        admin.from("anki_reviews").select("id").neq("player_id", player).in("id", ids),
+        admin.from("anki_claims").select("id").neq("player_id", player).in("id", ids),
+      ]);
+      if (a.error || b.error) return json({ error: "could not check" }, 500);
+      for (const x of [...(a.data ?? []), ...(b.data ?? [])]) taken.add(Number(x.id));
     }
     for (let i = fresh.length - 1; i >= 0; i--) {
       if (taken.has(fresh[i].id)) { fresh.splice(i, 1); refuse("claimed"); }
+    }
+    const kept = fresh.filter((r) => r.id < paired);
+    for (let i = 0; i < kept.length; i += 500) {
+      const { error } = await admin.from("anki_claims").upsert(
+        kept.slice(i, i + 500).map((r) => ({ id: r.id, coll: link.coll ?? "", player_id: player, claimed_ms: now })),
+        { onConflict: "id,coll,player_id", ignoreDuplicates: true },
+      );
+      if (error) return json({ error: "could not save" }, 500);
     }
   }
 

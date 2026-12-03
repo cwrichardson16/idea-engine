@@ -1,12 +1,34 @@
 """A minimal QR code encoder (byte mode, error correction level M, versions 1-10).
 
-Written for Stonehaven (no third-party code, standard library only). It follows
+Written for Stonehaven (standard library only). It follows
 ISO/IEC 18004: Reed-Solomon over GF(256) with polynomial 0x11D, block
 interleaving, finder/timing/alignment patterns, format and version bits, and the
 mask with the lowest penalty. Versions 1-10 at level M hold up to 213 bytes;
 the link URL is about 70.
 
     matrix(text) -> list of rows, each a list of bools (True = dark), no quiet zone
+
+The mask penalty scoring mirrors Project Nayuki's QR Code generator library
+(https://www.nayuki.io/page/qr-code-generator-library), used under the MIT License:
+
+Copyright (c) Project Nayuki. (MIT License)
+https://www.nayuki.io/page/qr-code-generator-library
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+- The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+- The Software is provided "as is", without warranty of any kind, express or
+  implied, including but not limited to the warranties of merchantability,
+  fitness for a particular purpose and noninfringement. In no event shall the
+  authors or copyright holders be liable for any claim, damages or other
+  liability, whether in an action of contract, tort or otherwise, arising from,
+  out of or in connection with the Software or the use or other dealings in the
+  Software.
 """
 
 # Error correction level M, versions 0 (unused) to 10.
@@ -213,38 +235,51 @@ class _Symbol:
                     self.m[y][x] = not self.m[y][x]
 
     def penalty(self):
+        """ISO/IEC 18004 mask penalty N1-N4, scored exactly as Project Nayuki's qrcodegen (MIT) scores it,
+        so the chosen mask matches the reference encoder. N3 (finder-like 1:1:3:1:1 runs, any module width,
+        light area of 4 widths on one side) uses its run-history method; the area outside the symbol is light."""
         size, m = self.size, self.m
         score = 0
-        lines = [row for row in m] + [[m[y][x] for y in range(size)] for x in range(size)]
-        finder = (True, False, True, True, True, False, True)
+
+        def add_history(run, hist):
+            if hist[0] == 0:
+                run += size  # light border before the first run
+            hist.insert(0, run)
+            del hist[7:]
+
+        def count_patterns(hist):
+            n = hist[1]
+            core = n > 0 and hist[2] == hist[4] == hist[5] == n and hist[3] == n * 3
+            return (1 if core and hist[0] >= n * 4 and hist[6] >= n else 0) + \
+                   (1 if core and hist[6] >= n * 4 and hist[0] >= n else 0)
+
+        lines = [list(row) for row in m] + [[m[y][x] for y in range(size)] for x in range(size)]
         for line in lines:
-            run, prev = 0, None
+            color, run, hist = False, 0, [0] * 7
             for v in line:
-                if v == prev:
+                if v == color:
                     run += 1
+                    if run == 5:
+                        score += 3  # N1
+                    elif run > 5:
+                        score += 1
                 else:
-                    if run >= 5:
-                        score += run - 2
-                    run, prev = 1, v
-            if run >= 5:
-                score += run - 2
-            # 1:1:3:1:1 finder-like runs with 4 light modules on a side.
-            padded = [False] * 4 + line + [False] * 4
-            for i in range(len(padded) - 6):
-                if tuple(padded[i:i + 7]) == finder:
-                    before = padded[max(0, i - 4):i]
-                    after = padded[i + 7:i + 11]
-                    if (len(before) == 4 and not any(before)) or (len(after) == 4 and not any(after)):
-                        score += 40
-        for y in range(size - 1):
+                    add_history(run, hist)
+                    if not color:
+                        score += count_patterns(hist) * 40  # N3
+                    color, run = v, 1
+            if color:
+                add_history(run, hist)
+                run = 0
+            add_history(run + size, hist)  # light border after the last run
+            score += count_patterns(hist) * 40
+        for y in range(size - 1):  # N2: 2x2 blocks of one colour
             for x in range(size - 1):
-                c = m[y][x]
-                if c == m[y][x + 1] == m[y + 1][x] == m[y + 1][x + 1]:
+                if m[y][x] == m[y][x + 1] == m[y + 1][x] == m[y + 1][x + 1]:
                     score += 3
-        dark = sum(sum(row) for row in m)
+        dark = sum(sum(row) for row in m)  # N4: dark/light balance
         total = size * size
-        k = (abs(dark * 20 - total * 10) + total - 1) // total - 1
-        score += max(0, k) * 10
+        score += ((abs(dark * 20 - total * 10) + total - 1) // total - 1) * 10
         return score
 
 
