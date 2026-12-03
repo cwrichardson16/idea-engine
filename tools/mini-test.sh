@@ -20,7 +20,7 @@ EXCL=(--exclude target --exclude .claude/worktrees --exclude node_modules --excl
 # killed waiter can't take the lock later; a lock with no test running for 20+ minutes is stale and broken.
 "${SSH[@]}" "$MINI" 'until mkdir ~/.mini-test.lock 2>/dev/null; do
   [ "$(ps -o ppid= -p $$ | tr -d " ")" = 1 ] && exit 3
-  if [ -n "$(find ~/.mini-test.lock -maxdepth 0 -mmin +20 2>/dev/null)" ] && ! pgrep -f "exact.mjs|cargo|rustc" >/dev/null; then
+  if [ -n "$(find ~/.mini-test.lock -maxdepth 0 -mmin +20 2>/dev/null)" ] && ! pgrep -f "[b]un exact.mjs|[c]argo |[r]ustc " >/dev/null; then
     rmdir ~/.mini-test.lock 2>/dev/null; continue
   fi
   sleep 15
