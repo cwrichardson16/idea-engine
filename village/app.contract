@@ -1044,7 +1044,7 @@ component Village
                   row align-items="center" justify-content="space-between"
                     text h.name testId=`hero-name-${h.key}` font-size=18
                     text (h.level == 0 ? "Not recruited" : `Level ${h.level} of ${h.cap}`) testId=`hero-level-${h.key}` font-size=14 color="#ffe082"
-                  text `${h.role} · joins your raids · top level ${h.max}` font-size=12 color="#cfd8dc"
+                  text `${h.role} · joins your campaign raids · top level ${h.max}` testId=`hero-role-${h.key}` font-size=12 color="#cfd8dc"
                   // The baby dragon grows with his level (art comes later).
                   row gap=12
                     text (h.level == 0 ? `❤️ ${fmt(h.hp)}` : `❤️ ${fmt(h.hp)} → ${fmt(h.next_hp)}`) testId=`hero-hp-${h.key}` font-size=14 font-variant-numeric="tabular-nums"

@@ -2052,6 +2052,7 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   expect tree has "heroes-panel"
   expect text "hero-name-dragonknight" == "Dragon Knight"
   expect text "hero-level-dragonknight" == "Not recruited"
+  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 10"
   expect tree missing "hero-plaguedoctor"
   expect tree missing "hero-huntress"
   expect tree missing "hero-gargoyle"
