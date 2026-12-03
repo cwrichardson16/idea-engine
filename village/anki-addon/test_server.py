@@ -985,10 +985,15 @@ def panel_cases():
           (st.get("days"), len(wk) if isinstance(wk, list) else None, all(isinstance(x, bool) for x in wk or [None]),
            (wk or [None])[-1]))
     # The save's "You were raided" is still open (300 Gold, 100 Grain); the Bronze chest isn't opened in the
-    # game yet; the two queued Fighters finished long ago (village time 0 in the save); no shield.
+    # game yet; the two queued Fighters finished long ago (village time 0 in the save). Once PvP has launched
+    # (013's launch step), a new village also starts with a 3-day shield.
+    news = list(r.get("news") or [])
+    shield = [n for n in news if n.get("kind") == "shield"]
     check(g, "news: raided, a chest to open, the army ready",
           [{"kind": "raided", "gold": 300, "grain": 100}, {"kind": "chests", "n": 1}, {"kind": "army", "left_min": 0}],
-          r.get("news"))
+          [n for n in news if n.get("kind") != "shield"])
+    check(g, "news: a shield only as the new-village shield (3 days)", True,
+          not shield or (len(shield) == 1 and news[1] is shield[0] and shield[0].get("hours") in (71, 72)))
     # Another player sees only their own: no save, no events, nothing from player 1.
     q = Player("panel-other")
     cs2 = [hexid() for _ in range(40)]
@@ -996,7 +1001,7 @@ def panel_cases():
     rows2 = session(cs2, at(D, 7), CYCLE18)
     s, r2 = q.post(end_of(rows2), rows2, due=cs2)
     check(g, "another player: own news only, no wallet without a save", (200, [], None, None),
-          (s, r2.get("news"), r2.get("wallet"), r2.get("builders_free")))
+          (s, [n for n in r2.get("news") or [] if n.get("kind") != "shield"], r2.get("wallet"), r2.get("builders_free")))
     # Read-only: the reply wrote nothing to the save.
     s, sv = http(URL + "/rest/v1/saves?select=text&player_id=eq." + p.id, None, {"authorization": "Bearer " + p.token}, method="GET")
     check(g, "the save is untouched", "v2|0|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3@0", (sv or [{}])[0].get("text"))
