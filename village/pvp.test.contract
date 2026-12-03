@@ -4,6 +4,7 @@
 
 // Production before migration 010: get_state has no pvp block, so no PvP UI.
 test "Without the server's PvP there is no Find a Match"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -20,10 +21,13 @@ test "Without the server's PvP there is no Find a Match"
   clock +500
   expect state hud.pvp_on == false
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   expect tree missing "find-match"
 
 test "Find a Match: scout, Next costs gold, raid, the server's result"
+  stored guideSeen true
   stored devHarness true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -45,6 +49,8 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   tap "dev-army"
   clock +200
   tap "raid-open"
+  clock +300
+  tap "attack-campaign"
   expect tree has "campaign-map"
   expect text "find-match-cost" == "5"
   tap "find-match"
@@ -86,6 +92,7 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   expect tree missing "campaign-map"
 
 test "A defender sees You were raided and loses the loot once"
+  stored guideSeen true
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
@@ -118,3 +125,114 @@ test "A defender sees You were raided and loses the loot once"
   expect tree missing "raided"
   expect state hud.raided == false
   expect text "hud-shield" == "14h"
+
+// Owner quick wins 2026-12-03 #2: Attack, then Multiplayer, is Find a Match.
+test "Attack panel: Multiplayer finds a match, and the scout mask covers each tile once"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Berry Hill","keep":1,"trophies":120,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":1,"x":20,"z":20,"gold":0,"grain":0},{"kind":"goldstorage","level":1,"x":14,"z":20,"gold":400,"grain":0},{"kind":"elixirstorage","level":1,"x":26,"z":20,"gold":0,"grain":400},{"kind":"goldmine","level":1,"x":20,"z":14,"gold":400,"grain":0},{"kind":"collector","level":1,"x":20,"z":26,"gold":0,"grain":400},{"kind":"wall","level":1,"x":18,"z":18,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  answer fetch "https://stonehaven.invalid/functions/v1/raid-check" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","stars":1,"percent":60,"gold":300,"grain":200,"trophies":20,"defender_trophies":-20,"shield_h":14,"destroyed":[1,2,3],"flags":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect state hud.pvp_on == true
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  expect tree has "attack-panel"
+  expect text "attack-multiplayer-cost" == "5"
+  screenshot "artifacts/quick-wins/11-attack-panel-pvp.png"
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  expect tree missing "attack-panel"
+  expect text "raid-camp" == "Berry Hill"
+  expect tree has "pvp-next"
+  expect state hud.raid_mask >= 1
+  expect state hud.raid_mask_overlap == 0
+  clock +1500
+  screenshot "artifacts/quick-wins/12-pvp-scout-mask.png"
+
+test "Attack panel: during the launch shield Multiplayer says raids open soon"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":false,"reason":"soon","cost":5}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  answer fetch "https://stonehaven.invalid/functions/v1/raid-check" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","stars":1,"percent":60,"gold":300,"grain":200,"trophies":20,"defender_trophies":-20,"shield_h":14,"destroyed":[1,2,3],"flags":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  expect state hud.raiding == false
+  expect text "toast" == "Raids between players open soon"
+
+// Owner bug 2026-12-03: a packed base went red and flickered (a square per
+// building, overlapping). One merged mask: each tile once, faint.
+test "A packed PvP base: the no-drop mask covers each tile once, scouting and in battle"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":4,"trophies":487,"offer_win":24,"offer_lose":6,"cost":5,"gold":230000,"grain":213750,"plan":[{"kind":"townhall","level":4,"x":21,"z":20,"gold":100,"grain":100},{"kind":"goldstorage","level":8,"x":18,"z":21,"gold":100,"grain":0},{"kind":"goldstorage","level":8,"x":23,"z":27,"gold":100,"grain":0},{"kind":"elixirstorage","level":7,"x":27,"z":19,"gold":0,"grain":100},{"kind":"elixirstorage","level":8,"x":21,"z":14,"gold":0,"grain":100},{"kind":"trebuchet","level":2,"x":18,"z":18,"gold":0,"grain":0},{"kind":"scholarshall","level":1,"x":21,"z":24,"gold":0,"grain":0},{"kind":"skyguard","level":1,"x":14,"z":21,"gold":0,"grain":0},{"kind":"cannon","level":4,"x":14,"z":25,"gold":0,"grain":0},{"kind":"archertower","level":3,"x":26,"z":27,"gold":0,"grain":0},{"kind":"cannon","level":5,"x":26,"z":14,"gold":0,"grain":0},{"kind":"archertower","level":4,"x":15,"z":14,"gold":0,"grain":0},{"kind":"goldmine","level":7,"x":18,"z":34,"gold":8250,"grain":0},{"kind":"builderhut","level":1,"x":25,"z":34,"gold":0,"grain":0},{"kind":"collector","level":7,"x":30,"z":30,"gold":0,"grain":7200},{"kind":"goldmine","level":7,"x":33,"z":26,"gold":3450,"grain":0},{"kind":"collector","level":7,"x":34,"z":16,"gold":0,"grain":7200},{"kind":"builderhut","level":1,"x":32,"z":13,"gold":0,"grain":0},{"kind":"builderhut","level":1,"x":27,"z":8,"gold":0,"grain":0},{"kind":"collector","level":7,"x":19,"z":7,"gold":0,"grain":8850},{"kind":"collector","level":8,"x":12,"z":10,"gold":0,"grain":11000},{"kind":"goldmine","level":7,"x":7,"z":17,"gold":6900,"grain":0},{"kind":"builderhut","level":1,"x":8,"z":22,"gold":0,"grain":0},{"kind":"goldmine","level":7,"x":11,"z":30,"gold":3600,"grain":0},{"kind":"armycamp","level":3,"x":21,"z":34,"gold":0,"grain":0},{"kind":"armycamp","level":4,"x":31,"z":9,"gold":0,"grain":0},{"kind":"barracks","level":6,"x":7,"z":14,"gold":0,"grain":0},{"kind":"wall","level":1,"x":17,"z":17,"gold":0,"grain":0},{"kind":"wall","level":1,"x":18,"z":17,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":17,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":17,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":17,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":17,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":17,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":17,"gold":0,"grain":0},{"kind":"wall","level":1,"x":25,"z":17,"gold":0,"grain":0},{"kind":"wall","level":1,"x":26,"z":17,"gold":0,"grain":0},{"kind":"wall","level":1,"x":17,"z":18,"gold":0,"grain":0},{"kind":"wall","level":1,"x":26,"z":18,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":19,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":19,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":20,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":20,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":21,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":21,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":22,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":22,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":23,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":23,"gold":0,"grain":0},{"kind":"wall","level":1,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":1,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":1,"x":17,"z":25,"gold":0,"grain":0},{"kind":"wall","level":1,"x":26,"z":25,"gold":0,"grain":0},{"kind":"wall","level":1,"x":17,"z":26,"gold":0,"grain":0},{"kind":"wall","level":1,"x":18,"z":26,"gold":0,"grain":0},{"kind":"wall","level":1,"x":19,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":26,"gold":0,"grain":0},{"kind":"wall","level":1,"x":24,"z":26,"gold":0,"grain":0},{"kind":"wall","level":1,"x":25,"z":26,"gold":0,"grain":0},{"kind":"wall","level":1,"x":26,"z":26,"gold":0,"grain":0},{"kind":"powderkeg","level":1,"x":14,"z":15,"gold":0,"grain":0,"id":1001},{"kind":"snare","level":1,"x":12,"z":21,"gold":0,"grain":0,"id":1002}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  expect text "raid-camp" == "Resident 5254"
+  expect state hud.raid_mask >= 301
+  expect state hud.raid_mask_overlap == 0
+  screenshot "artifacts/quick-wins/13-pvp-packed-scout-mask.png"
+  tap "dev-drop-edge"
+  clock +200
+  clock data
+  clock +3000
+  expect state hud.raid_scouting == false
+  expect state hud.raid_mask_overlap == 0
+  screenshot "artifacts/quick-wins/14-pvp-packed-battle-after.png"

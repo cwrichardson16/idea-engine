@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Install the Stonehaven Anki add-on</title>
+<!-- Stonehaven's add-on install guide. tools/release-build.sh copies this folder into the
+     release dist, so it is served at /install/ beside the game and /stonehaven.ankiaddon. -->
+<style>
+  :root { --sky1: #9fcdee; --sky2: #d6ecf7; --card: #ffffff; --ink: #1b2433; --soft: #4a5566; --accent: #ea7a3c; --accent-dark: #b4501f; --green: #1f7a4d; --line: #d5dde8; --note: #fff4e0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--sky1) 0%, var(--sky2) 100%); color: var(--ink); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px 16px 48px; }
+  main { max-width: 40rem; margin: 0 auto; background: var(--card); border-radius: 18px; padding: 24px 22px 28px; box-shadow: 0 6px 18px #1b243333; }
+  h1 { margin: 0 0 6px; font-size: 28px; line-height: 1.2; }
+  .lead { margin: 0 0 20px; color: var(--soft); }
+  h2 { font-size: 19px; margin: 26px 0 10px; }
+  ol { padding-left: 0; margin: 0; list-style: none; counter-reset: step; }
+  ol > li { counter-increment: step; position: relative; padding: 0 0 18px 48px; }
+  ol > li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  ol > li strong { display: block; }
+  .download { display: inline-block; margin-top: 8px; padding: 12px 20px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; text-decoration: none; box-shadow: inset 0 -4px 0 var(--accent-dark); }
+  .download:focus-visible, a:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+  .menu { font-weight: 600; }
+  .note { background: var(--note); border-radius: 12px; padding: 12px 14px; margin: 22px 0 0; }
+  .small { color: var(--soft); font-size: 15px; }
+  a { color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Install the Stonehaven add-on for Anki</h1>
+  <p class="lead">The add-on lets your Anki reviews earn Knowledge in your village. You need Anki on a computer (Windows, Mac or Linux), version 2.1.50 or newer. It takes about two minutes.</p>
+
+  <h2>Install it</h2>
+  <ol>
+    <li id="step-download">
+      <strong>Download the add-on file.</strong>
+      On your computer, download <span class="menu">stonehaven.ankiaddon</span>.<br>
+      <a class="download" href="/stonehaven.ankiaddon" download>Download stonehaven.ankiaddon</a>
+    </li>
+    <li id="step-open">
+      <strong>Open it in Anki.</strong>
+      Double-click the downloaded file. Anki opens and asks to install it: click Yes.<br>
+      <span class="small">If double-clicking doesn't work: in Anki, go to <span class="menu">Tools → Add-ons</span>, click <span class="menu">Install from file…</span> and pick the file you downloaded.</span>
+    </li>
+    <li id="step-restart">
+      <strong>Restart Anki.</strong>
+      Close Anki completely and open it again. The add-on starts after the restart.
+    </li>
+    <li id="step-pair">
+      <strong>Link it to your village.</strong>
+      A few seconds after Anki opens, a <span class="menu">Link Stonehaven</span> window shows a QR code. Scan it with your phone's camera: Stonehaven opens and asks “Link this Anki to your village?” Tap Link.<br>
+      <span class="small">No phone handy? In the game, open the Study panel (the orange book tab on the left) and tap <span class="menu">Link Anki</span> to get a code. Then in Anki go to <span class="menu">Tools → Stonehaven → Link with a code…</span> and type it. The code works once, for 10 minutes.</span>
+    </li>
+    <li id="step-study">
+      <strong>Study as usual.</strong>
+      Your reviews now count in Stonehaven. Reviews on your phone count after your phone syncs with Anki on your computer.
+    </li>
+  </ol>
+
+  <p class="note" id="no-auto-update"><strong>Updates:</strong> the add-on doesn't update itself yet. When a new version is out, Anki shows a note saying so: come back to this page, download the file again and repeat steps 2 and 3.</p>
+
+  <p class="small">Something not working? In the game, open Settings (the gear) and tap Report a bug. <a href="/">Back to Stonehaven</a></p>
+</main>
+</body>
+</html>
