@@ -401,6 +401,36 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v21: the Dragon Knight to level 60: v20's format, higher hero caps (Keep 5 now allows 10)",
+        "1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,4\
+         0000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\
+         ,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20\
+         000,260,3,2,0,1,20000,72000000,79200000,5#21,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5\
+         000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.10#15,30",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Chapel, 2, 2),
+            (Kind::AirBomb, 5, 40),
+            (Kind::AirBomb, 7, 40),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 11: migration v11 adds one
@@ -606,8 +636,8 @@ fn old_saves_decode() {
     assert!(Town::decode(&v18_text.replace(";300.100", ";300.100#0,0;")).is_none());
     let later = Town::decode(&v19_text.replace("dragonknight.3", "dragonknight.3,phoenix.2")).unwrap();
     assert_eq!(later, v19);
-    // A level over what the Keep allows (Keep 5: 7) is clamped, never refused.
-    assert_eq!(Town::decode(&v19_text.replace("dragonknight.3", "dragonknight.40")).unwrap().hero_level(Hero::DragonKnight), 7);
+    // A level over what the Keep allows (Keep 5: 10 since v21, 7 before) is clamped, never refused.
+    assert_eq!(Town::decode(&v19_text.replace("dragonknight.3", "dragonknight.40")).unwrap().hero_level(Hero::DragonKnight), 10);
     assert!(Town::decode(&v19_text.replace("#350,1234;", "#350;")).is_none());
     // v19 → v20: the queue keeps what was paid. A v19 queue was paid the old
     // flat prices, so its two Spearmen refund 15 each, whatever the new
@@ -637,6 +667,16 @@ fn old_saves_decode() {
     // A price over the troop's top level is clamped; a missing one is its level-1 price.
     assert_eq!(Town::decode(&v20_text.replace("#15,30", "#15,999999")).unwrap().queue_paid, vec![15, 90]);
     assert_eq!(Town::decode(&v20_text.replace("#15,30", "#15")).unwrap().queue_paid, vec![15, 15]);
+    // v20 → v21: the Dragon Knight to 60, v20's format. A v20 village reads
+    // unchanged (no hero cap went down): his level 3 stays 3.
+    assert_eq!(v20.hero_level(Hero::DragonKnight), 3);
+    let v21 = Town::decode(FROZEN[21].1).unwrap();
+    assert_eq!(v21.hero_level(Hero::DragonKnight), 10, "Keep 5 allows 10 now (7 before)");
+    let mut same = v21.clone();
+    same.hero_levels[Hero::DragonKnight.index()] = 3;
+    assert_eq!(same, v20, "v21 changes only the caps");
+    // A v20 save re-encodes as v21, with nothing else different.
+    assert_eq!(v20.encode(), v20_text.replacen("#20,20001#", "#21,20001#", 1));
     // And through the page's load path, every one loads into the world.
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();
