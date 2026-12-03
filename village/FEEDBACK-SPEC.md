@@ -17,3 +17,8 @@ Anki add-on: Tools menu "Report a problem" sends add-on log tail + version via s
 - Capturing a WebGPU canvas screenshot in Exact engine (preserveDrawingBuffer / engine API?).
 - Notification channel before Resend exists.
 - Abuse/spam, privacy of screenshots (may show other players' names/bases), retention.
+
+## AFTER PRESSURE TEST (2026-12-03 ~10:40) — plan of record
+Reviewer findings (CONFIRMED): bug_reports table + "Report a bug" box + offline queue already exist (001/004 migrations, app.contract:906, cloud.rs) → EXTEND it, no new table. Engine can't capture the WebGPU canvas or the DOM HUD for players (captureCanvas is 2D-only) → screenshot needs engine work (phase 2). No log buffer exists; all actions pass lib.rs:872 → cheap action log. Insert rule has no rate limit → security-definer RPC file_feedback, 10/day/player, drop direct insert. Game client is one request at a time → screenshots later via separate upload endpoint, <400KB. No notification path exists → new Telegram bot (owner creates via BotFather) + notify edge function from DB webhook. Add-on has no log, only last_error → new 'report' action on anki function (device key, 5/day).
+Phase 1: lightbulb + 3 kinds + text + auto-context (build, keep, screen, gpuTier, screen size, contract, anki status, last 20 actions) + the save (lets us replay their exact village) + rate limit + Telegram notify + add-on report + 90-day retention.
+Phase 2: real screenshot (engine change: WebGPU readback + DOM overlay compose), separate upload.
