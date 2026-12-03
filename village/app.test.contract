@@ -1475,14 +1475,16 @@ test "Raid: a Sapper runs at a wall and blows a gap in it"
   tap "troop-4"
   expect state hud.raid_walls_down == 0
   tap "dev-drop-edge"
-  clock +3000
+  // Still running at 2 s: the camps-full layout (2026-12-02) brings the
+  // wall to about 2.4 s from Dev edge (it was past 3 s).
+  clock +2000
   expect state hud.raid_walls_down == 0
   screenshot "artifacts/pack-2/sapper-running-844.png"
   resize 1440x812
   clock +100
   screenshot "artifacts/pack-2/sapper-running-1440.png"
   resize 844x390
-  clock +5000
+  clock +6000
   expect state hud.raid_walls_down >= 3
   screenshot "artifacts/pack-2/wall-broken-844.png"
   resize 1440x812

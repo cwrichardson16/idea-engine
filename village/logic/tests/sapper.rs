@@ -310,7 +310,12 @@ fn a_raid_sapper_from_the_left_edge_opens_warlords_citadel() {
         hud(w, now_ms(w), String::new()).raid_walls_down
     };
     assert_eq!(down(&sim), 0);
-    sim.run(8000.0);
+    // Camps-full (2026-12-02) put Warlord's Citadel's walls nearer the edge:
+    // it runs about 2.4 s, so at 2 s (the page test's look) it is still
+    // running and nothing is down yet.
+    sim.run(1900.0);
+    assert_eq!(down(&sim), 0, "still running at 2 s");
+    sim.run(6100.0);
     let w = sim.world();
     let b = w.resource::<fight::Fight>().battle.clone().expect("raiding");
     assert_eq!(b.units[0].troop, Troop::Sapper);
