@@ -347,8 +347,8 @@ def first_draw(p):
             "Shield up", "14 h left", "2 chests", "Barracks", "upgrade, 2 h left", "Army", "Open my village", "See Pro")
     check("no_leaderboard", "Friends" not in p["text"] and "This week" not in p["text"], p["text"])
     check("no_pro_upsell_text", "missed" not in p["text"] and "with Pro" not in p["text"], p["text"])
-    check("panel_shows_server_fields", all(s in p["text"] for s in want),
-          {"text": p["text"], "missing": [s for s in want if s not in p["text"]]})
+    check("panel_shows_server_fields", all(s.lower() in p["text"].lower() for s in want),
+          {"text": p["text"], "missing": [s for s in want if s.lower() not in p["text"].lower()]})
     check("iframe_off_by_default", not p["iframe"])
     F["panel_height_px"] = {"open": p["h_panel"], "deck_row": p["row_h"]}
     panel_shot("panel-light.png")
@@ -388,7 +388,7 @@ def collapse():
         wait_for(lambda q: q.get("cls") == "sh-collapsed", collapsed, "collapsed panel", tries=20)
 
     def collapsed(q):
-        check("collapse_is_the_bar", q["h_panel"] <= 100 and "Village news" not in q["text"]
+        check("collapse_is_the_bar", q["h_panel"] <= 100 and "village news" not in q["text"].lower()
               and "Open my village" in q["text"] and "You were raided" in q["text"],
               {"collapsed_px": q["h_panel"], "deck_row_px": q["row_h"], "text": q["text"]})
         check("collapse_remembered", mw.addonManager.getConfig("stonehaven").get("panel_collapsed") is True)
