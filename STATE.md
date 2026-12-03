@@ -79,3 +79,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-03 02:00 Owner: redraw all art incl. troops ('you know what I'm looking for'). Plan R3–R8 appended to village/artifacts/level-art/round2/BRIEF.md.
 - 12-03 02:02 OWNER OK: lore-hero goes live AFTER multiplayer (rebuild on release-pvp, 012→game→anki fn, re-verify the combined build). Junk folder deleted.
 - 12-03 02:10 Panel: owner picked B1 Tidied (scratchpad/panel-b-variants). Content options B1-a..d at scratchpad/panel-b1-options/ opened for owner.
+- 12-03 02:20 Panel: owner leaning B1-c/B1-d + Pro upsells; mockups P1 Quiet / P2 Clear at scratchpad/panel-b1-pro/ opened. Pro purchase flow = money → ask before building; 'See Pro' → coming-soon page until then.
