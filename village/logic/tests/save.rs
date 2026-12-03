@@ -4,6 +4,7 @@
 use exact_game::*;
 use village_logic::cloud::Cloud;
 use village_logic::economy::*;
+use village_logic::heroes::{Hero, HEROES};
 use village_logic::*;
 
 /// The village with its art baked in memory: setup waits for `Game::ASSETS`
@@ -340,6 +341,36 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v19: cards -> Lore + XP + heroes: a #lore,xp;key.level,... section (Lore, total XP, hero levels by kind)",
+        "1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,4\
+         0000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0\
+         ,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20\
+         000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5\
+         000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Chapel, 2, 2),
+            (Kind::AirBomb, 5, 40),
+            (Kind::AirBomb, 7, 40),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 11: migration v11 adds one
@@ -516,7 +547,7 @@ fn old_saves_decode() {
     same.raided_grain = 0;
     assert_eq!(same, v17);
     // Closed (0 and 0): the tail isn't written at all.
-    assert!(Town::decode(&same.encode()).is_some_and(|t| t.raided_gold == 0) && same.encode().ends_with('#'));
+    assert!(Town::decode(&same.encode()).is_some_and(|t| t.raided_gold == 0) && !same.encode().contains(";300.100"));
     // A guard section before v18, or a pair that isn't one, isn't a village.
     let v17_text = FROZEN[17].1;
     assert!(Town::decode(&format!("{v17_text}#")).is_none());
@@ -524,6 +555,30 @@ fn old_saves_decode() {
     assert!(Town::decode(&v18_text.replace(":trap", ":gold")).is_none());
     assert!(Town::decode(&v18_text.replace(";300.100", ";300")).is_none());
     assert!(Town::decode(&v18_text.replace(";300.100", ";x.1")).is_none());
+    // v18 → v19: Lore, XP and heroes arrived: none yet; nothing else changed.
+    assert!(v18.lore == 0 && v18.xp == 0 && v18.hero_levels.iter().all(|&l| l == 0));
+    let v19 = Town::decode(FROZEN[19].1).unwrap();
+    assert_eq!((v19.lore, v19.xp, v19.hero_level(Hero::DragonKnight)), (350, 1234, 3));
+    // The Anki panel reads this same string on the server (supabase/functions/anki/panel_view_test.ts).
+    assert_eq!((v19.gold, v19.elixir, v19.gems, v19.knowledge, v19.builders(), v19.builders_free()), (1900, 1500, 40, 52, 1, 1));
+    assert_eq!(v19.card_event, 0, "no card cursor written until a card event is applied");
+    let mut cursor = v19.clone();
+    cursor.card_event = 77;
+    assert!(cursor.encode().ends_with("#350,1234,77;dragonknight.3"), "{}", cursor.encode());
+    assert_eq!(Town::decode(&cursor.encode()).unwrap(), cursor);
+    let mut same = v19.clone();
+    same.lore = 0;
+    same.xp = 0;
+    same.hero_levels = vec![0; HEROES.len()];
+    assert_eq!(same, v18);
+    let v19_text = FROZEN[19].1;
+    // A hero section before v19 isn't a village; a hero kind this build doesn't know is dropped (a later roster).
+    assert!(Town::decode(&v18_text.replace(";300.100", ";300.100#0,0;")).is_none());
+    let later = Town::decode(&v19_text.replace("dragonknight.3", "dragonknight.3,phoenix.2")).unwrap();
+    assert_eq!(later, v19);
+    // A level over what the Keep allows (Keep 5: 7) is clamped, never refused.
+    assert_eq!(Town::decode(&v19_text.replace("dragonknight.3", "dragonknight.40")).unwrap().hero_level(Hero::DragonKnight), 7);
+    assert!(Town::decode(&v19_text.replace("#350,1234;", "#350;")).is_none());
     // And through the page's load path, every one loads into the world.
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();

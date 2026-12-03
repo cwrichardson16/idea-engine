@@ -931,14 +931,185 @@ def qr_cases():
     fn({"action": "test_cleanup", "players": []}, ip=ip)
 
 
+def cards_of(p, d=None):
+    """(XP, card chests) the player's events paid, for Anki day `d` (all days when None)."""
+    xp, chests = 0, []
+    for e in p.events():
+        if d is not None and e["day"] != d:
+            continue
+        if e["kind"] == "xp":
+            xp += e["n"]
+        elif e["kind"] == "card_chest":
+            chests.append(e["n"])
+    return xp, sorted(chests)
+
+
+def panel_cases():
+    """The Anki panel's fields in the reviews reply (panel_view.ts; names from anki-addon/stonehaven/panel.py):
+    player {name, level, xp, xp_into, xp_need, dragon_knight_level}, wallet {gold, grain, crowns,
+    knowledge_total, lore}, builders_free / builder_free, today.cards / card_chests. Read from the last
+    cloud save plus the rewards not yet applied."""
+    g = "panel"
+    P0 = REAL_TODAY - 2
+    p = Player("panel")
+    # The player's cloud save: logic/tests/save.rs FROZEN v19 (Gold 1900, Grain 1500, Crowns 40, Knowledge 52,
+    # Lore 350, XP 1234, Dragon Knight 3, one free Mason).
+    s, j = http(URL + "/rest/v1/rpc/put_save", {"p_text": "v2|0|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3@0", "p_contract": 19, "p_base": 0, "p_event_ids": []},
+                {"authorization": "Bearer " + p.token})
+    check(g, "the cloud save is stored", 200, s)
+    cs = [hexid() for _ in range(120)]
+    s, j = p.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs] + filler(300, P0 + 70))
+    check(g, "pair ok", 200, s)
+    D = P0 + 1
+    rows = session(cs, at(D, 6), CYCLE18)
+    s, r = p.post(end_of(rows), rows, due=cs)
+    check(g, "reviews ok", 200, s)
+    evs = p.events()
+    k = sum(e["n"] for e in evs if e["kind"] == "knowledge")
+    xp = 1234 + 120  # level 7 starts at 1,050 XP; level 7 -> 8 needs 350
+    pl = r.get("player") or {}
+    check(g, "player block", (True, 7, xp, xp - 1050, 350, 3),
+          (isinstance(pl.get("name"), str) and len(pl["name"]) > 0, pl.get("level"), pl.get("xp"), pl.get("xp_into"),
+           pl.get("xp_need"), pl.get("dragon_knight_level")))
+    check(g, "wallet: the save plus unapplied Knowledge and the Bronze chest's 20 Lore",
+          {"gold": 1900, "grain": 1500, "crowns": 40, "knowledge_total": 52 + k, "lore": 370}, r.get("wallet"))
+    check(g, "builders", (1, True), (r.get("builders_free"), r.get("builder_free")))
+    t = r.get("today") or {}
+    check(g, "today: cards, card chests, minutes", (120, [100], True, True),
+          (t.get("cards"), t.get("card_chests"), isinstance(t.get("credited_min"), int), t.get("ramp_min") in (90, 180)))
+    # Panel v3 (PANEL-SPEC.md): the streak with 7-day dots, and village news.
+    st = r.get("streak") or {}
+    wk = st.get("week")
+    check(g, "streak: today's run, 7 days with today last",
+          (t.get("streak"), 7, True, t.get("streak", 0) > 0),
+          (st.get("days"), len(wk) if isinstance(wk, list) else None, all(isinstance(x, bool) for x in wk or [None]),
+           (wk or [None])[-1]))
+    # The save's "You were raided" is still open (300 Gold, 100 Grain); the Bronze chest isn't opened in the
+    # game yet; the two queued Fighters finished long ago (village time 0 in the save). Once PvP has launched
+    # (013's launch step), a new village also starts with a 3-day shield.
+    news = list(r.get("news") or [])
+    shield = [n for n in news if n.get("kind") == "shield"]
+    check(g, "news: raided, a chest to open, the army ready",
+          [{"kind": "raided", "gold": 300, "grain": 100}, {"kind": "chests", "n": 1}, {"kind": "army", "left_min": 0}],
+          [n for n in news if n.get("kind") != "shield"])
+    # (Hours depend on the clock the test drives the function with, so only their shape is checked.)
+    ok = not shield or (len(shield) == 1 and news[1] is shield[0] and isinstance(shield[0].get("hours"), int)
+                        and shield[0]["hours"] > 0)
+    check(g, "news: at most one shield, right after the raid, whole hours left", True, ok if ok else news)
+    # Another player sees only their own: no save, no events, nothing from player 1.
+    q = Player("panel-other")
+    cs2 = [hexid() for _ in range(40)]
+    s, j = q.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs2] + filler(300, P0 + 70))
+    rows2 = session(cs2, at(D, 7), CYCLE18)
+    s, r2 = q.post(end_of(rows2), rows2, due=cs2)
+    check(g, "another player: own news only, no wallet without a save", (200, [], None, None),
+          (s, [n for n in r2.get("news") or [] if n.get("kind") != "shield"], r2.get("wallet"), r2.get("builders_free")))
+    # Read-only: the reply wrote nothing to the save.
+    s, sv = http(URL + "/rest/v1/saves?select=text&player_id=eq." + p.id, None, {"authorization": "Bearer " + p.token}, method="GET")
+    check(g, "the save is untouched", "v2|0|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3@0", (sv or [{}])[0].get("text"))
+
+
+def pre012_case():
+    """Run by name only, on a stack WITHOUT migration 012 (mini_lore_sb.sh does this first): the new
+    function must pay no card rewards (it couldn't remember them, so every batch would pay again),
+    while minutes, Knowledge and chests still pay."""
+    g = "pre012"
+    P0 = REAL_TODAY - 3
+    p = Player("pre012")
+    cs = [hexid() for _ in range(160)]
+    s, j = p.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs] + filler(300, P0 + 70))
+    check(g, "pair ok", 200, s)
+    D = P0 + 1
+    rows = session(cs[:120], at(D, 6), CYCLE18)
+    s, r = p.post(end_of(rows), rows, due=cs)
+    check(g, "batch 1 ok", 200, s)
+    rows2 = session(cs[120:], end_of(rows), CYCLE18)
+    s, r = p.post(end_of(rows2), rows + rows2, due=cs)
+    check(g, "batch 2 ok", 200, s)
+    s, r = p.post(end_of(rows2) + MIN, rows + rows2, due=cs)
+    kinds = [e["kind"] for e in p.events()]
+    check(g, "no xp or card_chest event before 012", 0, sum(1 for k in kinds if k in ("xp", "card_chest")))
+    check(g, "Knowledge still pays", True, "knowledge" in kinds)
+
+
+def card_cases():
+    """Cards -> Lore chests + uncapped XP (migration 012): tier boundaries, Again counts,
+    XP past the minute limit, no double pay on repeats, re-pairs keep the day's count."""
+    g = "cards"
+    P0 = REAL_TODAY - 8
+    days = {k: [hexid() for _ in range(1100)] for k in range(1, 6)}
+    p = Player("cards")
+    sn = []
+    for k, cs in days.items():
+        sn += [snap(c, P0 + k) for c in cs]
+    s, j = p.pair(at(P0, 5), sn + filler(500, P0 + 70))
+    check(g, "pair ok", 200, s)
+
+    # Day 1: 99 cards -> 99 XP, no chest; the 100th -> Bronze; the same rows again -> nothing.
+    D, cs = P0 + 1, days[1]
+    rows = session(cs[:99], at(D, 6), CYCLE18)
+    p.post(end_of(rows), rows, due=cs[:100])
+    check(g, "99 cards: 99 XP, no card chest", (99, []), cards_of(p, D))
+    check(g, "state shows 99 cards today", 99, (p.day(end_of(rows), D) or {}).get("cards"))
+    rows2 = session(cs[99:100], end_of(rows), CYCLE18)
+    p.post(end_of(rows2), rows2, due=cs[:100])
+    check(g, "100th card: Bronze (tier 1), 100 XP", (100, [1]), cards_of(p, D))
+    before = len(p.events())
+    p.post(end_of(rows2) + MIN, rows + rows2, due=cs[:100])
+    check(g, "the same 100 rows again pay nothing", 0, len(p.events()) - before)
+
+    # Day 2: 299 then 300; Day 3: 599 then 600 (one batch each step).
+    for k, lo, hi, want_lo, want_hi in ((2, 299, 300, [1], [1, 2]), (3, 599, 600, [1, 2], [1, 2, 3])):
+        D, cs = P0 + k, days[k]
+        rows = session(cs[:lo], at(D, 5), CYCLE18)
+        p.post(end_of(rows), rows, due=cs[:hi])
+        check(g, f"{lo} cards: chests {want_lo}", (lo, want_lo), cards_of(p, D))
+        more = session(cs[lo:hi], end_of(rows), CYCLE18)
+        p.post(end_of(more), more, due=cs[:hi])
+        check(g, f"{hi} cards: chests {want_hi}", (hi, want_hi), cards_of(p, D))
+    st = p.day(at(P0 + 3, 23), P0 + 3)
+    check(g, "state card_chests lists 100/300/600 opened", [100, 300, 600], st and st.get("card_chests"))
+    check(g, "free card_tiers stop at Gold", [100, 300, 600], p.state(at(P0 + 3, 23)).get("card_tiers"))
+
+    # Day 4: 1,000 cards on a free account: XP 1,000 (no 90-minute cap), still only 3 chests (Pro gating).
+    D, cs = P0 + 4, days[4]
+    rows = session(cs[:1000], at(D, 4, 5), CYCLE18)
+    s, j = p.post(end_of(rows), rows, due=cs[:1000])
+    e = p.ev(D)
+    check(g, "1,000 cards: 1,000 XP, Knowledge still at most 90", (1000, True), (cards_of(p, D)[0], 0 < e["knowledge"] <= 90))
+    check(g, "free: no Diamond chest at 1,000", [1, 2, 3], cards_of(p, D)[1])
+
+    # Day 5: honest Agains on young cards count as cards (minutes refuse them as lapse_short).
+    D, cs = P0 + 5, days[5]
+    rows = session(cs[:40], at(D, 9), CYCLE18, again_every=1, good={"last_ivl": 1, "ivl": 1})
+    p.post(end_of(rows), rows, due=cs[:40])
+    check(g, "40 Agains on young cards: 40 XP", 40, cards_of(p, D)[0])
+
+    # Re-pair the same day: the day's count is kept (prior_cards); 60 more cards pay 60 XP + Bronze.
+    q = Player("cards-repair")
+    T = REAL_TODAY - 1
+    qa = [hexid() for _ in range(160)]
+    s, j = q.pair(at(T, 5), [snap(c, T) for c in qa])
+    rows = session(qa[:80], at(T, 6), CYCLE18)
+    q.post(end_of(rows), rows, due=qa)
+    check(g, "before re-pair: 80 XP", (80, []), cards_of(q, T))
+    s, j = q.pair(end_of(rows) + MIN, [snap(c, T) for c in qa[80:]])
+    check(g, "re-pair ok", 200, s)
+    more = session(qa[80:140], end_of(rows) + 2 * MIN, CYCLE18)
+    q.post(end_of(more), more, due=qa[80:])
+    check(g, "after re-pair: +60 cards -> 140 XP total, Bronze once", (140, [1]), cards_of(q, T))
+    check(g, "state cards after re-pair", 140, (q.day(end_of(more), T) or {}).get("cards"))
+
+
 def main():
     t0 = time.time()
     print(f"real Anki day {REAL_TODAY}; run address {RUN_IP}", flush=True)
     try:
         only = sys.argv[1:]  # e.g. `test_server.py addon_case` runs one group
         for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case,
-                  link_day_cases, qr_cases):
-            if not only or f.__name__ in only:
+                  link_day_cases, qr_cases, card_cases, panel_cases, pre012_case):
+            # pre012_case only by name (it needs a stack without 012).
+            if (not only and f is not pre012_case) or f.__name__ in only:
                 guard("run", f.__name__, f)
     finally:
         s, j = fn({"action": "test_cleanup", "players": CREATED})

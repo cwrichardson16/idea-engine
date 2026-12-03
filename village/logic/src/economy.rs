@@ -4,6 +4,7 @@
 //! playing, after time away, and in tests.
 
 use exact_game::*;
+use crate::heroes::{player_level, Hero, CARD_CHEST_NAMES, CARD_LORE, HEROES};
 
 /// The village is GRID × GRID tiles (Clash's 44, owner 2026-12-01).
 pub const GRID: i32 = 44;
@@ -94,8 +95,13 @@ const HOUR_MS: u64 = 3_600_000;
 /// v18 = PvP slice S1b (MULTIPLAYER-SPEC section 5): a `#raid:kind,...`
 /// section, the per-raid guard (the (raid id, event kind) pairs already
 /// applied here, so a raid's loot or loss lands once). An older village has
-/// applied none (an empty list) and keeps everything it had.
-pub const SAVE_CONTRACT: u32 = 18;
+/// applied none (an empty list) and keeps everything it had;
+/// v19 = cards -> Lore + XP + heroes (ROADMAP "cards -> Lore + uncapped
+/// XP"): a `#lore,xp;key.level,...` section: Lore (from Anki's daily card
+/// chests), total XP (1 counted card = 1 XP), and each hero's level keyed by
+/// its kind (`heroes::Hero::key`; levels above what the Keep allows are
+/// clamped). An older village has no Lore, no XP and no heroes.
+pub const SAVE_CONTRACT: u32 = 19;
 
 /// The per-raid guard keeps at least this many applied (raid id, kind)
 /// pairs once the server has confirmed the save holding them (MULTIPLAYER-SPEC 4).
@@ -965,6 +971,17 @@ pub struct Town {
     /// save, so a tab closed before OK still shows it, once).
     pub raided_gold: u32,
     pub raided_grain: u32,
+    /// v19: Lore (only from Anki's daily card chests; levels heroes).
+    pub lore: u32,
+    /// v19: total XP (1 counted card = 1 XP, uncapped): the player's level.
+    pub xp: u64,
+    /// v19: each hero's level, per `heroes::HEROES` index (0: not recruited).
+    pub hero_levels: Vec<u8>,
+    /// v19: the newest card event (`xp`, `card_chest`) applied here. Its own
+    /// cursor, never `study.last_event`: a client from before cards skips
+    /// those kinds yet moves `last_event` past them on a later Knowledge
+    /// event, so a shared cursor would drop them as "already applied".
+    pub card_event: u64,
 }
 
 /// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
@@ -1021,6 +1038,10 @@ impl Town {
             raid_seen: Vec::new(),
             raided_gold: 0,
             raided_grain: 0,
+            lore: 0,
+            xp: 0,
+            hero_levels: vec![0; HEROES.len()],
+            card_event: 0,
         }
     }
 
@@ -2093,6 +2114,15 @@ impl Town {
         if self.raided_gold > 0 || self.raided_grain > 0 {
             out += &format!(";{}.{}", self.raided_gold, self.raided_grain);
         }
+        // Since SAVE_CONTRACT 19: "#lore,xp[,card_event];key.level,..." (recruited heroes only,
+        // keyed by kind; the card cursor only once a card event was applied).
+        let heroes: Vec<String> = HEROES
+            .iter()
+            .filter(|h| self.hero_level(**h) > 0)
+            .map(|h| format!("{}.{}", h.key(), self.hero_level(*h)))
+            .collect();
+        let cursor = if self.card_event > 0 { format!(",{}", self.card_event) } else { String::new() };
+        out += &format!("#{},{}{};{}", self.lore, self.xp, cursor, heroes.join(","));
         out
     }
 
@@ -2108,8 +2138,8 @@ impl Town {
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
         // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
-        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12) {
+        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on); 13 = + Lore, XP, heroes (v19 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -2332,6 +2362,30 @@ impl Town {
                 pairs
             }
         };
+        // Lore, XP and heroes: only in their own section, and only from contract 19.
+        // Hero kinds this build doesn't know are dropped (a later build's roster).
+        let (lore, xp, card_event, hero_levels) = match sections.get(12).copied() {
+            Some(_) if version < 19 => return None,
+            None if version >= 19 => return None,
+            None => (0, 0, 0, vec![0; HEROES.len()]),
+            Some(sec) => {
+                let (nums_part, list) = sec.split_once(';')?;
+                let (l, x) = nums_part.split_once(',')?;
+                let (x, cur) = match x.split_once(',') {
+                    Some((x, c)) => (x, c.parse::<u64>().ok()?),
+                    None => (x, 0),
+                };
+                let mut levels = vec![0u8; HEROES.len()];
+                for e in list.split(',').filter(|e| !e.is_empty()) {
+                    let (k, lv) = e.split_once('.')?;
+                    let lv: u64 = lv.parse().ok()?;
+                    if let Some(h) = Hero::from_key(k) {
+                        levels[h.index()] = lv.min(255) as u8;
+                    }
+                }
+                (l.parse::<u32>().ok()?, x.parse::<u64>().ok()?, cur, levels)
+            }
+        };
         // A spell's research and a troop's never run together: that save
         // isn't one play could make.
         if research.is_some() && research_spell.is_some() {
@@ -2367,6 +2421,10 @@ impl Town {
             raid_seen,
             raided_gold,
             raided_grain,
+            lore,
+            xp,
+            hero_levels,
+            card_event,
         };
         town.migrate(version);
         town.clamp();
@@ -2457,6 +2515,14 @@ impl Town {
             self.raid_seen.clear();
             self.raided_gold = 0;
             self.raided_grain = 0;
+        }
+        if from < 19 {
+            // v18 → v19: Lore, XP and heroes arrived. Nothing earned yet
+            // (the server's card events start after this build), no hero.
+            self.lore = 0;
+            self.xp = 0;
+            self.hero_levels = vec![0; HEROES.len()];
+            self.card_event = 0;
         }
     }
 
@@ -2586,6 +2652,13 @@ impl Town {
             }
         }
         let th = self.town_hall_level();
+        // One level per hero kind, never above what this Keep allows.
+        self.hero_levels.resize(HEROES.len(), 0);
+        for h in HEROES {
+            let cap = h.cap(th);
+            let l = &mut self.hero_levels[h.index()];
+            *l = (*l).min(cap);
+        }
         // More walls, traps or Trebuchets than this Keep allows: the newest
         // go, and what they cost comes back (walls were free).
         let mut trimmed = false;
@@ -2798,6 +2871,55 @@ impl Town {
             && self.next_id < u32::MAX
             && self.gold <= gc.max(START_GOLD)
             && self.elixir <= ec.max(START_ELIXIR)
+            && self.hero_levels.len() == HEROES.len()
+            && HEROES.iter().all(|h| self.hero_level(*h) <= h.cap(self.town_hall_level()))
+    }
+
+    /// Hero `h`'s level (0: not recruited).
+    pub fn hero_level(&self, h: Hero) -> u8 {
+        self.hero_levels.get(h.index()).copied().unwrap_or(0)
+    }
+
+    /// The player's level from XP, the XP into it and the XP the next needs.
+    pub fn player_level(&self) -> (u32, u64, u64) {
+        player_level(self.xp)
+    }
+
+    /// Why hero `h` can't be recruited or go up a level now; else the Lore it costs.
+    pub fn can_level_hero(&self, h: Hero) -> Result<u32, String> {
+        let th = self.town_hall_level();
+        if !h.enabled() {
+            return Err("Not available yet".into());
+        }
+        if th < h.unlock_keep() {
+            return Err(format!("Unlocks at Keep {}", h.unlock_keep()));
+        }
+        let level = self.hero_level(h);
+        let Some(cost) = h.lore_cost(level) else { return Err("Top level".into()) };
+        if level >= h.cap(th) {
+            return Err(format!("Upgrade the Keep to level {} for more", th + 1));
+        }
+        if self.lore < cost {
+            return Err(format!("Need {} more Lore", cost - self.lore));
+        }
+        Ok(cost)
+    }
+
+    /// Recruits hero `h` (free) or levels it up with Lore: instant, no mason.
+    pub fn level_hero(&mut self, h: Hero) -> Result<u8, String> {
+        let cost = self.can_level_hero(h)?;
+        self.lore -= cost;
+        self.hero_levels.resize(HEROES.len(), 0);
+        self.hero_levels[h.index()] += 1;
+        Ok(self.hero_levels[h.index()])
+    }
+
+    /// The heroes a raid brings: each playable, recruited hero's level (per
+    /// `HEROES` index; 0: none). Empty when there is none, so a raid without
+    /// heroes is the same `Battle` as before heroes (the referee's replay).
+    pub fn battle_heroes(&self) -> Vec<u8> {
+        let levels: Vec<u8> = HEROES.iter().map(|h| if h.enabled() { self.hero_level(*h) } else { 0 }).collect();
+        if levels.iter().all(|&l| l == 0) { Vec::new() } else { levels }
     }
 
     /// The power-hour window, for production.
@@ -2813,6 +2935,25 @@ impl Town {
                 b.mark = now;
             }
         }
+    }
+    /// One server event `id` (oldest first): pays it once and moves its
+    /// cursor, or returns None when this save has it already. Card events
+    /// (`xp`, `card_chest`) have their own cursor, `card_event`: a client
+    /// from before cards never sees them yet moves `study.last_event` past
+    /// them, so they must not depend on it.
+    pub fn apply_event(&mut self, id: u64, kind: &str, n: u32, day: u32, now: u64) -> Option<String> {
+        if matches!(kind, "xp" | "card_chest") {
+            if id <= self.card_event {
+                return None;
+            }
+            self.card_event = id;
+        } else {
+            if id <= self.study.last_event {
+                return None;
+            }
+            self.study.last_event = id;
+        }
+        Some(self.apply_study(kind, n, day, now))
     }
     /// The study hook: one server event (`kind`, `n`, Anki `day`) at village
     /// time `now`. The server already decided what is earned (ANTICHEAT.md v3);
@@ -2851,6 +2992,18 @@ impl Town {
                 let e = self.earn(Res::Elixir, 3000 * th);
                 self.gems += 25;
                 format!("🎁 Week chest: +{g} 🪙 +{e} 🌾 +25 👑")
+            }
+            // Cards (v19): 1 counted card = 1 XP; daily card chests pay Lore.
+            "xp" => {
+                let before = self.player_level().0;
+                self.xp = self.xp.saturating_add(u64::from(n.min(100_000)));
+                let after = self.player_level().0;
+                if after > before { format!("⭐ Level {after}! +{n} XP from Anki cards") } else { format!("⭐ +{n} XP from Anki cards") }
+            }
+            "card_chest" if (1..=CARD_LORE.len() as u32).contains(&n) => {
+                let i = n as usize - 1;
+                self.lore = self.lore.saturating_add(CARD_LORE[i]);
+                format!("📜 {} card chest: +{} Lore", CARD_CHEST_NAMES[i], CARD_LORE[i])
             }
             _ => String::new(),
         }

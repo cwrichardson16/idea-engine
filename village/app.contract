@@ -149,6 +149,33 @@ shape DeployRow
   tid: string
 
 // A spell in the army window's Spells part (Keep 2-5 pack piece 5, the Chapel).
+shape HeroRow
+  key: string
+  name: string
+  role: string
+  level: number
+  cap: number
+  max: number
+  cost: number
+  reason: string
+  unlock_keep: number
+  locked: bool
+  hp: number
+  dps: number
+  next_hp: number
+  next_dps: number
+  ability: string
+  ability_text: string
+  ability_damage: number
+
+shape CardChestRow
+  name: string
+  cards: number
+  lore: number
+  done: bool
+  pro: bool
+  tid: string
+
 shape SpellRow
   key: string
   name: string
@@ -184,6 +211,20 @@ shape Hud
   anki_gap: string
   anki_error: string
   anki_cap: number
+  anki_cards: number
+  anki_card_next: string
+  card_chests: CardChestRow[]
+  lore: number
+  xp: number
+  player_level: number
+  level_xp: number
+  level_need: number
+  level_pct: number
+  heroes_open: bool
+  heroes: HeroRow[]
+  raid_ability_key: string
+  raid_ability: string
+  raid_ability_reason: string
   builders_free: number
   builders: number
   town_hall: number
@@ -448,6 +489,7 @@ component Village
   state campSel = -1
   state accountOpen = false
   state studyOpen = false
+  state heroesOpen = false
   state claimDraft = ""
   state bugDraft = ""
   // The village, kept by the page between visits (Rust writes it).
@@ -544,6 +586,11 @@ component Village
   action toggleAccount
     note = ""
     accountOpen = not accountOpen
+
+  // Heroes (levelled with Lore, from Anki's daily card chests).
+  action toggleHeroes
+    note = ""
+    heroesOpen = not heroesOpen
 
   // The study panel reads the server's Anki state while it is open.
   action toggleStudy
@@ -869,6 +916,9 @@ component Village
                 // Red "!" until the army is full (Clash), trained or training.
                 if hud.army_short
                   text "!" testId="army-short" position="absolute" right=-7 top=-7 width=20 height=20 line-height="20px" text-align="center" font-size=15 border-radius=10 background-color="#e53935" border-width=1.5 border-style="solid" border-color="#ffffff"
+              if hud.heroes_open
+                button class=Press press=toggleHeroes testId="heroes-open" aria-label="Heroes" aria-expanded=heroesOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#8e5bd6" background-image="linear-gradient(180deg, #b48af0 0%, #8e5bd6 55%, #6e3fb8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #4a2a8a66, 0 0 0 1px #3d1f7066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                  text "🛡️" font-size=26
           // Bottom-left: Attack (the rival strongholds list).
           if hud.placing == "" and not hud.raiding
             button class=Press press=toggleCamp testId="raid-open" aria-label="Attack" aria-expanded=campOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
@@ -904,6 +954,8 @@ component Village
                 text "Dev TH+1"
               button class=Press press=send("dev spring") testId="dev-spring" aria-label="Dev: spring every trap" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev traps"
+              button class=Press press=send("dev lore") testId="dev-lore" aria-label="Dev: 500 Lore" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
+                text "Dev Lore"
               button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=13 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
           if hud.toast != ""
@@ -934,6 +986,13 @@ component Village
           if studyOpen and not hud.raiding
             column testId="study-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text "Study with Anki" font-size=18
+              // Level and XP (1 counted card = 1 XP, uncapped) and Lore (from the card chests).
+              row testId="study-level" gap=10 align-items="center"
+                text `⭐ Level ${hud.player_level}` testId="player-level" font-size=16
+                text `📜 ${fmt(hud.lore)} Lore` testId="study-lore" font-size=15 color="#e1c6ff"
+              box testId="xp-bar" height=10 border-radius=5 background-color="#11192a" overflow="hidden"
+                box width=`${hud.level_pct}%` height=10 background-color="#ffd54f"
+              text `${fmt(hud.level_xp)} of ${fmt(hud.level_need)} XP to level ${hud.player_level + 1} (1 card = 1 XP)` testId="xp-text" font-size=12 color="#cfd8dc"
               if hud.streak > 0
                 text `🔥 ${hud.streak}-day streak` font-size=13
               if hud.power_secs > 0
@@ -945,6 +1004,16 @@ component Village
                 text hud.anki_queue testId="anki-queue" font-size=13
                 if hud.anki_gap != ""
                   text hud.anki_gap testId="anki-gap" font-size=13 color="#ffcc80"
+                // Today's daily card chests: Lore comes only from these.
+                text `Cards today: ${fmt(hud.anki_cards)}` testId="anki-cards" font-variant-numeric="tabular-nums"
+                text hud.anki_card_next testId="anki-card-next" font-size=13 color="#e1c6ff"
+                row testId="card-chests" gap=4 flex-wrap="wrap"
+                  for c in hud.card_chests key=c.tid
+                    column testId=c.tid aria-label=`${c.name} chest at ${c.cards} ${c.cards == 1 ? "card" : "cards"}, ${c.lore} Lore${c.done ? ", opened" : ""}${c.pro ? ", Pro" : ""}` align-items="center" gap=0 padding="4px 6px" min-width=52 border-radius=8 background-color=(c.done ? "#4a3b7a" : "#1d2838") opacity=(c.pro ? 0.55 : 1) border-width=1.5 border-style="solid" border-color=(c.done ? "#e1c6ff" : "#5c6b80")
+                      text (c.done ? `✓ ${c.name}` : (c.pro ? `🔒 ${c.name}` : c.name)) font-size=12
+                      text fmt(c.cards) font-size=12 font-variant-numeric="tabular-nums"
+                      text `+${c.lore} 📜` font-size=12 color="#e1c6ff"
+                text "Every counted card is 1 XP, no limit. Chests at 100, 300 and 600 cards pay Lore for heroes; 1,000 and 1,200 are Pro. An honest Again counts." testId="card-rule" font-size=12 color="#b7f5c0"
                 text (hud.anki_cap > 0 ? `Every counted minute is 1 Knowledge, up to ${hud.anki_cap} ${hud.anki_cap == 1 ? "minute" : "minutes"} a day. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.` : "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.") testId="anki-rule" font-size=13 color="#b7f5c0"
               if hud.anki_fetched and not hud.anki_linked
                 text "Anki isn't linked yet. Your Anki reviews earn Knowledge (1 per counted minute, up to 90 a day), chests and power hours. On your first link, today's earlier reviews count too." testId="anki-unlinked" font-size=13
@@ -963,6 +1032,32 @@ component Village
               if hud.anki_error != ""
                 text hud.anki_error testId="anki-error" font-size=13 color="#ff8a80"
               button class=Press min-height=44 press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
+                text "Close"
+          if heroesOpen and not hud.raiding
+            column testId="heroes-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(24rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=10 padding=14 border-radius=16 background-color="#2a2342f2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
+              row align-items="center" justify-content="space-between"
+                text "Heroes" font-size=20
+                text `📜 ${fmt(hud.lore)} Lore` testId="heroes-lore" font-size=16 color="#e1c6ff"
+              text "Lore comes from Anki's daily card chests. Levelling a hero is instant: no mason needed." font-size=12 color="#cfd8dc"
+              for h in hud.heroes key=h.key
+                column testId=`hero-${h.key}` gap=6 padding=10 border-radius=12 background-color="#1d1830" border-width=2 border-style="solid" border-color="#b48af0"
+                  row align-items="center" justify-content="space-between"
+                    text h.name testId=`hero-name-${h.key}` font-size=18
+                    text (h.level == 0 ? "Not recruited" : `Level ${h.level} of ${h.cap}`) testId=`hero-level-${h.key}` font-size=14 color="#ffe082"
+                  text `${h.role} · joins your campaign raids · top level ${h.max}` testId=`hero-role-${h.key}` font-size=12 color="#cfd8dc"
+                  // The baby dragon grows with his level (art comes later).
+                  row gap=12
+                    text (h.level == 0 ? `❤️ ${fmt(h.hp)}` : `❤️ ${fmt(h.hp)} → ${fmt(h.next_hp)}`) testId=`hero-hp-${h.key}` font-size=14 font-variant-numeric="tabular-nums"
+                    text (h.level == 0 ? `⚔️ ${h.dps}/s` : `⚔️ ${h.dps}/s → ${h.next_dps}/s`) testId=`hero-dps-${h.key}` font-size=14 font-variant-numeric="tabular-nums"
+                  text `🔥 ${h.ability}: ${h.ability_text}. ${fmt(h.ability_damage)} damage.` testId=`hero-ability-${h.key}` font-size=13 color="#ffcc80"
+                  if h.locked
+                    text `🔒 Unlocks at Keep ${h.unlock_keep}` testId=`hero-locked-${h.key}` font-size=14
+                  else
+                    button class=Press min-height=44 press=send(`heroup ${h.key}`) testId=`hero-up-${h.key}` disabled=(h.reason != "") padding=10 border-radius=10 background-color=(h.reason == "" ? "#7b4fd0" : "#4a4a5a")
+                      text (h.level == 0 ? "Recruit (free)" : `Level up · ${fmt(h.cost)} 📜`)
+                    if h.reason != ""
+                      text h.reason testId=`hero-reason-${h.key}` font-size=13 color="#ffcc80"
+              button class=Press min-height=44 press=toggleHeroes testId="heroes-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           // Opened from Anki's QR code: link only after the player says yes.
           if askLink
@@ -1502,7 +1597,10 @@ component Village
               row testId="deploy-row" gap=6 flex-wrap="nowrap" overflow-x="auto" overflow-y="hidden" min-width=0
                 for d in hud.deploy key=d.index
                   button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`troop ${d.index}`) testId=d.tid aria-pressed=d.selected disabled=(d.count == 0) padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(d.selected ? (d.spell ? "#5b8def" : "#ea7a3c") : (d.spell ? "#34507a" : "#3e4f5c")) border-width=(d.spell ? 2 : 0) border-style="solid" border-color="#90caf9"
-                    text (d.spell ? `⚡ ${d.name} ×${d.count}` : `${d.name} ×${d.count}`)
+                    text (d.spell ? `⚡ ${d.name} ×${d.count}` : (d.tid.startsWith("hero-") ? `🛡️ ${d.name}` : `${d.name} ×${d.count}`))
+                if hud.raid_ability != ""
+                  button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`ability ${hud.raid_ability_key}`) testId="hero-ability" aria-label=(hud.raid_ability_reason == "" ? hud.raid_ability : `${hud.raid_ability}: ${hud.raid_ability_reason}`) disabled=(hud.raid_ability_reason != "") padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(hud.raid_ability_reason == "" ? "#d84315" : "#5d4037") border-width=2 border-style="solid" border-color="#ffcc80"
+                    text `🔥 ${hud.raid_ability}`
             // Scouting another player's village: Next (a new search, its
             // Gold) or End (no drop yet: nothing lost); then Surrender.
             if hud.pvp and hud.raid_scouting

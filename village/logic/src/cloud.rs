@@ -100,6 +100,12 @@ pub struct Anki {
     pub streak: u32,
     /// Why some minutes didn't count ("" when none).
     pub gap: String,
+    /// Cards (v19): today's counted cards, how many card tiers this player
+    /// can open (3 free, 5 Pro; 0 from a server before cards) and the bits
+    /// of today's opened card chests (bit 0 Bronze ... bit 4 Mythic).
+    pub cards: u32,
+    pub card_tiers: u32,
+    pub card_chests: u32,
     /// The last failure to show ("" when fine).
     pub error: String,
 }
@@ -577,22 +583,16 @@ fn fetched(w: &mut World, rest: &[&str]) {
             raid_events.push((id, kind.to_string(), n, raid.to_string()));
             continue;
         }
-        if id <= w.resource::<Town>().study.last_event {
-            // Counted here already (a reload before the server heard): mark it applied.
+        let now = now_ms(w);
+        let said = w.resource_mut::<Town>().apply_event(id, kind, n, day, now);
+        {
+            // Applied now, or here already (a reload before the server heard).
             let mut c = w.resource_mut::<Cloud>();
             if !c.applied.contains(&id) {
                 c.applied.push(id);
             }
-            continue;
         }
-        let now = now_ms(w);
-        let said = {
-            let mut t = w.resource_mut::<Town>();
-            t.study.last_event = id;
-            t.apply_study(kind, n, day, now)
-        };
-        w.resource_mut::<Cloud>().applied.push(id);
-        if !said.is_empty() {
+        if let Some(said) = said.filter(|s| !s.is_empty()) {
             told.push(said);
         }
     }
@@ -695,6 +695,9 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
                 remaining: n(6),
                 streak: n(7),
                 gap: rest.get(8).unwrap_or(&"").to_string(),
+                cards: n(9),
+                card_tiers: n(10),
+                card_chests: n(11),
                 error: String::new(),
             };
             if !c.anki.linked && !c.anki_code.is_empty() {

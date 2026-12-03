@@ -16,6 +16,35 @@ export const NEW_PER_DAY = 50;
 export const TIERS_MIN = [10, 30, 60, 90];
 export const QC_BIT = 1 << 4;
 export const STREAK_MIN_MS = 10 * 60_000;
+// Cards -> Lore + XP (owner decision 2026-12-02 19:00, ROADMAP "cards -> Lore + uncapped XP").
+// Daily card tier chests, counted per Anki day: Bronze 100, Silver 300, Gold 600 (the top free tier),
+// Diamond 1,000 and Mythic 1,200 (Pro only). Lore comes ONLY from these chests. 1 counted card = 1 XP, uncapped.
+// A card counts when its answer passes the same rules the minutes use (raw filter: types 0-2, answered,
+// >= 1.5 s; plus order, early, stuck, tampered, the 50 new cards a day and the per-card-per-day limit)
+// EXCEPT the two lapse rules: an honest "Again" counts. No minute limit, no 24 h window, no backfill budget.
+// A day a pattern flag halves counts half its cards too.
+// "no_gap" (3 h+ without a 5-minute break) halves a day only when that stretch's answer times have a
+// spread (standard deviation / mean) under this: a robot's. People's answer times spread far more.
+export const NO_GAP_CV = 0.4;
+/** Spread of times: standard deviation / mean (0 for none). */
+export function cv(times: number[]): number {
+  if (times.length === 0) return 0;
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  if (mean <= 0) return 0;
+  return Math.sqrt(times.reduce((a, b) => a + (b - mean) ** 2, 0) / times.length) / mean;
+}
+export const CARD_TIERS = [100, 300, 600, 1000, 1200];
+export const CARD_LORE = [20, 40, 80, 70, 70];
+export const CARD_TIER_NAMES = ["Bronze", "Silver", "Gold", "Diamond", "Mythic"];
+export const FREE_CARD_TIERS = 3;
+/** How many card tiers a player can open: 3 free (up to Gold), 5 Pro. */
+export const cardTiers = (pro = false) => (pro ? CARD_TIERS.length : FREE_CARD_TIERS);
+/** Player level from total XP: level L to L+1 costs 50 x L cards, so level L starts at 25 L (L - 1) XP. */
+export const levelOf = (xp: number) => {
+  let l = 1;
+  while (25 * (l + 1) * l <= xp) l++;
+  return l;
+};
 
 export type Row = {
   id: number; card: string; type: number; ease: number; time_ms: number;
@@ -30,12 +59,16 @@ export type Card = {
 export type DayIn = {
   day: number; released_ms: number; prior_ms: number; paid_knowledge: number;
   paid_chests: number; paid_power: number;
+  // Cards (migration 012; absent on rows written before it = 0).
+  prior_cards?: number; paid_cards?: number; paid_card_chests?: number;
 };
 export type DayOut = {
   day: number; raw_reviews: number; raw_ms: number; credited_reviews: number; earned_ms: number;
   released_ms: number; prior_ms: number; credited_ms: number; ramp_min: number; flags: string[]; info: string[];
   due_count: number; remaining: number; cleared: boolean; frozen: boolean; streak: number;
   paid_knowledge: number; paid_chests: number; paid_power: number;
+  // Cards: counted that day (earlier pairings' count included), the XP paid, the card chest bits paid.
+  prior_cards: number; cards: number; paid_cards: number; paid_card_chests: number;
 };
 export type Input = {
   pairDay: number; today: number; // today = the arrival day (server clock, player's Anki day)
@@ -142,6 +175,7 @@ export function run(inp: Input): Output {
 
   // Per-card rules 3, 4, 6, 7, 8, 9 (in id order).
   const st = new Map<number, Status>();
+  const counted = new Set<number>(); // row ids that count as a card (XP and card chests)
   const marks = new Map<string, Mark[]>();
   const type4Days = new Map<number, Set<string>>(); // day -> cards with a Manual row
   const type5 = new Map<number, Map<string, number>>(); // day -> card -> new next-due day
@@ -163,6 +197,7 @@ export function run(inp: Input): Output {
     let lastIvlRaw: number | null = first ? first.last_ivl : c.snap_ivl;
     let resched = false;
     const perDay = new Map<number, number[]>(); // day -> credited [t0, t1, t2]
+    const perDayCards = new Map<number, number[]>(); // day -> counted cards [t0, t1, t2] (lapses included)
     for (const r of list) {
       if (skipped.has(r.id)) { st.set(r.id, { valid: false, eligible: false, reason: "order", credit: 0 }); continue; }
       if (r.type === 4) {
@@ -223,6 +258,11 @@ export function run(inp: Input): Output {
       }
       let eligible = valid;
       if (eligible && (origin === "new_uncounted" || origin === "unknown")) { eligible = false; reason = "uncounted"; }
+      // Cards: everything the minutes check except the lapse rules ("Again" counts), same per-card-per-day limit.
+      if (eligible && r.time_ms >= FLOOR_MS) {
+        const k = add(perDayCards, r.day, () => [0, 0, 0]);
+        if (k[r.type] < [2, 1, 1][r.type]) { k[r.type]++; counted.add(r.id); }
+      }
       if (eligible && r.type === 1 && r.ease === 1 && lastIvl < 2) { eligible = false; reason = "lapse_short"; }
       if (eligible) {
         const k = add(perDay, r.day, () => [0, 0, 0]);
@@ -278,8 +318,10 @@ export function run(inp: Input): Output {
     const cap = ramp * 60_000;
     const list = rowsByDay.get(D) ?? [];
     let total = prior, rawN = 0, rawMs = 0, credN = 0;
+    let cardsN = prev?.prior_cards ?? 0;
     for (const r of list) {
       const s = st.get(r.id)!;
+      if (counted.has(r.id)) cardsN++;
       if (r.type <= 2 && r.ease > 0 && r.time_ms >= FLOOR_MS) { rawN++; rawMs += capMs(r.time_ms); }
       if (!s.eligible) continue;
       while (winHead < window.length && window[winHead].id <= r.id - WINDOW_MS) { winSum -= window[winHead].c; winHead++; }
@@ -321,7 +363,13 @@ export function run(inp: Input): Output {
       let start = 0;
       for (let i = 0; i < ans.length; i++) {
         if (i > 0 && ans[i].id - ans[i - 1].id > 5 * 60_000) start = i;
-        if (ans[i].id - (ans[start].id - ans[start].time_ms) > 3 * 3_600_000) { flags.push("no_gap"); break; }
+        if (ans[i].id - (ans[start].id - ans[start].time_ms) > 3 * 3_600_000) {
+          // 3 h+ without a 5-minute break: on its own a long honest day (info only). It halves the day
+          // only when that stretch's answer times are also near-constant (a robot's; see NO_GAP_CV).
+          if (cv(ans.slice(start, i + 1).map((r) => capMs(r.time_ms))) < NO_GAP_CV) flags.push("no_gap");
+          else info.push("long_session");
+          break;
+        }
       }
     }
     {
@@ -404,6 +452,8 @@ export function run(inp: Input): Output {
       released_ms: prev?.released_ms ?? 0, prior_ms: prior, credited_ms: 0, ramp_min: ramp, flags, info,
       due_count: due.size, remaining, cleared, frozen, streak: D <= inp.today ? streak : 0,
       paid_knowledge: prev?.paid_knowledge ?? 0, paid_chests: prev?.paid_chests ?? 0, paid_power: prev?.paid_power ?? 0,
+      prior_cards: prev?.prior_cards ?? 0, cards: cardsN, paid_cards: prev?.paid_cards ?? 0,
+      paid_card_chests: prev?.paid_card_chests ?? 0,
     };
     out.push(dayOut);
     pending.push({ d: dayOut, prev, flagged: flags.length > 0 });
@@ -445,6 +495,13 @@ export function run(inp: Input): Output {
     }
     const pw = Math.min(4, Math.floor(eff / 1_800_000));
     if (pw > d.paid_power) { events.push(["power", pw - d.paid_power, d.day]); d.paid_power = pw; }
+    // Cards: XP pays the difference (only ever upward); each card chest pays once (bits).
+    const cards = p.flagged ? Math.floor(d.cards / 2) : d.cards;
+    if (cards > d.paid_cards) { events.push(["xp", cards - d.paid_cards, d.day]); d.paid_cards = cards; }
+    for (let i = 0; i < cardTiers(inp.pro); i++) {
+      const b = 1 << i;
+      if (cards >= CARD_TIERS[i] && !(d.paid_card_chests & b)) { events.push(["card_chest", i + 1, d.day]); d.paid_card_chests |= b; }
+    }
   }
   const todayOut = out.find((x) => x.day === inp.today);
   const nowStreak = todayOut ? todayOut.streak : streak;

@@ -21,11 +21,22 @@ KEEP = (".py", ".json", ".md")
 SKIP = {"meta.json"}
 
 
+WEB_KEEP = (".png", ".ttf", ".txt")  # web/: the panel's pictures and font, served via setWebExports
+
+
 def files():
     for name in sorted(os.listdir(SRC)):
         p = os.path.join(SRC, name)
         if os.path.isfile(p) and name.endswith(KEEP) and name not in SKIP:
             yield name, p
+    web = os.path.join(SRC, "web")
+    total = 0
+    for name in sorted(os.listdir(web)):
+        p = os.path.join(web, name)
+        if os.path.isfile(p) and name.endswith(WEB_KEEP):
+            total += os.path.getsize(p)
+            yield "web/" + name, p
+    assert total < 300_000, f"web/ is {total} bytes; keep the panel's files small"
 
 
 def main():
