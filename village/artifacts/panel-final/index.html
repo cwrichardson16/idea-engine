@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B1 Panel Options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@300;400;500;600&family=Lilita+One&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --page-bg:#f7f7f5; --page-ink:#1f1f1f; --page-muted:#6b6b6b; --page-rule:#dedede;
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.22' numOctaves='3' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0 0.03 1.6 0 0 0 -0.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  --grain-dk:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='260'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.28' numOctaves='4' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0.05 0 0 0 0 0.03 0 0 0 0 0.01 1.9 0 0 0 -0.7'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --page-bg:#f7f7f5; --page-ink:#1f1f1f; --page-muted:#6b6b6b; --page-rule:#dedede; }
+}
+:root[data-theme="dark"]{ --page-bg:#f7f7f5; }
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page-bg);color:var(--page-ink);font-family:Inter,-apple-system,"Segoe UI",sans-serif;line-height:1.4}
+img{display:block}
+button{font:inherit;cursor:pointer}
+.page{max-width:980px;margin:0 auto;padding:40px 16px 70px}
+.page>header h1{font-size:28px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
+.page>header p{margin:0;color:var(--page-muted);max-width:720px}
+.spectrum{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13px;color:var(--page-muted)}
+.spectrum .line{flex:1;height:4px;border-radius:2px;background:linear-gradient(90deg,#b5662a,#6b4a2e,#c9b48a,#c9c9c9)}
+section.variant{margin-top:56px}
+.vhead{display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--page-rule);padding-bottom:10px;margin-bottom:18px}
+.vhead .tag{font-weight:600;font-size:15px;background:#222;color:#fff;border-radius:6px;padding:4px 9px;flex:none}
+.vhead h2{margin:0;font-size:22px;font-weight:600}
+.vhead p{margin:2px 0 0;color:var(--page-muted);font-size:14.5px}
+.state{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--page-muted);margin:18px 0 8px;width:900px;margin-left:auto;margin-right:auto}
+
+/* ---------- Anki home stand-in (light) ---------- */
+.anki{width:900px;margin:0 auto;background:#ececec;border:1px solid #d2d2d2;border-radius:10px;padding:0 24px 20px;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#222;box-shadow:0 6px 20px rgba(0,0,0,.08)}
+.anki-top{display:flex;justify-content:center;gap:26px;padding:10px 0 12px;font-size:14px;font-weight:500;color:#444}
+.anki-top span:first-child{color:#000;font-weight:600}
+.decks{background:#f8f8f8;border:1px solid #dcdcdc;border-radius:8px;padding:8px 16px 10px;margin-top:14px}
+.decks table{width:100%;border-collapse:collapse;font-size:14px}
+.decks th{font-weight:500;color:#888;text-align:right;padding:4px 8px 6px;font-size:13px}
+.decks th:first-child{text-align:left}
+.decks td{padding:4px 8px}
+.decks td.n{text-align:right;width:60px;font-variant-numeric:tabular-nums}
+.c-new{color:#1a6fd8}.c-lrn{color:#c62828}.c-due{color:#2e8b3a}.z{color:#aaa}
+
+/* ---------- shared panel skeleton ---------- */
+.sh .num{font-variant-numeric:tabular-nums}
+.cbar{display:flex;align-items:center;gap:22px;padding:0 12px 0 10px;height:58px}
+.cbar .crest{flex:none}
+.cbar .it{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.cbar .it .top{display:flex;align-items:baseline;gap:5px;white-space:nowrap}
+.cbar .it .sub{font-size:11.5px;white-space:nowrap;margin-top:3px}
+.cbar .mbar{width:120px;height:5px;border-radius:3px;margin-top:5px;overflow:hidden}
+.cbar .mbar i{display:block;height:100%}
+.cbar .spacer{flex:1}
+.cbar .chev{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:6px}
+.cbar .go{flex:none}
+
+.board{padding:16px 18px 16px}
+.bhead{display:flex;align-items:center;gap:14px;padding:0 2px 14px}
+.ident{width:250px}
+.ident .nm{white-space:nowrap}
+.ident .xpr{display:flex;align-items:center;gap:10px;margin-top:6px}
+.ident .xpbar{flex:1;height:6px;border-radius:3px;overflow:hidden}
+.ident .xpbar i{display:block;height:100%;width:42.86%}
+.ident .xpt{font-size:11.5px;white-space:nowrap}
+.wal{margin-left:auto;display:flex;gap:20px;align-items:center}
+.w{display:flex;align-items:center;gap:7px}
+.w .wt{display:flex;flex-direction:column;line-height:1.05}
+.w .wt small{font-size:10.5px;letter-spacing:.04em}
+.gem{display:block}
+.bgrid{display:grid;grid-template-columns:1.35fr 1fr 1.15fr;gap:12px}
+.cell{min-width:0;padding:14px 16px 14px}
+.cell h4{margin:0 0 10px}
+.statrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.statrow .big{white-space:nowrap}
+.statrow .hint{text-align:right;font-size:12px;line-height:1.2}
+.track{position:relative;height:42px;margin:6px 12px 0 2px}
+.track .rail{position:absolute;left:0;right:0;top:15px;height:6px;border-radius:3px;overflow:hidden}
+.track .rail i{display:block;height:100%;width:46.67%}
+.tk{position:absolute;top:0;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center}
+.tk .mk{height:20px;display:grid;place-items:center}
+.tk b{font-size:10.5px;font-weight:600;margin-top:4px}
+.div{height:1px;margin:12px 0}
+.cbar2{height:6px;border-radius:3px;overflow:hidden;margin:8px 0 6px}
+.cbar2 i{display:block;height:100%;width:83.33%}
+.scale{display:flex;justify-content:space-between;font-size:11px}
+.vrow{display:flex;align-items:center;gap:10px;padding:8px 0}
+.vrow+.vrow{border-top:1px solid}
+.vrow .g{flex:1;min-width:0;line-height:1.2}
+.vrow .g small{display:block;font-size:11.5px}
+.lb{list-style:none;margin:0;padding:0}
+.lb li{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:6px}
+.lb .rk{width:16px;text-align:center;flex:none}
+.lb .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb .mn{text-align:right;white-space:nowrap}
+.lb .mn small{font-size:11px;margin-left:2px}
+.bfoot{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:0 2px}
+.bfoot .coll{font-size:12.5px;display:flex;align-items:center;gap:6px}
+.cell.vil{display:flex;flex-direction:column}
+.vspace{flex:1}
+.go.full{width:100%;margin-top:12px}
+.bhead .chev{flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:6px;margin-left:6px}
+.lbhead{display:flex;justify-content:space-between;align-items:baseline}
+.lbhead span{font-size:11px}
+
+/* =====================================================
+   B1 TIDIED: painted wood, calmer, one amber accent
+   ===================================================== */
+.v1{--acc:#d9822b;--ink:#3b2814;--soft:#7a6248;--paper:#f6ecd6;--line:#e3d4b4}
+.v1 .sh{font-family:Nunito,system-ui,sans-serif;border-radius:12px;background-color:#7a4b26;background-image:var(--grain),linear-gradient(180deg,#93603a,#7a4b26 50%,#5e381b);box-shadow:inset 0 1px 0 rgba(255,225,180,.35),inset 0 0 0 1px #4a2a12,0 4px 12px rgba(60,30,10,.25);color:#fbe9c8}
+.v1 .num,.v1 .big{font-family:"Lilita One",Nunito,sans-serif;font-weight:400}
+.v1 .crest{width:40px;height:40px;border-radius:9px;background:#f6ecd6;display:grid;place-items:center;box-shadow:inset 0 0 0 2px #c79a5c}
+.v1 .crest img{width:32px;height:32px}
+.v1 .board .crest{width:52px;height:52px}.v1 .board .crest img{width:44px;height:44px}
+.v1 .cbar .it .top .num{font-size:20px;color:#fff}
+.v1 .cbar .it .top small{font-size:12px;font-weight:700;color:#f0d6a8}
+.v1 .cbar .it .sub{color:#f0d6a8;font-weight:700}
+.v1 .cbar .mbar{background:rgba(0,0,0,.3)}.v1 .cbar .mbar i{background:var(--acc)}
+.v1 .go{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 16px;font-weight:800;font-size:14.5px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.18),0 1px 0 rgba(255,255,255,.2)}
+.v1 .chev{color:#f0d6a8;background:rgba(0,0,0,.18)}
+.v1 .ident .nm{font-family:Cinzel,Georgia,serif;font-weight:700;font-size:17px;color:#fff}
+.v1 .ident .xpbar{background:rgba(0,0,0,.3)}.v1 .ident .xpbar i{background:var(--acc)}
+.v1 .ident .xpt{color:#f0d6a8;font-weight:700}
+.v1 .w img{width:22px;height:22px}
+.v1 .w .wt b{font-family:"Lilita One";font-weight:400;font-size:15px;color:#fff}
+.v1 .w .wt small{color:#e6c896;font-weight:700}
+.v1 .gem{width:20px;height:20px}
+.v1 .cell{background:var(--paper);color:var(--ink);border-radius:8px;box-shadow:inset 0 0 0 1px #d9c39a}
+.v1 .cell h4{font-family:Cinzel,Georgia,serif;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+.v1 .big{font-size:28px;color:var(--ink)}
+.v1 .big small{font-family:Nunito;font-weight:700;font-size:13px;color:var(--soft)}
+.v1 .hint{color:#a45a14;font-weight:800}
+.v1 .rail,.v1 .cbar2{background:var(--line)}.v1 .rail i,.v1 .cbar2 i{background:var(--acc)}
+.v1 .tk .mk img{width:22px;height:22px}
+.v1 .tk:not(.got) .mk img{filter:grayscale(1);opacity:.45}
+.v1 .tk b{color:var(--soft)}
+.v1 .div{background:var(--line)}
+.v1 .scale{color:var(--soft);font-weight:700}
+.v1 .vrow{font-weight:800;font-size:13.5px}.v1 .vrow+.vrow{border-color:var(--line)}
+.v1 .vrow img{width:28px;height:28px}
+.v1 .vrow small{color:var(--soft);font-weight:700}
+.v1 .vrow .tagx{font-family:"Lilita One";font-size:15px}
+.v1 .lb li{font-weight:800;font-size:13.5px}
+.v1 .lb .rk{font-family:"Lilita One";color:var(--soft);font-weight:400}
+.v1 .lb .mn{font-family:"Lilita One";font-weight:400;font-size:15px}
+.v1 .lb .mn small{font-family:Nunito;font-weight:700;color:var(--soft)}
+.v1 .lb li.me{background:#fbe1bd;box-shadow:inset 3px 0 0 var(--acc)}
+.v1 .lbhead span{color:var(--soft);font-weight:700}
+.v1 .coll{color:#f0d6a8;font-weight:700}
+
+
+/* ---------- B1 additions ---------- */
+.flame{display:block;color:var(--acc)}
+.v1 .cbar .it.streak .top .num{color:#fff}
+.v1 .cbar .it.streak .top{align-items:center;gap:6px}
+.v1 .cbar .it.streak.big .top .num{font-size:24px}
+.v1 .cbar .it.streak .flame{width:16px;height:20px;color:#ffb35c}
+.v1 .cbar .it.streak.big .flame{width:20px;height:25px}
+.v1 .sh.hasticker{padding:0}
+.ticker{display:flex;align-items:center;gap:9px;height:30px;padding:0 14px 0 16px;background:rgba(30,14,4,.28);border-top:1px solid rgba(0,0,0,.22);box-shadow:inset 0 1px 0 rgba(255,225,180,.08);border-radius:0 0 12px 12px;font-size:12.5px;font-weight:700;color:#f6e2bd}
+.ticker img{width:18px;height:18px}
+.ticker .msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticker .msg b{color:#fff;font-weight:800}
+.ticker .dots{display:flex;gap:4px}
+.ticker .dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,230,190,.3)}
+.ticker .dots i.on{background:var(--acc)}
+.badge{display:flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:999px;background:rgba(0,0,0,.2);color:#fbe9c8;font-weight:800;font-size:12.5px;white-space:nowrap;flex:none}
+.badge i{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px rgba(217,130,43,.3)}
+.maxtag{font-family:Nunito,sans-serif;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--acc);color:#fff;border-radius:4px;padding:1px 6px;margin-left:4px;vertical-align:2px}
+.v1 .ident .nm{display:flex;align-items:center;gap:12px}
+.hstreak{display:inline-flex;align-items:center;gap:5px;font-family:Nunito,sans-serif;font-size:12.5px;font-weight:800;color:#f6e2bd;letter-spacing:0;background:rgba(0,0,0,.18);border-radius:999px;padding:2px 10px 2px 7px}
+.hstreak .flame{width:12px;height:15px;color:#ffb35c}
+.ident.wide{width:300px}
+/* streak row */
+.srow{display:flex;align-items:center;gap:18px;margin-bottom:12px;padding:12px 18px}
+.srow .flame{width:26px;height:32px}
+.srow .sbig{font-family:"Lilita One";font-size:26px;line-height:1;color:var(--ink)}
+.srow .sbig small{font-family:Nunito;font-weight:700;font-size:13px;color:var(--soft)}
+.srow .ssub{font-size:12px;font-weight:700;color:var(--soft);margin-top:2px}
+.days{margin-left:auto;display:flex;gap:12px}
+.day{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--soft)}
+.day i{width:24px;height:24px;border-radius:50%;background:var(--acc);display:grid;place-items:center;color:#fff}
+.day.today i{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--acc)}
+.day.today{color:var(--ink)}
+/* village news */
+.news-mini{margin-top:6px;padding-top:10px;border-top:1px solid var(--line)}
+.news-mini h5{margin:0 0 6px;font-family:Cinzel,Georgia,serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+.news-mini li{list-style:none;display:flex;gap:8px;align-items:baseline;font-size:12.5px;font-weight:700;padding:2px 0;white-space:nowrap}
+.news-mini li:before{content:"";width:5px;height:5px;border-radius:50%;background:var(--acc);flex:none;transform:translateY(-2px)}
+.news-mini ul{margin:0;padding:0}
+.newsrow{margin-top:12px}
+.newsgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:0}
+.ni{display:flex;align-items:center;gap:9px;padding:4px 12px;min-width:0}
+.ni+.ni{border-left:1px solid var(--line)}
+.ni:first-child{padding-left:0}
+.ni img{width:28px;height:28px;flex:none}
+.ni .g{line-height:1.2;font-size:13px;font-weight:800;min-width:0}
+.ni .g small{display:block;font-size:11.5px;font-weight:700;color:var(--soft)}
+.ni .g small.acc{color:#a45a14;font-weight:800}
+.maxnote{margin-top:10px;display:flex;gap:9px;align-items:flex-start;background:#fbe1bd;border-radius:6px;padding:8px 10px;font-size:12px;font-weight:700;line-height:1.3;color:var(--ink);box-shadow:inset 3px 0 0 var(--acc)}
+.maxnote img{width:20px;height:20px;flex:none}
+.vhead .tag{background:#7a4b26}
+
+/* ---- the only two additions ---- */
+.scale.tiers5{font-size:10px}
+.scale.tiers5 span{white-space:nowrap}
+.scale.tiers5 span{text-align:center;line-height:1.2}
+.scale.tiers5 span:first-child{text-align:left}.scale.tiers5 span:last-child{text-align:right}
+.scale.tiers5 .lockd{color:#b3a48c}
+.scale.tiers5 .lk{width:7px;height:9px;color:#a8977c;margin-right:2px;vertical-align:-1px}
+.gorow{display:flex;gap:8px;margin-top:12px}
+.gorow .go{flex:1}
+.seepro{width:100%;margin-top:6px;background:transparent;border:1.5px solid #c9a24a;color:#8a6a14;border-radius:8px;padding:5px 12px;font-family:Nunito,sans-serif;font-weight:800;font-size:13px}
+/* page labels */
+.ba{font-size:11px;font-weight:700;letter-spacing:.08em;border-radius:4px;padding:2px 7px;vertical-align:3px;margin-left:8px}
+.ba.before{background:#e4e4e4;color:#555}
+.ba.after{background:#d9822b;color:#fff}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="gem" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9z" fill="currentColor" opacity=".9"/><path d="M2 9h20M8 3l4 6 4-6M12 9v12" stroke="rgba(0,0,0,.35)" stroke-width="1" fill="none"/></symbol>
+  <symbol id="flame" viewBox="0 0 20 25"><path d="M10 1c1 4 6 6.5 6 13a6 6 0 0 1-12 0c0-3 1.5-5 3-6.5.3 2 1.2 3.2 2.5 3.7C9 8 8.5 4.5 10 1z" fill="currentColor"/><path d="M10 13c.4 2 3 3 3 5.6a3 3 0 0 1-6 0c0-1.6 1-2.4 1.6-3 .2.8.6 1.3 1.2 1.5-.3-1.5-.4-2.8.2-4.1z" fill="#fff3c4" opacity=".85"/></symbol>
+  <symbol id="ck" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="lock" viewBox="0 0 10 12"><rect x="1" y="5" width="8" height="7" rx="1.5" fill="currentColor"/><path d="M3 5V3.5a2 2 0 0 1 4 0V5" stroke="currentColor" stroke-width="1.5" fill="none"/></symbol>
+</svg>
+<div class="page">
+  <header>
+    <h1>B1-c and B1-d, plus locked chests and See Pro</h1>
+    <p>Each design is shown twice: before (unchanged from the options page) and after. Only two things change: Diamond and Mythic now follow Gold in the card chest row, greyed with a lock; and a small "See Pro" button sits next to "Open my village" on the board.</p>
+  </header>
+
+  <section class="variant v1" data-o="c" data-after="0">
+    <div class="vhead"><span class="tag">B1-c</span><div><h2>Village news <span class="ba before">BEFORE</span></h2><p>Bar: a quiet "3 news" badge. Board: a full Village news strip with icons, plus the streak beside your level.</p></div></div>
+  </section>
+  <section class="variant v1" data-o="c" data-after="1">
+    <div class="vhead"><span class="tag">B1-c</span><div><h2>Village news <span class="ba after">AFTER</span></h2><p>Bar: a quiet "3 news" badge. Board: a full Village news strip with icons, plus the streak beside your level.</p></div></div>
+  </section>
+  <section class="variant v1" data-o="d" data-after="0">
+    <div class="vhead"><span class="tag">B1-d</span><div><h2>Everything <span class="ba before">BEFORE</span></h2><p>All five added, shown on a maxed day (90 of 90 minutes): streak, rotating alert, daily-max note, and the full news strip.</p></div></div>
+  </section>
+  <section class="variant v1" data-o="d" data-after="1">
+    <div class="vhead"><span class="tag">B1-d</span><div><h2>Everything <span class="ba after">AFTER</span></h2><p>All five added, shown on a maxed day (90 of 90 minutes): streak, rotating alert, daily-max note, and the full news strip.</p></div></div>
+  </section>
+</div>
+
+<script>
+const OPTS={
+  a:{barStreak:'small',ticker:true,newsMini:true},
+  b:{barStreak:'big',streakRow:true},
+  c:{badge:true,headStreak:true,newsFull:true},
+  d:{barStreak:'small',ticker:true,maxed:true,headStreak:true,newsFull:true,maxNote:true}
+};
+const ticks=[10,30,60,90];
+const flame='<svg class="flame" viewBox="0 0 20 25"><use href="#flame"/></svg>';
+const gem='<svg class="gem" viewBox="0 0 24 24" style="color:#3fa7c9"><use href="#gem"/></svg>';
+const decks=`<div class="decks"><table>
+<tr><th>Deck</th><th>New</th><th>Learn</th><th>Due</th></tr>
+<tr><td>Spanish · Core 2k</td><td class="n c-new">20</td><td class="n c-lrn">6</td><td class="n c-due">84</td></tr>
+<tr><td>Anatomy · Upper Limb</td><td class="n c-new">15</td><td class="n z">0</td><td class="n c-due">122</td></tr>
+<tr><td>Pharmacology</td><td class="n z">0</td><td class="n c-lrn">4</td><td class="n c-due">57</td></tr>
+</table></div>`;
+const ankiTop=`<div class="anki-top"><span>Decks</span><span>Add</span><span>Browse</span><span>Stats</span><span>Sync</span></div>`;
+const crest=`<div class="crest"><img src="img/b-keep.png" alt="Stonehaven"></div>`;
+const ic=(src)=>`<img src="img/${src}.png" alt="">`;
+
+function bar(o){
+  const m=o.maxed?90:42;
+  const streak=o.barStreak?`<div class="it streak ${o.barStreak=='big'?'big':''}"><div class="top">${flame}<span class="num">12</span><small>day streak</small></div></div>`:'';
+  const main=`<div class="cbar">
+    ${crest}
+    ${o.barStreak=='big'?streak:''}
+    <div class="it"><div class="top"><small>Level</small><span class="num">7</span></div><div class="mbar" style="width:70px"><i style="width:42.86%"></i></div></div>
+    <div class="it"><div class="top"><span class="num">${m}</span><small>/ 90 min</small>${o.maxed?'<span class="maxtag">Maxed</span>':''}</div><div class="mbar"><i style="width:${(m/90*100).toFixed(2)}%"></i></div></div>
+    <div class="it"><div class="top"><span class="num">50</span><small>cards to Silver</small></div>${o.ticker||o.barStreak=='big'?'':'<div class="sub">18 min to the 60-min chest</div>'}</div>
+    ${o.barStreak=='small'?streak:''}
+    <span class="spacer"></span>
+    ${o.badge?'<span class="badge"><i></i>3 news</span>':''}
+    <button class="go" type="button">Open my village</button>
+    <span class="chev" title="Expand">&#9662;</span>
+  </div>`;
+  const tick=o.ticker?`<div class="ticker">${ic('attack')}<span class="msg"><b>You were raided:</b> lost 9,400 gold</span><span class="dots"><i class="on"></i><i></i><i></i></span></div>`:'';
+  return `<div class="sh ${o.ticker?'hasticker':''}">${main}${tick}</div>`;
+}
+const lockI='<svg class="lk" viewBox="0 0 10 12"><use href="#lock"/></svg>';
+function board(o,after){
+  const m=o.maxed?90:42;
+  const tk=ticks.map(t=>`<div class="tk ${t<=m?'got':''}" style="left:${(t/90*100).toFixed(2)}%"><span class="mk"><img src="img/chest.png" alt="${t} min chest"></span><b>${t}</b></div>`).join('');
+  const lb=[[1,'Elena V.',412],[2,'Theo M.',377],[3,'You',298,1],[4,'Priya S.',265]].map(r=>`<li class="${r[3]?'me':''}"><span class="rk">${r[0]}</span><span class="nm">${r[1]}</span><span class="mn num">${r[2]}<small>min</small></span></li>`).join('');
+  const hint=o.maxed?'all 4 chests<br>earned':'18 min to<br>next chest';
+  const days=['Th','Fr','Sa','Su','Mo','Tu','We'].map((d,i)=>`<div class="day ${i==6?'today':''}"><i><svg width="12" height="12"><use href="#ck"/></svg></i>${i==6?'Today':d}</div>`).join('');
+  const streakRow=o.streakRow?`<div class="cell srow">${flame}<div><div class="sbig">12<small> days in a row</small></div><div class="ssub">Best: 21 days. Study tomorrow to make it 13.</div></div><div class="days">${days}</div></div>`:'';
+  const newsMini=o.newsMini?`<div class="news-mini"><h5>Village news</h5><ul>
+      <li>Raided: lost 9,400 gold</li>
+      <li>Shield up, 14 h left</li>
+      <li>2 chests to open</li>
+      <li>Barracks done in 2 h</li>
+      <li>Army ready</li></ul></div>`:'';
+  const newsFull=o.newsFull?`<div class="cell newsrow"><h4>Village news</h4><div class="newsgrid">
+      <div class="ni">${ic('attack')}<div class="g">You were raided<small>lost 9,400 gold</small></div></div>
+      <div class="ni">${ic('shield')}<div class="g">Shield up<small>14 h left</small></div></div>
+      <div class="ni">${ic('chest')}<div class="g">2 chests<small class="acc">ready to open</small></div></div>
+      <div class="ni">${ic('b-barracks')}<div class="g">Barracks<small>upgrade, 2 h left</small></div></div>
+      <div class="ni">${ic('troop')}<div class="g">Army<small class="acc">ready</small></div></div>
+    </div></div>`:'';
+  return `<div class="sh board">
+    <div class="bhead">
+      ${crest}
+      <div class="ident ${o.headStreak?'wide':''}"><div class="nm">Level 7${o.headStreak||o.barStreak=='big'?`<span class="hstreak">${flame}12-day streak</span>`:''}</div>
+        <div class="xpr"><div class="xpbar"><i></i></div><span class="xpt num">150 / 350 XP</span></div></div>
+      <div class="wal">
+        <div class="w">${ic('coin')}<div class="wt"><b class="num">12,345</b><small>Gold</small></div></div>
+        <div class="w">${ic('wheat')}<div class="wt"><b class="num">8,200</b><small>Grain</small></div></div>
+        <div class="w">${gem}<div class="wt"><b class="num">25</b><small>Gems</small></div></div>
+        <div class="w">${ic('scroll')}<div class="wt"><b class="num">410</b><small>Knowledge</small></div></div>
+      </div>
+      <span class="chev" title="Collapse">&#9652;</span>
+    </div>
+    ${streakRow}
+    <div class="bgrid">
+      <div class="cell">
+        <h4>Study today</h4>
+        <div class="statrow"><div class="big num">${m}<small> / 90 min</small></div><div class="hint">${hint}</div></div>
+        <div class="track"><div class="rail"><i style="width:${(m/90*100).toFixed(2)}%"></i></div>${tk}</div>
+        ${o.maxNote?`<div class="maxnote">${ic('clock')}<span>Today's study rewards are maxed. Cards still count toward chests.</span></div>`:''}
+        <div class="div"></div>
+        <h4>Cards today</h4>
+        <div class="statrow"><div class="big num">250<small> cards</small></div><div class="hint">50 more<br>for Silver</div></div>
+        <div class="cbar2"><i></i></div>
+        ${after?`<div class="scale tiers5"><span>Bronze<br>100</span><span>Silver<br>300</span><span>Gold<br>600</span><span class="lockd">${lockI}Diamond<br>1,000</span><span class="lockd">${lockI}Mythic<br>1,200</span></div>`:`<div class="scale"><span>Bronze 100</span><span>Silver 300</span></div>`}
+      </div>
+      <div class="cell vil">
+        <h4>Village</h4>
+        <div class="vrow">${ic('builder')}<div class="g">Builders<small>ready for a job</small></div><span class="tagx num">2 free</span></div>
+        <div class="vrow">${ic('shield')}<div class="g">Dragon Knight<small>hero</small></div><span class="tagx num">Lv 3</span></div>
+        ${newsMini}
+        <div class="vspace"></div>
+        ${after?`<button class="go full" type="button">Open my village</button><button class="seepro" type="button">See Pro</button>`:`<button class="go full" type="button">Open my village</button>`}
+      </div>
+      <div class="cell">
+        <div class="lbhead"><h4>Friends</h4><span>this week</span></div>
+        <ol class="lb">${lb}</ol>
+      </div>
+    </div>
+    ${newsFull}
+  </div>`;
+}
+document.querySelectorAll('section.variant').forEach(s=>{
+  const o=OPTS[s.dataset.o]; const after=s.dataset.after=='1';
+  s.insertAdjacentHTML('beforeend',
+    `<div class="state">Collapsed (default)</div><div class="anki">${ankiTop}${bar(o)}${decks}</div>
+     <div class="state">Expanded</div><div class="anki">${ankiTop}${board(o,after)}${decks}</div>`);
+});
+</script>
+</body>
+</html>
