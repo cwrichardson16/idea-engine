@@ -590,3 +590,26 @@ fn wall_table() {
         );
     }
 }
+
+#[test]
+fn dev_drop_finds_a_legal_tile_on_every_camp() {
+    // Dev drop (page tests) lands every troop kind on all 42 camps: on
+    // the map's middle when that's free, else the free tile nearest it.
+    use village_logic::fight::{dev_drop_tile, DEV_DROP};
+    for n in 0..CAMPAIGN.len() {
+        for t in TROOPS {
+            let mut reserve = vec![0; TROOPS.len()];
+            reserve[t.index()] = 1;
+            let mut b = Battle::level(n, (0, 0), vec![1; TROOPS.len()], reserve);
+            let (x, z) = dev_drop_tile(&b, t).unwrap_or_else(|| panic!("camp {}: no tile for {t:?}", n + 1));
+            if b.can_deploy(t, DEV_DROP.0, DEV_DROP.1).is_ok() {
+                assert_eq!((x, z), DEV_DROP, "camp {}: the first choice when free", n + 1);
+            }
+            b.deploy(t, x, z).unwrap_or_else(|why| panic!("camp {}: {t:?} at ({x}, {z}): {why}", n + 1));
+            assert_eq!(b.units.len(), 1, "camp {}: one {t:?} dropped", n + 1);
+        }
+    }
+    // With none left there is nowhere to drop (the tap then says why).
+    let b = Battle::level(0, (0, 0), vec![1; TROOPS.len()], vec![0; TROOPS.len()]);
+    assert_eq!(dev_drop_tile(&b, TROOPS[0]), None);
+}
