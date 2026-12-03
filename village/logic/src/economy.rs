@@ -977,6 +977,11 @@ pub struct Town {
     pub xp: u64,
     /// v19: each hero's level, per `heroes::HEROES` index (0: not recruited).
     pub hero_levels: Vec<u8>,
+    /// v19: the newest card event (`xp`, `card_chest`) applied here. Its own
+    /// cursor, never `study.last_event`: a client from before cards skips
+    /// those kinds yet moves `last_event` past them on a later Knowledge
+    /// event, so a shared cursor would drop them as "already applied".
+    pub card_event: u64,
 }
 
 /// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
@@ -1036,6 +1041,7 @@ impl Town {
             lore: 0,
             xp: 0,
             hero_levels: vec![0; HEROES.len()],
+            card_event: 0,
         }
     }
 
@@ -2108,13 +2114,15 @@ impl Town {
         if self.raided_gold > 0 || self.raided_grain > 0 {
             out += &format!(";{}.{}", self.raided_gold, self.raided_grain);
         }
-        // Since SAVE_CONTRACT 19: "#lore,xp;key.level,..." (recruited heroes only, keyed by kind).
+        // Since SAVE_CONTRACT 19: "#lore,xp[,card_event];key.level,..." (recruited heroes only,
+        // keyed by kind; the card cursor only once a card event was applied).
         let heroes: Vec<String> = HEROES
             .iter()
             .filter(|h| self.hero_level(**h) > 0)
             .map(|h| format!("{}.{}", h.key(), self.hero_level(*h)))
             .collect();
-        out += &format!("#{},{};{}", self.lore, self.xp, heroes.join(","));
+        let cursor = if self.card_event > 0 { format!(",{}", self.card_event) } else { String::new() };
+        out += &format!("#{},{}{};{}", self.lore, self.xp, cursor, heroes.join(","));
         out
     }
 
@@ -2356,13 +2364,17 @@ impl Town {
         };
         // Lore, XP and heroes: only in their own section, and only from contract 19.
         // Hero kinds this build doesn't know are dropped (a later build's roster).
-        let (lore, xp, hero_levels) = match sections.get(12).copied() {
+        let (lore, xp, card_event, hero_levels) = match sections.get(12).copied() {
             Some(_) if version < 19 => return None,
             None if version >= 19 => return None,
-            None => (0, 0, vec![0; HEROES.len()]),
+            None => (0, 0, 0, vec![0; HEROES.len()]),
             Some(sec) => {
                 let (nums_part, list) = sec.split_once(';')?;
                 let (l, x) = nums_part.split_once(',')?;
+                let (x, cur) = match x.split_once(',') {
+                    Some((x, c)) => (x, c.parse::<u64>().ok()?),
+                    None => (x, 0),
+                };
                 let mut levels = vec![0u8; HEROES.len()];
                 for e in list.split(',').filter(|e| !e.is_empty()) {
                     let (k, lv) = e.split_once('.')?;
@@ -2371,7 +2383,7 @@ impl Town {
                         levels[h.index()] = lv.min(255) as u8;
                     }
                 }
-                (l.parse::<u32>().ok()?, x.parse::<u64>().ok()?, levels)
+                (l.parse::<u32>().ok()?, x.parse::<u64>().ok()?, cur, levels)
             }
         };
         // A spell's research and a troop's never run together: that save
@@ -2412,6 +2424,7 @@ impl Town {
             lore,
             xp,
             hero_levels,
+            card_event,
         };
         town.migrate(version);
         town.clamp();
@@ -2509,6 +2522,7 @@ impl Town {
             self.lore = 0;
             self.xp = 0;
             self.hero_levels = vec![0; HEROES.len()];
+            self.card_event = 0;
         }
     }
 
@@ -2921,6 +2935,25 @@ impl Town {
                 b.mark = now;
             }
         }
+    }
+    /// One server event `id` (oldest first): pays it once and moves its
+    /// cursor, or returns None when this save has it already. Card events
+    /// (`xp`, `card_chest`) have their own cursor, `card_event`: a client
+    /// from before cards never sees them yet moves `study.last_event` past
+    /// them, so they must not depend on it.
+    pub fn apply_event(&mut self, id: u64, kind: &str, n: u32, day: u32, now: u64) -> Option<String> {
+        if matches!(kind, "xp" | "card_chest") {
+            if id <= self.card_event {
+                return None;
+            }
+            self.card_event = id;
+        } else {
+            if id <= self.study.last_event {
+                return None;
+            }
+            self.study.last_event = id;
+        }
+        Some(self.apply_study(kind, n, day, now))
     }
     /// The study hook: one server event (`kind`, `n`, Anki `day`) at village
     /// time `now`. The server already decided what is earned (ANTICHEAT.md v3);

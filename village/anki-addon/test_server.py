@@ -944,6 +944,67 @@ def cards_of(p, d=None):
     return xp, sorted(chests)
 
 
+def panel_cases():
+    """The Anki panel's fields in the reviews reply (panel_view.ts; names from anki-addon/stonehaven/panel.py):
+    player {name, level, xp, xp_into, xp_need, dragon_knight_level}, wallet {gold, grain, crowns,
+    knowledge_total, lore}, builders_free / builder_free, today.cards / card_chests. Read from the last
+    cloud save plus the rewards not yet applied."""
+    g = "panel"
+    P0 = REAL_TODAY - 2
+    p = Player("panel")
+    # The player's cloud save: logic/tests/save.rs FROZEN v19 (Gold 1900, Grain 1500, Crowns 40, Knowledge 52,
+    # Lore 350, XP 1234, Dragon Knight 3, one free Mason).
+    s, j = http(URL + "/rest/v1/rpc/put_save", {"p_text": "v2|0|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3@0", "p_contract": 19, "p_base": 0, "p_event_ids": []},
+                {"authorization": "Bearer " + p.token})
+    check(g, "the cloud save is stored", 200, s)
+    cs = [hexid() for _ in range(120)]
+    s, j = p.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs] + filler(300, P0 + 70))
+    check(g, "pair ok", 200, s)
+    D = P0 + 1
+    rows = session(cs, at(D, 6), CYCLE18)
+    s, r = p.post(end_of(rows), rows, due=cs)
+    check(g, "reviews ok", 200, s)
+    evs = p.events()
+    k = sum(e["n"] for e in evs if e["kind"] == "knowledge")
+    xp = 1234 + 120  # level 7 starts at 1,050 XP; level 7 -> 8 needs 350
+    pl = r.get("player") or {}
+    check(g, "player block", (True, 7, xp, xp - 1050, 350, 3),
+          (isinstance(pl.get("name"), str) and len(pl["name"]) > 0, pl.get("level"), pl.get("xp"), pl.get("xp_into"),
+           pl.get("xp_need"), pl.get("dragon_knight_level")))
+    check(g, "wallet: the save plus unapplied Knowledge and the Bronze chest's 20 Lore",
+          {"gold": 1900, "grain": 1500, "crowns": 40, "knowledge_total": 52 + k, "lore": 370}, r.get("wallet"))
+    check(g, "builders", (1, True), (r.get("builders_free"), r.get("builder_free")))
+    t = r.get("today") or {}
+    check(g, "today: cards, card chests, minutes", (120, [100], True, True),
+          (t.get("cards"), t.get("card_chests"), isinstance(t.get("credited_min"), int), t.get("ramp_min") in (90, 180)))
+    # Read-only: the reply wrote nothing to the save.
+    s, sv = http(URL + "/rest/v1/saves?select=text&player_id=eq." + p.id, None, {"authorization": "Bearer " + p.token}, method="GET")
+    check(g, "the save is untouched", "v2|0|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3@0", (sv or [{}])[0].get("text"))
+
+
+def pre012_case():
+    """Run by name only, on a stack WITHOUT migration 012 (mini_lore_sb.sh does this first): the new
+    function must pay no card rewards (it couldn't remember them, so every batch would pay again),
+    while minutes, Knowledge and chests still pay."""
+    g = "pre012"
+    P0 = REAL_TODAY - 3
+    p = Player("pre012")
+    cs = [hexid() for _ in range(160)]
+    s, j = p.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs] + filler(300, P0 + 70))
+    check(g, "pair ok", 200, s)
+    D = P0 + 1
+    rows = session(cs[:120], at(D, 6), CYCLE18)
+    s, r = p.post(end_of(rows), rows, due=cs)
+    check(g, "batch 1 ok", 200, s)
+    rows2 = session(cs[120:], end_of(rows), CYCLE18)
+    s, r = p.post(end_of(rows2), rows + rows2, due=cs)
+    check(g, "batch 2 ok", 200, s)
+    s, r = p.post(end_of(rows2) + MIN, rows + rows2, due=cs)
+    kinds = [e["kind"] for e in p.events()]
+    check(g, "no xp or card_chest event before 012", 0, sum(1 for k in kinds if k in ("xp", "card_chest")))
+    check(g, "Knowledge still pays", True, "knowledge" in kinds)
+
+
 def card_cases():
     """Cards -> Lore chests + uncapped XP (migration 012): tier boundaries, Again counts,
     XP past the minute limit, no double pay on repeats, re-pairs keep the day's count."""
@@ -1019,8 +1080,9 @@ def main():
     try:
         only = sys.argv[1:]  # e.g. `test_server.py addon_case` runs one group
         for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case,
-                  link_day_cases, qr_cases, card_cases):
-            if not only or f.__name__ in only:
+                  link_day_cases, qr_cases, card_cases, panel_cases, pre012_case):
+            # pre012_case only by name (it needs a stack without 012).
+            if (not only and f is not pre012_case) or f.__name__ in only:
                 guard("run", f.__name__, f)
     finally:
         s, j = fn({"action": "test_cleanup", "players": CREATED})

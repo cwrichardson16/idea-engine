@@ -212,3 +212,42 @@ fn a_campaign_raid_brings_the_recruited_hero_and_the_hud_shows_it() {
     let hud = get(&sim);
     assert!(hud.deploy.iter().any(|d| d.tid == "hero-dragonknight"), "{:?}", hud.deploy);
 }
+
+/// The skeptic's case: a client from before cards drops `xp`/`card_chest`
+/// events (its data crate filters unknown kinds) but moves `last_event` past
+/// them on a later Knowledge event. The new client must still pay them, once.
+#[test]
+fn card_events_survive_an_old_client_applying_a_later_knowledge_event() {
+    let day = 20_790;
+    // The server's queue, oldest first: back-paid card events, then Knowledge.
+    let queue = [(60u64, "xp", 300u32), (61, "card_chest", 1), (62, "card_chest", 2), (70, "knowledge", 12)];
+    // 1. The old client: sees only the Knowledge event (its kinds), applies it
+    //    and moves last_event to 70; the card events stay unapplied on the server.
+    let mut old = town_at(4);
+    let k0 = old.knowledge;
+    for (id, kind, n) in queue.iter().filter(|e| e.1 == "knowledge") {
+        assert!(old.apply_event(*id, kind, *n, day, 0).is_some());
+    }
+    assert_eq!((old.study.last_event, old.knowledge, old.card_event), (70, k0 + 12, 0));
+    // 2. Its save reaches the new client (through the save text).
+    let mut new = Town::decode(&old.encode()).expect("reads back");
+    // 3. The new client gets every unapplied event (all of them, as the server
+    //    never heard the card ones applied) plus the Knowledge one again
+    //    (a reload before the server heard).
+    let told: Vec<Option<String>> = queue.iter().map(|(id, kind, n)| new.apply_event(*id, kind, *n, day, 0)).collect();
+    assert!(told[0].is_some() && told[1].is_some() && told[2].is_some(), "{told:?}");
+    assert!(told[3].is_none(), "Knowledge 70 was already counted");
+    assert_eq!((new.xp, new.lore, new.knowledge), (300, 60, k0 + 12));
+    assert_eq!((new.card_event, new.study.last_event), (62, 70));
+    // 4. The cursor survives the save; the same events again pay nothing.
+    let mut again = Town::decode(&new.encode()).expect("reads back");
+    assert_eq!(again.card_event, 62);
+    for (id, kind, n) in queue {
+        assert!(again.apply_event(id, kind, n, day, 0).is_none());
+    }
+    assert_eq!((again.xp, again.lore, again.knowledge), (300, 60, k0 + 12));
+    // 5. A later Knowledge event still pays; a later card event too.
+    assert!(again.apply_event(80, "knowledge", 5, day, 0).is_some());
+    assert!(again.apply_event(75, "xp", 10, day, 0).is_some(), "card cursor is its own");
+    assert_eq!(again.xp, 310);
+}

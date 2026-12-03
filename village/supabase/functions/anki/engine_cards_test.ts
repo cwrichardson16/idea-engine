@@ -158,3 +158,59 @@ Deno.test("cards: a pattern-flagged day counts half its cards", () => {
 Deno.test("XP: level L to L+1 costs 50 x L cards", () => {
   eq([0, 49, 50, 149, 150, 299, 300, 2249, 2250].map(levelOf), [1, 1, 2, 2, 3, 3, 4, 9, 10], "levels");
 });
+
+// Fairness (skeptic #4): a long honest day must pay in full; only robotic patterns are halved.
+/** A deterministic 0..1 stream (no Math.random: the same rows every run). */
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+}
+/** `n` review rows with answer times from `time(i)` ms, a `breakMin`-minute pause every `every` cards (0: none). */
+function day(n: number, time: (i: number) => number, every: number, breakMin: number, tag: string) {
+  const rows: Row[] = [];
+  const cards = new Map<string, Card>();
+  let t = at(DAY0, 6);
+  for (let i = 0; i < n; i++) {
+    const card = (tag + i.toString(16)).padStart(32, "0");
+    const ms = time(i);
+    t += ms;
+    const again = i % 10 === 9;
+    rows.push({ id: t, card, type: 1, ease: again ? 1 : 3, time_ms: ms, ivl: again ? 1 : 30, last_ivl: 10, factor: 2500,
+      day: DAY0, received_ms: t, batch: 1, credited_ms: 0, reason: null });
+    cards.set(card, { card, origin: "snapshot", snap_type: 2, snap_queue: 2, snap_ivl: 10, snap_due: DAY0, first_day: null });
+    if (every && (i + 1) % every === 0) t += breakMin * 60_000;
+  }
+  return { rows, cards, hours: (t - at(DAY0, 6)) / 3_600_000 };
+}
+
+Deno.test("fairness: an honest 3 h, 1,200-card day with only 4-minute breaks pays in full (Pro: all five chests)", () => {
+  // Human answer times: log-normal around 7 s (spread ~0.6 of the mean), 2-40 s.
+  const r = rng(7);
+  const human = () => {
+    const z = Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+    return Math.round(Math.min(40_000, Math.max(2_000, 6_000 * Math.exp(0.6 * z))));
+  };
+  const { rows, cards, hours } = day(1200, human, 100, 4, "h");
+  eq(hours > 3 && hours < 3.6, true, `about 3 h (${hours.toFixed(2)} h)`);
+  const out = run(input(rows, cards, true));
+  eq(out.days[0].flags, [], "no halving flag");
+  eq(out.days[0].info.includes("long_session"), true, "noted as a long session only");
+  eq([xp(out.events), chests(out.events)], [1200, [1, 2, 3, 4, 5]], "full XP and every chest");
+});
+
+Deno.test("fairness: a metronome bot (same answer time, no breaks) is halved", () => {
+  const { rows, cards, hours } = day(1200, () => 9_500, 0, 0, "m");
+  eq(hours > 3, true, "over 3 h without a break");
+  const out = run(input(rows, cards, true));
+  eq(out.days[0].flags.includes("metronome"), true, "metronome");
+  eq([xp(out.events), chests(out.events)], [600, [1, 2, 3]], "half: 600 XP, up to Gold");
+});
+
+Deno.test("fairness: a jittered bot (times within 50% either way, never a break) trips no_gap and is halved", () => {
+  const r = rng(11);
+  const { rows, cards, hours } = day(1200, () => Math.round(9_500 * (0.5 + r())), 0, 0, "j");
+  eq(hours > 3, true, "over 3 h without a break");
+  const out = run(input(rows, cards, true));
+  eq([out.days[0].flags.includes("metronome"), out.days[0].flags.includes("no_gap")], [false, true], "no_gap only");
+  eq([xp(out.events), chests(out.events)], [600, [1, 2, 3]], "half");
+});
