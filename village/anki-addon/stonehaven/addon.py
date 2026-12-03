@@ -7,8 +7,8 @@ import time
 
 from aqt import gui_hooks, mw
 from aqt.operations import QueryOp
-from aqt.qt import (QAction, QColor, QDialog, QHBoxLayout, QLabel, QMenu, QPainter, QPixmap, QPushButton, Qt,
-                    QTimer, QVBoxLayout)
+from aqt.qt import (QAction, QColor, QDialog, QHBoxLayout, QLabel, QMenu, QPainter, QPixmap, QPlainTextEdit,
+                    QPushButton, Qt, QTimer, QVBoxLayout)
 from aqt.utils import getText, showInfo, tooltip
 
 from . import core, panel, qr
@@ -21,6 +21,7 @@ LINK_WINDOW_DELAY_S = 3  # after a profile opens unlinked, the "Link Stonehaven"
 PANEL_AFTER_SYNC_S = 2  # debounce: a sync burst redraws the home-screen panel once
 
 _state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None,
+          "report": None, "report_action": None,
           "panel_hooked": False, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
 
 
@@ -384,6 +385,68 @@ def _send_now():
         return
     tooltip("Stonehaven: sending reviews...")
     _schedule(0)
+
+
+# ---------------------------------------------------------------- Tools > "Stonehaven: Report a problem..."
+class ReportWindow(QDialog):
+    """A text box and Send. The report carries the words, the add-on's last error and its
+    version (core.report_body); nothing from the collection. Sent off the main thread."""
+
+    def __init__(self):
+        super().__init__(mw)
+        self.setWindowTitle("Stonehaven: Report a problem")
+        self.setModal(False)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("What went wrong? We read every report."))
+        self.box = QPlainTextEdit(self)
+        self.box.setPlaceholderText("For example: my reviews didn't count today")
+        self.box.setMinimumSize(380, 140)
+        lay.addWidget(self.box)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        row = QHBoxLayout()
+        self.send = QPushButton("Send")
+        self.send.clicked.connect(self._send)
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        row.addWidget(self.send)
+        row.addWidget(close)
+        lay.addLayout(row)
+
+    def _send(self):
+        link = _link()
+        text = self.box.toPlainText()
+        if not text.strip():
+            self.note.setText("Say what went wrong first.")
+            return
+        self.send.setEnabled(False)
+        self.note.setText("Sending...")
+
+        def task():
+            return core.report_step(link, text)
+
+        def done(fut):
+            self.send.setEnabled(True)
+            try:
+                ok, msg = fut.result()
+            except Exception as e:  # never let a report crash Anki
+                ok, msg = False, f"The report didn't go through ({e})."
+            self.note.setText(msg)
+            if ok:
+                self.box.setPlainText("")
+
+        _bg(task, done)
+
+
+def _report():
+    w = _state["report"]
+    if w is None:
+        w = _state["report"] = ReportWindow()
+    w.note.setText("" if _link().get("device_key") else "Link Stonehaven first (Tools > Stonehaven), then report from here.")
+    w.show()
+    w.raise_()
+    w.activateWindow()
 
 
 # ---------------------------------------------------------------- "a new version is ready" (notice only)
@@ -810,6 +873,10 @@ def setup():
     _state["panel_action"] = a
     mw.form.menuTools.addMenu(menu)
     _state["menu"] = menu
+    a = QAction("Stonehaven: Report a problem...", mw)
+    a.triggered.connect(_report)
+    mw.form.menuTools.addAction(a)
+    _state["report_action"] = a
     gui_hooks.profile_did_open.append(_on_profile_open)
     gui_hooks.profile_will_close.append(_on_profile_close)
     gui_hooks.reviewer_did_answer_card.append(lambda *a: _schedule(AFTER_ANSWER_S))

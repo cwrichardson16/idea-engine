@@ -66,9 +66,15 @@ pub struct Cloud {
     pub want_code: bool,
     /// The cloud save can't be read by this build: never upload over it.
     pub unreadable: bool,
-    /// A bug report waiting to go (sent once signed in), and the one out now.
-    pub bug: String,
-    pub bug_sending: String,
+    /// Feedback (the lightbulb, and Settings' old `bug` box): reports waiting to
+    /// go (sent once signed in, oldest first), the one out now, the village ms
+    /// before which none is sent (offline retry), what the panel says while one
+    /// waits for a connection, and how many the server took this session.
+    pub feedback: Vec<Feedback>,
+    pub feedback_sending: Option<Feedback>,
+    pub feedback_wait: u64,
+    pub feedback_note: String,
+    pub feedback_sent: u32,
     /// The next periodic fetch (village ms): new server events every 60 s, never mid-raid.
     pub next_poll: u64,
     /// The Anki link: the pairing code once made, a code asked for, whether
@@ -84,6 +90,24 @@ pub struct Cloud {
     pub anki_claim: String,
     pub anki_claim_sent: String,
 }
+
+/// One feedback report: its kind (`broken`, `idea`, `better`), the player's
+/// words and the auto-context (a JSON object: build, Keep, screen, device,
+/// the last actions by name; never card contents). The save goes with it when
+/// it is sent. `tries` counts server errors (a report is dropped after many).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Feedback {
+    pub kind: String,
+    pub text: String,
+    pub meta: String,
+    pub tries: u32,
+}
+
+/// At most this many reports wait at once; the panel says to wait past it.
+pub const FEEDBACK_QUEUE: usize = 5;
+/// A report the server keeps failing (HTTP 5xx) is dropped after this many tries (~10 minutes).
+const FEEDBACK_TRIES: u32 = 40;
+pub const FEEDBACK_WAITING: &str = "No connection right now: it will send by itself when you're back online.";
 
 /// The server's view of today's studying (the anki function's `state`).
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -119,6 +143,16 @@ pub const POLL_MS: u64 = 60_000;
 pub const PAIR_POLL_MS: u64 = 5_000;
 
 impl Cloud {
+    /// Reports waiting to go: queued, plus the one out now.
+    pub fn feedback_waiting(&self) -> usize {
+        self.feedback.len() + usize::from(self.feedback_sending.is_some())
+    }
+
+    /// The queue is full: `queue_feedback` would refuse another report.
+    pub fn feedback_full(&self) -> bool {
+        self.feedback_waiting() >= FEEDBACK_QUEUE
+    }
+
     fn send(&mut self, kind: &str, token: &str, args: &[&str]) {
         self.next_id += 1;
         self.pending = self.next_id;
@@ -183,10 +217,13 @@ pub fn step(w: &mut World, net: &str) {
         c.send("claim", "", &[&code]);
         return;
     }
-    if !c.bug.is_empty() && !c.token.is_empty() {
-        let (t, text, save) = (c.token.clone(), std::mem::take(&mut c.bug), c.dirty.clone());
-        c.bug_sending = text.clone();
-        c.send("bug", &t, &[&text, &save]);
+    // Feedback goes once signed in, one at a time; offline, it waits its own retry
+    // (the save loop's backoff isn't touched), and never stops play.
+    if !c.feedback.is_empty() && !c.token.is_empty() && now >= c.feedback_wait {
+        let f = c.feedback.remove(0);
+        let (t, save) = (c.token.clone(), c.dirty.clone());
+        c.send("feedback", &t, &[&f.kind, &f.text, &f.meta, &save]);
+        c.feedback_sending = Some(f);
         return;
     }
     if c.want_code && !c.token.is_empty() {
@@ -295,8 +332,8 @@ fn answer(w: &mut World, line: &str, now: u64) {
         c.pending = 0;
         c.ask.clear();
     }
-    if kind == "bug" {
-        return bug_answer(w, what, &rest);
+    if kind == "feedback" {
+        return feedback_answer(w, what, &rest, now);
     }
     if kind == "mkcode" || kind == "claim" {
         return restore_answer(w, &kind, what, &rest);
@@ -398,33 +435,62 @@ fn answer(w: &mut World, line: &str, now: u64) {
     }
 }
 
-/// `bug <text>`: send a bug report (with this device's save) once signed in.
-pub fn report_bug(w: &mut World, text: &str) {
+/// Queues a feedback report (with this device's save, once signed in). Returns
+/// false when it can't be queued (no words, unknown kind, too many waiting).
+pub fn queue_feedback(w: &mut World, kind: &str, text: &str, meta: String) -> bool {
+    if !matches!(kind, "broken" | "idea" | "better") {
+        return false;
+    }
     let text: String = text.replace(['\t', '\n', '\r'], " ").trim().chars().take(2000).collect();
     if text.is_empty() {
-        return toast(w, "Say what went wrong first");
+        toast(w, "Say a few words first");
+        return false;
     }
-    w.resource_mut::<Cloud>().bug = text;
-    toast(w, "Sending your bug report…");
+    let mut c = w.resource_mut::<Cloud>();
+    if c.feedback_full() {
+        drop(c);
+        toast(w, "Hold on: your earlier feedback is still sending");
+        return false;
+    }
+    c.feedback.push(Feedback { kind: kind.to_string(), text, meta, tries: 0 });
+    true
 }
 
-fn bug_answer(w: &mut World, what: &str, rest: &[&str]) {
-    let text = std::mem::take(&mut w.resource_mut::<Cloud>().bug_sending);
+fn feedback_answer(w: &mut World, what: &str, rest: &[&str], now: u64) {
+    let Some(mut f) = w.resource_mut::<Cloud>().feedback_sending.take() else { return };
+    let server_error = what == "error" && rest.first().is_some_and(|r| r.starts_with("HTTP 5"));
     match what {
-        "ok" => toast(w, "Thanks! Bug report sent"),
-        "auth" | "offline" => {
-            // Keep it and send it after signing in again / reconnecting.
-            let now = now_ms(w);
+        "ok" => {
             let mut c = w.resource_mut::<Cloud>();
-            c.bug = text;
-            if what == "auth" {
-                c.token.clear();
-                c.step = Step::SignIn;
-            } else {
-                c.wait_until = now + RETRY_MS;
+            c.feedback_sent += 1;
+            if c.feedback.is_empty() {
+                c.feedback_note.clear();
             }
         }
-        _ => toast(w, format!("Couldn't send the report: {}", rest.first().unwrap_or(&"error"))),
+        "auth" => {
+            // Sign in again, then send the same report.
+            let mut c = w.resource_mut::<Cloud>();
+            c.feedback.insert(0, f);
+            c.token.clear();
+            c.step = Step::SignIn;
+        }
+        "offline" => {
+            let mut c = w.resource_mut::<Cloud>();
+            c.feedback.insert(0, f);
+            c.feedback_wait = now + RETRY_MS;
+            c.feedback_note = FEEDBACK_WAITING.into();
+        }
+        _ if server_error && f.tries + 1 < FEEDBACK_TRIES => {
+            f.tries += 1;
+            let mut c = w.resource_mut::<Cloud>();
+            c.feedback.insert(0, f);
+            c.feedback_wait = now + RETRY_MS;
+        }
+        _ => {
+            // Refused for good (a limit, a cap): say why; it isn't sent again.
+            w.resource_mut::<Cloud>().feedback_note.clear();
+            toast(w, format!("Couldn't send your feedback: {}", rest.first().unwrap_or(&"try again later")));
+        }
     }
 }
 

@@ -220,8 +220,9 @@ def unsent(reader, paired_ms, sent_ids):
     return [r for r in reader.revlog_rows(paired_ms) if r["id"] not in sent_ids]
 
 
-def build_batch(reader, rows, pair_day, key):
-    """One `reviews` post from at most MAX_ROWS of `rows` (oldest first). Returns (body, ids)."""
+def build_batch(reader, rows, pair_day, key, version=None):
+    """One `reviews` post from at most MAX_ROWS of `rows` (oldest first). Returns (body, ids).
+    It carries this add-on's version (v4+), which the server records on the link."""
     chunk = rows[:MAX_ROWS]
     due, held = reader.due_today()
     past_days = sorted({reader.day_of(r["id"]) for r in chunk if pair_day <= reader.day_of(r["id"]) < reader.today})
@@ -239,6 +240,7 @@ def build_batch(reader, rows, pair_day, key):
         "action": "reviews", "key": key, "anki_day": reader.today, "utc_offset_min": reader.off,
         "rollover_hour": reader.roll, "reviews": [reader.post_row(r) for r in chunk],
         "due_list": due[:MAX_DUE], "held_list": held[: max(0, MAX_DUE - len(due))], "past_due": past,
+        "addon_version": local_version() if version is None else version,
     }
     return body, [r["id"] for r in chunk]
 
@@ -248,7 +250,7 @@ def pair_bodies(reader, code):
     snap = reader.snapshot()
     first = {
         "action": "pair", "code": code, "utc_offset_min": reader.off, "rollover_hour": reader.roll,
-        "snapshot": snap[:MAX_SNAPSHOT], "baseline": reader.baseline(),
+        "snapshot": snap[:MAX_SNAPSHOT], "baseline": reader.baseline(), "addon_version": local_version(),
     }
     coll = reader.coll_hash()
     if coll:
@@ -421,7 +423,8 @@ def pair_network(first, more, http=post):
     }
     for part in more:
         try:
-            status, resp = http({"action": "snapshot", "key": link["device_key"], "snapshot": part})
+            status, resp = http({"action": "snapshot", "key": link["device_key"], "snapshot": part,
+                                 "addon_version": local_version()})
         except Offline:
             status = None
         if status != 200:
@@ -433,6 +436,40 @@ def pair_network(first, more, http=post):
 def pair_step(reader, code, http=post):
     first, more = pair_bodies(reader, clean_code(code))
     return pair_network(first, more, http)
+
+
+# ---------------------------------------------------------------- "Report a problem" (Tools menu)
+REPORT_MAX = 2000
+
+
+def report_body(link, text, version=None):
+    """The `report` post: the player's words, the add-on's last error and its version. None when
+    there is nothing to send. Never anything from the collection (no cards, no decks)."""
+    text = " ".join(str(text or "").split())[:REPORT_MAX]
+    if not text or not (link or {}).get("device_key"):
+        return None
+    body = {"action": "report", "key": link["device_key"], "text": text,
+            "addon_version": local_version() if version is None else version}
+    if link.get("last_error"):
+        body["last_error"] = str(link["last_error"])[:500]
+    return body
+
+
+def report_step(link, text, http=post):
+    """Send a report. Returns (ok, message for the player)."""
+    if not (link or {}).get("device_key"):
+        return False, "Link Stonehaven first (Tools > Stonehaven), then report from here."
+    body = report_body(link, text)
+    if body is None:
+        return False, "Say what went wrong first."
+    try:
+        status, resp = http(body)
+    except Offline:
+        return False, "Can't reach Stonehaven right now. Check your connection and try again."
+    if status == 200 and isinstance(resp, dict) and resp.get("ok"):
+        return True, "Thanks, we got it."
+    err = resp.get("error") if isinstance(resp, dict) else None
+    return False, err or f"The report didn't go through ({status}). Try again later."
 
 
 # ---------------------------------------------------------------- QR linking

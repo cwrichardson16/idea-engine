@@ -1507,22 +1507,146 @@ fn a_device_whose_village_moved_stops_saving_and_never_makes_a_copy() {
     assert!(ask(&sim).starts_with("5\tclaim"));
 }
 
-#[test]
-fn a_bug_report_goes_up_with_the_save_and_waits_for_sign_in() {
+/// A signed-in device (ask 1 was its sign-in) with a fresh village loaded.
+fn signed_in_sim() -> Sim<Village> {
     let mut sim = new_sim();
     net(&mut sim, "");
     sim.post("cred p@players.invalid pw");
     sim.post("load 1795850000000 ");
     sim.run(100.0);
-    sim.post("bug the\tshop froze");
+    sim
+}
+
+fn cloud_of(sim: &Sim<Village>) -> impl std::ops::Deref<Target = village_logic::cloud::Cloud> + '_ {
+    sim.world().resource::<village_logic::cloud::Cloud>()
+}
+
+#[test]
+fn feedback_goes_up_with_its_context_and_the_save_once_signed_in() {
+    let mut sim = signed_in_sim();
+    sim.post("tap 3 4");
+    sim.post("restore ABCD2345");
+    sim.post("feedback idea 844x390 mid village more\twalls,\nplease \"now\"");
+    sim.run(100.0);
+    assert_eq!(cloud_of(&sim).feedback.len(), 1, "queued before sign-in finishes");
+    net(&mut sim, "1\tok\tTOKEN");
+    // The restore claim goes first (it was asked first), then the feedback.
+    assert!(ask(&sim).contains("\tclaim\t"), "{}", ask(&sim));
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\terror\tno account has that code"));
+    let up = ask(&sim);
+    let f: Vec<&str> = up.split('\t').collect();
+    assert_eq!(&f[1..5], ["feedback", "TOKEN", "idea", "more walls, please \"now\""], "{up:?}");
+    let meta = f[5];
+    assert!(meta.starts_with("{\"build\":\"dev\",\"keep\":1,\"screen\":\"village\",\"gpu_tier\":\"mid\",\"screen_size\":\"844x390\","), "{meta}");
+    assert!(meta.contains(&format!("\"save_contract\":{SAVE_CONTRACT}")), "{meta}");
+    assert!(meta.ends_with("\"actions\":[\"tap\",\"restore\"]}"), "{meta}");
+    assert!(!meta.contains("ABCD2345") && !meta.contains("walls"), "names only, never arguments or text: {meta}");
+    assert!(f[6].starts_with("v2|"), "the save goes along: {:?}", f[6]);
+    assert_eq!(hud(sim.world(), now_ms(sim.world()), String::new()).feedback_waiting, 1);
+    // Accepted: counted, nothing left waiting, no note.
+    net(&mut sim, &format!("{}\tok\t41", f[0]));
+    assert_eq!((cloud_of(&sim).feedback_sent, cloud_of(&sim).feedback.len()), (1, 0));
+    let hud = hud(sim.world(), now_ms(sim.world()), String::new());
+    assert_eq!((hud.feedback_waiting, hud.feedback_sent, hud.feedback_note.as_str()), (0, 1, ""));
+}
+
+#[test]
+fn feedback_offline_waits_and_retries_by_itself_without_stopping_saves() {
+    let mut sim = signed_in_sim();
+    sim.post("feedback broken 1440x900 high raid the shop froze");
     net(&mut sim, "1\tok\tTOKEN");
     let up = ask(&sim);
-    assert!(up.starts_with("2\tbug\tTOKEN\tthe shop froze\tv2|"), "{up:?}");
+    assert!(up.starts_with("2\tfeedback\tTOKEN\tbroken\tthe shop froze\t"), "{up:?}");
     net(&mut sim, "2\toffline");
+    assert_eq!(cloud_of(&sim).feedback_note, village_logic::cloud::FEEDBACK_WAITING);
+    assert_eq!(hud(sim.world(), now_ms(sim.world()), String::new()).feedback_waiting, 1);
+    // The save loop carries on meanwhile (the village fetch goes out).
+    assert!(ask(&sim).contains("\tstate\t"), "{}", ask(&sim));
+    let id = ask(&sim).split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t0\t\t"));
+    // 15 s later it tries again (a save may go first: accept it).
     sim.run(16_000.0);
-    assert!(ask(&sim).starts_with("3\tbug\tTOKEN\tthe shop froze"));
-    net(&mut sim, "3\tok");
-    assert_eq!(sim.world().resource::<Ui>().toast, "Thanks! Bug report sent");
+    accept_saves(&mut sim, 1);
+    let again = ask(&sim);
+    assert!(again.contains("\tfeedback\tTOKEN\tbroken\tthe shop froze\t"), "{again:?}");
+    let id = again.split('\t').next().unwrap().to_string();
+    // A server error (5xx) is retried too.
+    net(&mut sim, &format!("{id}\terror\tHTTP 503"));
+    sim.run(16_000.0);
+    accept_saves(&mut sim, 2);
+    let third = ask(&sim);
+    assert!(third.contains("\tfeedback\t"), "{third:?}");
+    let id = third.split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tok\t9"));
+    assert_eq!((cloud_of(&sim).feedback_sent, cloud_of(&sim).feedback_note.as_str()), (1, ""));
+}
+
+#[test]
+fn feedback_refused_by_the_server_says_why_and_is_not_resent() {
+    let mut sim = signed_in_sim();
+    sim.post("feedback better 844x390 mid army bigger buttons");
+    net(&mut sim, "1\tok\tTOKEN");
+    assert!(ask(&sim).starts_with("2\tfeedback\t"));
+    net(&mut sim, "2\terror\tThat's 10 reports today. Thank you! Send more tomorrow.");
+    assert_eq!(sim.world().resource::<Ui>().toast, "Couldn't send your feedback: That's 10 reports today. Thank you! Send more tomorrow.");
+    sim.run(30_000.0);
+    assert!(!ask(&sim).contains("\tfeedback\t"));
+    assert_eq!(cloud_of(&sim).feedback.len(), 0);
+}
+
+#[test]
+fn feedback_needs_words_a_known_kind_and_at_most_five_waiting() {
+    let mut sim = new_sim();
+    sim.post("feedback idea 844x390 mid village    ");
+    sim.post("feedback nonsense 844x390 mid village hello");
+    sim.post("feedback idea");
+    sim.run(100.0);
+    assert_eq!(cloud_of(&sim).feedback.len(), 0);
+    for i in 0..4 {
+        sim.post(&format!("feedback idea 844x390 mid village idea {i}"));
+    }
+    sim.run(100.0);
+    // Four waiting: not full yet; the page may still send (and thank).
+    assert!(!hud(sim.world(), now_ms(sim.world()), String::new()).feedback_full);
+    let mut sim = new_sim();
+    for i in 0..6 {
+        sim.post(&format!("feedback idea 844x390 mid village idea {i}"));
+    }
+    sim.run(100.0);
+    assert_eq!(cloud_of(&sim).feedback.len(), 5);
+    assert_eq!(sim.world().resource::<Ui>().toast, "Hold on: your earlier feedback is still sending");
+    // Full: the HUD says so, so the page keeps the draft instead of thanking.
+    assert!(hud(sim.world(), now_ms(sim.world()), String::new()).feedback_full);
+    // 2,000 characters at most.
+    let mut sim = new_sim();
+    sim.post(&format!("feedback idea 844x390 mid village {}", "w".repeat(2500)));
+    sim.run(100.0);
+    assert_eq!(cloud_of(&sim).feedback[0].text.len(), 2000);
+}
+
+#[test]
+fn the_action_log_keeps_the_last_twenty_names_only() {
+    let mut sim = new_sim();
+    sim.post("cred secret@players.invalid hunter2");
+    sim.post("tz -420");
+    for i in 0..25 {
+        sim.post(&format!("tap {i} {i}"));
+    }
+    sim.post("buy goldmine");
+    sim.post("bug my password is hunter2");
+    sim.run(100.0);
+    let ui = sim.world().resource::<Ui>();
+    let log = &ui.actions;
+    assert_eq!(log.len(), ACTIONS_KEPT);
+    assert_eq!(log[log.len() - 2..], ["buy".to_string(), "bug".to_string()]);
+    assert!(log.iter().all(|a| a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')));
+    assert!(!log.iter().any(|a| a == "cred" || a == "tz"), "the page's own messages aren't player actions");
+    // The old Settings box still files a broken report, without its words in the meta.
+    let c = cloud_of(&sim);
+    let q = &c.feedback;
+    assert_eq!((q[0].kind.as_str(), q[0].text.as_str()), ("broken", "my password is hunter2"));
+    assert!(q[0].meta.contains("\"screen\":\"settings\"") && !q[0].meta.contains("hunter2"), "{}", q[0].meta);
 }
 
 #[test]
