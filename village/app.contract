@@ -916,7 +916,7 @@ component Village
                 text hud.anki_queue testId="anki-queue" font-size=13
                 if hud.anki_gap != ""
                   text hud.anki_gap testId="anki-gap" font-size=13 color="#ffcc80"
-                text (hud.anki_cap > 0 ? `Every counted minute is 1 Knowledge, up to ${hud.anki_cap} minutes a day. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.` : "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.") testId="anki-rule" font-size=13 color="#b7f5c0"
+                text (hud.anki_cap > 0 ? `Every counted minute is 1 Knowledge, up to ${hud.anki_cap} ${hud.anki_cap == 1 ? "minute" : "minutes"} a day. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.` : "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.") testId="anki-rule" font-size=13 color="#b7f5c0"
               if hud.anki_fetched and not hud.anki_linked
                 text "Anki isn't linked yet. Your Anki reviews earn Knowledge (1 per counted minute, up to 90 a day), chests and power hours. On your first link, today's earlier reviews count too." testId="anki-unlinked" font-size=13
               if hud.anki_code == ""
@@ -937,7 +937,7 @@ component Village
                 text "Close"
           // Opened from Anki's QR code: link only after the player says yes.
           if askLink
-            column testId="link-ask" role="dialog" aria-label="Link Anki" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" gap=10 padding=16 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=6
+            column testId="link-ask" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" gap=10 padding=16 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=6
               text "Link this Anki to your village?" testId="link-ask-title" font-size=19 text-align="center"
               text "Your Anki reviews will earn Knowledge, chests and power hours in this village. Only say yes if you just scanned the code on your own computer." font-size=13 text-align="center"
               row gap=10 justify-content="center"
