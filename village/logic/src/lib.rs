@@ -4035,9 +4035,9 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         pvp_cost: pvp::search_cost(town.town_hall_level()),
         pvp_searching: w.resource::<pvp::Pvp>().searching,
         pvp_trophies: w.resource::<pvp::Pvp>().trophies,
-        raided: w.resource::<pvp::Pvp>().raided,
-        raided_gold: w.resource::<pvp::Pvp>().raided_gold,
-        raided_grain: w.resource::<pvp::Pvp>().raided_grain,
+        raided: w.resource::<pvp::Pvp>().on && (town.raided_gold > 0 || town.raided_grain > 0),
+        raided_gold: town.raided_gold,
+        raided_grain: town.raided_grain,
         ..raid_hud(w)
     }
 }

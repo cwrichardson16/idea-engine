@@ -5,9 +5,10 @@
 //! raid (no `record_raid`): the attacker's loot and the defender's loss
 //! arrive only as raid events (cloud.rs), each applied once per (raid, kind).
 //!
-//! Gated on the server: PvP shows only after `get_state` answered with its
-//! `pvp` block (migration 010). Without it (production before 010) nothing
-//! here asks the server for anything, and saves carry no base snapshot.
+//! Gated twice: the ship switch `PVP_LIVE` (false until PvP launches) AND
+//! the server's `pvp` block in `get_state` (migration 010). While either is
+//! off nothing here asks the server for anything, saves carry no base
+//! snapshot, and raid events are left on the server.
 
 use crate::battle::{Battle, Plan};
 use crate::economy::*;
@@ -18,14 +19,40 @@ use crate::*;
 /// (MULTIPLAYER-SPEC 1.4; the server's `pvp_keeps.search_cost`).
 pub const SEARCH_COST: [u32; 8] = [5, 10, 50, 100, 150, 250, 350, 550];
 
+/// The ship switch: PvP for real players. False until launch (no starter
+/// shield, referee or practice targets yet); AND'd with the server's block.
+/// Tests turn PvP on only through `test_live` or `live_for_tests_on_this_thread`,
+/// never by changing this.
+pub const PVP_LIVE: bool = false;
+
+thread_local! {
+    static TEST_LIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Hostless tests only: worlds set up on this thread may play PvP (each
+/// test runs on its own thread, so a switched-off test isn't affected).
+#[doc(hidden)]
+pub fn live_for_tests_on_this_thread(on: bool) {
+    TEST_LIVE.with(|c| c.set(on));
+}
+
+/// A dev or test build compiled with `STONEHAVEN_PVP_TEST=1` (page tests,
+/// the local two-player run); a shipped build never sets it.
+pub const fn test_live() -> bool {
+    matches!(option_env!("STONEHAVEN_PVP_TEST"), Some(v) if v.len() == 1 && v.as_bytes()[0] == b'1')
+}
+
 pub fn search_cost(keep: u8) -> u32 {
     SEARCH_COST[usize::from(keep.clamp(1, 8)) - 1]
 }
 
 /// What the server last said about this player and the raid in hand.
-#[derive(Default, Resource)]
+#[derive(Resource)]
 pub struct Pvp {
-    /// The server has PvP (its `get_state` carries the `pvp` block).
+    /// This build may play PvP: `PVP_LIVE`, or a test build (`test_live`,
+    /// `live_for_tests_on_this_thread`).
+    pub live: bool,
+    /// PvP is on: `live` AND the server's `get_state` carries the `pvp` block.
     pub on: bool,
     pub trophies: u32,
     /// A search is out (Find a Match or Next): the HUD shows "Searching".
@@ -50,10 +77,31 @@ pub struct Pvp {
     pub waiting: bool,
     /// The server's answer: trophies won or lost (signed).
     pub trophies_won: i32,
-    /// "You were raided": Gold and Grain lost since it was last closed.
-    pub raided: bool,
-    pub raided_gold: u32,
-    pub raided_grain: u32,
+}
+
+impl Default for Pvp {
+    fn default() -> Self {
+        Pvp {
+            live: PVP_LIVE || test_live() || TEST_LIVE.with(|c| c.get()),
+            on: false,
+            trophies: 0,
+            want_match: false,
+            searching: false,
+            raid: String::new(),
+            name: String::new(),
+            keep: 0,
+            their_trophies: 0,
+            win: 0,
+            lose: 0,
+            cost: 0,
+            want_begin: false,
+            begun: false,
+            finish_raid: String::new(),
+            finish: String::new(),
+            waiting: false,
+            trophies_won: 0,
+        }
+    }
 }
 
 /// The defender-facing snapshot of `town` at village time `now`
@@ -190,10 +238,9 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
             true
         }
         "raidedok" => {
-            let mut p = w.resource_mut::<Pvp>();
-            p.raided = false;
-            p.raided_gold = 0;
-            p.raided_grain = 0;
+            let mut t = w.resource_mut::<Town>();
+            t.raided_gold = 0;
+            t.raided_grain = 0;
             true
         }
         _ => false,
@@ -292,6 +339,9 @@ pub fn ended(w: &mut World) {
 /// The next PvP request, if one is due: (kind, args).
 pub fn next_ask(w: &World) -> Option<(&'static str, Vec<String>)> {
     let p = w.resource::<Pvp>();
+    if !p.on {
+        return None;
+    }
     if !p.finish.is_empty() {
         return Some(("finish", vec![p.finish_raid.clone(), p.finish.clone()]));
     }
@@ -479,10 +529,9 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
         }
     }
     if lost != (0, 0) {
-        let mut p = w.resource_mut::<Pvp>();
-        p.raided = true;
-        p.raided_gold += lost.0;
-        p.raided_grain += lost.1;
+        let mut t = w.resource_mut::<Town>();
+        t.raided_gold = t.raided_gold.saturating_add(lost.0);
+        t.raided_grain = t.raided_grain.saturating_add(lost.1);
     }
     if won != (0, 0) {
         toast(w, format!("⚔️ Raid loot: +{} 🪙 +{} 🌾", won.0, won.1));
