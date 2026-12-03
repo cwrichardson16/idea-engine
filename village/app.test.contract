@@ -3110,7 +3110,7 @@ test "Settings, style B: a wood title bar, two cards side by side, all on screen
   expect layout "claim" bottom <= 390
   expect layout "make-code" right <= layout "claim-input" left
   expect disabled "claim"
-  type "claim-input" "ABCD1234"
+  type "claim-input" "ABCD2345"
   clock settle
   expect enabled "claim"
   resize 1440x900
