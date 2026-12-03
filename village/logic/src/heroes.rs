@@ -133,7 +133,7 @@ impl Hero {
             return 0;
         }
         let above = keep - self.unlock_keep();
-        match self {
+        let cap = match self {
             Hero::DragonKnight => match above {
                 0 => 5,
                 1 => 10,
@@ -146,8 +146,8 @@ impl Hero {
                 1 => 7,
                 _ => 10,
             },
-        }
-        .min(self.max_level())
+        };
+        cap.min(self.max_level())
     }
     /// Lore to go from `level` to `level + 1` (recruiting, 0 to 1, is free);
     /// None at the top.
