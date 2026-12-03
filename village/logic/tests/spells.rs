@@ -392,8 +392,8 @@ fn hud_of(sim: &Sim<Village>) -> Hud {
 fn the_page_tests_saves_load_as_written() {
     let b = keep5_build();
     let t = Town::decode(&b).expect("a village");
-    // (Contract 18 adds the per-raid guard, empty.)
-    assert_eq!(t.encode(), format!("{}#", b.replacen("#17,0#", "#18,0#", 1)), "today's format, nothing clamped");
+    // (Contract 18 adds the per-raid guard, empty; 19 Lore, XP and heroes, none.)
+    assert_eq!(t.encode(), format!("{}##0,0;", b.replacen("#17,0#", "#19,0#", 1)), "today's format, nothing clamped");
     assert!(t.can_buy(Kind::Chapel).is_ok());
     // The page test places a Chapel, then a Sky Keg with the mason busy.
     let mut built = t.clone();
@@ -403,7 +403,7 @@ fn the_page_tests_saves_load_as_written() {
     println!("{b}");
     for save in [keep5_chapel(), keep5_thunder(), keep5_all(), keep5_balloons()] {
         let t = Town::decode(&save).expect("a village");
-        assert_eq!(t.encode(), format!("{}#", save.replacen("#17,0#", "#18,0#", 1)), "today's format, nothing clamped");
+        assert_eq!(t.encode(), format!("{}##0,0;", save.replacen("#17,0#", "#19,0#", 1)), "today's format, nothing clamped");
         assert_eq!((t.town_hall_level(), t.chapel_level(), t.spell_cap(), t.hall_level()), (5, 1, 2, 3));
         println!("{save}");
     }

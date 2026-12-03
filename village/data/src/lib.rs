@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(normalize(9, "ankiqr", 401, b""), "9\tauth");
         assert_eq!(
             normalize(6, "anki", 200, br#"{"paired":true,"credited_min":90,"raw_min":120,"cap_min":90,"queue":{"cleared":false,"due":0,"remaining":0},"streak":1,"reasons":{},"flags":[]}"#),
-            "6\tok\t1\t90\t120\t90\t0\t0\t0\t1\tToday's limit is 90 counted minutes"
+            "6\tok\t1\t90\t120\t90\t0\t0\t0\t1\tToday's limit is 90 counted minutes\t0\t0\t0"
         );
         let (_, path, _, body) = request("8\tclaim\t\tABCD2345").unwrap();
         assert_eq!((path.as_str(), body["code"].as_str()), ("/functions/v1/restore", Some("ABCD2345")));

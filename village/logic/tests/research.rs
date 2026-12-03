@@ -216,8 +216,8 @@ fn the_save_keeps_research_and_old_saves_keep_their_strength() {
     t.start_research(Troop::Brute, 5_000).unwrap();
     let text = t.encode();
     // (Since contract 17 the spells' section follows: none brewed, level 1.)
-    // (Since contract 18 the per-raid guard follows: empty.)
-    assert!(text.ends_with("#2,1,1,1,1,1,1;2,5000,7205000#0;0;;1#"), "{text}");
+    // (Since contract 18 the per-raid guard follows: empty; since 19 Lore, XP and heroes: none.)
+    assert!(text.ends_with("#2,1,1,1,1,1,1;2,5000,7205000#0;0;;1##0,0;"), "{text}");
     let back = Town::decode(&text).expect("reads back");
     assert_eq!(back, t);
     assert_eq!(back.encode(), text);
