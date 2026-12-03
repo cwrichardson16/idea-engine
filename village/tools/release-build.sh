@@ -13,7 +13,10 @@ EXACT_UPDATE_TRUST=production EXACT_WEB_DIST="$OUT" bun exact.mjs web-build
 # and /stonehaven-addon.json (the installed add-on's once-a-day "update available" check).
 python3 anki-addon/build.py
 cp anki-addon/dist/stonehaven.ankiaddon anki-addon/dist/stonehaven-addon.json "$OUT/"
-for f in stonehaven.ankiaddon stonehaven-addon.json; do
+# The add-on install guide (plain steps), served at /install/ beside the game.
+mkdir -p "$OUT/install"
+cp web/install/index.html "$OUT/install/index.html"
+for f in stonehaven.ankiaddon stonehaven-addon.json install/index.html; do
   [ -s "$OUT/$f" ] || { echo "FAIL: $OUT/$f missing"; exit 1; }
 done
 tools/check-build-url.sh "$OUT"
