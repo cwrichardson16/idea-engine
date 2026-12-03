@@ -7,12 +7,13 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 1. LIVE NEXT: camps 1–42 (exact Clash numbers) + art phase 1 (own troop/building models). Final verifier running → deploy.
 2. Multiplayer S1b screens behind PVP_LIVE=false switch (skeptic re-check running) → merge after step 1 deploys.
 3. Per-level looks for every building/wall (branch claude/art-levels a373b80, skeptic running) → verifier → deploy.
-4. Study build (branch claude/anki-easy, writer running): free 90 min/day, Pro 180, 1 min = 1 Knowledge, no ramp; chests 10/30/60/90; link day counts in full; QR + auto-popup linking; add-on main-thread write fix. Needs: skeptic + verifier, then OWNER OK for the production function deploy (and migration if any); new add-on file for Alec.
+4. Study build (branch claude/anki-easy, writer running): free 90 min/day, Pro 180, 1 min = 1 Knowledge, no ramp; chests 10/30/60/90; link day counts in full; QR + auto-popup linking; add-on main-thread write fix; "update available" notice (owner OK 12-02). Needs: skeptic + verifier, then OWNER OK for the production function deploy (and migration if any); new add-on file for Alec.
 5. Cards → Lore + XP + hero (owner-approved): tier chests Bronze 100 (20 Lore), Silver 300 (40), Gold 600 (80, free top), Diamond 1,000 (70, Pro), Mythic 1,200 (70, Pro); 1 card = 1 XP uncapped, level L→L+1 costs 50×L; hero unlocks Keep 4, levelled with Lore, no builder timer; honest reviews only ("Again" counts).
 6. Anki home-screen panel: village picture, minutes/Knowledge, cards, next chest, level/XP. Plan pressure-tested GO WITH CHANGES: village/ANKI-PANEL-PLAN.md (in-place updates, run last, pass-through clicks, web exports, guards, per-version headless harness).
 7. Bots (120, plan in ROADMAP) → turn PVP_LIVE on with S2 shields/referee; then weekly card league + friends leaderboard.
 8. Email login (Resend; owner creates the account; nudge at Keep 3). Lightning damages walls. Keep 6–8 pack.
-9. Tests must stop creating production accounts; wipe junk accounts before testers (KEEP Conner + Alec).
+9. List the add-on on AnkiWeb (auto-updates, install by number) when opening to more testers. Public: ask the owner then; needs his AnkiWeb account.
+10. Tests must stop creating production accounts; wipe junk accounts before testers (KEEP Conner + Alec).
 
 ## KEEPERS (never wipe)
 - Conner: player 84f84a2f… (Anki linked 11-30).
