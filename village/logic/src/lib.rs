@@ -1541,7 +1541,10 @@ pub fn command(w: &mut World, cmd: &str) {
             *w.resource_mut::<Lift>() = Lift::default();
         }
         "upgrade" => {
-            let done = w.resource_mut::<Town>().upgrade(selected, now);
+            // `upgrade <id>` names the building the window showed, so it can
+            // never upgrade a different one; bare `upgrade` is the selection.
+            let id = arg.parse::<u32>().unwrap_or(selected);
+            let done = w.resource_mut::<Town>().upgrade(id, now);
             if let Err(why) = done {
                 toast(w, why);
             }
@@ -3532,7 +3535,31 @@ fn place_labels(w: &mut World) {
     } else {
         None
     };
-    if let Some(p) = spot.and_then(|p| screen_at(view, p, &v)) {
+    // A floating wall row: over the row's middle and above its highest piece
+    // on screen, so the ✗/Rotate/✓ bar never hides the row (owner review).
+    let row_spot = {
+        let row = w.resource::<Ui>().move_row.clone();
+        if moving != 0 && row.len() > 1 {
+            let pts: Vec<Vec2> = shown
+                .iter()
+                .filter(|d| row.contains(&d.id))
+                .filter_map(|d| {
+                    let k = w.resource::<Town>().get(d.id).map(|b| b.kind)?;
+                    screen_at(view, Vec3::new(d.home.x, label_height(k) * 0.8, d.home.y) + d.shift, &v)
+                })
+                .collect();
+            if pts.is_empty() {
+                None
+            } else {
+                let x = pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32;
+                let y = pts.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                Some(Vec2::new(x, y))
+            }
+        } else {
+            None
+        }
+    };
+    if let Some(p) = row_spot.or_else(|| spot.and_then(|p| screen_at(view, p, &v))) {
         let mut ui = w.resource_mut::<Ui>();
         ui.place_x = p.x.clamp(0.0, view.x) as u32;
         ui.place_y = p.y.clamp(0.0, view.y) as u32;

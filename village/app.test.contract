@@ -2394,11 +2394,13 @@ test "Quick wins: a resource in the top bar opens its Store tab"
   tap "bar-gold"
   expect tree has "store-gold"
   expect text "store-res-line" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
+  clock +300
   screenshot "artifacts/quick-wins/06-store-gold.png"
   tap "store-close"
   tap "bar-elixir"
   expect tree has "store-grain"
   expect tree has "fill-grain-10"
+  clock +300
   screenshot "artifacts/quick-wins/07-store-grain.png"
   tap "store-close"
   tap "bar-gems"
@@ -2615,3 +2617,68 @@ test "First-run guide: it steps aside for placing and the Attack panel, then com
   clock +300
   expect tree has "guide"
   expect text "guide-step" == "Step 1 of 5"
+
+test "Quick wins: a Mason's Lodge bought with Crowns asks Are you sure; Cancel spends nothing"
+  stored guideSeen true
+  stored village "v2|5000|3000,1400,500,0,7;1,0,1,20,20,0,0,0,0;2,6,3,7,7,0,0,0,0;3,7,1,12,7,0,0,0,0;4,4,1,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  expect state hud.gems == 500
+  // The second Lodge is free: no question, it lifts at once; place it.
+  tap "shop-open"
+  clock +300
+  scroll "buy-builderhut"
+  tap "buy-builderhut"
+  clock +300
+  expect tree missing "sure-window"
+  expect state hud.placing == "Mason's Lodge"
+  tap "place"
+  clock +500
+  expect state hud.placing == ""
+  expect state hud.gems == 500
+  // The third costs 500 Crowns: it asks first.
+  tap "shop-open"
+  clock +300
+  scroll "buy-builderhut"
+  tap "buy-builderhut"
+  clock +300
+  expect tree has "sure-window"
+  expect text "sure-cost" == "500 Crowns"
+  expect text "sure-what" == "Buy a Mason's Lodge"
+  expect state hud.placing == ""
+  screenshot "artifacts/quick-wins/17-lodge-are-you-sure.png"
+  tap "sure-no"
+  clock +300
+  expect tree missing "sure-window"
+  expect state hud.placing == ""
+  expect state hud.gems == 500
+  tap "buy-builderhut"
+  clock +300
+  tap "sure-yes"
+  clock +300
+  expect tree missing "shop"
+  expect state hud.placing == "Mason's Lodge"
+
+test "Quick wins: Upgrade in the Build list upgrades that building, not the one selected before"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 422 185
+  clock +300
+  expect state hud.selected.name == "Keep"
+  tap "shop-open"
+  clock +300
+  tap "upgrade-go-goldmine-1"
+  expect tree missing "shop"
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect text "up-title" == "Upgrade Mint to level 2?"
+  tap "up-confirm"
+  clock +300
+  expect state hud.jobs.0.name == "Mint"
+  expect state hud.jobs.length == 1

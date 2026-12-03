@@ -485,6 +485,9 @@ component Village
   state storeTab = "offers"
   state infoOpen = false
   state upOpen = false
+  // The building a Build-list Upgrade opened the window for: the window waits
+  // until the world has selected it (0: the selection the card belongs to).
+  state upFor = 0
   // The upgrade window is for a wall row (Upgrade Row), not one building.
   state rowUp = false
   state finishOpen = false
@@ -777,6 +780,8 @@ component Village
       busyOpen = false
     if c.startsWith("skip ")
       finishOpen = false
+    if c.startsWith("buy ")
+      shopOpen = false
     postMessage(c, "world")
 
   // A Build list upgrade (owner 2026-12-03 #4): pick that building and open
@@ -786,6 +791,7 @@ component Village
     shopOpen = false
     rowUp = false
     postMessage(`select ${id}`, "world")
+    upFor = id
     upOpen = true
 
   // A troop, spell or research short of grain (owner 2026-12-03): the "Get
@@ -838,8 +844,14 @@ component Village
 
   // A Build list row: short of gold or grain, the "Get N" popup; with
   // every mason busy, the masons prompt (finish the soonest, start this).
-  action pick(key: string, reason: string)
-    if reason.startsWith("Need ") and not reason.startsWith("Needs")
+  action pick(key: string, reason: string, res: string, cost: number, name: string)
+    // A Crowns-priced building (the 3rd to 5th Mason's Lodge) asks first.
+    if reason == "" and res == "crowns" and cost > 0
+      sureCmd = `buy ${key}`
+      sureCost = cost
+      sureCur = "crowns"
+      sureWhat = `Buy a ${name}`
+    else if reason.startsWith("Need ") and not reason.startsWith("Needs")
       shopOpen = false
       postMessage(`getfor ${key}`, "world")
     else if reason == "No free mason"
@@ -871,6 +883,7 @@ component Village
   action askUpgrade
     note = ""
     rowUp = false
+    upFor = 0
     if hud.selected.upgrade_reason.startsWith("Needs Keep") or hud.selected.upgrade_reason.startsWith("Researching")
       upOpen = true
     else if hud.selected.short > 0
@@ -888,6 +901,7 @@ component Village
   action askRowUpgrade
     note = ""
     rowUp = true
+    upFor = 0
     upOpen = true
     if hud.selected.row_reason == "Not enough gold"
       postMessage("getfor row", "world")
@@ -922,7 +936,7 @@ component Village
       busyOpen = true
     else
       upOpen = false
-      postMessage("upgrade", "world")
+      postMessage(`upgrade ${hud.selected.id}`, "world")
 
   action askFinish
     note = ""
@@ -1300,7 +1314,7 @@ component Village
                 text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
             // ✓ and ✗ float just above the building being placed or moved,
             // and follow it (kept on screen).
-            row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(max(hud.place_y - 64, 8), vp.height - 72)}px` gap=12 z-index=4
+            row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(max(hud.place_y - (hud.move_rotate ? 84 : 64), 8), vp.height - 72)}px` gap=12 z-index=4
               button class=Press press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
                 text "✕"
               // A lifted wall row turns a quarter about its middle (owner 2026-12-03 #11).
@@ -1520,11 +1534,11 @@ component Village
                     UpgradeRow(u=u, press=upgradeFrom(u.id))
                 text "Suggested" font-size=15 color="#ffe29a"
                 for r in hud.shop.filter(r => listSugg.includes(r.key)) key=r.key
-                  BuildRow(r=r, press=pick(r.key, r.reason))
+                  BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
                 if hud.shop.filter(r => not listSugg.includes(r.key)).length > 0
                   text "Other" font-size=15 color="#ffe29a"
                   for r in hud.shop.filter(r => not listSugg.includes(r.key)) key=r.key
-                    BuildRow(r=r, press=pick(r.key, r.reason))
+                    BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
           // Floating labels, placed over their buildings by Rust (Placed):
           // a building site's name, level, green timer bar and time left; the
           // selected building's name and level; a sleeping mason's Z.
@@ -1574,7 +1588,7 @@ component Village
               box position="absolute" right="-10%" top="-10%" width="55%" height="70%" border-radius="50%" background-color="#e8f1f8"
               box position="absolute" left="15%" bottom="-25%" width="70%" height="75%" border-radius="50%" background-color="#ffffff"
           // The upgrade confirm: before → after, what it unlocks, cost and time.
-          if upOpen and hud.has_selected and not hud.raiding
+          if upOpen and hud.has_selected and (upFor == 0 or hud.selected.id == upFor) and not hud.raiding
             column testId="upgrade-window" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 640 : "min(36rem, calc(100% - 24px))") max-height="calc(100% - 16px)" box-sizing="border-box" overflow-y="auto" gap=8 padding=12 border-radius=18 background-color="#f3e7cf" border-width=3 border-style="solid" border-color="#ffffff" box-shadow="0 6px 0 #6b4a2e, 0 10px 24px #00000088" color="#ffffff" z-index=7 animation="Pop 180ms ease-out"
               row justify-content="space-between" align-items="center" gap=8 padding="4px 4px 4px 10px" border-radius=12 background-color="#3d6fb6"
                 text (rowUp ? `Upgrade ${hud.selected.row} ${hud.selected.row == 1 ? "wall" : "walls"} to level ${hud.selected.level + 1}?` : `Upgrade ${hud.selected.name} to level ${hud.selected.level + 1}?`) testId="up-title" font-size=(big ? 24 : 19)
