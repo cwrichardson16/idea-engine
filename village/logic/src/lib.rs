@@ -491,6 +491,11 @@ pub struct TrainRow {
     /// with the level that brings it).
     pub locked: bool,
     pub unlock: u32,
+    /// The troop's researched level (the army card's badge).
+    pub level: u32,
+    /// Grain still missing to train one (0 when enough), and what buys it.
+    pub short: u32,
+    pub short_gems: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -585,6 +590,9 @@ pub struct SpellRow {
     pub count: u32,
     pub reason: String,
     pub time: String,
+    /// Grain still missing to brew one (0 when enough), and what buys it.
+    pub short: u32,
+    pub short_gems: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -684,6 +692,10 @@ pub struct Hud {
     pub housing_cap: u32,
     /// Names of queued troops, the first one training.
     pub queue: Vec<String>,
+    /// The queue as runs of one troop, for the army window's queue row.
+    pub queue_rows: Vec<screens::QueueRow>,
+    /// The Chapel's queue the same way.
+    pub brew_rows: Vec<screens::QueueRow>,
     pub training_left: u32,
     /// The name of the troop training now; empty when none.
     pub training: String,
@@ -4392,11 +4404,16 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 time: duration(t.train_secs()),
                 locked: town.barracks_level() < t.barracks_level(),
                 unlock: u32::from(t.barracks_level()),
+                level: u32::from(town.troop_level(t)),
+                short: screens::short(&town, Res::Elixir, town.train_cost(t)),
+                short_gems: screens::short_gems(&town, screens::short(&town, Res::Elixir, town.train_cost(t))),
             })
             .collect(),
         housing_used: town.housing_used(),
         housing_cap: town.housing_cap(),
         queue: town.queue.iter().map(|t| t.name().to_string()).collect(),
+        queue_rows: screens::queue_rows(&town, now),
+        brew_rows: screens::brew_rows(&town, now),
         training_left: town.training_left(now) as u32,
         training: town.queue.first().map(|t| t.name().to_string()).unwrap_or_default(),
         training_time: duration(town.training_left(now)),
@@ -4494,6 +4511,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 count: town.brewed(sp),
                 reason: town.can_brew(sp).err().unwrap_or_default(),
                 time: duration(sp.brew_secs()),
+                short: screens::short(&town, Res::Elixir, sp.cost(town.spell_level(sp))),
+                short_gems: screens::short_gems(&town, screens::short(&town, Res::Elixir, sp.cost(town.spell_level(sp)))),
             })
             .collect(),
         spell_used: town.spell_used(),

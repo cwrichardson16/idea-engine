@@ -1705,7 +1705,8 @@ impl Town {
                 Res::Elixir => "grain",
                 Res::Gems => "Crowns",
             };
-            return Err(format!("Need {n} {what}"));
+            // The HUD's number format ("Need 1 050 grain", owner 2026-12-03 #14).
+            return Err(format!("Need {} {what}", crate::screens::num(u64::from(n))));
         }
         Ok(())
     }
