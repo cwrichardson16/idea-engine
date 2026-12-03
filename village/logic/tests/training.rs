@@ -81,10 +81,46 @@ fn training_charges_and_refunds_the_price_for_the_troops_level() {
     assert!(t.can_train(Troop::Balloon).is_ok());
 }
 
+/// The grain mint the reviewer found (2026-12-03): queue at level 1, finish
+/// the level 2 research with Crowns, cancel. The refund is what was paid,
+/// never the new level's price.
+#[test]
+fn queue_then_research_then_cancel_refunds_exactly_what_was_paid() {
+    let mut t = trainer();
+    t.gems = 100_000;
+    let start = t.elixir;
+    for _ in 0..3 {
+        t.train(Troop::Brute, 0).unwrap();
+    }
+    assert_eq!(t.queue_paid, vec![150, 150, 150]);
+    t.start_research(Troop::Brute, 0).unwrap();
+    let research = start - 450 - t.elixir;
+    assert_eq!(research, 40_000);
+    t.finish_research(0).unwrap();
+    assert_eq!(t.troop_level(Troop::Brute), 2);
+    assert_eq!(t.train_cost(Troop::Brute), 300, "the new level's price");
+    t.train(Troop::Brute, 0).unwrap();
+    assert_eq!(t.queue_paid, vec![150, 150, 150, 300]);
+    // Survives a save and load.
+    let mut t = Town::decode(&t.encode()).unwrap();
+    assert_eq!(t.queue_paid, vec![150, 150, 150, 300]);
+    while !t.queue.is_empty() {
+        t.cancel_training(0, 0).unwrap();
+    }
+    assert!(t.queue_paid.is_empty());
+    assert_eq!(t.elixir, start - research, "every Grain paid came back, not one more");
+    // Training to the end keeps the two lists together.
+    t.train(Troop::Brute, 0).unwrap();
+    t.train(Troop::Fighter, 0).unwrap();
+    t.settle_training(120_000);
+    assert_eq!((t.queue.len(), t.queue_paid.clone()), (1, vec![t.train_cost(Troop::Fighter)]));
+    t.finish_training(120_000, Pay::Gems).unwrap();
+    assert!(t.queue.is_empty() && t.queue_paid.is_empty());
+}
+
 #[test]
 fn a_saved_village_with_troop_levels_and_a_queue_still_loads() {
-    // The queue and the levels are written as before (no price in the
-    // save), so SAVE_CONTRACT is unchanged and every old save reads as it did.
+    // The queue, its prices and the levels read back as written.
     let mut t = trainer();
     // A Lancer at level 2 (it needs a Hall 2; this one is 3, so decode keeps it).
     t.troop_levels[Troop::Brute.index()] = 2;
@@ -94,7 +130,7 @@ fn a_saved_village_with_troop_levels_and_a_queue_still_loads() {
     assert_eq!(back, t);
     assert_eq!(back.queue, vec![Troop::Brute, Troop::Balloon]);
     assert_eq!(back.train_cost(Troop::Brute), 300);
-    assert_eq!(SAVE_CONTRACT, 19);
+    assert_eq!(SAVE_CONTRACT, 20);
 }
 
 /// The page test's save (app.test.contract "Train panel: each troop's price

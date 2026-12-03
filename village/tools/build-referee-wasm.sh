@@ -23,3 +23,13 @@ OUT=supabase/functions/raid-check/referee_wasm.ts
   echo '";'
 } > "$OUT"
 echo "wrote $OUT ($(wc -c < "$WASM") bytes wasm, source $HASH)"
+# A new raid fixture without its expected verdict gets the NATIVE referee's
+# (existing ones are never rewritten: a changed verdict must be looked at).
+FIX=supabase/functions/raid-check/fixtures
+for f in "$FIX"/*.json; do
+  case "$f" in *.expect.json) continue ;; esac
+  want="${f%.json}.expect.json"
+  [ -e "$want" ] && continue
+  (cd referee && cargo run -q --release --example verdict -- "../$f") > "$want"
+  echo "wrote $want (native verdict): $(cat "$want")"
+done

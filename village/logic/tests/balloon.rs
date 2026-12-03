@@ -490,6 +490,65 @@ fn a_balloonist_hovers_over_its_target_and_bombs_after_one_interval() {
     assert_eq!(b.targets[0].max_hp - b.targets[0].hp, hit, "a full bomb");
 }
 
+/// Centred over a 3x3 defence, its bomb lands 1.5 tiles from every edge, so
+/// the 1.2-tile splash stays on the defence: a Lodge and a wall touching it
+/// take nothing (before 2026-12-03 it bombed from beside the edge and hit
+/// what stood on its side).
+#[test]
+fn a_centred_bomb_on_a_3x3_defence_misses_its_neighbours() {
+    let layout = [
+        plan(Kind::Cannon, 1, 20, 20),
+        plan(Kind::BuilderHut, 1, 18, 20),
+        plan(Kind::Wall, 3, 23, 21),
+        plan(Kind::Wall, 3, 21, 19),
+    ];
+    let mut b = Battle::on(&layout, reserve(Troop::Balloon, 1), 0);
+    b.deploy(Troop::Balloon, 10, 21).unwrap();
+    let mut bombs = 0;
+    for _ in 0..60 * TPS {
+        let before = b.targets[0].hp;
+        b.step();
+        if b.targets[0].hp < before {
+            bombs += 1;
+        }
+        if bombs == 2 {
+            break;
+        }
+    }
+    assert_eq!(bombs, 2, "it bombed the Ballista twice");
+    for t in &b.targets[1..] {
+        assert_eq!(t.hp, t.max_hp, "{:?} at {},{} touching the Ballista: untouched", t.kind, t.x, t.z);
+    }
+}
+
+/// Shot down while it hovers over its target, it still drops its last bomb
+/// there, once.
+#[test]
+fn shot_down_over_its_target_it_still_drops_its_death_bomb() {
+    let layout = [plan(Kind::Cannon, 1, 20, 20)];
+    let mut b = Battle::on(&layout, reserve(Troop::Balloon, 1), 0);
+    b.deploy(Troop::Balloon, 10, 21).unwrap();
+    let (cx, cz) = b.targets[0].centre();
+    let mut last = (b.units[0].x, b.units[0].z);
+    loop {
+        b.step();
+        let now = (b.units[0].x, b.units[0].z);
+        if now == last {
+            break;
+        }
+        last = now;
+    }
+    assert!((last.0 - cx).abs() <= 5 && (last.1 - cz).abs() <= 5, "over the Ballista");
+    assert_eq!(b.targets[0].hp, b.targets[0].max_hp, "no bomb yet");
+    b.units[0].hp = 0;
+    b.step();
+    assert_eq!(b.targets[0].max_hp - b.targets[0].hp, balloon_death_hit(1));
+    assert!(b.units[0].blew);
+    let after = b.targets.clone();
+    b.step();
+    assert_eq!(b.targets, after, "once");
+}
+
 /// A battle check: one level 1 Balloonist alone against a level 1 Ballista
 /// (which can't shoot air) flies about 11 tiles in about 9 s, then needs
 /// ceil(HP / 75) bombs 3 s apart, the first 3 s after it arrives.

@@ -120,7 +120,7 @@ fn lore_xp_and_heroes_survive_the_save() {
     t.level_hero(Hero::DragonKnight).unwrap();
     t.level_hero(Hero::DragonKnight).unwrap();
     let text = t.encode();
-    assert!(text.ends_with("#1027,123456;dragonknight.2"), "{text}");
+    assert!(text.ends_with("#1027,123456;dragonknight.2#"), "{text}");
     let back = Town::decode(&text).unwrap();
     assert_eq!((back.lore, back.xp, back.hero_level(Hero::DragonKnight)), (1027, 123_456, 2));
     assert_eq!(back, t);
