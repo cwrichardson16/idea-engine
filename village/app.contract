@@ -214,6 +214,7 @@ shape Hud
   feedback_waiting: number
   feedback_note: string
   feedback_sent: number
+  feedback_full: bool
   cloud: string
   restore_code: string
   streak: number
@@ -536,6 +537,8 @@ component Village
   state fbDraft = ""
   state fbFrom = "village"
   state fbDone = false
+  // Set when Send is refused because earlier reports are still waiting (the draft is kept).
+  state fbFull = false
   // The village, kept by the page between visits (Rust writes it).
   state village = "" persist
   // Dev tools stay hidden for testers: 5 taps on the Keep badge turn them on.
@@ -701,6 +704,7 @@ component Village
     note = ""
     accountOpen = false
     fbDone = false
+    fbFull = false
     fbOpen = true
 
   action closeFeedback
@@ -712,10 +716,16 @@ component Village
 
   action editFb(v: string)
     fbDraft = v.slice(0, 2000)
+    fbFull = false
 
   // Send: the world adds the context (Keep, actions, build) and queues it; offline it waits and retries.
+  // When the world's queue is full (offline, earlier reports still waiting) it would refuse the
+  // report, so the page says so and keeps the draft instead of thanking for a report that never went.
   action sendFb
-    if fbKind != "" and fbDraft.trim() != ""
+    if fbKind != "" and fbDraft.trim() != "" and hud.feedback_full
+      fbFull = true
+    else if fbKind != "" and fbDraft.trim() != ""
+      fbFull = false
       postMessage(`feedback ${fbKind} ${vp.width}x${vp.height} ${vp.gpuTier == "" ? "unknown" : vp.gpuTier} ${fbFrom} ${fbDraft}`, "world")
       fbDraft = ""
       fbKind = ""
@@ -1297,7 +1307,7 @@ component Village
           // It steps aside (and comes back after) while a building is being placed or
           // moved, the Attack panel is open, or an Are-you-sure is up, so it never
           // covers check/cross/Rotate or a spend confirm.
-          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == ""
+          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen
             column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" max-height="calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? 12 : 16) border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
               row align-items="center" justify-content="space-between"
                 text `Step ${guideStep + 1} of 5` testId="guide-step" font-size=14 color="#c9d6e3"
@@ -1699,6 +1709,10 @@ component Village
           // Feedback (the lightbulb; FEEDBACK-SPEC phase 1, style B: cream card, stone
           // frame, amber buttons). Three kinds, a text box, Send, then "Thanks, we got it".
           // It pauses nothing; the world queues the report and sends it when it can.
+          // A dim layer over everything behind the panel (the guide, other windows, the HUD),
+          // so nothing behind it shows through or takes a tap.
+          if fbOpen
+            box testId="feedback-scrim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#1b120a8c" z-index=8
           if fbOpen
             column testId="feedback" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 600 : "min(34rem, calc(100% - 24px))") max-height="calc(100% - 12px)" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? "8px 12px 10px" : "14px 18px 16px") border-radius=20 background-color="#fffaf0" background-image="linear-gradient(180deg, #fffaf0 0%, #f6ead2 100%)" border-width=5 border-style="solid" border-color="#9c9383" box-shadow="inset 0 0 0 2px #fff3d6, 0 0 0 2px #6f685c, 0 6px 0 #5a544a, 0 12px 26px #00000080" color="#3d220c" text-shadow="none" z-index=8 animation="Pop 180ms ease-out"
               row justify-content="space-between" align-items="center" gap=8
@@ -1728,6 +1742,8 @@ component Village
                   button class=Press press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
                     text "✨" font-size=(low ? 20 : 26)
                     text "This could be better" font-size=(low ? 14 : 16) color=(fbKind == "better" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                if fbFull
+                  text "Too many reports are waiting to send. Try again when you're back online: your words are kept." testId="feedback-full" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
                 textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family="system-ui, sans-serif" font-size=16 resize="none"
                 row gap=10 align-items="center" justify-content="space-between"
                   text "We also send your Keep level, the screen and your device, never your cards." font-size=(low ? 11 : 13) color="#8a6a4a" flex=1 min-width=0

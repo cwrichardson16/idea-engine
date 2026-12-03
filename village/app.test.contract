@@ -2880,3 +2880,66 @@ test "Feedback: desktop, the panel is centred and roomy"
   expect layout "feedback" top >= 0
   expect layout "feedback" bottom <= 900
   expect layout "feedback-send" bottom <= 900
+
+test "Feedback: with five reports already waiting offline, Send keeps the words and says so (no thanks)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "feedback-open"
+  tap "feedback-kind-idea"
+  type "feedback-text" "One"
+  tap "feedback-send"
+  clock +100
+  tap "feedback-again"
+  tap "feedback-kind-idea"
+  type "feedback-text" "Two"
+  tap "feedback-send"
+  clock +100
+  tap "feedback-again"
+  tap "feedback-kind-idea"
+  type "feedback-text" "Three"
+  tap "feedback-send"
+  clock +100
+  tap "feedback-again"
+  tap "feedback-kind-idea"
+  type "feedback-text" "Four"
+  tap "feedback-send"
+  clock +100
+  tap "feedback-again"
+  tap "feedback-kind-idea"
+  type "feedback-text" "Five"
+  tap "feedback-send"
+  clock +100
+  expect state hud.feedback_waiting == 5
+  expect state hud.feedback_full == true
+  tap "feedback-again"
+  tap "feedback-kind-better"
+  type "feedback-text" "Six"
+  tap "feedback-send"
+  clock +100
+  expect tree missing "feedback-thanks"
+  expect text "feedback-full" == "Too many reports are waiting to send. Try again when you're back online: your words are kept."
+  expect state fbDraft == "Six"
+  expect state fbKind == "better"
+  expect state hud.feedback_waiting == 5
+  // Editing the words clears the message.
+  type "feedback-text" "Six, again"
+  expect tree missing "feedback-full"
+
+test "Feedback: over the first-run guide, the guide steps aside and a dim layer covers the rest, then it comes back"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  tap "feedback-open"
+  expect tree has "feedback"
+  expect tree has "feedback-scrim"
+  expect tree missing "guide"
+  expect layout "feedback-scrim" left <= 0
+  expect layout "feedback-scrim" top <= 0
+  expect layout "feedback-scrim" right >= 844
+  expect layout "feedback-scrim" bottom >= 390
+  tap "feedback-close"
+  expect tree missing "feedback-scrim"
+  expect tree has "guide"

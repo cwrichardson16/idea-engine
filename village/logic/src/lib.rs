@@ -597,6 +597,9 @@ pub struct Hud {
     pub feedback_waiting: u32,
     pub feedback_note: String,
     pub feedback_sent: u32,
+    /// The feedback queue is full (offline, earlier reports waiting): the panel
+    /// keeps the draft and says so instead of sending.
+    pub feedback_full: bool,
     /// Dev shortcuts are on (only a `devmode on` message from a test or a
     /// local agent turns them on; the page never sends one).
     pub dev: bool,
@@ -4309,10 +4312,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         gems: town.gems,
         knowledge: town.knowledge,
         ask: w.resource::<cloud::Cloud>().ask.clone(),
-        feedback_waiting: {
-            let c = w.resource::<cloud::Cloud>();
-            (c.feedback.len() + usize::from(c.feedback_sending.is_some())) as u32
-        },
+        feedback_waiting: w.resource::<cloud::Cloud>().feedback_waiting() as u32,
+        feedback_full: w.resource::<cloud::Cloud>().feedback_full(),
         feedback_note: w.resource::<cloud::Cloud>().feedback_note.clone(),
         feedback_sent: w.resource::<cloud::Cloud>().feedback_sent,
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },

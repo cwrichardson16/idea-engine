@@ -1603,12 +1603,21 @@ fn feedback_needs_words_a_known_kind_and_at_most_five_waiting() {
     sim.post("feedback idea");
     sim.run(100.0);
     assert_eq!(cloud_of(&sim).feedback.len(), 0);
+    for i in 0..4 {
+        sim.post(&format!("feedback idea 844x390 mid village idea {i}"));
+    }
+    sim.run(100.0);
+    // Four waiting: not full yet; the page may still send (and thank).
+    assert!(!hud(sim.world(), now_ms(sim.world()), String::new()).feedback_full);
+    let mut sim = new_sim();
     for i in 0..6 {
         sim.post(&format!("feedback idea 844x390 mid village idea {i}"));
     }
     sim.run(100.0);
     assert_eq!(cloud_of(&sim).feedback.len(), 5);
     assert_eq!(sim.world().resource::<Ui>().toast, "Hold on: your earlier feedback is still sending");
+    // Full: the HUD says so, so the page keeps the draft instead of thanking.
+    assert!(hud(sim.world(), now_ms(sim.world()), String::new()).feedback_full);
     // 2,000 characters at most.
     let mut sim = new_sim();
     sim.post(&format!("feedback idea 844x390 mid village {}", "w".repeat(2500)));

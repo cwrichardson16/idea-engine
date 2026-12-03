@@ -143,6 +143,16 @@ pub const POLL_MS: u64 = 60_000;
 pub const PAIR_POLL_MS: u64 = 5_000;
 
 impl Cloud {
+    /// Reports waiting to go: queued, plus the one out now.
+    pub fn feedback_waiting(&self) -> usize {
+        self.feedback.len() + usize::from(self.feedback_sending.is_some())
+    }
+
+    /// The queue is full: `queue_feedback` would refuse another report.
+    pub fn feedback_full(&self) -> bool {
+        self.feedback_waiting() >= FEEDBACK_QUEUE
+    }
+
     fn send(&mut self, kind: &str, token: &str, args: &[&str]) {
         self.next_id += 1;
         self.pending = self.next_id;
@@ -437,7 +447,7 @@ pub fn queue_feedback(w: &mut World, kind: &str, text: &str, meta: String) -> bo
         return false;
     }
     let mut c = w.resource_mut::<Cloud>();
-    if c.feedback.len() + usize::from(c.feedback_sending.is_some()) >= FEEDBACK_QUEUE {
+    if c.feedback_full() {
         drop(c);
         toast(w, "Hold on: your earlier feedback is still sending");
         return false;
