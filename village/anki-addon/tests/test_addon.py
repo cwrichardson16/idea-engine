@@ -501,12 +501,35 @@ class QrLink(unittest.TestCase):
         self.assertEqual([row[n - 7:] for row in m[:7]], finder)
         self.assertEqual([row[:7] for row in m[n - 7:]], finder)
         self.assertTrue(m[n - 8][8])  # the dark module
-        # Pinned: this exact symbol was read back by a real QR reader (zxing-cpp) when the encoder was written.
+        # Pinned: the same symbol (mask 2) as Project Nayuki's qrcodegen, read back by zxing-cpp.
         import hashlib
         bits = "".join("1" if v else "0" for row in m for v in row)
-        self.assertEqual(hashlib.sha256(bits.encode()).hexdigest(), "c3bad03df17b34adf2bb8706ab2297cc7ed26a8f8ca4768ec66e1da05568810e")
+        self.assertEqual(hashlib.sha256(bits.encode()).hexdigest(), "4c005f135cb779a029c9199ea992cf388a99767ae196b52c1d211ca8e3a949ba")
         with self.assertRaises(ValueError):
             qr.matrix("x" * 500)
+
+    def test_mask_choice_matches_reference_encoder(self):
+        # Known vectors from Project Nayuki's qrcodegen 1.8 (byte mode, level M, auto mask): the whole symbol,
+        # so the mask penalty (ISO 18004 N1-N4) picks the same mask. 600/600 random inputs matched when written.
+        import hashlib
+        from stonehaven import qr
+        vectors = [
+            ("tYgj.mUh/Bel31iEl2hpChYgCfrL1s&pNxnyVmihA_.2O76UMFxFkM=_R5Kjp:1vRt-1fjORS_6ilI8ihN5", 6,
+             "116df80b759143d481b15e1b3032a945212b3f946734b18b07fae7ffff629a1e"),
+            ("https://stonehaven-spike.vercel.app/?link=XSc7Tvo_hBKqFYY_kv5ZJr", 3,
+             "8897365c4a642140035a9c4b13e7ceea5eec410d7d56a080d44e19f4119f89e5"),
+            ("https://stonehaven-spike.vercel.app/?link=9FHz5r1pY4OjE2jBMptUsG", 4,
+             "a1afcf2731054ad95469470d1ba1ee7053cea185df87d7b8cfedb55a2474192b"),
+            ("7CmY-uCu3:ZR1zTOlUcR64cXQ?L:ioDnkHIf", 3,
+             "6adfd0fb58f4ca278b7c1f01325874e978680fa50016c384cedd2d86ab2eb167"),
+            ("https://stonehaven-spike.vercel.app/?link=xIq2HZt_PlJhx2jIclHkCi", 2,
+             "4e3683904eda76f69ddc19a5251e03fe14be49a470bb4afa1ddd142cce7dd640"),
+            ("p6bR1Iqf=EouHgxzNN=AL5/wIScGebc/y:8F5n3_&Y/NBDRzrZSgqbjG3uhkW/KFLf6x", 4,
+             "7826e9fc14def9c6cd43ed6e964cae3c147297cf68bdbbc4cbe655e609465d7c"),
+        ]
+        for text, _mask, want in vectors:
+            bits = "".join("1" if v else "0" for row in qr.matrix(text) for v in row)
+            self.assertEqual(hashlib.sha256(bits.encode()).hexdigest(), want, text)
 
 
 class UpdateNotice(unittest.TestCase):

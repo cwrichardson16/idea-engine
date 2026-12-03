@@ -66,6 +66,12 @@ export type Output = {
 export const ivlDays = (ivl: number) => (ivl > 0 ? ivl : 0);
 /** The day's limit in counted minutes: 90 free, 180 Pro, the same from the first day (no ramp). */
 export const capMin = (pro = false) => (pro ? PRO_DAY_CAP_MIN : DAY_CAP_MIN);
+/** The link day counts reviews from before pairing, but never more than 12 h before it: the add-on reports
+ *  its own UTC offset at pairing, and a faked one could otherwise stretch "today" to almost a whole day. */
+export const EARLY_MAX_MS = 12 * 3_600_000;
+/** Where a first link starts counting: the start of the Anki day, but at most EARLY_MAX_MS before pairing. */
+export const linkDayStart = (nowMs: number, dayStartMs: number) =>
+  Math.min(nowMs, Math.max(dayStartMs, nowMs - EARLY_MAX_MS));
 export const capMs = (t: number) => Math.min(t, CARD_CAP_MS);
 
 type Status = {

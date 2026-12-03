@@ -1,5 +1,5 @@
 -- Study limits and easy Anki linking (owner decision 2026-12-02 18:30, ROADMAP "study limits and Anki linking").
--- Additive only: new columns with defaults, two new tables, one new function. The old anki_pair stays
+-- Additive only: new columns with defaults, three new tables, one new function. The old anki_pair stays
 -- (the function deployed before this migration keeps calling it); the new `anki` function calls anki_pair_v2.
 -- Apply this BEFORE deploying the new `anki` function.
 
@@ -22,6 +22,19 @@ alter table public.anki_colls enable row level security;
 
 -- The server also refuses link-day rows another player's ledger already holds (same revlog id).
 create index if not exists anki_reviews_id on public.anki_reviews (id);
+
+-- Every link-day row (revlog id from before pairing) a player was credited for, with the collection hash
+-- it came from. Never deleted on re-pair (unlike anki_reviews), so a re-pair can't free those rows for a
+-- second account; the check is on the revlog id alone, so a different (edited) hash doesn't help either.
+create table if not exists public.anki_claims (
+  id bigint not null,                  -- the revlog id (ms)
+  coll text not null check (coll = '' or coll ~ '^[0-9a-f]{64}$'),
+  player_id uuid not null references public.players (id) on delete cascade,
+  claimed_ms bigint not null,
+  primary key (id, coll, player_id)
+);
+create index if not exists anki_claims_coll on public.anki_claims (coll);
+alter table public.anki_claims enable row level security;
 
 -- QR linking: a one-time token shown in Anki (5 minutes), claimed by the phone's signed-in game,
 -- then collected once by the add-on's poll secret. Only hashes are stored.
@@ -62,7 +75,8 @@ begin
   if first_link and p_coll is not null and p_day_start is not null and p_day_start <= p_now
      and p_now - p_day_start < 86400000
      and not exists (select 1 from public.anki_colls where coll = p_coll and player_id <> p_player) then
-    count_from := p_day_start;
+    -- At most 12 h before pairing, whatever offset the add-on reported (the function also caps it).
+    count_from := greatest(p_day_start, p_now - 43200000);
   end if;
   if p_coll is not null then
     insert into public.anki_colls (coll, player_id, first_ms) values (p_coll, p_player, p_now)

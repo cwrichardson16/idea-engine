@@ -1,6 +1,6 @@
 // Engine tests (pure, no database): `deno test village/supabase/functions/anki/engine_test.ts`.
 // The daily limits from the owner's 2026-12-02 design: 90 counted minutes free from day one, 180 Pro.
-import { type Card, capMin, DAY_CAP_MIN, DAY_MS, type Input, PRO_DAY_CAP_MIN, type Row, run } from "./engine.ts";
+import { type Card, capMin, DAY_CAP_MIN, DAY_MS, EARLY_MAX_MS, type Input, linkDayStart, PRO_DAY_CAP_MIN, type Row, run } from "./engine.ts";
 
 function eq(a: unknown, b: unknown, msg: string) {
   const x = JSON.stringify(a), y = JSON.stringify(b);
@@ -137,4 +137,14 @@ Deno.test("link day: cards first learned before pairing use the 50 new cards a d
   const counted = rows.filter((r) => out.status.get(r.id)!.credited_ms > 0).length;
   const uncounted = rows.filter((r) => out.status.get(r.id)!.reason === "uncounted").length;
   eq([counted, uncounted], [50, 10], "50 counted, 10 past the daily new-card limit");
+});
+
+Deno.test("link day: the window is at most 12 h before pairing, whatever offset the add-on reported", () => {
+  const H = 3_600_000;
+  const now = at(DAY0, 23);
+  eq(EARLY_MAX_MS, 12 * H, "12 hours");
+  eq(linkDayStart(now, at(DAY0, 4)), at(DAY0, 11), "a day start 19 h back (faked offset) is capped at 12 h");
+  eq(linkDayStart(now, at(DAY0, 0) - 14 * H), now - 12 * H, "a 14 h-east offset can't stretch it");
+  eq(linkDayStart(now, at(DAY0, 15)), at(DAY0, 15), "a day start 8 h back stays");
+  eq(linkDayStart(now, now + H), now, "never after pairing");
 });

@@ -838,6 +838,23 @@ def link_day_cases():
     s, j = fn({"action": "pair", "code": a.make(at(D, 18)), "utc_offset_min": OFF, "rollover_hour": ROLL,
                "snapshot": sn, "coll": coll}, now=at(D, 18))
     check(g, "re-pair: counts from the re-pair", at(D, 18), j.get("count_from_ms"))
+    # The re-pair emptied the first account's ledger; its link-day rows stay claimed (anki_claims), so yet
+    # another account with yet another hash still can't take this morning's rows.
+    f = Player("linkday-f")
+    s, j = fn({"action": "pair", "code": f.make(at(D, 19)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": sn, "coll": uuid.uuid4().hex * 2}, now=at(D, 19))
+    f.key = j.get("device_key")
+    s, j = f.post(at(D, 19, 5), morning, due=cards)
+    check(g, "after the 1st account re-pairs, the rows stay claimed against a 3rd", ({"claimed": 100}, 0),
+          (j.get("refused"), f.ev(D)["knowledge"]))
+    # A faked time zone at pairing (14 h east) would put the "start of the day" almost a day back: capped at 12 h.
+    e = Player("linkday-e")
+    pair_at = at(D, 23)
+    s, j = fn({"action": "pair", "code": e.make(pair_at), "utc_offset_min": 840, "rollover_hour": 0,
+               "snapshot": filler(50, D + 70), "coll": uuid.uuid4().hex * 2}, now=pair_at)
+    cf = j.get("count_from_ms") or 0
+    check(g, "faked offset: the link-day window is at most 12 h", "within 12 h", pair_at - cf,
+          0 <= pair_at - cf <= 12 * 3600 * 1000)
     # No hash (an old add-on): pairing time, as before.
     d = Player("linkday-d")
     s, j = d.pair(at(D, 12), filler(50, D + 70))
