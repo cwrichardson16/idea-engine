@@ -58,7 +58,7 @@ fn a_cutpurse_trains_at_barracks_4() {
     let mut t = town_with_barracks(2, 4);
     let grain = t.elixir;
     t.train(Troop::Looter, 0).unwrap();
-    assert_eq!(t.elixir, grain - 25);
+    assert_eq!(t.elixir, grain - 15);
     assert_eq!(t.queue, vec![Troop::Looter]);
     assert_eq!((Troop::Looter.housing(), Troop::Looter.train_secs()), (1, 30));
     assert_eq!((Troop::Looter.key(), Troop::Looter.name(), Troop::Looter.plural()), ("looter", "Cutpurse", "Cutpurses"));

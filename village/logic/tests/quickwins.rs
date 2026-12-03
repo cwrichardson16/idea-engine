@@ -244,7 +244,7 @@ fn trainer() -> Town {
 #[test]
 fn shortfall_covers_just_what_is_missing() {
     let mut t = trainer();
-    let cost = Troop::Fighter.cost();
+    let cost = t.train_cost(Troop::Fighter);
     t.elixir = cost - 7;
     let o = offer_for(&t, 0, &[], "train:fighter").unwrap();
     assert_eq!((o.n, o.res.as_str(), o.reason.as_str()), (7, "grain", ""));

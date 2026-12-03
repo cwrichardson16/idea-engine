@@ -96,10 +96,10 @@ fn a_sapper_trains_at_barracks_5() {
     let mut t = town_with_barracks(3, 5);
     let grain = t.elixir;
     t.train(Troop::Sapper, 0).unwrap();
-    assert_eq!(t.elixir, grain - 500);
+    assert_eq!(t.elixir, grain - 360);
     assert_eq!(t.queue, vec![Troop::Sapper]);
     assert_eq!(t.housing_used(), 2, "two spaces each");
-    assert_eq!((Troop::Sapper.cost(), Troop::Sapper.housing(), Troop::Sapper.train_secs()), (500, 2, 60));
+    assert_eq!((Troop::Sapper.cost(1), Troop::Sapper.housing(), Troop::Sapper.train_secs()), (360, 2, 60));
     assert_eq!((Troop::Sapper.key(), Troop::Sapper.name(), Troop::Sapper.plural()), ("sapper", "Sapper", "Sappers"));
 }
 
@@ -277,7 +277,7 @@ fn the_page_tests_village_is_keep_3_with_barracks_5() {
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
     let row = h.army.iter().find(|r| r.key == "sapper").cloned().unwrap();
-    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Sapper", false, 2, 500));
+    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Sapper", false, 2, 360));
     sim.post("train sapper");
     sim.run(100.0);
     assert_eq!(sim.world().resource::<Town>().queue, vec![Troop::Sapper]);

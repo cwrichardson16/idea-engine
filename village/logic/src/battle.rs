@@ -1387,7 +1387,10 @@ impl Battle {
             }
             let (cx, cz) = waypoint.unwrap_or(self.targets[ti].centre());
             let ranged = reach > MELEE_REACH;
-            let reach = if waypoint.is_some() { 0 } else { reach + self.targets[ti].half() };
+            // A Balloonist flies right over its target and bombs it from
+            // above, centred on it (Clash's Balloon), not from beside it.
+            let over = self.units[i].troop == Troop::Balloon;
+            let reach = if waypoint.is_some() || over { 0 } else { reach + self.targets[ti].half() };
             let u = &mut self.units[i];
             let dist = d2(u.x, u.z, cx, cz).isqrt().max(1);
             if waypoint.is_some() {
@@ -1406,7 +1409,9 @@ impl Battle {
                 if mx != 0 || mz != 0 {
                     u.x += mx;
                     u.z += mz;
-                    u.cooldown = u.cooldown.saturating_sub(1);
+                    // A Balloonist's bomb drops one bomb interval after it
+                    // arrives over its target (Clash's Balloon), never at once.
+                    u.cooldown = if over { every } else { u.cooldown.saturating_sub(1) };
                     continue;
                 }
             }
@@ -1439,7 +1444,8 @@ impl Battle {
                 continue;
             }
             if u.troop == Troop::Balloon {
-                // A bomb dropped where it hovers: everything within 1.2 tiles.
+                // A bomb dropped where it hovers, over the target's centre:
+                // everything within 1.2 tiles of it.
                 let (x, z) = (u.x, u.z);
                 self.splash(x, z, damage, BALLOON_SPLASH);
                 continue;

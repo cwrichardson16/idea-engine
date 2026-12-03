@@ -40,6 +40,16 @@ Deno.test("the wasm referee gives the native referee's verdict", async () => {
   assertEquals(JSON.parse(replay(input)), expect, "the same twice");
 });
 
+Deno.test("a Balloonist raid: the wasm referee gives the native referee's verdict", async () => {
+  // Four level 2 Balloonists that hover over their targets and bomb them (2026-12-03), then Spearmen.
+  const input = await Deno.readTextFile(new URL("fixtures/raid-balloon.json", HERE));
+  const expect = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid-balloon.expect.json", HERE)));
+  const got = JSON.parse(replay(input));
+  assertEquals(got, expect);
+  assertEquals(got.error, undefined);
+  assert(got.destroyed > 0, "the Balloonists destroyed something");
+});
+
 Deno.test("a worst-case 3-minute raid replays well inside the edge CPU limit", async () => {
   const input = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid.json", HERE)));
   // Trickle 60 troops over the whole clock.

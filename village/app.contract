@@ -1400,21 +1400,21 @@ component Village
                 button class=Press min-height=44 press=send("untrain 0") testId="untrain" padding=8 border-radius=10 background-color="#8e2b2b"
                   text "✕ Cancel first (refund)"
               if hud.last_army
-                button class=Press min-height=44 press=send("trainlast") testId="train-last" disabled=(hud.last_army_reason != "") aria-label=(hud.last_army_reason == "" ? `Train last army: ${hud.last_army_cost} grain` : `Train last army: ${hud.last_army_reason}`) padding=10 border-radius=10 background-color=(hud.last_army_reason == "" ? "#43a047" : "#2a2f33") display="flex" align-items="center" justify-content="space-between" gap=8
+                button class=Press min-height=44 press=send("trainlast") testId="train-last" disabled=(hud.last_army_reason != "") aria-label=(hud.last_army_reason == "" ? `Train last army: ${fmt(hud.last_army_cost)} grain` : `Train last army: ${hud.last_army_reason}`) padding=10 border-radius=10 background-color=(hud.last_army_reason == "" ? "#43a047" : "#2a2f33") display="flex" align-items="center" justify-content="space-between" gap=8
                   text "Train last army" font-size=16
                   row gap=4 align-items="center"
                     Icon(name="grain", size=20)
                     text (hud.last_army_reason == "" ? fmt(hud.last_army_cost) : hud.last_army_reason) font-size=14 color=(hud.last_army_reason == "" ? "#ffffff" : "#ff8a80")
               for r in hud.army key=r.key
                 // A troop the Barracks hasn't reached yet: greyed, with the level that unlocks it (Clash).
-                button class=Press min-height=44 press=grainJob(`train ${r.key}`, `train:${r.key}`, r.reason) testId=`train-${r.key}` disabled=(r.reason != "" and not (r.reason.startsWith("Need ") and not r.reason.startsWith("Needs"))) aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${r.cost} grain` : `${r.name}, ${r.reason}`)) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left" opacity=(r.locked ? 0.55 : 1)
+                button class=Press min-height=44 press=grainJob(`train ${r.key}`, `train:${r.key}`, r.reason) testId=`train-${r.key}` disabled=(r.reason != "" and not (r.reason.startsWith("Need ") and not r.reason.startsWith("Needs"))) aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${fmt(r.cost)} grain` : `${r.name}, ${r.reason}`)) padding=10 border-radius=10 background-color=(r.reason == "" ? "#3e4f5c" : "#2a2f33") text-align="left" opacity=(r.locked ? 0.55 : 1)
                   column gap=2
                     // A locked troop an old save still holds keeps its count (it can still raid).
                     text ((r.locked and r.count == 0) ? r.name : `${r.name} ×${r.count}`) testId=`train-name-${r.key}` font-size=15 color=(r.locked ? "#b0b8c0" : "#ffffff")
                     if r.locked
                       text `Barracks level ${r.unlock}` testId=`locked-${r.key}` font-size=13 color="#cfd8dc"
                     else
-                      text (r.reason == "" ? `${r.cost} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) testId=`train-why-${r.key}` font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
+                      text (r.reason == "" ? `${fmt(r.cost)} grain · ${r.time} · ${r.housing} ${r.housing == 1 ? "space" : "spaces"}` : (r.reason == "Muster Ground full" and hud.army_training > 0 ? `Full: ${hud.army_training} still training` : r.reason)) testId=`train-why-${r.key}` font-size=13 color=(r.reason == "" ? "#ffe29a" : "#ff8a80")
               // Spells (Keep 2-5 pack piece 5): brewed in the Chapel, like training.
               if hud.has_chapel
                 text `Spells · ${hud.spells_ready}/${hud.spell_cap} ready` testId="spell-count" font-size=17 margin-top=6

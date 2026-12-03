@@ -33,7 +33,7 @@ export const KIND_NAMES = [
 ];
 /** economy.rs Troop::train_secs per TROOPS index. A power hour halves it; the panel ignores that, so its
  *  "army ready" is never early (at worst it says ready a little late). */
-const TRAIN_SECS = [20, 24, 120, 30, 60, 480, 480];
+const TRAIN_SECS = [20, 24, 120, 30, 60, 120, 120];
 export const NEWS_MAX = 5;
 const MIN = 60_000;
 

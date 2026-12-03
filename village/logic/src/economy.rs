@@ -101,7 +101,11 @@ const HOUR_MS: u64 = 3_600_000;
 /// chests), total XP (1 counted card = 1 XP), and each hero's level keyed by
 /// its kind (`heroes::Hero::key`; levels above what the Keep allows are
 /// clamped). An older village has no Lore, no XP and no heroes.
-pub const SAVE_CONTRACT: u32 = 19;
+/// v20 = training prices rise with troop level (TROOP-STATS-AUDIT-2026-12-03):
+/// a `#paid,...` section, the Grain paid for each queued troop, refunded on a
+/// cancel. An older village's queued troops were paid the old flat prices
+/// (`LEGACY_TRAIN_COST`), so they refund exactly those.
+pub const SAVE_CONTRACT: u32 = 20;
 
 /// The per-raid guard keeps at least this many applied (raid id, kind)
 /// pairs once the server has confirmed the save holding them (MULTIPLAYER-SPEC 4).
@@ -302,6 +306,30 @@ const RESEARCH: [[(u32, u64, u8); 4]; 7] = [
     [(80_000, 10_800, 2), (200_000, 14_400, 4), (450_000, 43_200, 5), (1_000_000, 57_600, 6)],
     [(100_000, 14_400, 2), (400_000, 21_600, 4), (720_000, 64_800, 5), (1_300_000, 86_400, 6)],
     [(120_000, 14_400, 3), (300_000, 18_000, 4), (600_000, 43_200, 5), (1_200_000, 64_800, 6)],
+];
+
+/// Grain to train one troop at levels 1 to 5, by `TROOPS` index (classic
+/// Clash, which priced training by troop level; today's Clash trains for
+/// free, but the owner kept classic training on 2026-12-01). Source:
+/// village/TROOP-STATS-AUDIT-2026-12-03.md "Training: proposed replacement
+/// numbers". Where the fandom wiki's history gives a value it is used:
+/// Barbarian 15 then 30, Archer 30 then 60, Giant 150 / 300 / 750 / 1,500
+/// (CLASH-NUMBERS-COMBAT.md 1.2), Giant level 5 2,250 on the wiki's trend.
+/// Every other cell is a fan clone's last-classic table (about 2022) x 0.6,
+/// the factor that turns its Barbarian, Archer and Giant level 1 into the
+/// wiki's 15 / 30 / 150; it keeps Clash's ratios between troops and levels.
+/// UNVERIFIED for the Goblin, Wall Breaker, Balloon and Wizard rows.
+/// The flat training prices through SAVE_CONTRACT 19 (one price at every
+/// level): what a troop queued in a v19 save was paid, so `migrate` refunds it.
+pub const LEGACY_TRAIN_COST: [u32; 7] = [15, 30, 150, 25, 500, 2_000, 1_500];
+const TRAIN_COST: [[u32; 5]; 7] = [
+    [15, 30, 36, 60, 90],              // Spearman (Barbarian)
+    [30, 60, 72, 120, 180],            // Bowman (Archer)
+    [150, 300, 750, 1_500, 2_250],     // Lancer (Giant)
+    [15, 24, 36, 48, 60],              // Cutpurse (Goblin)
+    [360, 480, 600, 720, 840],         // Sapper (Wall Breaker)
+    [1_050, 1_350, 1_650, 2_100, 2_400], // Balloonist (Balloon)
+    [600, 840, 1_080, 1_320, 1_560],   // Wizard
 ];
 
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
@@ -706,30 +734,18 @@ impl Troop {
             _ => 1,
         }
     }
-    /// Grain to train one: classic Clash (Barbarian 15, Archer 30, Giant 150
-    /// at level 1, CLASH-NUMBERS-COMBAT.md 1.2; owner 2026-12-01: training
-    /// stays classic). Goblin 25: classic level-1 cost, not in the notes
-    /// (the wiki's history wasn't reachable on 2026-12-02; a 2014 guide
-    /// agrees: 25 Elixir, 30 s). Wall Breaker 500: classic level 1 after
-    /// 2016 (a 2014 guide says 1,000; Clash cut it again in Oct 2018 without
-    /// numbers; CLASH-NUMBERS-COMBAT.md 1.2). Balloon 2,000 and 8 min:
-    /// classic level 1 (Pocket Gamer's 2014 Balloon page; the fandom wiki
-    /// refused fetches on 2026-12-02). Wizard 1,500 and 8 min: classic level
-    /// 1 (Pocket Gamer's Wizard page, 25 Jun 2014; same caveat).
-    pub fn cost(self) -> u32 {
-        match self {
-            Troop::Fighter => 15,
-            Troop::Archer => 30,
-            Troop::Brute => 150,
-            Troop::Looter => 25,
-            Troop::Sapper => 500,
-            Troop::Balloon => 2000,
-            Troop::Wizard => 1500,
-        }
+    /// Grain to train one at troop `level` (`TRAIN_COST`; level 0 counts as
+    /// 1, past the top as the top).
+    pub fn cost(self, level: u8) -> u32 {
+        lv(&TRAIN_COST[self.index()], level)
     }
-    /// Classic training times: Barbarian 20 s, Archer 24 s, Giant 2 min,
-    /// Goblin 30 s (classic, same caveat as its cost), Wall Breaker 1 min
-    /// (2 min until Clash's May 2016 update).
+    /// Classic training times, in Clash's last-classic ratios (Barbarian 5 :
+    /// Archer 6 : Giant 30 : Goblin 7 : Wall Breaker 15 : Balloon 30 :
+    /// Wizard 30, a fan clone's table of about 2022) scaled by 4 so the
+    /// Spearman keeps 20 s: Spearman 20 s, Bowman 24 s, Lancer 2 min,
+    /// Cutpurse 28 s (kept at 30 s), Sapper 1 min, Balloonist and Wizard
+    /// 2 min (8 min, the 2014 value, until 2026-12-03;
+    /// TROOP-STATS-AUDIT-2026-12-03.md). Times don't change with level.
     pub fn train_secs(self) -> u64 {
         match self {
             Troop::Fighter => 20,
@@ -737,8 +753,8 @@ impl Troop {
             Troop::Brute => 120,
             Troop::Looter => 30,
             Troop::Sapper => 60,
-            Troop::Balloon => 480,
-            Troop::Wizard => 480,
+            Troop::Balloon => 120,
+            Troop::Wizard => 120,
         }
     }
     /// Researching it to `level` (2 to `TROOP_TOP`): (Grain, seconds,
@@ -925,6 +941,9 @@ pub struct Town {
     pub army: Vec<u32>,
     /// Troops waiting to train, the first one training.
     pub queue: Vec<Troop>,
+    /// The Grain paid for each queued troop (same order as `queue`), refunded
+    /// on a cancel: research may have raised the price since (contract 20).
+    pub queue_paid: Vec<u32>,
     /// When the first troop in the queue started training; 0 when the queue is empty.
     pub queue_start: u64,
     /// Best stars (0 to 3) won at each single-player level.
@@ -1018,6 +1037,7 @@ impl Town {
             next_id: 5,
             army: vec![0; TROOPS.len()],
             queue: Vec::new(),
+            queue_paid: Vec::new(),
             queue_start: 0,
             stars: vec![0; CAMP_COUNT],
             taken_gold: vec![0; CAMP_COUNT],
@@ -1175,25 +1195,33 @@ impl Town {
         if self.housing_used() + t.housing() > self.housing_cap() {
             return Err("Muster Ground full".into());
         }
-        self.afford(Res::Elixir, t.cost())
+        self.afford(Res::Elixir, self.train_cost(t))
+    }
+    /// Grain to train one `t` now: its price at the level it has reached.
+    pub fn train_cost(&self, t: Troop) -> u32 {
+        t.cost(self.troop_level(t))
     }
     pub fn train(&mut self, t: Troop, now: u64) -> Result<(), String> {
         self.can_train(t)?;
-        self.spend(Res::Elixir, t.cost());
+        let price = self.train_cost(t);
+        self.spend(Res::Elixir, price);
         if self.queue.is_empty() {
             self.queue_start = now;
         }
         self.queue.push(t);
+        self.queue_paid.push(price);
         Ok(())
     }
-    /// Takes queued troop `i` out and refunds it in full. Cancelling the one
+    /// Takes queued troop `i` out and refunds what was paid for it (not
+    /// today's price: research may have raised it since). Cancelling the one
     /// in training restarts the next from now.
     pub fn cancel_training(&mut self, i: usize, now: u64) -> Result<(), String> {
         if i >= self.queue.len() {
             return Err("Nothing to cancel".into());
         }
-        let t = self.queue.remove(i);
-        self.earn_refund(t.cost());
+        self.queue.remove(i);
+        let paid = if i < self.queue_paid.len() { self.queue_paid.remove(i) } else { 0 };
+        self.earn_refund(paid);
         if i == 0 {
             self.queue_start = if self.queue.is_empty() { 0 } else { now };
         }
@@ -1225,6 +1253,9 @@ impl Town {
                 break;
             }
             self.queue.remove(0);
+            if !self.queue_paid.is_empty() {
+                self.queue_paid.remove(0);
+            }
             self.army[t.index()] += 1;
             self.queue_start = if self.queue.is_empty() { 0 } else { done };
         }
@@ -1251,6 +1282,7 @@ impl Town {
         for t in std::mem::take(&mut self.queue) {
             self.army[t.index()] += 1;
         }
+        self.queue_paid.clear();
         self.queue_start = 0;
         Ok(())
     }
@@ -2176,6 +2208,10 @@ impl Town {
             .collect();
         let cursor = if self.card_event > 0 { format!(",{}", self.card_event) } else { String::new() };
         out += &format!("#{},{}{};{}", self.lore, self.xp, cursor, heroes.join(","));
+        // Since SAVE_CONTRACT 20: "#paid,..." the Grain paid for each queued
+        // troop, in queue order (refunded on a cancel).
+        let paid: Vec<String> = self.queue_paid.iter().map(|n| n.to_string()).collect();
+        out += &format!("#{}", paid.join(","));
         out
     }
 
@@ -2191,8 +2227,9 @@ impl Town {
         // 7 = + contract (v5 on). Old unversioned saves are contract 4.
         let sections: Vec<&str> = text.split('#').collect();
         // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
-        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on); 13 = + Lore, XP, heroes (v19 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13) {
+        // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on); 13 = + Lore, XP, heroes (v19 on);
+        // 14 = + the Grain paid per queued troop (v20 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -2439,6 +2476,15 @@ impl Town {
                 (l.parse::<u32>().ok()?, x.parse::<u64>().ok()?, cur, levels)
             }
         };
+        // The Grain paid per queued troop: only in its own section, and only
+        // from contract 20 (older queues get the old flat prices in `migrate`).
+        let queue_paid = match sections.get(13).copied() {
+            Some(_) if version < 20 => return None,
+            None if version >= 20 => return None,
+            None => Vec::new(),
+            Some(sec) if sec.is_empty() => Vec::new(),
+            Some(sec) => sec.split(',').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<u32>>>()?,
+        };
         // A spell's research and a troop's never run together: that save
         // isn't one play could make.
         if research.is_some() && research_spell.is_some() {
@@ -2478,6 +2524,7 @@ impl Town {
             xp,
             hero_levels,
             card_event,
+            queue_paid,
         };
         town.migrate(version);
         town.clamp();
@@ -2576,6 +2623,13 @@ impl Town {
             self.xp = 0;
             self.hero_levels = vec![0; HEROES.len()];
             self.card_event = 0;
+        }
+        if from < 20 {
+            // v19 → v20: training prices rise with troop level, and the queue
+            // keeps what was paid. Through v19 every troop cost one flat price
+            // (`LEGACY_TRAIN_COST`), so a queued troop refunds exactly that:
+            // nobody gains or loses at the change.
+            self.queue_paid = self.queue.iter().map(|t| LEGACY_TRAIN_COST[t.index()]).collect();
         }
     }
 
@@ -2830,6 +2884,17 @@ impl Town {
         if self.queue.is_empty() {
             self.queue_start = 0;
         }
+        // What was paid per queued troop: one each (dropped with the troops
+        // dropped above, a missing one at its level-1 price), never more than
+        // its top level's price.
+        let queue = self.queue.clone();
+        self.queue_paid.truncate(queue.len());
+        for (i, t) in queue.iter().enumerate() {
+            match self.queue_paid.get_mut(i) {
+                Some(p) => *p = (*p).min(t.cost(TROOP_TOP)),
+                None => self.queue_paid.push(t.cost(1)),
+            }
+        }
         // Spells over the Chapel's space: queued ones from the back, then
         // brewed ones from the last kind (as the army).
         self.spells.resize(SPELLS.len(), 0);
@@ -2913,6 +2978,7 @@ impl Town {
             && self.taken_gold.len() == CAMP_COUNT
             && self.taken_grain.len() == CAMP_COUNT
             && self.queue.len() <= QUEUE_MAX
+            && self.queue_paid.len() == self.queue.len()
             && self.housing_used() <= self.housing_cap()
             && self.spells.len() == SPELLS.len()
             && self.spell_levels.len() == SPELLS.len()

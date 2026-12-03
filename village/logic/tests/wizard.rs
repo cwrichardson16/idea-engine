@@ -70,10 +70,10 @@ fn a_wizard_trains_at_barracks_7() {
     let mut t = town_with_barracks(5, 7);
     let grain = t.elixir;
     t.train(Troop::Wizard, 0).unwrap();
-    assert_eq!(t.elixir, grain - 1500);
+    assert_eq!(t.elixir, grain - 600);
     assert_eq!(t.queue, vec![Troop::Wizard]);
     assert_eq!(t.housing_used(), 4, "four spaces each");
-    assert_eq!((Troop::Wizard.cost(), Troop::Wizard.housing(), Troop::Wizard.train_secs()), (1500, 4, 480));
+    assert_eq!((Troop::Wizard.cost(1), Troop::Wizard.housing(), Troop::Wizard.train_secs()), (600, 4, 120));
     assert_eq!((Troop::Wizard.key(), Troop::Wizard.name(), Troop::Wizard.plural()), ("wizard", "Wizard", "Wizards"));
     assert!(!Troop::Wizard.flies());
     // Trained in 8 minutes.
@@ -363,7 +363,7 @@ pub const KEEP5_BARRACKS7: &str = "3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7
 /// A v16 save as today's format writes it: contract 17's spells section
 /// (none, level 1) and contract 18's per-raid guard (empty).
 fn v17(save: &str) -> String {
-    format!("{}#0;0;;1##0,0;", save.replacen("#16,0#", "#19,0#", 1))
+    format!("{}#0;0;;1##0,0;#", save.replacen("#16,0#", "#20,0#", 1))
 }
 
 fn loaded(save: &str) -> Sim<Village> {
@@ -382,7 +382,7 @@ fn the_page_tests_village_is_keep_5_with_barracks_7() {
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
     let row = h.army.iter().find(|r| r.key == "wizard").cloned().unwrap();
-    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Wizard", false, 4, 1500));
+    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Wizard", false, 4, 600));
     let shop = h.shop.iter().find(|r| r.key == "magetower").cloned().unwrap();
     assert_eq!((shop.name.as_str(), shop.owned, shop.max, shop.cost), ("Mage Tower", 0, 1, 100_000));
     sim.post("train wizard");

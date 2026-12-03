@@ -5,10 +5,11 @@
 # stamped with a hash of the game logic it was built from. The function's
 # tests (deno test supabase/functions/raid-check) fail when logic/src or
 # referee/src changed since: rerun this, then redeploy raid-check.
-# Usage (from village/): tools/build-referee-wasm.sh   (needs `bun exact.mjs shells` once)
+# Usage (from village/): tools/build-referee-wasm.sh, or on the Mac mini
+# `tools/mini-test.sh . referee-wasm` (app.json), then copy the file back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -d .shells/logic ] || { echo "run: bun exact.mjs shells"; exit 1; }
+[ -d .shells/logic ] || bun exact.mjs shells
 (cd referee && cargo build --release --target wasm32-unknown-unknown --lib)
 WASM=referee/target/wasm32-unknown-unknown/release/village_referee.wasm
 HASH=$(tools/referee-source-hash.sh)
@@ -22,3 +23,13 @@ OUT=supabase/functions/raid-check/referee_wasm.ts
   echo '";'
 } > "$OUT"
 echo "wrote $OUT ($(wc -c < "$WASM") bytes wasm, source $HASH)"
+# A new raid fixture without its expected verdict gets the NATIVE referee's
+# (existing ones are never rewritten: a changed verdict must be looked at).
+FIX=supabase/functions/raid-check/fixtures
+for f in "$FIX"/*.json; do
+  case "$f" in *.expect.json) continue ;; esac
+  want="${f%.json}.expect.json"
+  [ -e "$want" ] && continue
+  (cd referee && cargo run -q --release --example verdict -- "../$f") > "$want"
+  echo "wrote $want (native verdict): $(cat "$want")"
+done
