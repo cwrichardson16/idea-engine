@@ -293,6 +293,7 @@ shape Hud
   pvp_cost: number
   pvp_searching: bool
   pvp_trophies: number
+  pvp_shield_h: number
   pvp: bool
   pvp_keep: number
   pvp_their_trophies: number
@@ -831,11 +832,11 @@ component Village
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               // (The masons' count is on the Build button, as in the target.)
               if not compact
-                button class=Press press=showNote("Shields come with raids between players: coming soon.") testId="shield-info" aria-label="Shield: none. About shields" padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" gap=0
+                button class=Press press=showNote(hud.pvp_on ? (hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. Raiding someone ends it.` : "No shield. Being raided gives you one.") : "Shields come with raids between players: coming soon.") testId="shield-info" aria-label=(hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. About shields` : "Shield: none. About shields") padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" gap=0
                   box z-index=1 display="flex"
                     Icon(name="shield", size=48)
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
-                    text "0" testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
+                    text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "0") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
             button class=Press press=showNote(`Gold: ${fmt(hud.gold)} of ${fmt(hud.gold_cap)}. Your Mints make ${fmt(hud.gold_per_hour)} an hour.`) testId="bar-gold" aria-label="Gold details" padding=0 border-width=0 background-color="transparent"

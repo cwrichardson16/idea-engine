@@ -153,6 +153,59 @@ pub const EVENT_KINDS: [&str; 14] = [
     "refund_grain",
 ];
 
+/// A Postgres `timestamptz` as JSON writes it (`2026-01-01T14:00:00.5+00:00`,
+/// or with `Z`, or a space for `T`) in Unix ms; None when it isn't one.
+fn unix_ms(t: &str) -> Option<u64> {
+    let b = t.as_bytes();
+    let num = |a: usize, n: usize| -> Option<i64> {
+        let s = t.get(a..a + n)?;
+        if s.bytes().all(|c| c.is_ascii_digit()) { s.parse().ok() } else { None }
+    };
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let (y, m, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
+    let (hh, mi, ss) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mi > 59 || ss > 60 {
+        return None;
+    }
+    let mut i = 19;
+    let mut frac_ms = 0i64;
+    if b.get(i) == Some(&b'.') {
+        i += 1;
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        let first3: String = t[start..i].chars().chain("000".chars()).take(3).collect();
+        frac_ms = first3.parse().ok()?;
+    }
+    let offset_s = match t.get(i..)? {
+        "" | "Z" | "z" => 0,
+        o if (o.starts_with('+') || o.starts_with('-')) && o.len() >= 3 => {
+            let sign = if o.starts_with('-') { -1 } else { 1 };
+            let oh: i64 = num(i + 1, 2)?;
+            let om: i64 = match o.get(3..)? {
+                "" => 0,
+                r => {
+                    let r = r.trim_start_matches(':');
+                    if r.len() == 2 && r.bytes().all(|c| c.is_ascii_digit()) { r.parse().ok()? } else { return None }
+                }
+            };
+            sign * (oh * 3600 + om * 60)
+        }
+        _ => return None,
+    };
+    // Days from the civil date (Howard Hinnant's days_from_civil).
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from((days * 86_400 + hh * 3600 + mi * 60 + ss - offset_s) * 1000 + frac_ms).ok()
+}
+
 /// A uuid as the world reads it (hex and dashes only), "" otherwise.
 fn uuid(v: &Json) -> String {
     let s = v.as_str().unwrap_or("");
@@ -300,7 +353,8 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             None => format!("{id}\terror\tno token"),
         },
         // `id ok version events pvp text`: events `id:kind:n:day[:raid]`;
-        // pvp `trophies,unseen` when the server has PvP (010), else "".
+        // pvp `trophies,unseen,shield_ms` when the server has PvP (010), else "";
+        // `shield_ms` is the shield's end in Unix ms (0: none).
         "state" => {
             let events: Vec<String> = j["events"]
                 .as_array()
@@ -323,9 +377,10 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
                 .unwrap_or_default();
             let pvp = match j["pvp"].as_object() {
                 Some(p) => format!(
-                    "{},{}",
+                    "{},{},{}",
                     p.get("trophies").and_then(Json::as_i64).unwrap_or(0).max(0),
-                    p.get("unseen_defenses").and_then(Json::as_i64).unwrap_or(0).max(0)
+                    p.get("unseen_defenses").and_then(Json::as_i64).unwrap_or(0).max(0),
+                    p.get("shield_until").and_then(Json::as_str).and_then(unix_ms).unwrap_or(0)
                 ),
                 None => String::new(),
             };
@@ -560,8 +615,17 @@ mod tests {
         // get_state: the raid events with their raid id, then the PvP block.
         assert_eq!(
             normalize(3, "state", 200, format!(r#"{{"save":null,"events":[{{"id":5,"kind":"lost_gold","n":300,"day":null,"raid":"{RAID}"}},{{"id":6,"kind":"trap","n":77,"day":null,"raid":"{RAID}"}},{{"id":7,"kind":"knowledge","n":3,"day":20000,"raid":null}}],"pvp":{{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":1}}}}"#).as_bytes()),
-            format!("3\tok\t0\t5:lost_gold:300:0:{RAID},6:trap:77:0:{RAID},7:knowledge:3:20000\t120,1\t")
+            format!("3\tok\t0\t5:lost_gold:300:0:{RAID},6:trap:77:0:{RAID},7:knowledge:3:20000\t120,1,0\t")
         );
+        // A shield: its end in Unix ms, whatever form Postgres writes it in.
+        assert_eq!(
+            normalize(3, "state", 200, br#"{"save":null,"events":[],"pvp":{"trophies":5,"shield_until":"2026-01-01T14:00:00.250+00:00","keep":5,"unseen_defenses":0}}"#),
+            "3\tok\t0\t\t5,0,1767276000250\t"
+        );
+        assert_eq!(unix_ms("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(unix_ms("2026-01-01 16:30:00+02:30"), Some(1_767_276_000_000));
+        assert_eq!(unix_ms("2024-02-29T12:00:00.123456+00"), Some(1_709_208_000_123));
+        assert_eq!(unix_ms("not a time"), None);
         // Production before 010: no pvp block, an empty field.
         assert_eq!(normalize(3, "state", 200, br#"{"save":null,"events":[],"pvp":null}"#), "3\tok\t0\t\t\t");
 

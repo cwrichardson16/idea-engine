@@ -90,7 +90,7 @@ test "A defender sees You were raided and loses the loot once"
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
-  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":51,"kind":"lost_gold","n":300,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"},{"id":52,"kind":"lost_grain","n":200,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"}],"pvp":{"trophies":0,"shield_until":null,"keep":1,"unseen_defenses":1}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":51,"kind":"lost_gold","n":300,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"},{"id":52,"kind":"lost_grain","n":200,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"}],"pvp":{"trophies":0,"shield_until":"2026-01-01T14:00:00+00:00","keep":1,"unseen_defenses":1}}
   tap "play"
   clock +500
   clock data
@@ -106,8 +106,15 @@ test "A defender sees You were raided and loses the loot once"
   tap "raided-ok"
   clock +200
   expect tree missing "raided"
+  // The raid gave a 14-hour shield (get_state's shield_until): the badge shows it.
+  expect text "hud-shield" == "14h"
+  expect state hud.pvp_shield_h == 14
+  tap "shield-info"
+  expect text "note-text" == "Shield: 14 hours left. Raiding someone ends it."
+  tap "note"
   clock +61000
   clock data
   clock +500
   expect tree missing "raided"
   expect state hud.raided == false
+  expect text "hud-shield" == "14h"

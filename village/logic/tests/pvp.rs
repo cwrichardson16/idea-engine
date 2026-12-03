@@ -499,3 +499,101 @@ fn before_the_launch_step_find_a_match_says_soon() {
     assert_eq!(sim.world().resource::<Town>().gold, 600, "nothing charged");
     assert!(!hud_now(&sim).raiding);
 }
+
+/// One raid from Find a Match to Return home: the server's match `who`
+/// (a bot looks exactly like a player), a drop, surrender, the finish
+/// answered with `gold`/`grain` taken, then home.
+fn raid_and_return_home(sim: &mut Sim<Village>, raid: &str, who: &str, gold: u32, grain: u32) {
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(sim, "match", "100,0");
+    net(sim, &format!("{id}\tok\t1\t{raid}\t{who}\t1\t120\t24\t6\t5\t4000\t4000\t{PLAN}"));
+    assert!(hud_now(sim).raiding && hud_now(sim).raid_camp == who);
+    sim.post("tap 0 10");
+    sim.run(100.0);
+    let id = until(sim, "begin", "100,0");
+    net(sim, &format!("{id}\tok\t1"));
+    sim.post("surrender");
+    sim.run(200.0);
+    let id = until(sim, "finish", "100,0");
+    net(sim, &format!("{id}\tok\t1\t1\t50\t{gold}\t{grain}\t20\t0"));
+    sim.post("home");
+    sim.run(100.0);
+    assert!(!hud_now(sim).raiding, "home");
+}
+
+#[test]
+fn loot_lands_in_storage_after_return_home_for_a_bot_and_a_pvp_raid_capped_by_storage() {
+    let mut sim = signed_in(Some("100,0"));
+    let (cap_g, cap_e) = sim.world().resource::<Town>().caps();
+    {
+        let mut t = sim.world_mut().resource_mut::<Town>();
+        t.army[0] = 20;
+        t.buildings[0].mark = TRICKLE_PAUSED;
+        t.gold = 600;
+        t.elixir = 100;
+    }
+    // A bot raid ("Resident NNNN"): the loot lands when its events come.
+    raid_and_return_home(&mut sim, RAID, "Resident 4821", 300, 200);
+    let (g0, e0) = {
+        let t = sim.world().resource::<Town>();
+        (t.gold, t.elixir)
+    };
+    let id = until(&mut sim, "state", "100,0");
+    net(&mut sim, &format!("{id}\tok\t2\t31:loot_gold:300:0:{RAID},32:loot_grain:200:0:{RAID}\t100,0\t"));
+    let t = sim.world().resource::<Town>();
+    assert_eq!((t.gold, t.elixir), (g0 + 300, e0 + 200), "the bot raid's loot is in storage");
+    drop(t);
+    let h = hud_now(&sim);
+    assert_eq!((h.gold, h.elixir), (g0 + 300, e0 + 200), "and the HUD shows it");
+
+    // A PvP raid with storage nearly full: loot fills it to the cap, no more.
+    {
+        let mut t = sim.world_mut().resource_mut::<Town>();
+        t.gold = cap_g - 50;
+        t.elixir = cap_e - 10;
+    }
+    raid_and_return_home(&mut sim, RAID2, "Berry Hill", 900, 800);
+    let id = until(&mut sim, "state", "100,0");
+    net(&mut sim, &format!("{id}\tok\t2\t41:loot_gold:900:0:{RAID2},42:loot_grain:800:0:{RAID2}\t100,0\t"));
+    let t = sim.world().resource::<Town>();
+    assert_eq!((t.gold, t.elixir), (cap_g, cap_e), "capped by storage");
+    assert!(t.raid_applied(RAID2, "loot_gold") && t.raid_applied(RAID2, "loot_grain"));
+    drop(t);
+    // Late again: nothing more.
+    let id = until(&mut sim, "state", "100,0");
+    net(&mut sim, &format!("{id}\tok\t2\t41:loot_gold:900:0:{RAID2},42:loot_grain:800:0:{RAID2}\t100,0\t"));
+    assert_eq!(sim.world().resource::<Town>().gold, cap_g);
+}
+
+#[test]
+fn the_shield_badge_shows_the_hours_the_server_holds() {
+    let mut sim = signed_in(Some("0,0,0"));
+    assert_eq!(hud_now(&sim).pvp_shield_h, 0, "no shield");
+    // Raided: get_state now carries a 14-hour shield.
+    let fourteen = wall_ms(sim.world()) + 14 * 3_600_000;
+    let id = until(&mut sim, "state", "0,0,0");
+    net(&mut sim, &format!("{id}\tok\t2\t\t0,1,{fourteen}\t"));
+    assert_eq!(hud_now(&sim).pvp_shield_h, 14);
+    // 90 minutes left reads 2 (rounded up).
+    let short = wall_ms(sim.world()) + 90 * 60_000;
+    let id = until(&mut sim, "state", &format!("0,1,{fourteen}"));
+    net(&mut sim, &format!("{id}\tok\t2\t\t0,1,{short}\t"));
+    assert_eq!(hud_now(&sim).pvp_shield_h, 2);
+    // A block without the shield field reads as no shield.
+    let id = until(&mut sim, "state", &format!("0,1,{short}"));
+    net(&mut sim, &format!("{id}\tok\t2\t\t0,1\t"));
+    assert_eq!(hud_now(&sim).pvp_shield_h, 0);
+    // Shielded again, then searching ends it (find_match lifts it).
+    let fourteen = wall_ms(sim.world()) + 14 * 3_600_000;
+    let id = until(&mut sim, "state", "0,1");
+    net(&mut sim, &format!("{id}\tok\t2\t\t0,1,{fourteen}\t"));
+    assert_eq!(hud_now(&sim).pvp_shield_h, 14);
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match", &format!("0,1,{fourteen}"));
+    net(&mut sim, &format!("{id}\tok\t0\tnone\t5"));
+    assert_eq!(hud_now(&sim).pvp_shield_h, 0, "searching ended my shield");
+}

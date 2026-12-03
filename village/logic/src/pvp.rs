@@ -52,6 +52,17 @@ pub const fn test_live() -> bool {
     matches!(option_env!("STONEHAVEN_PVP_TEST"), Some(v) if v.len() == 1 && v.as_bytes()[0] == b'1')
 }
 
+/// Whole hours of shield left, rounded up (0: none, or PvP off): the HUD's
+/// shield badge.
+pub fn shield_hours(w: &World) -> u32 {
+    let p = w.resource::<Pvp>();
+    let now = wall_ms(w);
+    if !p.on || now == 0 || p.shield_until <= now {
+        return 0;
+    }
+    u32::try_from((p.shield_until - now).div_ceil(3_600_000)).unwrap_or(u32::MAX)
+}
+
 pub fn search_cost(keep: u8) -> u32 {
     SEARCH_COST[usize::from(keep.clamp(1, 8)) - 1]
 }
@@ -65,6 +76,8 @@ pub struct Pvp {
     /// PvP is on: `live` AND the server's `get_state` carries the `pvp` block.
     pub on: bool,
     pub trophies: u32,
+    /// My shield's end in Unix ms (0: none), from `get_state`'s block.
+    pub shield_until: u64,
     /// A search is out (Find a Match or Next): the HUD shows "Searching".
     pub want_match: bool,
     pub searching: bool,
@@ -95,6 +108,7 @@ impl Default for Pvp {
             live: build_live(),
             on: false,
             trophies: 0,
+            shield_until: 0,
             want_match: false,
             searching: false,
             raid: String::new(),
@@ -400,6 +414,11 @@ fn matched(w: &mut World, rest: &[&str]) {
         let mut p = w.resource_mut::<Pvp>();
         p.want_match = false;
         p.searching = false;
+        // find_match lifted my shield when it searched (it does unless the
+        // launch hasn't happened or I have no base yet).
+        if !matches!(rest.get(1).copied(), Some("soon" | "no base")) {
+            p.shield_until = 0;
+        }
     }
     if rest.first() != Some(&"1") {
         let why = match rest.get(1).copied().unwrap_or("") {

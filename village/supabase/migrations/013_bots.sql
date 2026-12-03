@@ -1001,23 +1001,27 @@ begin
       'grain', (select coalesce(sum((e ->> 'grain')::bigint), 0) from jsonb_array_elements(pl) e));
   end loop;
   if use_bots then
-    -- Bots: unshielded, not under attack, not raided by me in 12 h; ones I
-    -- wasn't shown in the last 10 minutes first (so Next moves on), then
-    -- nearest Keep, then nearest trophies; random among the best 5.
+    -- Bots: only my fair band (my Keep +-1; if no active bot is that close,
+    -- the nearest Keep that has one, never wider), unshielded, not under
+    -- attack, not raided by me in 12 h. Ones I wasn't shown in the last 10
+    -- minutes first (so Next moves on), random among the nearest 5; once the
+    -- band is all shown, the one shown to me longest ago comes back.
     for c in
       select q.id, q.trophies, q.keep, q.name from (
         select o.id, o.trophies, o.keep, o.name,
                exists (select 1 from public.raids x where x.attacker = me and x.bot = o.id
                        and x.started_at > now() - interval '10 minutes') as seen,
+               (select max(x.started_at) from public.raids x where x.attacker = me and x.bot = o.id) as last_shown,
                row_number() over (order by abs(o.keep - my_keep), abs(o.trophies - my_tr)) as rn
         from public.bots o join public.bot_state s on s.bot = o.id
         where o.active and o.id is distinct from prev_bot
+          and abs(o.keep - my_keep) <= greatest(1, (select min(abs(z.keep - my_keep)) from public.bots z where z.active))
           and (s.shield_until is null or s.shield_until <= now())
           and not exists (select 1 from public.raids x where x.bot = o.id and x.status in ('scouting', 'fighting'))
           and not exists (select 1 from public.raids x where x.attacker = me and x.bot = o.id and x.status = 'done'
                           and x.ended_at > now() - interval '12 hours')
       ) q
-      order by q.seen, (q.rn > 5), random()
+      order by q.seen, case when q.seen then q.last_shown end nulls first, (q.rn > 5), random()
     loop
       perform 1 from public.bot_state where bot = c.id for update skip locked;
       if not found then

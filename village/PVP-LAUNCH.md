@@ -106,6 +106,9 @@ launch step again later starts a NEW launch time and new 3-day shields.
 - Claw-back (D7 backup), only with the owner's yes per raid: `select public.clawback_raid('<raid id>');`
   (once per raid; reverses loot via clawback/refund events and the trophy changes; a bot's debt is forgiven).
 - Weekly bot promotion: `select * from public.bot_weeks order by week` (one row a week, Keep 1→2, 2→3, … 7→8 in turn).
+- Fair band: bot matches stay within the attacker's Keep ±1 (Next recycles the bot shown longest ago,
+  never wider): `select r.att_keep, r.def_keep, count(*) from public.raids r where r.bot is not null and r.started_at > now() - interval '1 day' and abs(r.att_keep - r.def_keep) > 1 group by 1, 2;`
+  should be empty (unless a Keep has no active bot within ±1; then the nearest Keep with one).
 - If raid-check is down, raids end as timed-out losses after their lease: redeploy the function.
   `update public.pvp_settings set referee_required = false` lets `finish_raid` judge client results
   again (010's limits), but the launch game always calls raid-check, so this lever is for tests only.

@@ -194,6 +194,41 @@ select is((select (res ->> 'name') from m), (select name from public.bots where 
 select is((select (res ->> 'trophies')::int from m), (select trophies from public.bots where id = bots_t.open_bot('A')), 'with its trophies');
 drop table m;
 
+-- Fair band: Next never leaves my Keep +-1, however often it is pressed.
+select is(bots_t.put('A2', bots_t.snap(5)) ->> 'base', 'ok', 'a Keep 5 attacker');
+select bots_t.reset();
+create temp table band (n int, res jsonb);
+do $$ begin for i in 1..12 loop insert into band values (i, bots_t.find('A2')); end loop; end $$;
+select ok((select bool_and((res ->> 'ok')::boolean) from band), 'fair band: 12 Next presses at Keep 5 all find a bot');
+select is((select array_agg(distinct (res ->> 'keep')::int) filter (where (res ->> 'keep')::int not between 4 and 6) from band), null,
+          'fair band: 12 Next presses at Keep 5 never offer a bot outside Keep 4-6');
+select ok((select count(distinct res ->> 'name') from band) >= 10, 'fair band: and mostly different bots');
+drop table band;
+-- A band of three bots (more outside it): Next recycles them, longest-shown first, never widening.
+select bots_t.reset();
+create temp table three as select id from public.bots where keep = 5 order by id limit 3;
+update public.bots set active = (id in (select id from three) or keep not between 4 and 6);
+create temp table band (n int, res jsonb, bot int);
+-- (One transaction has one now(): each search is aged a second after it, so they have an order.)
+do $$ begin for i in 1..9 loop
+  insert into band select i, bots_t.find('A2'), bots_t.open_bot('A2');
+  update public.raids set started_at = started_at - interval '1 second' where attacker = bots_t.id('A2');
+end loop; end $$;
+select ok((select bool_and((res ->> 'ok')::boolean) from band), 'band exhausted: Next still finds a bot');
+select ok((select bool_and(bot in (select id from three)) from band), 'band exhausted: only the three in-band bots come back, never a wider Keep');
+select is((select array_agg(bot order by n) from band where n > 3),
+          (select array_agg(b.bot order by b.n) from band b where b.n between 1 and 6),
+          'band exhausted: the one shown longest ago comes back first');
+drop table band;
+drop table three;
+-- No active bot within +-1: the nearest Keep that has one, not a random one.
+select bots_t.reset();
+update public.bots set active = keep in (1, 8);
+create temp table far as select bots_t.find('A2') as res;
+select is((select (res ->> 'keep')::int from far), 8, 'nothing within +-1: the nearest Keep with bots (8 for a Keep 5, not 1)');
+drop table far;
+select bots_t.reset();
+
 -- small_pool_has_targets: 10 players all shielded each still have >= 3 targets with loot.
 select bots_t.reset(array['P0','P1','P2','P3','P4','P5','P6','P7','P8','P9']);
 update public.players set shield_until = now() + interval '3 days' where id in (select bots_t.id('P' || i) from generate_series(0, 9) i);

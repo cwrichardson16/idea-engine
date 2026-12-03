@@ -716,6 +716,8 @@ pub struct Hud {
     pub pvp_cost: u32,
     pub pvp_searching: bool,
     pub pvp_trophies: u32,
+    /// Hours of shield left, rounded up (0: none): the HUD's shield badge.
+    pub pvp_shield_h: u32,
     /// The raid in hand is another player's village: its owner's Keep and
     /// trophies, the trophies a win offers and a loss costs.
     pub pvp: bool,
@@ -4042,6 +4044,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         pvp_cost: pvp::search_cost(town.town_hall_level()),
         pvp_searching: w.resource::<pvp::Pvp>().searching,
         pvp_trophies: w.resource::<pvp::Pvp>().trophies,
+        pvp_shield_h: pvp::shield_hours(w),
         raided: w.resource::<pvp::Pvp>().on && (town.raided_gold > 0 || town.raided_grain > 0),
         raided_gold: town.raided_gold,
         raided_grain: town.raided_grain,

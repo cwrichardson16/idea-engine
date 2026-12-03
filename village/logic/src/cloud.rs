@@ -508,7 +508,7 @@ fn fetched(w: &mut World, rest: &[&str]) {
     }
     let version: i64 = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
     let events = rest.get(1).copied().unwrap_or("");
-    // The server's PvP block ("trophies,unseen"; empty before migration 010),
+    // The server's PvP block ("trophies,unseen,shield_ms"; empty before migration 010),
     // then the save. (A line without the block, three fields, is the save alone.)
     let (pvp_block, text) = match rest.len() {
         0..=3 => ("", rest.get(2).copied().unwrap_or("")),
@@ -518,8 +518,14 @@ fn fetched(w: &mut World, rest: &[&str]) {
         let mut p = w.resource_mut::<pvp::Pvp>();
         // The ship switch AND the server's block (pvp.rs `PVP_LIVE`).
         p.on = p.live && !pvp_block.is_empty();
-        if let Some(t) = pvp_block.split(',').next().and_then(|t| t.parse().ok()) {
+        let mut f = pvp_block.split(',');
+        if let Some(t) = f.next().and_then(|t| t.parse().ok()) {
             p.trophies = t;
+        }
+        // `trophies,unseen,shield_ms`: my shield, as the server holds it now
+        // (a raid on me gives one); a block without it means none.
+        if !pvp_block.is_empty() {
+            p.shield_until = f.nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
         }
     }
     let take = {
