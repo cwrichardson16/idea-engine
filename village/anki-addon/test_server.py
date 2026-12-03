@@ -614,7 +614,7 @@ def queue_cases():
     rows = session(cs, at(Q, 5, 30), CYCLE18)
     p.post(end_of(rows), rows, due=cs)
     x = status(p, end_of(rows), Q)
-    check(g, "1,500 due all reviewed, minutes capped -> still cleared", (True, 60), (x["queue"]["cleared"], x["earned_min"]))
+    check(g, "1,500 due all reviewed, minutes capped at the 90 limit -> still cleared", (True, 90), (x["queue"]["cleared"], x["earned_min"]))
 
     # Nothing due: frozen, at most 3 in 7.
     cs = [hexid() for _ in range(40)]
