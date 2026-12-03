@@ -277,7 +277,7 @@ fn the_page_tests_village_is_keep_3_with_barracks_5() {
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
     let row = h.army.iter().find(|r| r.key == "sapper").cloned().unwrap();
-    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Sapper", false, 2, 500));
+    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Sapper", false, 2, 360));
     sim.post("train sapper");
     sim.run(100.0);
     assert_eq!(sim.world().resource::<Town>().queue, vec![Troop::Sapper]);

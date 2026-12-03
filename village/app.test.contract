@@ -1600,9 +1600,38 @@ test "Train panel: at Barracks level 6 the Balloonist trains, 5 spaces each"
   resize 1440x812
   clock +300
   screenshot "artifacts/pack-3/train-balloon-1440.png"
-  // 8 min (Balloon, classic).
-  clock +481000
+  // 2 min (Clash's last-classic ratio: the Balloon trained as fast as the Giant).
+  clock +118000
+  expect state hud.army.5.count == 0
+  clock +2000
   expect state hud.army.5.count == 1
+
+// Training costs rise with troop level (classic Clash; 2026-12-03). The
+// save is logic/tests/training.rs LEVELLED_TRAINER: Keep 4, Barracks 6, a
+// Scholar's Hall 2, Spearman, Lancer and Balloonist at level 2.
+test "Train panel: each troop's price is its level's, the Balloonist 2 min"
+  stored guideSeen true
+  stored village "v2|5000|3000,8000,500,0,8;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,15,2,8,30,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###2,1,2,1,1,2@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect text "train-why-fighter" == "30 grain · 20s · 1 space"
+  expect text "train-why-archer" == "30 grain · 24s · 1 space"
+  expect text "train-why-brute" == "300 grain · 2m · 5 spaces"
+  expect text "train-why-looter" == "15 grain · 30s · 1 space"
+  expect text "train-why-sapper" == "360 grain · 1m · 2 spaces"
+  expect text "train-why-balloon" == "1350 grain · 2m · 5 spaces"
+  expect state hud.elixir == 8000
+  tap "train-balloon"
+  clock +300
+  expect state hud.queue.length == 1
+  expect state hud.elixir == 6650
+  clock +300
+  screenshot "artifacts/troop-stats/train-costs-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/troop-stats/train-costs-1440.png"
 
 // The Skyguard (Clash's Air Defense): in the Build list from Keep 4, one
 // allowed there, 22,000 gold and an hour's mason job.
@@ -1695,6 +1724,14 @@ test "Raid: a Balloonist flies over the walls"
   resize 1440x812
   clock +100
   screenshot "artifacts/pack-3/balloon-over-walls-1440.png"
+  // It hovers over its defence, centred on it, and bombs it (2026-12-03).
+  resize 844x390
+  clock +5000
+  screenshot "artifacts/troop-stats/balloon-hover-a-844.png"
+  clock +5000
+  screenshot "artifacts/troop-stats/balloon-hover-b-844.png"
+  clock +5000
+  screenshot "artifacts/troop-stats/balloon-hover-c-844.png"
 
 // Keep 2-5 pack piece 4: the Wizard (Clash's Wizard) at Barracks level 7
 // (Keep 5). The save is logic/tests/wizard.rs KEEP5_BARRACKS7 (contract 16).
@@ -1718,8 +1755,10 @@ test "Train panel: at Barracks level 7 the Wizard trains, 4 spaces each"
   resize 1440x812
   clock +300
   screenshot "artifacts/pack-4/train-wizard-1440.png"
-  // 8 min (Wizard, classic).
-  clock +481000
+  // 2 min (Clash's last-classic ratio: the Wizard trained as fast as the Giant).
+  clock +118000
+  expect state hud.army.6.count == 0
+  clock +2000
   expect state hud.army.6.count == 1
 
 // The Mage Tower (Clash's Wizard Tower): in the Build list from Keep 5,

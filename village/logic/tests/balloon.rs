@@ -255,13 +255,14 @@ fn the_watchtower_and_the_skyguard_shoot_it_down() {
 
 #[test]
 fn its_bombs_splash_buildings_and_walls() {
-    // Two huts side by side and a wall piece within 1.2 tiles of where it
-    // hovers, one hut farther off: one bomb hits the near ones, the full
-    // damage each.
+    // It bombs from over its target's centre (2026-12-03), so the 1.2-tile
+    // splash reaches past the edge of a 2x2 Lodge (1 tile from its centre):
+    // a Lodge and a wall piece touching it, one Lodge farther off. One bomb
+    // hits the near ones, the full damage each.
     let layout = [
-        plan(Kind::Cannon, 1, 20, 20),
-        plan(Kind::BuilderHut, 1, 18, 22),
-        plan(Kind::Wall, 3, 19, 20),
+        plan(Kind::BuilderHut, 1, 20, 20),
+        plan(Kind::BuilderHut, 1, 18, 20),
+        plan(Kind::Wall, 3, 22, 20),
         plan(Kind::BuilderHut, 1, 30, 30),
     ];
     let mut b = Battle::on(&layout, reserve(Troop::Balloon, 1), 0);
@@ -274,7 +275,7 @@ fn its_bombs_splash_buildings_and_walls() {
             break;
         }
     }
-    assert!(bombed, "it reached the Ballista and bombed it");
+    assert!(bombed, "it reached the Lodges and bombed them");
     let hit = troop_stats(Troop::Balloon, 1).1;
     let (x, z) = (b.units[0].x, b.units[0].z);
     let within = |t: &village_logic::battle::Target| {
@@ -447,4 +448,73 @@ fn over_the_walls_is_zero_at_a_camp_without_walls() {
     sim.run(2000.0);
     let w = sim.world();
     assert_eq!(hud(w, now_ms(w), String::new()).raid_over_walls, 0);
+}
+
+/// The Balloonist flies right over its target, centred on it, and drops its
+/// first bomb one bomb interval (3 s) after it arrives (Clash's Balloon;
+/// TROOP-STATS-AUDIT-2026-12-03.md items 5-6). Until 2026-12-03 it stopped
+/// 0.5 tile beside the target's edge and bombed at once.
+#[test]
+fn a_balloonist_hovers_over_its_target_and_bombs_after_one_interval() {
+    let layout = [plan(Kind::Cannon, 1, 20, 20)];
+    let mut b = Battle::on(&layout, reserve(Troop::Balloon, 1), 0);
+    b.deploy(Troop::Balloon, 10, 21).unwrap();
+    let (cx, cz) = b.targets[0].centre();
+    let (_, hit, every, ..) = troop_stats(Troop::Balloon, 1);
+    let mut last = (b.units[0].x, b.units[0].z);
+    let mut arrived = None;
+    let mut first_bomb = None;
+    for tick in 1..=60 * TPS {
+        b.step();
+        let u = &b.units[0];
+        let now = (u.x, u.z);
+        if arrived.is_none() && now == last {
+            arrived = Some(tick);
+        }
+        if arrived.is_some() {
+            assert_eq!(now, last, "it stays put while it bombs");
+        }
+        last = now;
+        if b.targets[0].hp < b.targets[0].max_hp {
+            first_bomb = Some(tick);
+            break;
+        }
+    }
+    let (arrived, first_bomb) = (arrived.expect("it arrived"), first_bomb.expect("it bombed"));
+    // Over the centre (to whole-number rounding), not 0.5 tile off the edge.
+    let off = (last.0 - cx).abs().max((last.1 - cz).abs());
+    assert!(off <= 5, "hovers over the centre: {last:?} vs {:?}", (cx, cz));
+    let blast = b.blasts.last().expect("a bomb");
+    assert_eq!((blast.x, blast.z, blast.radius), (last.0, last.1, BALLOON_SPLASH), "the bomb falls under it, on the target");
+    assert_eq!(first_bomb - arrived, every, "one bomb interval (3 s) after it arrives, not at once");
+    assert_eq!(b.targets[0].max_hp - b.targets[0].hp, hit, "a full bomb");
+}
+
+/// A battle check: one level 1 Balloonist alone against a level 1 Ballista
+/// (which can't shoot air) flies about 11 tiles in about 9 s, then needs
+/// ceil(HP / 75) bombs 3 s apart, the first 3 s after it arrives.
+#[test]
+fn a_balloonist_destroys_a_defence_in_a_sensible_time() {
+    let layout = [plan(Kind::Cannon, 1, 20, 20)];
+    let mut b = Battle::on(&layout, reserve(Troop::Balloon, 1), 0);
+    b.deploy(Troop::Balloon, 10, 21).unwrap();
+    let (cx, cz) = b.targets[0].centre();
+    let (x0, z0) = (b.units[0].x, b.units[0].z);
+    let mut ticks = 0;
+    while b.targets[0].alive() && ticks < BATTLE_TICKS {
+        b.step();
+        ticks += 1;
+    }
+    assert!(!b.targets[0].alive(), "the Ballista fell");
+    assert!(b.units[0].alive());
+    let (_, hit, every, speed, _) = troop_stats(Troop::Balloon, 1);
+    let bombs = (building_hp(Kind::Cannon, 1) + hit - 1) / hit;
+    let dist = ((cx - x0) * (cx - x0) + (cz - z0) * (cz - z0)).isqrt();
+    let fly = (dist + speed - 1) / speed;
+    // Bombs fall `every` + 1 ticks apart once it bombs (the cooldown tick
+    // counts too, as for every troop); the first `every` after it arrives.
+    let want = fly as u32 + every + (bombs as u32 - 1) * (every + 1);
+    // Within 2% (whole-number steps on a slant fly a touch slower).
+    assert!(ticks.abs_diff(want) <= want / 50 + 3, "{ticks} ticks, about {want} expected ({bombs} bombs)");
+    assert!(ticks < 45 * TPS, "well inside a 3-minute battle: {} s", ticks / TPS);
 }

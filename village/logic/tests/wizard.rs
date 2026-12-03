@@ -382,7 +382,7 @@ fn the_page_tests_village_is_keep_5_with_barracks_7() {
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
     let row = h.army.iter().find(|r| r.key == "wizard").cloned().unwrap();
-    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Wizard", false, 4, 1500));
+    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Wizard", false, 4, 600));
     let shop = h.shop.iter().find(|r| r.key == "magetower").cloned().unwrap();
     assert_eq!((shop.name.as_str(), shop.owned, shop.max, shop.cost), ("Mage Tower", 0, 1, 100_000));
     sim.post("train wizard");
