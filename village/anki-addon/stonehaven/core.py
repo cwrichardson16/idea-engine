@@ -40,6 +40,9 @@ MAX_DUE = 30_000  # server: at most 30,000 due/held hashes per batch
 BASELINE_DAYS = 30
 SENT_KEEP_DAYS = 70  # server keeps raw rows 60 days; ids older than this are never resent
 HTTP_TIMEOUT_S = 30
+UPDATE_URL = "https://stonehaven-spike.vercel.app/stonehaven-addon.json"  # written by build.py beside the add-on
+UPDATE_TIMEOUT_S = 5
+UPDATE_NOTICE_GAP_S = 86_400  # at most one "new version" notice a day
 QR_POLL_S = 3  # the link window asks every 3 s whether the phone has claimed the QR code
 
 
@@ -465,3 +468,44 @@ def qr_poll(poll, http=post):
         return "expired", None
     err = resp.get("error") if isinstance(resp, dict) else None
     return "error", err or f"server said {status}"
+
+
+# ---------------------------------------------------------------- "update available" (a notice only; never installs)
+def local_version():
+    """The installed add-on's version (manifest.json "version"), 0 if unreadable."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "manifest.json")) as f:
+            v = json.load(f).get("version")
+        return v if isinstance(v, int) and not isinstance(v, bool) else 0
+    except Exception:
+        return 0
+
+
+def fetch_json(url, timeout=UPDATE_TIMEOUT_S):
+    req = urllib.request.Request(url, headers={"accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read(4096) or b"null")
+
+
+def check_update(get=fetch_json, current=None):
+    """{"version", "url"} when the published version is newer than this one, else None.
+    Silent: any failure (offline, timeout, bad JSON, wrong shape, non-https URL) is None.
+    Runs on a background thread only."""
+    try:
+        j = get(UPDATE_URL)
+        v, url = j.get("version"), j.get("url")
+        if not isinstance(v, int) or isinstance(v, bool) or not isinstance(url, str) or not url.startswith("https://"):
+            return None
+        have = local_version() if current is None else current
+        return {"version": v, "url": url} if v > have else None
+    except Exception:
+        return None
+
+
+def update_notice_due(last_s, now_s=None):
+    """At most one notice a day."""
+    now_s = time.time() if now_s is None else now_s
+    try:
+        return not last_s or now_s - float(last_s) >= UPDATE_NOTICE_GAP_S
+    except (TypeError, ValueError):
+        return True

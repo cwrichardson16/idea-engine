@@ -15,6 +15,8 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "stonehaven")
 OUT = os.path.join(HERE, "dist", "stonehaven.ankiaddon")
+VERSION_OUT = os.path.join(HERE, "dist", "stonehaven-addon.json")
+ADDON_URL = "https://stonehaven-spike.vercel.app/stonehaven.ankiaddon"
 KEEP = (".py", ".json", ".md")
 SKIP = {"meta.json"}
 
@@ -45,6 +47,13 @@ def main():
         assert z.testzip() is None
     digest = hashlib.sha256(open(OUT, "rb").read()).hexdigest()[:16]
     print(f"built {OUT} ({os.path.getsize(OUT)} bytes, sha256 {digest}): {', '.join(listed)}")
+    # The version file the installed add-on checks ("A new Stonehaven version is ready"); publish it beside the add-on.
+    version = manifest.get("version")
+    assert isinstance(version, int) and version > 0, "manifest.json needs an integer version"
+    with open(VERSION_OUT, "w") as f:
+        json.dump({"version": version, "url": ADDON_URL}, f)
+        f.write("\n")
+    print(f"wrote {VERSION_OUT} (version {version})")
 
 
 if __name__ == "__main__":
