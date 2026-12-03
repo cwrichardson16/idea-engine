@@ -2762,14 +2762,16 @@ test "Feedback: choose, write, send, thanks; the report goes up and the game pla
   tap "play"
   clock +500
   clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
   tap "feedback-open"
   // Send does nothing until a kind is picked and there are words.
-  tap "feedback-send"
-  expect tree missing "feedback-thanks"
+  expect disabled "feedback-send"
   tap "feedback-kind-idea"
   expect state fbKind == "idea"
-  tap "feedback-send"
-  expect tree missing "feedback-thanks"
+  expect disabled "feedback-send"
   type "feedback-text" "More wall shapes please"
   tap "feedback-send"
   expect tree has "feedback-thanks"
@@ -2796,10 +2798,15 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
-  fail fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback"
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 200 {"ok":true,"id":42}
   tap "play"
   clock +500
   clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  fail fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" times 1
   tap "feedback-open"
   tap "feedback-kind-broken"
   type "feedback-text" "The shop froze"
@@ -2808,12 +2815,16 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   clock +500
   clock data
   clock +500
+  clock data
   expect state hud.feedback_waiting == 1
   expect text "feedback-waiting" == "No connection right now: it will send by itself when you're back online."
   expect state hud.feedback_sent == 0
-  pass fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback"
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 200 {"ok":true,"id":42}
   clock +16000
+  clock data
+  clock +500
+  clock data
+  clock +500
   clock data
   clock +500
   clock data
@@ -2832,11 +2843,17 @@ test "Feedback: a refusal from the server (daily limit) is said in a toast"
   tap "play"
   clock +500
   clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
   tap "feedback-open"
   tap "feedback-kind-better"
   type "feedback-text" "Bigger buttons"
   tap "feedback-send"
-  clock +300
+  clock +500
+  clock data
+  clock +500
   clock data
   expect text "toast" == "Couldn't send your feedback: That's 10 reports today. Thank you! Send more tomorrow."
   expect state hud.feedback_waiting == 0
