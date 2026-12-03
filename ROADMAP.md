@@ -211,3 +211,10 @@ Owner 2026-12-02 ~18:00: email login YES (Stonehaven ID: optional email 6-digit 
 Queue: S1b → bots → email login (after S1b, both touch cloud.rs) ; camps → lightning-walls (both touch battle) ; art step now (art only).
 Owner 2026-12-02: every upgradable building AND walls get a distinct look per level, following Clash's pattern (material progression + added parts + milestone silhouettes), our own designs. Art writer phase 2; LEVEL-LOOKS.md.
 Owner 2026-12-02: bots = 120 (≈15/Keep 1–8, extra at 2–5), 5 player types (maxed/rushed/half-done/wall-lazy/farmer), 6 layout styles mirrored/rotated/shuffled with a no-duplicate-layout test, varied loot/trophies/fantasy names, no tag, loot refills, shield after raid, never attack. Slow upgrades YES (my rec, owner deferred): one small upgrade every few days within their Keep; ~1 bot/week promotes to next Keep and a fresh low bot replaces it so the per-Keep spread stays even. Junk test accounts cleared before testers (keep Conner + Alec); tests must stop creating prod accounts.
+
+## Owner decision 2026-12-02 18:30: study limits and Anki linking (THE design)
+- Free: 90 counted study minutes a day, from day one, no ramp. Pro: 180. 1 counted minute = 1 Knowledge (free max 90/day, Pro 180).
+- Chests at 10, 30, 60, 90 minutes (last chest = the free limit).
+- On first link, reviews from earlier that same Anki day count (under the day's limit); older days stay refused.
+- Easier linking: Anki pops a "Link Stonehaven" window on start until linked, showing a QR code; scanning it with the phone opens the game and links (one-time, short-lived). Typed code stays as a fallback.
+- Removed the test_secret row from production anki_config (owner OK). Tests must never need it on production.
