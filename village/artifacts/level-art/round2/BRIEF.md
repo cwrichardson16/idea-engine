@@ -34,3 +34,5 @@ Output: village/artifacts/level-art/round2/<item>/L<n>.png. Gallery artifact aft
 
 ## Owner 2026-12-03 morning: "do the same thing to all of those… these get so much more grand as they go, it's great"
 Apply the round-2 recipe to EVERY remaining item (R4–R8): the last third of levels must get dramatically grander (bigger, taller, fortress, then gold trophy), like Keep/Barracks/Farm round 2.
+
+## Gemini errors (owner 2026-12-03): retry after ~1 minute (up to 5 tries, fresh chat if a chat keeps failing), NOT 10 minutes — it usually works again immediately.
