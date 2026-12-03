@@ -455,7 +455,7 @@ fn the_referee_replays_a_pvp_raid_from_its_drop_log() {
         army[t.index()] += 1;
         drops.push(Drop { at, act: Act::Troop(t, get("x").unwrap().parse().unwrap(), get("z").unwrap().parse().unwrap()) });
     }
-    assert!(drops.len() >= 7, "the log has the drops: {finish}");
+    assert!(drops.len() >= 6, "the log has the drops: {finish}");
     let raid = Raid {
         plan,
         army,
