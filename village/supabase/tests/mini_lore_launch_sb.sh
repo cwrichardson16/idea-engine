@@ -65,8 +65,16 @@ echo "raid-check e2e (before 012): $(tail -1 "$SB/e2e-before012.out")"
 q "select 'card columns before 012: ' || count(*) from information_schema.columns where table_name='anki_days' and column_name in ('prior_cards','cards','paid_cards','paid_card_chests');"
 srv pre012_case > "$SB/pre012.out" 2>&1 || rc=1
 grep -E "^(PASS|FAIL) |passed in" "$SB/pre012.out"
-echo "=== 3. apply 012 after 013 (production order)"
-docker exec -i "$C" psql -U postgres -d postgres -X -q -v ON_ERROR_STOP=1 < "$WT/supabase/migrations/012_cards_lore_xp.sql" || { echo "FAIL: 012 did not apply after 013"; rc=1; }
+echo "=== 3. apply 012 after 013 (production order); its rollback puts the schema back exactly; re-apply"
+dump() { docker exec "$C" pg_dump -U supabase_admin -d postgres --schema-only -n public | grep -v '^--' | grep -v '^\\\(un\)\?restrict' | grep -v '^$'; }
+dump > "$SB/before012.sql"
+ap() { docker exec -i "$C" psql -U postgres -d postgres -X -q -v ON_ERROR_STOP=1 < "$1"; }
+ap "$WT/supabase/migrations/012_cards_lore_xp.sql" || { echo "FAIL: 012 did not apply after 013"; rc=1; }
+ap "$WT/supabase/rollback/012_cards_lore_xp_down.sql" || { echo "FAIL: 012 rollback did not run"; rc=1; }
+dump > "$SB/after012down.sql"
+if diff -u "$SB/before012.sql" "$SB/after012down.sql" > "$SB/rollback012.diff"; then echo "012 rollback: schema identical to before 012"
+else echo "FAIL: schema after the 012 rollback differs"; head -40 "$SB/rollback012.diff"; rc=1; fi
+ap "$WT/supabase/migrations/012_cards_lore_xp.sql" || { echo "FAIL: 012 did not re-apply"; rc=1; }
 q "select 'anki_days card columns: ' || count(*) from information_schema.columns where table_name='anki_days' and column_name in ('prior_cards','cards','paid_cards','paid_card_chests');
    select 'anki_commit takes the event lock: ' || (pg_get_functiondef('public.anki_commit(uuid,int,jsonb)'::regprocedure) like '%lock_player_events(p_player)%');
    select 'commit/pair_v2 executable by anon: ' || has_function_privilege('anon', 'public.anki_commit(uuid,int,jsonb)', 'execute') || '/' || has_function_privilege('anon', 'public.anki_pair_v2(uuid,text,text,bigint,int,int,int,jsonb,jsonb,jsonb,text,bigint)', 'execute');
