@@ -1622,11 +1622,13 @@ test "Train panel: each troop's price is its level's, the Balloonist 2 min"
   expect text "train-why-looter" == "15 grain · 30s · 1 space"
   expect text "train-why-sapper" == "360 grain · 1m · 2 spaces"
   expect text "train-why-balloon" == "1350 grain · 2m · 5 spaces"
-  expect state hud.elixir == 8000
+  // The Keep's trickle filled the Granary while away (8,000 saved, 56,000
+  // now); a level 2 Balloonist takes 1,350 of it.
+  expect state hud.elixir == 56000
   tap "train-balloon"
   clock +300
   expect state hud.queue.length == 1
-  expect state hud.elixir == 6650
+  expect state hud.elixir == 54650
   clock +300
   screenshot "artifacts/troop-stats/train-costs-844.png"
   resize 1440x812
