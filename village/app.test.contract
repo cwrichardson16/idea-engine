@@ -2270,10 +2270,11 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   tap "dev-lore"
   tap "dev-lore"
   tap "dev-lore"
+  tap "dev-lore"
   clock +200
   tap "heroes-open"
   clock +300
-  expect text "heroes-lore" == "📜 2 500 Lore"
+  expect text "heroes-lore" == "📜 3 000 Lore"
   tap "hero-up-dragonknight"
   tap "hero-up-dragonknight"
   tap "hero-up-dragonknight"
@@ -2286,9 +2287,9 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   tap "hero-up-dragonknight"
   clock +300
   expect text "hero-level-dragonknight" == "Level 11 of 60"
-  expect text "heroes-lore" == "📜 410 Lore"
+  expect text "heroes-lore" == "📜 405 Lore"
   expect text "hero-cost-dragonknight" == "Level up · 510 📜"
-  expect text "hero-reason-dragonknight" == "Need 100 more Lore"
+  expect text "hero-reason-dragonknight" == "Need 105 more Lore"
   expect text "hero-look-dragonknight" == "🎨 Look 2 of 6 · a new look every 10 levels"
   screenshot "artifacts/lore/heroes-60-844.png"
 
