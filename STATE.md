@@ -78,3 +78,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-03 01:50 pvp VERIFIER PARTLY: all a–f pass; issues: Next fallback picks bots from ANY Keep (K5 got K8 1.69M), defender shield badge showed 0 vs 14h DB, attacker loot-landing unchecked. Builder resumed to fix; then skeptic delta + verifier re-run before flip. Panel designs reopened for owner (A/B/C).
 - 12-03 02:00 Owner: redraw all art incl. troops ('you know what I'm looking for'). Plan R3–R8 appended to village/artifacts/level-art/round2/BRIEF.md.
 - 12-03 02:02 OWNER OK: lore-hero goes live AFTER multiplayer (rebuild on release-pvp, 012→game→anki fn, re-verify the combined build). Junk folder deleted.
+- 12-03 02:10 Panel: owner picked B1 Tidied (scratchpad/panel-b-variants). Content options B1-a..d at scratchpad/panel-b1-options/ opened for owner.
