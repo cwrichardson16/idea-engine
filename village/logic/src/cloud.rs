@@ -1,0 +1,742 @@
+//! Cloud save (SPEC-3 T3). One request at a time goes out through `hud.ask`
+//! (see village/data); its answer comes back in the live `net` argument.
+//! Steps: join (once per device) → sign in → fetch the cloud save and any
+//! review events → upload each changed save with the version it was based on.
+//! A conflict means another device saved first: its save wins and loads here.
+//! Offline: keep playing on the local save and retry.
+
+use crate::economy::*;
+use crate::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Data)]
+pub enum Step {
+    /// Waiting for the page's credentials and the local save to load.
+    #[default]
+    Off,
+    Join,
+    SignIn,
+    Fetch,
+    Ready,
+    /// This device's account no longer signs in: its village was moved to
+    /// another device with a restore code. Play stays local; a code can be claimed.
+    Moved,
+}
+
+#[derive(Default, Resource)]
+pub struct Cloud {
+    /// The device's player account (from `join`, kept by the page).
+    pub email: String,
+    pub password: String,
+    pub token: String,
+    pub step: Step,
+    /// The cloud save's version this device's save builds on.
+    pub version: i64,
+    pub next_id: u64,
+    /// The request out now: its id and the ask text the HUD publishes.
+    pub pending: u64,
+    pub ask: String,
+    /// The save text last accepted by the server, and the one in flight.
+    pub sent: String,
+    pub sending: String,
+    /// The newest save text the page kept (`v2|ms|town@wall`), waiting to go up.
+    pub dirty: String,
+    /// Review events applied here and not yet marked applied on the server.
+    pub applied: Vec<u64>,
+    pub sending_events: Vec<u64>,
+    /// Village ms before which nothing is sent (backoff, throttle).
+    pub wait_until: u64,
+    pub last_put: u64,
+    /// The last line read from `net`, so one answer is handled once.
+    pub seen: String,
+    pub status: String,
+    /// When the save this device loaded at Play was made (real ms); a cloud
+    /// save made later came from another device and wins.
+    pub local_wall: f64,
+    /// After a conflict: the next fetch takes the cloud save whatever its time.
+    pub take_cloud: bool,
+    /// Has this device fetched once since Play? After that, only a higher
+    /// cloud version (another device) replaces the village here.
+    pub synced: bool,
+    /// The kind of the request out now (join, signin, state, save, mkcode, claim).
+    pub pending_kind: String,
+    /// Restore: this account's one-time code once made, a code typed here to
+    /// claim another device's village, and a code asked for.
+    pub code: String,
+    pub claim: String,
+    pub want_code: bool,
+    /// The cloud save can't be read by this build: never upload over it.
+    pub unreadable: bool,
+    /// A bug report waiting to go (sent once signed in), and the one out now.
+    pub bug: String,
+    pub bug_sending: String,
+    /// The next periodic fetch (village ms): new server events every 60 s, never mid-raid.
+    pub next_poll: u64,
+    /// The Anki link: the pairing code once made, a code asked for, whether
+    /// the study panel is open (its state is fetched then, every 60 s), and
+    /// the last state read.
+    pub anki_code: String,
+    pub want_anki_code: bool,
+    pub anki_watch: bool,
+    pub anki_next: u64,
+    pub anki: Anki,
+    /// QR linking: the one-time token from Anki's QR code (`?link=`), claimed for
+    /// this account once the player said yes and the device is signed in.
+    pub anki_claim: String,
+    pub anki_claim_sent: String,
+}
+
+/// The server's view of today's studying (the anki function's `state`).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct Anki {
+    /// Read at least once; then whether Anki is linked.
+    pub fetched: bool,
+    pub linked: bool,
+    pub credited: u32,
+    pub raw: u32,
+    pub cap: u32,
+    pub cleared: bool,
+    pub due: u32,
+    pub remaining: u32,
+    pub streak: u32,
+    /// Why some minutes didn't count ("" when none).
+    pub gap: String,
+    /// The last failure to show ("" when fine).
+    pub error: String,
+}
+
+const RETRY_MS: u64 = 15_000;
+const SAVE_GAP_MS: u64 = 5_000;
+/// Server events and the study panel's state are read again this often.
+pub const POLL_MS: u64 = 60_000;
+/// While the study panel shows a pairing code, its state is read this often,
+/// so it flips to linked within seconds of pairing in Anki.
+pub const PAIR_POLL_MS: u64 = 5_000;
+
+impl Cloud {
+    fn send(&mut self, kind: &str, token: &str, args: &[&str]) {
+        self.next_id += 1;
+        self.pending = self.next_id;
+        self.pending_kind = kind.to_string();
+        let mut ask = format!("{}\t{kind}\t{token}", self.pending);
+        for a in args {
+            ask.push('\t');
+            ask.push_str(a);
+        }
+        self.ask = ask;
+    }
+}
+
+/// `cred <email> <password>` from the page: this device's account.
+pub fn set_cred(w: &mut World, arg: &str) {
+    let mut parts = arg.split_whitespace();
+    if let (Some(e), Some(p)) = (parts.next(), parts.next()) {
+        let mut c = w.resource_mut::<Cloud>();
+        c.email = e.to_string();
+        c.password = p.to_string();
+    }
+}
+
+/// The page kept a new save: queue it for upload.
+pub fn kept(w: &mut World, text: &str) {
+    let mut c = w.resource_mut::<Cloud>();
+    // The page re-saves every few seconds; only a changed village goes up.
+    if c.dirty.is_empty() || town_of(&c.dirty) != town_of(text) {
+        c.dirty = text.to_string();
+    }
+}
+
+/// The village part of a kept save (`v2|ms|<town>@wall`).
+fn town_of(text: &str) -> &str {
+    let body = text.rsplit_once('@').map_or(text, |(b, _)| b);
+    body.splitn(3, '|').nth(2).unwrap_or("")
+}
+
+/// One tick: read an answer, then send the next request if one is due.
+pub fn step(w: &mut World, net: &str) {
+    if !w.resource::<Ui>().loaded {
+        return;
+    }
+    let now = now_ms(w);
+    if !net.is_empty() && w.resource::<Cloud>().seen != net {
+        w.resource_mut::<Cloud>().seen = net.to_string();
+        answer(w, net, now);
+    }
+    let raid = fight::active(w);
+    let failed = w.resource::<Ui>().load_failed;
+    let tz = w.resource::<Tz>().0.to_string();
+    let pvp_ask = pvp::next_ask(w);
+    let pvp_on = w.resource::<pvp::Pvp>().on;
+    let mut c = w.resource_mut::<Cloud>();
+    if c.pending != 0 {
+        return;
+    }
+    // Restore requests go ahead of the save loop (and of any backoff). A claim
+    // replaces the village, so never mid-raid.
+    if !c.claim.is_empty() && !raid {
+        let code = std::mem::take(&mut c.claim);
+        c.send("claim", "", &[&code]);
+        return;
+    }
+    if !c.bug.is_empty() && !c.token.is_empty() {
+        let (t, text, save) = (c.token.clone(), std::mem::take(&mut c.bug), c.dirty.clone());
+        c.bug_sending = text.clone();
+        c.send("bug", &t, &[&text, &save]);
+        return;
+    }
+    if c.want_code && !c.token.is_empty() {
+        c.want_code = false;
+        let t = c.token.clone();
+        c.send("mkcode", &t, &[]);
+        return;
+    }
+    // A QR claim waits until sign-in has finished (the village fetched, Ready),
+    // so a "Link" tapped while signing in is kept, then sent after the state read.
+    if !c.anki_claim.is_empty() && !c.token.is_empty() && c.step == Step::Ready {
+        let (t, token) = (c.token.clone(), std::mem::take(&mut c.anki_claim));
+        c.anki_claim_sent = token.clone();
+        c.send("ankiqr", &t, &[&token]);
+        return;
+    }
+    if c.want_anki_code && !c.token.is_empty() {
+        c.want_anki_code = false;
+        let t = c.token.clone();
+        c.send("ankicode", &t, &[]);
+        return;
+    }
+    if now < c.wait_until {
+        return;
+    }
+    // PvP (pvp.rs): a raid's finish, its begin, a search. Signed in only;
+    // these go mid-raid too (they never replace the village).
+    if let Some((kind, args)) = pvp_ask.filter(|_| !c.token.is_empty() && c.step != Step::Moved) {
+        let t = c.token.clone();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        c.send(kind, &t, &args);
+        return;
+    }
+    if c.anki_watch && c.step == Step::Ready && now >= c.anki_next {
+        c.anki_next = now + POLL_MS;
+        let t = c.token.clone();
+        c.send("anki", &t, &[]);
+        return;
+    }
+    match c.step {
+        Step::Off => {
+            c.step = if c.email.is_empty() { Step::Join } else { Step::SignIn };
+            c.status = "☁️ connecting".into();
+        }
+        Step::Join => c.send("join", "", &[]),
+        Step::SignIn => {
+            let (e, p) = (c.email.clone(), c.password.clone());
+            c.send("signin", "", &[&e, &p]);
+        }
+        Step::Fetch => {
+            // A fetch may replace the village: never mid-raid.
+            if raid {
+                return;
+            }
+            let t = c.token.clone();
+            c.send("state", &t, &[&tz]);
+        }
+        Step::Moved => {}
+        Step::Ready => {
+            // Never upload over a save this device couldn't read (lib.rs `load`).
+            if failed || c.unreadable {
+                return;
+            }
+            let has_events = !c.applied.is_empty();
+            if (c.dirty != c.sent || has_events) && !c.dirty.is_empty() && now >= c.last_put + SAVE_GAP_MS {
+                let (t, base, text) = (c.token.clone(), c.version.to_string(), c.dirty.clone());
+                let events: Vec<String> = c.applied.iter().map(|n| n.to_string()).collect();
+                c.sending = text.clone();
+                c.sending_events = c.applied.clone();
+                c.last_put = now;
+                let contract = SAVE_CONTRACT.to_string();
+                // With PvP on the server, the base snapshot of this very save
+                // goes with it (MULTIPLAYER-SPEC 2.2); never to a server without it.
+                let snap = if pvp_on { read_kept(&text).map(|(then, _, town)| pvp::snapshot(&town, then)) } else { None };
+                let events = events.join(",");
+                let mut args = vec![base.as_str(), contract.as_str(), events.as_str(), text.as_str(), tz.as_str()];
+                if let Some(snap) = &snap {
+                    args.push(snap);
+                }
+                c.send("save", &t, &args);
+            } else if !raid && now >= c.next_poll {
+                // Every 60 s outside a raid: anything new from the server (Anki rewards).
+                c.next_poll = now + POLL_MS;
+                c.step = Step::Fetch;
+                let t = c.token.clone();
+                c.send("state", &t, &[&tz]);
+            }
+        }
+    }
+}
+
+fn answer(w: &mut World, line: &str, now: u64) {
+    let mut f = line.split('\t');
+    let id: u64 = f.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let what = f.next().unwrap_or("");
+    let rest: Vec<&str> = f.collect();
+    let (step, kind) = {
+        let c = w.resource::<Cloud>();
+        if id == 0 || id != c.pending {
+            return;
+        }
+        (c.step, c.pending_kind.clone())
+    };
+    {
+        let mut c = w.resource_mut::<Cloud>();
+        c.pending = 0;
+        c.ask.clear();
+    }
+    if kind == "bug" {
+        return bug_answer(w, what, &rest);
+    }
+    if kind == "mkcode" || kind == "claim" {
+        return restore_answer(w, &kind, what, &rest);
+    }
+    if kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
+        return anki_answer(w, &kind, what, &rest, now);
+    }
+    if kind == "match" || kind == "begin" || kind == "finish" {
+        match what {
+            "auth" => {
+                let mut c = w.resource_mut::<Cloud>();
+                c.token.clear();
+                c.step = Step::SignIn;
+            }
+            "offline" => w.resource_mut::<Cloud>().wait_until = now + RETRY_MS,
+            "error" if kind == "finish" && !rest.first().is_some_and(|r| r.starts_with("HTTP 4")) => {
+                w.resource_mut::<Cloud>().wait_until = now + RETRY_MS;
+            }
+            _ => {}
+        }
+        // A finish that couldn't go yet stays due; anything else is answered.
+        if kind == "finish" && (what == "offline" || what == "auth") {
+            return;
+        }
+        if kind == "finish" && what == "error" && !rest.first().is_some_and(|r| r.starts_with("HTTP 4")) {
+            return;
+        }
+        if kind == "begin" && (what == "offline" || what == "auth") {
+            return;
+        }
+        if kind == "match" && what == "auth" {
+            return;
+        }
+        return pvp::answer(w, &kind, what, &rest);
+    }
+    match what {
+        "offline" | "error" => {
+            let mut c = w.resource_mut::<Cloud>();
+            c.wait_until = now + RETRY_MS;
+            c.status = if what == "offline" { "📴 offline: saved on this device".into() } else { "☁️ retrying".into() };
+        }
+        "auth" => {
+            let mut c = w.resource_mut::<Cloud>();
+            c.token.clear();
+            // The account's sign-in no longer works: the village moved to
+            // another device. Never upload it into a new account (a copy).
+            if step == Step::SignIn {
+                c.step = Step::Moved;
+                c.status = "☁️ this village moved to another device".into();
+            } else {
+                c.step = Step::SignIn;
+            }
+        }
+        "ok" => match step {
+            Step::Join => {
+                if let (Some(e), Some(p)) = (rest.first(), rest.get(1)) {
+                    let mut c = w.resource_mut::<Cloud>();
+                    c.email = e.to_string();
+                    c.password = p.to_string();
+                    c.step = Step::SignIn;
+                    drop(c);
+                    w.emit(format!("cred {e} {p}"));
+                }
+            }
+            Step::SignIn => {
+                let mut c = w.resource_mut::<Cloud>();
+                c.token = rest.first().unwrap_or(&"").to_string();
+                c.step = Step::Fetch;
+            }
+            Step::Fetch => fetched(w, &rest),
+            Step::Ready => {
+                let mut c = w.resource_mut::<Cloud>();
+                c.version = rest.first().and_then(|v| v.parse().ok()).unwrap_or(c.version);
+                c.sent = std::mem::take(&mut c.sending);
+                let done = std::mem::take(&mut c.sending_events);
+                c.applied.retain(|e| !done.contains(e));
+                c.status = "☁️ saved".into();
+                drop(c);
+                // The server holds the per-raid guard now: keep its newest pairs.
+                if w.resource::<Town>().raid_seen.len() > RAID_SEEN_KEEP {
+                    w.resource_mut::<Town>().trim_raid_seen();
+                }
+            }
+            Step::Off | Step::Moved => {}
+        },
+        "conflict" => {
+            // Another device saved first: its save is the newest truth. Fetch
+            // it again (with any events) and take it; events counted here but
+            // not in that save are counted again from it (its last_event).
+            let mut c = w.resource_mut::<Cloud>();
+            c.sending.clear();
+            c.sending_events.clear();
+            c.applied.clear();
+            c.take_cloud = true;
+            c.step = Step::Fetch;
+            c.status = "☁️ loading your newer save".into();
+        }
+        _ => {}
+    }
+}
+
+/// `bug <text>`: send a bug report (with this device's save) once signed in.
+pub fn report_bug(w: &mut World, text: &str) {
+    let text: String = text.replace(['\t', '\n', '\r'], " ").trim().chars().take(2000).collect();
+    if text.is_empty() {
+        return toast(w, "Say what went wrong first");
+    }
+    w.resource_mut::<Cloud>().bug = text;
+    toast(w, "Sending your bug report…");
+}
+
+fn bug_answer(w: &mut World, what: &str, rest: &[&str]) {
+    let text = std::mem::take(&mut w.resource_mut::<Cloud>().bug_sending);
+    match what {
+        "ok" => toast(w, "Thanks! Bug report sent"),
+        "auth" | "offline" => {
+            // Keep it and send it after signing in again / reconnecting.
+            let now = now_ms(w);
+            let mut c = w.resource_mut::<Cloud>();
+            c.bug = text;
+            if what == "auth" {
+                c.token.clear();
+                c.step = Step::SignIn;
+            } else {
+                c.wait_until = now + RETRY_MS;
+            }
+        }
+        _ => toast(w, format!("Couldn't send the report: {}", rest.first().unwrap_or(&"error"))),
+    }
+}
+
+/// `restorecode`: ask the server for this account's one-time code.
+pub fn ask_code(w: &mut World) {
+    if w.resource::<Cloud>().step == Step::Moved {
+        return toast(w, "This village moved to another device: type its code here to play it");
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    c.want_code = true;
+    c.code.clear();
+    c.status = "☁️ making your restore code".into();
+}
+
+/// `restore <code>`: take over the village another device saved.
+pub fn claim(w: &mut World, code: &str) {
+    let code: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+    if code.len() != 8 {
+        return toast(w, "A restore code has 8 letters and numbers");
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    c.claim = code;
+    c.status = "☁️ checking the code".into();
+}
+
+fn restore_answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
+    match (kind, what) {
+        ("mkcode", "ok") => {
+            let mut c = w.resource_mut::<Cloud>();
+            c.code = rest.first().unwrap_or(&"").to_string();
+            c.status = "☁️ saved".into();
+        }
+        ("mkcode", "auth") => {
+            // The sign-in ran out: sign in again, then make the code.
+            let mut c = w.resource_mut::<Cloud>();
+            c.token.clear();
+            c.step = Step::SignIn;
+            c.want_code = true;
+        }
+        ("claim", "ok") => {
+            let (Some(e), Some(p)) = (rest.first(), rest.get(1)) else { return };
+            let (e, p) = (e.to_string(), p.to_string());
+            {
+                let mut c = w.resource_mut::<Cloud>();
+                c.email = e.clone();
+                c.password = p.clone();
+                c.token.clear();
+                c.step = Step::SignIn;
+                // The claimed village replaces this one, whatever its time.
+                c.take_cloud = true;
+                c.synced = false;
+                c.version = 0;
+                c.applied.clear();
+                c.sending.clear();
+                c.sending_events.clear();
+                c.wait_until = 0;
+                c.code.clear();
+                c.status = "☁️ loading your village".into();
+            }
+            w.emit(format!("cred {e} {p}"));
+        }
+        (_, "offline") => {
+            w.resource_mut::<Cloud>().status = "📴 offline: try again when connected".into();
+        }
+        _ => {
+            let why = rest.first().copied().unwrap_or("try again");
+            w.resource_mut::<Cloud>().status = "☁️ saved".into();
+            toast(w, format!("Restore: {why}"));
+        }
+    }
+}
+
+/// The cloud save and the review events waiting for this player.
+fn fetched(w: &mut World, rest: &[&str]) {
+    // The answer can land after a raid started (the request went out before):
+    // replacing the village or paying rewards under the battle is never safe.
+    // Drop it untouched (version, applied, events) and ask again once the raid
+    // is over: the Ready poll is due at once, and a first fetch or a conflict's
+    // fetch (take_cloud) stays in Fetch, which waits out the raid itself.
+    if fight::active(w) {
+        let mut c = w.resource_mut::<Cloud>();
+        if c.synced && !c.take_cloud {
+            c.step = Step::Ready;
+            c.next_poll = 0;
+        }
+        return;
+    }
+    let version: i64 = rest.first().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let events = rest.get(1).copied().unwrap_or("");
+    // The server's PvP block ("trophies,unseen,shield_ms"; empty before migration 010),
+    // then the save. (A line without the block, three fields, is the save alone.)
+    let (pvp_block, text) = match rest.len() {
+        0..=3 => ("", rest.get(2).copied().unwrap_or("")),
+        _ => (rest[2], rest[3]),
+    };
+    {
+        let mut p = w.resource_mut::<pvp::Pvp>();
+        // The ship switch AND the server's block (pvp.rs `PVP_LIVE`).
+        p.on = p.live && !pvp_block.is_empty();
+        let mut f = pvp_block.split(',');
+        if let Some(t) = f.next().and_then(|t| t.parse().ok()) {
+            p.trophies = t;
+        }
+        // `trophies,unseen,shield_ms`: my shield, as the server holds it now
+        // (a raid on me gives one); a block without it means none.
+        if !pvp_block.is_empty() {
+            p.shield_until = f.nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        }
+    }
+    let take = {
+        let c = w.resource::<Cloud>();
+        !text.is_empty()
+            && (c.take_cloud || if c.synced { version > c.version } else { wall_of(text) > c.local_wall })
+    };
+    // A cloud save this build can't read (maybe a newer version's): never
+    // upload over it from here, whichever is newer.
+    let unreadable = !text.is_empty() && read_kept(text).is_none();
+    if take && !unreadable {
+        adopt(w, text);
+    }
+    {
+        let now = now_ms(w);
+        let mut c = w.resource_mut::<Cloud>();
+        c.version = version;
+        c.step = Step::Ready;
+        c.take_cloud = false;
+        c.synced = true;
+        c.unreadable = unreadable;
+        c.status = if unreadable {
+            "☁️ the cloud save needs a newer version: not uploading".into()
+        } else {
+            "☁️ saved".into()
+        };
+        // Upload after this tick's save has captured what the events changed.
+        c.last_put = now;
+        c.next_poll = now + POLL_MS;
+    }
+    let mut told: Vec<String> = Vec::new();
+    let mut raid_events: Vec<(u64, String, u32, String)> = Vec::new();
+    for e in events.split(',').filter(|e| !e.is_empty()) {
+        // `id:kind:n:day[:raid]`, oldest first; each id pays once (the save keeps the newest).
+        let mut p = e.split(':');
+        let (Some(Ok(id)), Some(kind), Some(Ok(n)), Some(Ok(day))) =
+            (p.next().map(str::parse::<u64>), p.next(), p.next().map(str::parse::<u32>), p.next().map(str::parse::<u32>))
+        else {
+            continue;
+        };
+        // A raid's event: guarded by (raid, kind), not by `last_event` (a
+        // raid committed late must still land, once).
+        let raid = p.next().unwrap_or("");
+        if !raid.is_empty() && RAID_KINDS.contains(&kind) {
+            // PvP off here: leave them on the server, unapplied, for a build that has it.
+            if !w.resource::<pvp::Pvp>().on {
+                continue;
+            }
+            raid_events.push((id, kind.to_string(), n, raid.to_string()));
+            continue;
+        }
+        if id <= w.resource::<Town>().study.last_event {
+            // Counted here already (a reload before the server heard): mark it applied.
+            let mut c = w.resource_mut::<Cloud>();
+            if !c.applied.contains(&id) {
+                c.applied.push(id);
+            }
+            continue;
+        }
+        let now = now_ms(w);
+        let said = {
+            let mut t = w.resource_mut::<Town>();
+            t.study.last_event = id;
+            t.apply_study(kind, n, day, now)
+        };
+        w.resource_mut::<Cloud>().applied.push(id);
+        if !said.is_empty() {
+            told.push(said);
+        }
+    }
+    if !raid_events.is_empty() {
+        let ids = pvp::apply_events(w, &raid_events);
+        let mut c = w.resource_mut::<Cloud>();
+        for id in ids {
+            if !c.applied.contains(&id) {
+                c.applied.push(id);
+            }
+        }
+    }
+    if !told.is_empty() {
+        toast(w, told.join(" · "));
+    }
+    if !events.is_empty() {
+        // Rewards arrived: the study panel's numbers moved too.
+        w.resource_mut::<Cloud>().anki_next = 0;
+    }
+}
+
+/// `anki link`: ask the server for a one-time code to type into the add-on.
+pub fn ask_anki_code(w: &mut World) {
+    if w.resource::<Cloud>().step == Step::Moved {
+        return toast(w, "This village moved to another device");
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    c.want_anki_code = true;
+    c.anki_code.clear();
+    c.anki.error.clear();
+}
+
+/// `anki claim <token>`: the player said yes to "Link this Anki to your village?"
+/// (the game was opened from Anki's QR code). Sent once signed in.
+pub fn claim_anki(w: &mut World, token: &str) {
+    if w.resource::<Cloud>().step == Step::Moved {
+        return toast(w, "This village moved to another device");
+    }
+    let token: String = token.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
+    if token.is_empty() {
+        return;
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    c.anki_claim = token;
+    c.anki.error.clear();
+}
+
+/// `study open` / `study close`: the study panel reads the server's state while open.
+pub fn watch_anki(w: &mut World, on: bool) {
+    let mut c = w.resource_mut::<Cloud>();
+    c.anki_watch = on;
+    if on {
+        c.anki_next = 0;
+    }
+}
+
+fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
+    if kind == "ankiqr" {
+        let said = match what {
+            "ok" => {
+                // Anki collects its pairing code within seconds; read the panel's state soon.
+                let mut c = w.resource_mut::<Cloud>();
+                c.anki_next = now + PAIR_POLL_MS;
+                c.anki.error.clear();
+                "🔗 Anki is linking to this village: it finishes in a few seconds".to_string()
+            }
+            "auth" => {
+                // Sign in again, then claim the same token.
+                let mut c = w.resource_mut::<Cloud>();
+                c.token.clear();
+                c.step = Step::SignIn;
+                c.anki_claim = std::mem::take(&mut c.anki_claim_sent);
+                return;
+            }
+            "offline" => "Offline: Anki wasn't linked. Scan the QR code again when connected".to_string(),
+            _ => rest.first().copied().unwrap_or("Anki wasn't linked: scan the QR code again").to_string(),
+        };
+        if what != "ok" {
+            w.resource_mut::<Cloud>().anki.error = said.clone();
+        }
+        return toast(w, said);
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    match (kind, what) {
+        ("ankicode", "ok") => {
+            c.anki_code = rest.first().unwrap_or(&"").to_string();
+            // Check for the pairing every few seconds while the code shows.
+            c.anki_next = now + PAIR_POLL_MS;
+        }
+        ("anki", "ok") => {
+            let n = |i: usize| rest.get(i).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            c.anki = Anki {
+                fetched: true,
+                linked: n(0) == 1,
+                credited: n(1),
+                raw: n(2),
+                cap: n(3),
+                cleared: n(4) == 1,
+                due: n(5),
+                remaining: n(6),
+                streak: n(7),
+                gap: rest.get(8).unwrap_or(&"").to_string(),
+                error: String::new(),
+            };
+            if !c.anki.linked && !c.anki_code.is_empty() {
+                // A code is showing: the add-on may pair any second.
+                c.anki_next = now + PAIR_POLL_MS;
+            }
+            if c.anki.linked {
+                c.anki_code.clear();
+                // Same cycle: the rewards behind these minutes are server
+                // events, so read them now rather than on the next 60 s poll
+                // (Conner's first review showed Knowledge ~2 min after the post).
+                c.next_poll = 0;
+            }
+        }
+        (_, "auth") => {
+            c.token.clear();
+            c.step = Step::SignIn;
+            if kind == "ankicode" {
+                c.want_anki_code = true;
+            }
+        }
+        (_, "offline") => {
+            c.anki.error = "Offline: try again when connected".into();
+            c.anki_next = now + RETRY_MS;
+        }
+        _ => {
+            c.anki.error = rest.first().copied().unwrap_or("try again").to_string();
+            c.anki_next = now + RETRY_MS;
+        }
+    }
+}
+
+/// The wall time a kept save was made (`…@<wall ms>`), 0 if none.
+fn wall_of(text: &str) -> f64 {
+    text.rsplit_once('@').and_then(|(_, w)| w.parse().ok()).unwrap_or(0.0)
+}
+
+/// Loads a (readable: see `fetched`) save from the cloud in place of this device's.
+fn adopt(w: &mut World, text: &str) {
+    let wall = wall_ms(w);
+    load(w, &format!("{wall} {text}"));
+    w.resource_mut::<Cloud>().dirty = text.to_string();
+    w.resource_mut::<Cloud>().sent = text.to_string();
+    w.emit(format!("kept {text}"));
+}

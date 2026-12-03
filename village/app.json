@@ -1,0 +1,11 @@
+{
+  "game": {
+    "assets": true,
+    "data": {
+      "crate": "village-data",
+      "type": "Supa"
+    }
+  },
+  "name": "Stonehaven",
+  "short_name": "Stonehaven"
+}

@@ -1,0 +1,2003 @@
+// The menus and HUD on a host: `bun exact.mjs test web` (also macos, ios).
+// Gameplay is tested hostless in logic/tests: `bun exact.mjs test-rust`.
+test "Play starts the village with its HUD"
+  size 844x390
+  expect tree has "play"
+  tap "play"
+  expect tree has "world"
+  clock +500
+  expect text "hud-gold" == "750"
+  expect text "hud-level" == "1"
+  expect text "hud-elixir" == "750"
+  expect tree missing "dev-rich"
+  expect tree missing "review"
+
+test "A new village shows its Mint and Farm as owned and the shop sells neither"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  expect tree has "shop"
+  expect state hud.shop.0.owned == 1
+  expect state hud.shop.1.owned == 1
+
+test "Buying then cancelling spends nothing"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  expect tree has "shop"
+  tap "buy-goldstorage"
+  clock +200
+  expect tree has "placing"
+  tap "cancel"
+  clock +200
+  expect text "hud-elixir" == "750"
+
+test "Five taps on the Keep badge unlock nothing for a player"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "hud-th"
+  tap "hud-th"
+  tap "hud-th"
+  tap "hud-th"
+  tap "hud-th"
+  clock +200
+  expect tree missing "dev-th"
+  expect tree missing "dev-rich"
+
+test "Dev mode, turned on by the test harness, unlocks the dev shortcuts"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  tap "dev-th"
+  clock +200
+  expect text "hud-level" == "2"
+
+test "A raid: pick a camp, drop troops, see the result, go home"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  expect tree has "campaign-map"
+  tap "camp-attack"
+  clock +200
+  expect tree has "raid-top"
+  expect tree has "deploy"
+  expect tree has "surrender"
+  tap "surrender"
+  clock +300
+  expect tree has "result"
+  expect text "result-stars" == "⭐ 0 / 3 · 0% destroyed"
+  tap "home"
+  clock +200
+  expect tree has "raid-open"
+  expect tree has "campaign-map"
+
+test "The dev review button pays 1 Knowledge"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  tap "review"
+  tap "review"
+  clock +200
+  expect text "hud-knowledge" == "2"
+
+// Step 4C: the server's Anki events pay here (stubbed: no real account).
+test "A study reward from Anki shows up as Knowledge and a chest"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"knowledge","n":30,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect text "hud-knowledge" == "30"
+  expect text "hud-gold" == "900"
+  expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
+
+test "Link Anki shows an 8-letter code and the steps"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=state" with 200 {"paired":false}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=make" with 200 {"code":"ABCD2345","expires_ms":1}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  tap "study"
+  expect tree has "study-panel"
+  clock +300
+  clock data
+  clock +300
+  expect tree has "anki-unlinked"
+  tap "link-anki"
+  clock +300
+  clock data
+  clock +300
+  expect text "anki-code" == "ABCD2345"
+  expect text "anki-addon-link" == "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
+  expect tree missing "link-anki"
+
+// Easy linking: Anki's QR code opens the game at /?link=<token>; it asks before linking.
+// After yes, sign-in finishes first (join, token, the state read), then the claim goes.
+test "Opened from Anki's QR code, the game asks, then links on yes"
+  size 844x390
+  at "/?link=AbCdEfGhIjKlMnOpQrStUv"
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=qr_claim" with 200 {"ok":true}
+  expect tree missing "link-ask"
+  tap "play"
+  expect tree has "link-ask"
+  expect text "link-ask-title" == "Link this Anki to your village?"
+  tap "link-yes"
+  expect tree missing "link-ask"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  expect text "toast" == "🔗 Anki is linking to this village: it finishes in a few seconds"
+
+test "Opened from Anki's QR code, Not now links nothing"
+  size 844x390
+  at "/?link=AbCdEfGhIjKlMnOpQrStUv"
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=qr_claim" with 500 {"error":"must not be called"}
+  tap "play"
+  tap "link-no"
+  expect tree missing "link-ask"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  expect tree missing "toast"
+
+test "The study panel says counted X of Y minutes, the queue and the gap"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=state" with 200 {"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":9},"flags":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  tap "study"
+  clock +300
+  clock data
+  clock +300
+  expect text "anki-counted" == "Today: counted 12 of 15 minutes"
+  expect text "anki-queue" == "4 of 20 due cards left"
+  expect text "anki-gap" == "9 answers were too fast to count (under 1.5 seconds)"
+  tap "study-close"
+  expect tree missing "study-panel"
+
+// ROADMAP step 3: a damaged thing shows an HP bar whose drawn fill (read back
+// from the bar's Transform in the world) is its battle.rs HP fraction ±5%
+// (thousandths: lo = hp − 50, hi = hp + 50), and the cannon's shots fly.
+test "A battle shows HP bars that match HP and visible shots"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  tap "camp-attack"
+  clock +200
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  // Camp 1 (camps-full): Dev drop lands at (22, 18), north of the Keep;
+  // its only Ballista sits at (14, 33), out of range. The Spearmen fell the
+  // Keep, walk to the Ballista and it first fires at about 12.4 s (Rust
+  // sim); at 15 s all 5 still stand and the raid is on.
+  clock +2500
+  clock +12500
+  expect tree has "raid-top"
+  expect state hud.raid_bars >= 1
+  expect state hud.raid_bar_hp >= 1
+  expect state hud.raid_bar_hp <= 999
+  expect state hud.raid_bar_fill >= state hud.raid_bar_lo
+  expect state hud.raid_bar_fill <= state hud.raid_bar_hi
+  expect state hud.raid_shots_drawn >= 1
+
+// ROADMAP step 4.5: HUD only on the edges, nothing overlapping, at a
+// landscape phone and a desktop window.
+test "Landscape phone: the edge HUD fits without overlaps"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "hud-profile"
+  expect layout "hud-profile" left >= 0
+  expect layout "hud-profile" top >= 0
+  expect layout "hud-profile" right <= layout "hud-centre" left
+  expect layout "hud-centre" right <= layout "hud-res" left
+  expect layout "hud-res" right <= 844
+  expect layout "hud-profile" bottom <= layout "study" top
+  expect layout "study" bottom <= layout "hud-left" top
+  expect layout "study" left >= 0
+  expect layout "hud-left" bottom <= layout "raid-open" top
+  expect layout "raid-open" bottom <= 390
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "hud-right" bottom <= layout "shop-open" top
+  expect layout "cloud" bottom <= layout "shop-open" top
+  expect layout "store-open" bottom <= layout "cloud" top
+  expect layout "shop-open" bottom <= 390
+  expect layout "shop-open" right <= 844
+  expect layout "raid-open" right <= layout "shop-open" left
+  expect tree missing "turn-phone"
+
+test "Desktop: the edge HUD fits without overlaps"
+  size 1440x812
+  tap "play"
+  clock +500
+  expect layout "hud-profile" right <= layout "hud-centre" left
+  expect layout "hud-centre" right <= layout "hud-res" left
+  expect layout "hud-res" right <= 1440
+  expect layout "hud-profile" bottom <= layout "study" top
+  expect layout "study" bottom <= layout "hud-left" top
+  expect layout "hud-left" bottom <= layout "raid-open" top
+  expect layout "raid-open" bottom <= 812
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "hud-right" bottom <= layout "shop-open" top
+  expect layout "shop-open" bottom <= 812
+  expect layout "shop-open" right <= 1440
+
+test "Edge buttons open their panel or say a feature is coming, and the note closes"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "store-open"
+  expect tree has "store"
+  tap "store-close"
+  expect tree missing "store"
+  tap "log-open"
+  expect text "note-text" == "The battle log is coming soon."
+  tap "note"
+  expect tree missing "note"
+  tap "army-open"
+  expect text "note-text" == "Build a Barracks from the Shop to train troops."
+  tap "note"
+  tap "study"
+  expect tree has "study-panel"
+
+test "An upright phone is asked to turn sideways, and can play on"
+  size 390x844
+  tap "play"
+  clock +500
+  expect tree has "turn-phone"
+  tap "play-upright"
+  expect tree missing "turn-phone"
+  expect layout "hud-res" right <= 390
+  expect layout "hud-profile" right <= layout "hud-res" left
+
+// ROADMAP step 5 (owner's flow 2026-12-01): tap the Keep (408, 206 at 844x390
+// in the new village, logic/tests/moving.rs finds such points; 52 34 further
+// is three tiles right, which keeps the reloaded camera's zoom), press Move,
+// drag it; letting go drops nothing; ✓ places it, ✗ puts it back.
+test "Move, drag and check moves the Keep, and it is still there after a reload"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  tap "move"
+  clock +300
+  expect state hud.moving == "Keep"
+  expect enabled "place"
+  tap "world" drag 52 34 from 408 206 over 400
+  clock +800
+  expect state hud.moving == "Keep"
+  tap "place"
+  clock +800
+  expect state hud.moving == ""
+  tap "world" drag 2 0 from 462 220
+  clock +300
+  expect state hud.selected.name == "Keep"
+  reload
+  tap "play"
+  clock +800
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.has_selected == false
+  tap "world" drag 2 0 from 462 220
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+test "Move, drag and cross leaves the Keep where it was"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "move"
+  clock +300
+  tap "world" drag 212 -22 from 408 206 over 500
+  clock +800
+  tap "cancel"
+  clock +800
+  expect state hud.moving == ""
+  expect state hud.selected.name == "Keep"
+  tap "world" drag 2 0 from 620 184
+  clock +300
+  expect state hud.has_selected == false
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+test "Check is greyed while the Keep floats over the Mint, and a drag on an unmoved building pans"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "move"
+  clock +300
+  tap "world" drag -70 -66 from 408 206 over 400
+  clock +500
+  expect disabled "place"
+  expect text "place-reason" == "Something is in the way"
+  tap "cancel"
+  clock +300
+  expect state hud.moving == ""
+  expect state hud.selected.name == "Keep"
+  // Selected but not moving: a drag on it pans the map (and glides), so the
+  // Keep is no longer under that point.
+  tap "world" drag -200 -60 from 408 206 over 300
+  clock +1500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.has_selected == false
+
+test "The mouse moves the Keep to open ground, and a short press selects it there"
+  size 1440x812
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 746 426 mouse
+  clock +300
+  tap "move"
+  clock +300
+  tap "world" drag 374 -42 from 746 426 over 500 mouse
+  clock +800
+  tap "place"
+  clock +800
+  tap "world" drag 2 0 from 746 426 mouse
+  clock +300
+  expect state hud.has_selected == false
+  tap "world" drag 2 0 from 1120 384 mouse
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+// ROADMAP step 5.2: fits the phone. Every edge control on screen and at
+// least 44 points (Apple's smallest comfortable target), upright and sideways.
+test "An upright phone shows every edge control on screen and finger-sized"
+  size 390x844
+  tap "play"
+  clock +500
+  tap "play-upright"
+  expect layout "hud-res" right <= 390
+  expect layout "hud-res" top >= 0
+  expect layout "hud-profile" left >= 0
+  expect layout "shop-open" right <= 390
+  expect layout "shop-open" bottom <= 844
+  expect layout "raid-open" left >= 0
+  expect layout "raid-open" bottom <= 844
+  expect layout "hud-right" right <= 390
+  expect layout "hud-left" left >= 0
+  expect layout "study" width >= 44
+  expect layout "cloud" height >= 44
+
+test "A sideways phone shows the building card's Move and Upgrade finger-sized and on screen"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect layout "move" width >= 44
+  expect layout "move" height >= 44
+  expect layout "move" bottom <= 390
+  expect layout "upgrade" height >= 44
+  expect layout "info" height >= 44
+  expect layout "selected" bottom <= 390
+  expect layout "selected" right <= layout "shop-open" left
+  expect layout "selected" left >= layout "raid-open" right
+  tap "move"
+  clock +300
+  expect layout "place" width >= 44
+  expect layout "cancel" height >= 44
+  expect layout "placing" bottom <= 390
+
+// ROADMAP step 5.3 (Clash screens). The Keep is at 408, 206 in a new
+// village at 844x390; the first building placed gets id 4.
+test "Tapping a building shows its name and level over it and the Info, Move, Upgrade row; empty ground closes it"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect tree has "sel-tag"
+  expect tree has "info"
+  expect tree has "move"
+  expect tree has "upgrade"
+  expect state hud.selected.short == 250
+  tap "info"
+  expect tree has "info-window"
+  expect text "info-title" == "Keep (Level 1)"
+  tap "info-close"
+  expect tree missing "info-window"
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  expect tree missing "selected"
+  expect tree missing "sel-tag"
+
+test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
+  size 844x390
+  tap "play"
+  clock +500
+  clock +60000
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect tree has "collect"
+  expect tree has "fly"
+  expect state hud.flies.0.res == "gold"
+
+test "Tapping a Mint's collect bubble collects like tapping the Mint"
+  size 844x390
+  tap "play"
+  clock +500
+  clock +480000
+  expect tree has "bubble-2"
+  expect state hud.gold <= 758
+  // The bubble lets taps through to the canvas: tap its top, well above the roof.
+  tap "world" drag 2 0 from 348 92
+  clock +300
+  expect tree missing "bubble-2"
+  expect state hud.gold >= 770
+  expect tree has "fly"
+  expect state hud.flies.0.res == "gold"
+  expect state hud.selected.name == "Mint"
+
+test "Desktop: tapping a Mint's collect bubble collects like tapping the Mint"
+  size 1440x812
+  tap "play"
+  clock +500
+  clock +480000
+  expect tree has "bubble-2"
+  tap "world" drag 2 0 from 567 188
+  clock +300
+  expect tree missing "bubble-2"
+  expect state hud.gold >= 770
+  expect state hud.flies.0.res == "gold"
+  expect state hud.selected.name == "Mint"
+
+test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the timer"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  expect tree has "upgrade-window"
+  expect text "up-title" == "Upgrade Keep to level 2?"
+  expect state hud.selected.upgrade_rows.0.label == "Storage (each)"
+  expect state hud.selected.unlocks.length >= 1
+  tap "up-cancel"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.gold == 1000
+  expect state hud.jobs.length == 0
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.gold == 0
+  expect state hud.jobs.0.name == "Keep"
+  expect tree has "site-1"
+  expect tree has "site-time-1"
+
+test "The Build list slides in with x/y built and red prices; a row lifts the new building with check and cross"
+  size 844x390
+  tap "play"
+  clock +500
+  expect text "hud-builders" == "1/1"
+  tap "shop-open"
+  expect tree has "shop"
+  expect text "buy-status-goldstorage" == "0/1 built"
+  expect text "buy-status-goldmine" == "Needs Keep 2"
+  expect disabled "buy-goldmine"
+  tap "buy-goldstorage"
+  clock +300
+  expect tree missing "shop"
+  expect state hud.placing == "Treasury"
+  expect tree has "place"
+  expect tree has "cancel"
+
+test "A building site shows its name, level and timer; with every mason busy, Upgrade gets the missing gold, then finishes the soonest and starts it"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  tap "place"
+  clock +500
+  expect text "hud-builders" == "0/1"
+  expect state hud.jobs.0.name == "Treasury"
+  expect tree has "site-5"
+  expect text "site-time-5" == "10s"
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  expect text "upgrade-line" == "Need 250 more"
+  tap "upgrade"
+  clock +300
+  expect tree has "get-window"
+  expect text "get-title" == "Get 250 gold"
+  expect text "get-gems-price" == "2"
+  expect text "get-knowledge-price" == "2"
+  tap "get-gems"
+  clock +300
+  expect tree missing "get-window"
+  expect state hud.gold == 1000
+  expect tree has "busy-window"
+  expect tree has "busy-job-5"
+  expect tree has "busy-ask"
+  expect state busyName == "Keep upgrade"
+  tap "busy-gems"
+  clock +300
+  expect tree missing "busy-window"
+  expect state hud.jobs.length == 1
+  expect state hud.jobs.0.name == "Keep"
+  expect state hud.gold == 0
+  expect state hud.gems == 247
+
+test "A job ending while All masons busy is open offers Start for nothing"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  tap "place"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  clock +300
+  tap "get-gems"
+  clock +300
+  expect tree has "busy-ask"
+  clock +11000
+  expect tree missing "busy-ask"
+  expect tree has "busy-free"
+  tap "busy-start"
+  clock +300
+  expect tree missing "busy-window"
+  expect state hud.jobs.0.name == "Keep"
+  expect state hud.gems == 248
+
+test "Confirm while short opens Get missing; paying starts the upgrade"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  tap "upgrade"
+  clock +300
+  expect tree has "upgrade-window"
+  expect tree has "get-window"
+  tap "get-close"
+  clock +300
+  expect tree missing "get-window"
+  expect tree has "upgrade-window"
+  expect text "up-reason" == "Need 250 more gold ›"
+  tap "up-need"
+  clock +300
+  expect tree has "get-window"
+  tap "get-close"
+  clock +300
+  tap "up-confirm"
+  clock +300
+  expect tree has "get-window"
+  expect disabled "get-knowledge"
+  tap "get-gems"
+  clock +300
+  expect tree missing "get-window"
+  expect tree missing "upgrade-window"
+  expect state hud.jobs.0.name == "Keep"
+  expect state hud.gold == 0
+  expect state hud.gems == 248
+
+test "The Store's Resources tab fills 10% for Crowns, and full storage greys Fill storage"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "store-open"
+  tap "store-tab-resources"
+  expect tree has "fill-gold-10"
+  expect state hud.fills.0.n == 100
+  tap "fill-gold-10-gems"
+  clock +300
+  expect state hud.gold == 850
+  expect state hud.gems == 249
+  tap "fill-gold-100-gems"
+  clock +300
+  expect state hud.gold == 1000
+  expect text "fill-line-gold-100" == "Storage full"
+  expect tree missing "fill-gold-100-knowledge"
+
+test "Finish now asks before spending Crowns"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  tap "skip-gems"
+  expect tree has "finish-window"
+  tap "finish-cancel"
+  clock +200
+  expect tree missing "finish-window"
+  expect state hud.gems == 250
+  tap "skip-gems"
+  tap "finish-confirm"
+  clock +300
+  expect state hud.gems == 249
+  expect state hud.town_hall == 2
+
+test "The Store has tabs that switch"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "gems-plus"
+  expect tree has "store"
+  expect tree has "store-offers"
+  tap "store-tab-crowns"
+  expect tree has "store-crowns"
+  expect tree missing "store-offers"
+  tap "store-tab-shields"
+  expect tree has "store-shields"
+  tap "store-close"
+  expect tree missing "store"
+
+test "Every HUD button opens something or says what is coming"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "hud-th"
+  expect text "note-text" == "Your Keep is level 1."
+  tap "note"
+  tap "shield-info"
+  expect text "note-text" == "Shields come with raids between players: coming soon."
+  tap "note"
+  tap "bar-gold"
+  expect text "note-text" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
+  tap "note"
+  tap "bar-elixir"
+  expect tree has "note"
+  tap "note"
+  tap "bar-knowledge"
+  expect tree has "note"
+  tap "note"
+  tap "bar-gems"
+  expect tree has "store"
+  tap "store-close"
+  tap "store-open"
+  expect tree has "store"
+  tap "store-close"
+  tap "study"
+  expect tree has "study-panel"
+  tap "study-close"
+  tap "log-open"
+  expect tree has "note"
+  tap "note"
+  tap "army-open"
+  expect tree has "note"
+  tap "note"
+  tap "raid-open"
+  expect tree has "campaign-map"
+  tap "campaign-close"
+  tap "cloud"
+  expect tree has "account"
+  tap "account-close"
+  tap "shop-open"
+  expect tree has "shop"
+  tap "shop-close"
+  expect tree missing "shop"
+
+test "A window opened for one building never pops up for the next"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  expect tree has "upgrade-window"
+  tap "world" drag 2 0 from 200 372
+  clock +300
+  expect state hud.has_selected == false
+  expect tree missing "upgrade-window"
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect tree missing "upgrade-window"
+  expect tree missing "finish-window"
+  expect tree missing "busy-window"
+
+// Verifier round (step 5.3).
+test "A single-player battle has no scouting and no clock"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  tap "camp-attack"
+  clock +1000
+  expect state hud.raid_scouting == false
+  expect state hud.raid_timed == false
+  expect tree missing "raid-time"
+  expect tree has "raid-percent"
+
+test "Opening a panel dismisses a note"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "bar-knowledge"
+  expect tree has "note"
+  tap "study"
+  expect tree has "study-panel"
+  expect tree missing "note"
+  tap "study-close"
+  tap "log-open"
+  expect tree has "note"
+  tap "shop-open"
+  expect tree missing "note"
+
+test "Check and cross float above the new building, not in the bottom bar"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +500
+  expect tree has "place-pair"
+  expect layout "place-pair" bottom <= layout "placing" top
+  expect layout "place" width >= 44
+  expect layout "place-pair" top >= 0
+
+test "The Build list keeps its rows while open when a timer ends"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  tap "place"
+  clock +500
+  tap "shop-open"
+  expect tree has "job-5"
+  clock +11000
+  expect state hud.jobs.length == 0
+  expect tree has "job-done-5"
+  expect tree has "buy-goldstorage"
+
+test "Walls: check places one and offers the next, cross stops; Select row then Upgrade row charges once"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  expect text "buy-status-wall" == "0/25 built"
+  tap "buy-wall"
+  clock +300
+  expect state hud.placing == "Wall"
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == "Wall"
+  expect tree has "place-pair"
+  tap "place"
+  clock +300
+  expect state hud.placing == "Wall"
+  tap "cancel"
+  clock +300
+  expect state hud.placing == ""
+  expect tree missing "place-pair"
+  tap "shop-open"
+  expect text "buy-status-wall" == "2/25 built"
+  tap "shop-close"
+  // The view eases out to fit the walls, then a tap on them selects one.
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  expect tree has "info"
+  expect tree has "move"
+  expect tree has "upgrade"
+  expect tree has "select-row"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 2
+  expect tree has "upgrade-row"
+  expect tree has "rotate-row"
+  expect state hud.selected.row_cost == 2000
+  tap "upgrade-row"
+  clock +300
+  expect tree has "upgrade-window"
+  expect text "up-title" == "Upgrade 2 walls to level 2?"
+  expect text "up-cost" == "2 000"
+  expect state hud.selected.upgrade_rows.0.label == "Hit points"
+  expect state hud.gold == 2500
+  tap "up-confirm"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.gold == 500
+  expect state hud.selected.level == 2
+
+test "Walls: Move after Select row lifts the whole row; cross puts it back, check places it all"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 2
+  tap "move"
+  clock +300
+  expect state hud.moving == "2 walls"
+  tap "cancel"
+  clock +300
+  expect state hud.moving == ""
+  tap "select-row"
+  clock +300
+  tap "move"
+  clock +300
+  expect state hud.moving == "2 walls"
+  tap "place"
+  clock +300
+  expect state hud.moving == ""
+
+test "Walls: a row costing more than storage holds says so, not Max"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +4000
+  tap "world" drag 2 0 from 556 236
+  clock +300
+  expect state hud.selected.name == "Wall"
+  tap "select-row"
+  clock +300
+  expect state hud.selected.row == 3
+  expect state hud.selected.row_cost == 3000
+  expect state hud.selected.row_reason == "More than your storage holds"
+  expect text "upgrade-row-line" == "Over storage"
+  tap "upgrade-row"
+  clock +300
+  expect disabled "up-confirm"
+  expect text "up-reason" == "More than your storage holds"
+
+test "Walls: the chain stops at the Keep's limit and says why"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  tap "place"
+  clock +150
+  expect state hud.placing == ""
+  expect text "toast" == "Wall limit reached (25/25): upgrade the Keep for more"
+  tap "shop-open"
+  expect text "buy-status-wall" == "Needs Keep 3"
+
+// Step 5.5 chunk 2: traps and the Trebuchet.
+test "Traps: the Build list offers the Trebuchet and Powder Kegs at Keep 3; a Keg cancels with cross, places with check"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  expect state hud.town_hall == 3
+  expect state hud.gold == 10000
+  tap "shop-open"
+  expect tree has "buy-trebuchet"
+  expect text "buy-status-trebuchet" == "0/1 built"
+  expect text "buy-status-powderkeg" == "0/2 built"
+  expect text "buy-status-snare" == "Needs Keep 4"
+  tap "buy-powderkeg"
+  clock +300
+  expect state hud.placing == "Powder Keg"
+  expect tree has "place-pair"
+  tap "cancel"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 10000
+  tap "shop-open"
+  tap "buy-powderkeg"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 9600
+  expect state hud.builders_free == 1
+  tap "shop-open"
+  expect text "buy-status-powderkeg" == "1/2 built"
+  tap "buy-trebuchet"
+  clock +300
+  expect state hud.placing == "Trebuchet"
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 4600
+  expect state hud.jobs.length == 1
+
+test "Traps: sprung traps show Re-arm all on the Keep, and re-arming is free"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-powderkeg"
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.sprung == 0
+  tap "dev-spring"
+  clock +300
+  expect state hud.sprung == 1
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  expect tree has "rearm-all"
+  tap "rearm-all"
+  clock +300
+  expect state hud.sprung == 0
+  expect state hud.gold == 9600
+  expect tree missing "rearm-all"
+
+test "Research: build the Scholar's Hall at Keep 3, open Research, start, see the timer, finish now after a confirm"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-barracks"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +11000
+  tap "shop-open"
+  expect text "buy-status-scholarshall" == "0/1 built"
+  tap "buy-scholarshall"
+  clock +300
+  expect state hud.placing == "Scholar's Hall"
+  tap "world" drag 2 0 from 300 280
+  clock +300
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.elixir == 4900
+  expect state hud.jobs.length == 1
+  clock +61000
+  expect state hud.hall_level == 1
+  tap "dev-rich"
+  clock +200
+  tap "world" drag 2 0 from 322 240
+  clock +300
+  expect state hud.selected.name == "Scholar's Hall"
+  expect tree has "research"
+  tap "research"
+  clock +300
+  expect tree has "research-window"
+  expect text "research-level-fighter" == "Level 1 → 2"
+  tap "research-start-fighter"
+  clock +300
+  expect state hud.researching == "Spearman"
+  expect state hud.elixir == 0
+  expect tree has "research-time"
+  expect text "research-time" == "30m"
+  expect state hud.selected.name == "Scholar's Hall"
+  tap "research-finish"
+  expect tree has "research-finish-window"
+  tap "research-finish-no"
+  clock +200
+  expect tree missing "research-finish-window"
+  expect state hud.gems == 250
+  tap "research-finish"
+  tap "research-finish-confirm"
+  clock +300
+  expect state hud.researching == ""
+  expect state hud.gems <= 249
+  expect text "research-level-fighter" == "Level 2 → 3"
+
+test "Quick-fix: a blocked upgrade says why and Go selects the Keep"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  tap "upgrade"
+  tap "up-confirm"
+  clock +16000
+  tap "world" drag 2 0 from 350 140
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect state hud.selected.level == 2
+  tap "upgrade"
+  expect tree has "up-blocked"
+  expect tree has "up-go"
+  tap "up-go"
+  clock +300
+  expect tree missing "upgrade-window"
+  expect state hud.selected.name == "Keep"
+
+test "Quick-fix: the two finish tiles have different names"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  tap "up-confirm"
+  clock +300
+  expect tree has "skip-gems"
+  expect tree has "skip-knowledge"
+  expect text "skip-gems-line" == "Finish 1"
+  expect text "skip-knowledge-line" == "Finish 1"
+
+test "Quick-fix: after a raid the army shows ! and Train last army refills it"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-barracks"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +11000
+  tap "dev-army"
+  clock +300
+  expect tree missing "army-short"
+  tap "raid-open"
+  tap "camp-attack"
+  clock +300
+  tap "dev-drop"
+  clock +200
+  tap "dev-drop"
+  clock +200
+  tap "surrender"
+  clock +300
+  tap "home"
+  clock +1200
+  tap "campaign-close"
+  expect tree has "army-short"
+  tap "army-open"
+  expect tree has "train-last"
+  tap "train-last"
+  clock +300
+  expect state hud.army_training == 2
+  expect tree missing "army-short"
+  expect text "army-training" == "(2 training)"
+
+test "Hurry training: Finish now trains the whole queue for Crowns"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-barracks"
+  clock +300
+  tap "world" drag 2 0 from 620 300
+  clock +300
+  tap "place"
+  clock +11000
+  tap "dev-army"
+  clock +300
+  // Use 3 Spearmen on a raid, then queue 3 more.
+  tap "raid-open"
+  tap "camp-attack"
+  clock +300
+  tap "dev-drop"
+  clock +200
+  tap "dev-drop"
+  clock +200
+  tap "dev-drop"
+  clock +200
+  tap "surrender"
+  clock +300
+  tap "home"
+  clock +1200
+  tap "campaign-close"
+  tap "army-open"
+  tap "train-fighter"
+  tap "train-fighter"
+  tap "train-fighter"
+  clock +300
+  expect state hud.army_training == 3
+  expect tree has "train-finish"
+  // 3 Spearmen × 20 s: under 246 s, Clash's 1-Crown floor.
+  expect text "train-finish-price" == "1"
+  expect state hud.train_gems == 1
+  expect tree missing "train-finish-window"
+  tap "train-finish"
+  expect tree has "train-finish-window"
+  expect tree has "train-finish-knowledge"
+  tap "train-finish-no"
+  expect tree missing "train-finish-window"
+  expect state hud.army_training == 3
+  tap "train-finish"
+  tap "train-finish-confirm"
+  clock +300
+  expect state hud.army_training == 0
+  expect state hud.queue.length == 0
+  expect state hud.army_ready == 20
+  expect tree missing "train-finish"
+
+// Step 5.6b: the single-player map (Clash's goblin map).
+test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Home lands on the map"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  expect tree has "campaign-map"
+  expect text "campaign-stars" == "★ 0 / 126"
+  expect state hud.campaign.length == 42
+  expect tree has "camp-node-41"
+  expect tree has "camp-lock-1"
+  expect tree has "camp-lock-41"
+  expect tree missing "camp-lock-0"
+  tap "camp-node-12"
+  expect text "camp-name" == "13. Stonethrower's Yard"
+  expect text "camp-loot" == "14 000 gold · 14 000 grain"
+  expect text "camp-recommend" == "Keep 5 or higher is recommended for this fight."
+  expect tree missing "camp-attack"
+  expect text "camp-locked" == "Win Mudbury first"
+  tap "camp-node-0"
+  expect text "camp-loot" == "500 gold · 500 grain"
+  expect tree missing "camp-recommend"
+  tap "camp-attack"
+  clock +300
+  expect tree missing "campaign-map"
+  expect text "raid-camp" == "Bandit Camp"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  clock +120000
+  expect tree has "result"
+  expect state hud.result_stars == 3
+  tap "home"
+  clock +1200
+  expect tree has "campaign-map"
+  expect text "campaign-stars" == "★ 3 / 126"
+  expect state hud.campaign.0.stars == 3
+  expect tree missing "camp-lock-1"
+  expect tree has "camp-lock-2"
+  expect text "camp-name" == "2. Raider Outpost"
+  tap "camp-node-0"
+  expect text "camp-loot" == "All loot taken"
+  // Every troop was used: no Attack until the army is trained again.
+  expect text "camp-reason" == "Train some troops first"
+
+// Keep 2-5 pack piece 1: troops unlock one per Barracks level (Clash), the
+// Cutpurse (Clash's Goblin) at Barracks level 4. The saves: Keep 1 with a
+// Barracks at 3, and Keep 2 with a Barracks at 4 (logic/tests/cutpurse.rs
+// KEEP2_BARRACKS4 checks the second decodes as that).
+test "Train panel: the Cutpurse is greyed with Barracks level 4 at Keep 1"
+  stored village "v2|5000|3000,1400,500,0,7;1,0,1,20,20,0,0,0,0;2,6,3,7,7,0,0,0,0;3,7,1,12,7,0,0,0,0;4,4,1,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree has "army"
+  expect tree has "train-fighter"
+  expect tree missing "locked-fighter"
+  expect tree missing "locked-brute"
+  expect text "locked-looter" == "Barracks level 4"
+  expect disabled "train-looter"
+  expect enabled "train-brute"
+  clock +300
+  screenshot "artifacts/pack-1/train-locked-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-1/train-locked-1440.png"
+
+test "Train panel: at Barracks level 4 the Cutpurse trains"
+  stored village "v2|5000|3000,8000,500,0,7;1,0,2,20,20,0,0,0,0;2,6,4,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree missing "locked-looter"
+  expect enabled "train-looter"
+  tap "train-looter"
+  tap "train-looter"
+  clock +300
+  expect state hud.queue.length == 2
+  expect state hud.queue.0 == "Cutpurse"
+  expect state hud.training == "Cutpurse"
+  clock +300
+  screenshot "artifacts/pack-1/train-unlocked-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-1/train-unlocked-1440.png"
+  // 30 s each (Goblin, classic): both done after a minute.
+  clock +61000
+  expect state hud.army.3.count == 2
+  expect state hud.army_ready == 2
+
+// Keep 2-5 pack piece 2: the Sapper (Clash's Wall Breaker) at Barracks
+// level 5 (Keep 3). The save is logic/tests/sapper.rs KEEP3_BARRACKS5.
+test "Train panel: at Barracks level 5 the Sapper trains, 2 spaces each"
+  stored village "v2|5000|3000,8000,500,0,7;1,0,3,20,20,0,0,0,0;2,6,5,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#14,0###1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree missing "locked-sapper"
+  expect enabled "train-sapper"
+  tap "train-sapper"
+  tap "train-sapper"
+  clock +300
+  expect state hud.queue.length == 2
+  expect state hud.queue.0 == "Sapper"
+  expect state hud.training == "Sapper"
+  expect state hud.housing_used == 4
+  clock +300
+  screenshot "artifacts/pack-2/train-sapper-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-2/train-sapper-1440.png"
+  // 1 min each (Wall Breaker, classic): both done after two minutes.
+  clock +121000
+  expect state hud.army.4.count == 2
+
+// A Sapper dropped on the left edge of Warlord's Citadel (level 4, walled)
+// runs for the wall in its way and blows a gap (logic/tests/sapper.rs
+// KEEP3_SAPPERS and a_raid_sapper_from_the_left_edge_opens_warlords_citadel).
+test "Raid: a Sapper runs at a wall and blows a gap in it"
+  stored devHarness true
+  stored village "v2|5000|3000,8000,500,0,7;1,0,3,20,20,0,0,0,0;2,6,5,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#10,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#14,0###1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  expect tree has "campaign-map"
+  expect state hud.campaign_next == 3
+  tap "camp-attack"
+  clock +300
+  expect state hud.raid_level == 3
+  expect tree has "troop-4"
+  tap "troop-4"
+  expect state hud.raid_walls_down == 0
+  tap "dev-drop-edge"
+  // Still running at 2 s: the camps-full layout (2026-12-02) brings the
+  // wall to about 2.4 s from Dev edge (it was past 3 s).
+  clock +2000
+  expect state hud.raid_walls_down == 0
+  screenshot "artifacts/pack-2/sapper-running-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-2/sapper-running-1440.png"
+  resize 844x390
+  clock +6000
+  expect state hud.raid_walls_down >= 3
+  screenshot "artifacts/pack-2/wall-broken-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-2/wall-broken-1440.png"
+
+// Keep 2-5 pack piece 3: the Balloonist (Clash's Balloon) at Barracks
+// level 6 (Keep 4), the first flyer. The save is logic/tests/balloon.rs
+// KEEP4_BARRACKS6 (contract 15).
+test "Train panel: at Barracks level 6 the Balloonist trains, 5 spaces each"
+  stored village "v2|5000|3000,8000,500,0,7;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###1,1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree missing "locked-balloon"
+  expect enabled "train-balloon"
+  tap "train-balloon"
+  clock +300
+  expect state hud.queue.length == 1
+  expect state hud.queue.0 == "Balloonist"
+  expect state hud.training == "Balloonist"
+  expect state hud.housing_used == 5
+  clock +300
+  screenshot "artifacts/pack-3/train-balloon-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-3/train-balloon-1440.png"
+  // 8 min (Balloon, classic).
+  clock +481000
+  expect state hud.army.5.count == 1
+
+// The Skyguard (Clash's Air Defense): in the Build list from Keep 4, one
+// allowed there, 22,000 gold and an hour's mason job.
+test "Build list: the Skyguard needs Keep 4, then one is placed for 22,000 gold"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "shop-open"
+  expect text "buy-status-skyguard" == "Needs Keep 4"
+  expect disabled "buy-skyguard"
+  tap "shop-close"
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  expect state hud.town_hall == 4
+  expect state hud.gold == 50000
+  tap "shop-open"
+  expect text "buy-status-skyguard" == "0/1 built"
+  clock +300
+  screenshot "artifacts/pack-3/build-list-skyguard-844.png"
+  tap "buy-skyguard"
+  clock +300
+  expect state hud.placing == "Skyguard"
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 28000
+  expect state hud.jobs.length == 1
+  tap "shop-open"
+  expect text "buy-status-skyguard" == "Needs Keep 6"
+  expect disabled "buy-skyguard"
+
+// A Keep 4 village (contract 15) with a finished Skyguard beside the Keep.
+test "Village: a built Skyguard stands in a Keep 4 village"
+  stored village "v2|5000|3000,8000,500,0,8;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,16,1,14,24,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###1,1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "shop-open"
+  expect text "buy-status-skyguard" == "Needs Keep 6"
+  expect disabled "buy-skyguard"
+  tap "shop-close"
+  clock +300
+  screenshot "artifacts/pack-3/skyguard-built-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-3/skyguard-built-1440.png"
+
+// Four Balloonists, one dropped on the left edge of Warlord's Citadel
+// (level 4, walled): it flies straight over the walls without breaking
+// any (logic/tests/balloon.rs KEEP4_BALLOONS and
+// a_raid_balloonist_flies_over_warlords_citadels_walls).
+test "Raid: a Balloonist flies over the walls"
+  stored devHarness true
+  stored village "v2|5000|3000,8000,500,0,7;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###1,1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  expect tree has "campaign-map"
+  expect state hud.campaign_next == 3
+  tap "camp-attack"
+  clock +300
+  expect state hud.raid_level == 3
+  expect tree has "troop-5"
+  tap "troop-5"
+  tap "dev-drop-edge"
+  clock +4000
+  expect state hud.raid_over_walls == 0
+  screenshot "artifacts/pack-3/balloon-flying-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-3/balloon-flying-1440.png"
+  resize 844x390
+  clock +10000
+  expect state hud.raid_over_walls == 1
+  expect state hud.raid_walls_down == 0
+  screenshot "artifacts/pack-3/balloon-over-walls-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-3/balloon-over-walls-1440.png"
+
+// Keep 2-5 pack piece 4: the Wizard (Clash's Wizard) at Barracks level 7
+// (Keep 5). The save is logic/tests/wizard.rs KEEP5_BARRACKS7 (contract 16).
+test "Train panel: at Barracks level 7 the Wizard trains, 4 spaces each"
+  stored village "v2|5000|3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect tree missing "locked-wizard"
+  expect enabled "train-wizard"
+  tap "train-wizard"
+  clock +300
+  expect state hud.queue.length == 1
+  expect state hud.queue.0 == "Wizard"
+  expect state hud.training == "Wizard"
+  expect state hud.housing_used == 4
+  clock +300
+  screenshot "artifacts/pack-4/train-wizard-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-4/train-wizard-1440.png"
+  // 8 min (Wizard, classic).
+  clock +481000
+  expect state hud.army.6.count == 1
+
+// The Mage Tower (Clash's Wizard Tower): in the Build list from Keep 5,
+// one allowed there, 100,000 gold and an hour's mason job.
+test "Build list: the Mage Tower needs Keep 5, then one is placed for 100,000 gold"
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "dev-th"
+  clock +200
+  tap "shop-open"
+  expect text "buy-status-magetower" == "Needs Keep 5"
+  expect disabled "buy-magetower"
+  tap "shop-close"
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  expect state hud.town_hall == 5
+  expect state hud.gold == 100000
+  tap "shop-open"
+  expect text "buy-status-magetower" == "0/1 built"
+  clock +300
+  screenshot "artifacts/pack-4/build-list-magetower-844.png"
+  tap "buy-magetower"
+  clock +300
+  expect state hud.placing == "Mage Tower"
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.gold == 0
+  expect state hud.jobs.length == 1
+  tap "shop-open"
+  expect text "buy-status-magetower" == "Needs Keep 6"
+  expect disabled "buy-magetower"
+
+// A Keep 5 village (contract 16) with a finished Mage Tower beside the Keep.
+test "Village: a built Mage Tower stands in a Keep 5 village"
+  stored village "v2|5000|3000,8000,500,0,8;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,17,1,14,24,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "shop-open"
+  expect text "buy-status-magetower" == "Needs Keep 6"
+  expect disabled "buy-magetower"
+  tap "shop-close"
+  clock +300
+  screenshot "artifacts/pack-4/magetower-built-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-4/magetower-built-1440.png"
+
+// Four Wizards dropped on the left edge of Warlord's Citadel (level 4):
+// their fireballs burn buildings (logic/tests/wizard.rs KEEP5_WIZARDS and
+// a_raid_with_wizards_burns_through_warlords_citadel).
+test "Raid: Wizards cast fireballs at a camp"
+  stored devHarness true
+  stored village "v2|5000|3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#16,0###1,1,1,1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  expect tree has "campaign-map"
+  expect state hud.campaign_next == 3
+  tap "camp-attack"
+  clock +300
+  expect state hud.raid_level == 3
+  expect tree has "troop-6"
+  tap "troop-6"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  clock +6000
+  screenshot "artifacts/pack-4/wizards-casting-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-4/wizards-casting-1440.png"
+  resize 844x390
+  clock +14000
+  expect state hud.raid_percent >= 1
+  screenshot "artifacts/pack-4/wizards-burning-844.png"
+
+// Keep 2-5 pack piece 5: the Chapel (Clash's Spell Factory), the
+// Thunderbolt (Clash's Lightning Spell) and the Sky Keg (Clash's Air Bomb).
+// The saves are checked in logic/tests/spells.rs (the_page_tests_saves_load_as_written).
+
+// Keep 5, a Granary at level 8 and 160,000 Grain: a Chapel goes up for 150,000.
+test "Pack 5 build list: a Chapel is placed at Keep 5 for 150,000 grain"
+  stored village "v2|5000|10000,160000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,8,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  // The Keep's trickle filled both stores while away: 325,000 Grain, 101,500 gold.
+  expect state hud.elixir == 325000
+  tap "shop-open"
+  expect text "buy-status-chapel" == "0/1 built"
+  clock +300
+  screenshot "artifacts/pack-5/build-list-chapel-844.png"
+  tap "buy-chapel"
+  clock +300
+  expect state hud.placing == "Chapel"
+  tap "place"
+  clock +300
+  expect state hud.placing == ""
+  expect state hud.elixir == 175000
+  expect state hud.jobs.length == 1
+  tap "shop-open"
+  clock +200
+  expect text "buy-status-chapel" == "At limit"
+  expect disabled "buy-chapel"
+  expect text "buy-status-skykeg" == "0/2 built"
+  tap "buy-skykeg"
+  clock +300
+  expect state hud.placing == "Sky Keg"
+  tap "place"
+  clock +300
+  expect state hud.gold == 97500
+  resize 1440x812
+  clock +500
+  screenshot "artifacts/pack-5/chapel-skykeg-1440.png"
+
+// A built Chapel: brew a Thunderbolt in the army panel, finish it with Crowns.
+test "Pack 5 army: a Thunderbolt brews in the Chapel and finishes now"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  expect state hud.has_chapel == true
+  tap "army-open"
+  clock +300
+  expect text "spell-count" == "Spells · 0/2 ready"
+  tap "brew-thunderbolt"
+  clock +300
+  expect state hud.spell_queue.length == 1
+  expect tree has "brewing"
+  screenshot "artifacts/pack-5/brewing-844.png"
+  tap "brew-finish"
+  clock +200
+  tap "brew-finish-confirm"
+  clock +300
+  expect state hud.spells_ready == 1
+  expect text "spell-count" == "Spells · 1/2 ready"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/pack-5/brewed-1440.png"
+
+// One of every troop and two Thunderbolts: the bar scrolls and stops short
+// of Surrender on a landscape phone; a Thunderbolt cast by the Keep hurts it.
+test "Pack 5 raid: a Thunderbolt cast on a camp takes hit points off its buildings"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#1,1,1,1,1,1,1,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#2;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  tap "camp-attack"
+  clock +300
+  expect state hud.raid_level == 3
+  expect tree has "spell-0"
+  expect layout "deploy" right <= layout "surrender" left
+  expect layout "deploy" bottom <= 390
+  clock +1200
+  screenshot "artifacts/pack-5/raid-bar-844.png"
+  tap "spell-0"
+  clock +100
+  expect text "deploy-hint" == "Tap anywhere to cast"
+  expect state hud.raid_damage == 0
+  tap "dev-drop"
+  clock +900
+  expect state hud.raid_cast == 1
+  screenshot "artifacts/pack-5/thunderbolt-844.png"
+  clock +2000
+  expect state hud.raid_damage >= 1
+  expect state hud.raid_bolts_drawn >= 6
+  resize 1440x812
+  clock +100
+  expect layout "deploy" right <= layout "surrender" left
+  tap "spell-0"
+  tap "dev-drop"
+  clock +700
+  screenshot "artifacts/pack-5/thunderbolt-1440.png"
+
+// A Sky Keg (dev: hidden by the left edge) bursts on Balloonists.
+test "Pack 5 raid: a Sky Keg bursts on Balloonists"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,6,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  tap "camp-attack"
+  clock +1500
+  tap "dev-keg"
+  tap "troop-5"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  tap "dev-drop-edge"
+  clock +300
+  expect state hud.raid_sky_kegs == 1
+  screenshot "artifacts/pack-5/skykeg-844.png"
+  resize 1440x812
+  clock +100
+  screenshot "artifacts/pack-5/skykeg-1440.png"
+
+// A built Chapel and Sky Keg beside the Keep, zoomed in: the pictures for
+// assets/icons/b-chapel.png and b-skykeg.png are cropped from this.
+test "Pack 5 village: a built Chapel and Sky Keg up close"
+  stored village "v2|5000|3000,90000,500,0,10;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,25,20,0,0,0,0;9,19,1,18,21,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1440x812
+  tap "play"
+  clock +700
+  expect state hud.has_chapel == true
+  tap "world" wheel 0 -900
+  clock +1500
+  screenshot "artifacts/pack-5/chapel-skykeg-close-1440.png"
+
+// Camps full (2026-12-02): each camp holds its Clash map's buildings, walls
+// and traps at their levels, in our own layouts (Keep 2, 5 and 8 camps).
+test "Camps full: camp 3 (Keep 2) in the battle view"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1440x812
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +1500
+  expect state hud.raid_level == 2
+  screenshot "artifacts/camps-full/camp-03-1440.png"
+
+test "Camps full: camp 14 (Keep 5) in the battle view"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1440x812
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +1500
+  expect state hud.raid_level == 13
+  screenshot "artifacts/camps-full/camp-14-1440.png"
+  resize 844x390
+  clock +500
+  screenshot "artifacts/camps-full/camp-14-844.png"
+
+test "Camps full: camp 30 in the battle view"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1440x812
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +1500
+  expect state hud.raid_level == 29
+  screenshot "artifacts/camps-full/camp-30-1440.png"
+
+test "Camps full: camp 42 (Keep 8) in the battle view"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1440x812
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +1500
+  expect state hud.raid_level == 41
+  screenshot "artifacts/camps-full/camp-42-1440.png"
+  resize 844x390
+  clock +500
+  screenshot "artifacts/camps-full/camp-42-844.png"
+
+test "Backlog: a result with full storage says Storage full"
+  stored devHarness true
+  stored village "v2|5000|3000,99999999,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +300
+  expect state hud.raid_level == 0
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  clock +30000
+  expect tree has "result"
+  expect state hud.result_elixir == 0
+  expect tree has "result-capped"
+  expect text "result-capped" == "Storage full: some loot didn't fit"
+  screenshot "artifacts/camp-walls/result-storage-full-844.png"
+  resize 1440x812
+  clock +300
+  screenshot "artifacts/camp-walls/result-storage-full-1440.png"
+
+test "Backlog: the training header counts troops, not spaces"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  tap "train-wizard"
+  tap "train-wizard"
+  clock +300
+  expect state hud.army_training == 2
+  expect text "army-training" == "(2 training)"
+  clock +300
+  screenshot "artifacts/camp-walls/training-count-844.png"
+
+test "Backlog: a Lancer an old save holds at Barracks 2 shows greyed with its count"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,2,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,1,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect text "locked-brute" == "Barracks level 3"
+  expect text "train-name-brute" == "Lancer ×1"
+  expect disabled "train-brute"
+  clock +300
+  screenshot "artifacts/camp-walls/locked-lancer-count-844.png"
+
+test "Backlog: no Muster Ground says Build a Muster Ground, not full"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  expect text "train-why-fighter" == "Build a Muster Ground"
+  expect disabled "train-fighter"
+  clock +300
+  screenshot "artifacts/camp-walls/no-muster-ground-844.png"
+
+test "Backlog: after the last spell a stray tap drops nothing"
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#2;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +800
+  tap "camp-attack"
+  clock +300
+  tap "spell-0"
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +300
+  expect state hud.raid_cast == 2
+  expect text "deploy-hint" == "Pick a troop to drop"
+  expect disabled "spell-0"
+  tap "dev-drop"
+  clock +300
+  expect text "troop-6" == "Wizard ×4"
+  screenshot "artifacts/camp-walls/last-spell-844.png"

@@ -1,0 +1,13 @@
+/target/
+/dist/
+/dist.previous/
+/dist.*
+/artifacts/
+/.exact/
+/.shells/
+/app.contract.d.ts
+/assets/*
+!/assets/fonts/
+!/assets/icons/
+/.baked-assets.json
+.env*

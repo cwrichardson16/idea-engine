@@ -1,0 +1,71 @@
+diff --git a/game/render/src/lib.rs b/game/render/src/lib.rs
+index 40281936..d4245eed 100644
+--- a/game/render/src/lib.rs
++++ b/game/render/src/lib.rs
+@@ -442,6 +442,9 @@ mod tests {
+     fn every_shader_validates_without_an_adapter() {
+         use exact_gpu::wgpu::naga;
+         for source in super::pipeline::shader_sources() {
++            // WebKit before 2026-03 (Safari 26) rejects `@diagnostic` on a
++            // function: use the module directive (frame.wgsl) instead.
++            assert!(!source.contains("@diagnostic"), "function-level @diagnostic");
+             let module = naga::front::wgsl::parse_str(&source)
+                 .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&source)));
+             naga::valid::Validator::new(
+diff --git a/game/render/src/shaders/caustics.wgsl b/game/render/src/shaders/caustics.wgsl
+index 79468613..960bf868 100644
+--- a/game/render/src/shaders/caustics.wgsl
++++ b/game/render/src/shaders/caustics.wgsl
+@@ -34,7 +34,6 @@ const CAUSTIC_MEAN: f32 = 0.186;
+ // The sun's direct light at `world` under the water: 1 above it, without
+ // caustics, and with the sun at or below the horizon. A net finer than the
+ // pixels fades to its mean rather than shimmer.
+-@diagnostic(off, derivative_uniformity)
+ fn water_caustics(world: vec3<f32>) -> f32 {
+     let height = frame.water.x;
+     let to_sun = -frame.sun_direction_illuminance.xyz;
+diff --git a/game/render/src/shaders/forward.wgsl b/game/render/src/shaders/forward.wgsl
+index eeb2480e..764347ef 100644
+--- a/game/render/src/shaders/forward.wgsl
++++ b/game/render/src/shaders/forward.wgsl
+@@ -50,7 +50,6 @@ fn finish(color: vec4<f32>) -> vec4<f32> {
+     if DIRECT { return vec4(tonemap(color.rgb).rgb, color.a); }
+     return color;
+ }
+-@diagnostic(off, derivative_uniformity)
+ fn shade(input: Surface, visibility: f32) -> vec4<f32> {
+     if DEPTH_PREPASS && input.clip.z >= 1.0 { discard; }
+     if FADES && faded(input.slot, input.clip.xy) { discard; }
+diff --git a/game/render/src/shaders/frame.wgsl b/game/render/src/shaders/frame.wgsl
+index 365b679a..9b174b72 100644
+--- a/game/render/src/shaders/frame.wgsl
++++ b/game/render/src/shaders/frame.wgsl
+@@ -1,3 +1,8 @@
++// Every engine module starts with frame.wgsl, so this module-level directive
++// covers their implicit-derivative sampling in non-uniform control flow
++// (model, forward, caustics). Not a function `@diagnostic` attribute:
++// WebKit before 2026-03 (iOS/Safari 26) rejects that on functions.
++diagnostic(off, derivative_uniformity);
+ override MATTE: bool = false;
+ // The float of surface colour arithmetic: f32 here, and f16 in the forward
+ // modules a device with SHADER_F16 compiles (pipeline.rs `half_precision`),
+diff --git a/game/render/src/shaders/model.wgsl b/game/render/src/shaders/model.wgsl
+index 8e3b4285..51251fb0 100644
+--- a/game/render/src/shaders/model.wgsl
++++ b/game/render/src/shaders/model.wgsl
+@@ -69,7 +69,6 @@ fn layered_ambient(n:vec3<f32>, v:vec3<f32>, lobe:vec3<shading>) -> vec3<shading
+ }
+ // An unlit material (`MaterialData::unlit`): its base and emission, which no
+ // light, environment or rim changes; fog and fading still apply.
+-@diagnostic(off, derivative_uniformity)
+ fn model_unlit(input:ModelVarying, base:vec4<f32>) -> vec4<f32> {
+     var emission=vec3(1.0);
+     if MODEL_TEXTURES { emission=textureSample(emission_texture,emission_sampler,material_uv(input.uv,3u)+input.uv_offset).rgb; }
+@@ -80,7 +79,6 @@ fn model_unlit(input:ModelVarying, base:vec4<f32>) -> vec4<f32> {
+     if MODEL_DISCARD && baked.flags.x==2.0 { alpha=base.a*(1.0-fade_of(input.slot)); }
+     return vec4(vec3<f32>(color),alpha);
+ }
+-@diagnostic(off, derivative_uniformity)
+ fn model_shade(input:ModelVarying, front:bool, visibility:f32) -> vec4<f32> {
+     if DEPTH_PREPASS && input.clip.z >= 1.0 { discard; }
+     // Opaque materials fade by dither; blended ones multiply alpha below.

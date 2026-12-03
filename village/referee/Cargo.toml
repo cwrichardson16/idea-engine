@@ -1,0 +1,27 @@
+# The raid referee (MULTIPLAYER-SPEC section 3, slice S0 spike): the game's
+# own battle maths (village-logic's `referee` module) behind a JSON entry
+# point, built to wasm32-unknown-unknown for a Deno edge function or run
+# natively as an audit. Its own workspace: the game's is generated under
+# `.shells/` (run `bun exact.mjs shells` or `test-rust` once first).
+[package]
+name = "village-referee"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+village-logic = { path = "../.shells/logic" }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
