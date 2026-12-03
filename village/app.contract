@@ -1002,6 +1002,10 @@ component Village
           if hud.cloud != "" and accountOpen and not hud.raiding
             column testId="account" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text hud.cloud testId="cloud-status" font-size=13
+              row gap=8 align-items="center" justify-content="space-between"
+                text "New here, or forgot how it works?" font-size=13
+                button class=Press min-height=40 press=guideReplay testId="guide-replay" padding="6px 12px" border-radius=10 background-color="#ea7a3c" flex-shrink=0
+                  text "Replay guide"
               text "Your village is saved online." font-size=16
               text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=13
               if hud.restore_code == ""
@@ -1020,9 +1024,6 @@ component Village
                 input value=bugDraft input=editBug submit=sendBug aria-label="Describe the bug" testId="bug-input" maxlength=2000 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" text-shadow="none"
                 button class=Press min-height=44 press=sendBug testId="bug-send" disabled=(bugDraft.trim() == "") padding=10 border-radius=10 background-color="#8e24aa"
                   text "Report a bug"
-              text "New here, or forgot how it works?" font-size=13
-              button class=Press min-height=44 press=guideReplay testId="guide-replay" padding=10 border-radius=10 background-color="#ea7a3c"
-                text "Replay guide"
               button class=Press min-height=44 press=toggleAccount testId="account-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           if studyOpen and not hud.raiding
@@ -1113,7 +1114,7 @@ component Village
                   text "Link"
           // First-run guide (five steps), for a brand-new player or from Settings' Replay guide.
           if guideOpen and not hud.raiding
-            column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" justify-content="center" gap=10 padding=16 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
+            column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" max-height="calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? 12 : 16) border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
               row align-items="center" justify-content="space-between"
                 text `Step ${guideStep + 1} of 5` testId="guide-step" font-size=14 color="#c9d6e3"
                 button class=Press press=guideSkip testId="guide-skip" aria-label="Skip the guide" min-height=40 padding="4px 12px" border-radius=10 background-color="#455a64" border-width=0
@@ -1123,17 +1124,17 @@ component Village
                   box width=(i == guideStep ? 22 : 10) height=10 border-radius=5 background-color=(i == guideStep ? "#ffd54f" : "#5d6b80")
               if guideStep == 0
                 row justify-content="center"
-                  Icon(name="shield", size=64)
+                  Icon(name="shield", size=(low ? 40 : 64))
                 text "Welcome to your village" testId="guide-title" font-size=22 text-align="center"
                 text "This is Stonehaven, your own keep. Mints make gold and Farms make grain over time: tap them to collect. Spend it to grow your village and your army." testId="guide-text" font-size=14 text-align="center"
               if guideStep == 1
                 row justify-content="center"
-                  Icon(name="knowledge", size=64)
+                  Icon(name="knowledge", size=(low ? 40 : 64))
                 text "Study in Anki, earn Knowledge" testId="guide-title" font-size=22 text-align="center"
                 text "Every minute you review in Anki earns 1 Knowledge (up to 90 a day), plus chests and power hours. Knowledge finishes timers early and buys what you're missing." testId="guide-text" font-size=14 text-align="center"
               if guideStep == 2
                 row justify-content="center"
-                  Icon(name="book", size=64)
+                  Icon(name="book", size=(low ? 40 : 64))
                 text "Link your Anki" testId="guide-title" font-size=22 text-align="center"
                 text "Install the Stonehaven add-on in Anki on your computer, then link it here. The orange book tab on the left opens the Study panel, where Link Anki is." testId="guide-text" font-size=14 text-align="center"
                 button class=Press min-height=44 press=guideLink testId="guide-link" padding=10 border-radius=10 background-color="#1f7a4d"
@@ -1142,12 +1143,12 @@ component Village
                   text "How to install the add-on (step by step)"
               if guideStep == 3
                 row justify-content="center"
-                  Icon(name="mason", size=64)
+                  Icon(name="mason", size=(low ? 40 : 64))
                 text "Build and upgrade" testId="guide-title" font-size=22 text-align="center"
                 text "Tap Build (bottom right) to place new buildings. Tap any building to upgrade it. Masons take time to build; Knowledge or Crowns finish them now." testId="guide-text" font-size=14 text-align="center"
               if guideStep == 4
                 row justify-content="center"
-                  Icon(name="swords", size=64)
+                  Icon(name="swords", size=(low ? 40 : 64))
                 text "Raid for loot" testId="guide-title" font-size=22 text-align="center"
                 text "Build a Barracks and train troops. Then tap Attack! (bottom left) to raid camps on the map and other players' villages for gold and grain." testId="guide-text" font-size=14 text-align="center"
               row gap=10 justify-content="center"
