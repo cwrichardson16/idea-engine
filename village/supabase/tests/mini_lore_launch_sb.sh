@@ -36,7 +36,7 @@ psqlf() { docker exec -i "$C" psql -U supabase_admin -d postgres -X -q -f - < "$
 report() { # name, output file
   grep -E "^(not ok|# )" "$2"; echo "$1 ok: $(grep -c '^ok' "$2")  not ok: $(grep -c '^not ok' "$2")"
   grep -q "^not ok" "$2" && rc=1
-  grep -iE "^psql:.*error|ERROR:" "$2" | head -5 && rc=1
+  if grep -qE "^psql:.*error|ERROR:" "$2"; then grep -E "^psql:.*error|ERROR:" "$2" | head -5; rc=1; fi
   return 0
 }
 pvp_suites() { # label
