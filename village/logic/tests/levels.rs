@@ -96,3 +96,21 @@ fn the_art_table_matches_the_glbs() {
         assert_eq!(material_names(model), mats.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "{model}");
     }
 }
+
+/// Every kind climbs the whole ladder: level 1 is step 1, its top is the top
+/// step, and each level is a step higher than the one before.
+#[test]
+fn every_kind_spans_the_ladder() {
+    use village_logic::levels::{step, STEPS};
+    for kind in KINDS {
+        let t = kind.max_level();
+        if t < 2 {
+            continue;
+        }
+        assert_eq!(step(kind, 1), 1, "{kind:?}");
+        assert_eq!(step(kind, t), STEPS, "{kind:?}");
+        for l in 2..=t {
+            assert!(step(kind, l) > step(kind, l - 1), "{kind:?} {l}");
+        }
+    }
+}

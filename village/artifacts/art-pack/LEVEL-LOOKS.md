@@ -26,20 +26,34 @@ two neighbouring levels look the same.
 ### Buildings (Keep, Mint, Farm, Treasury, Granary, Barracks, Muster Ground, Ballista,
 ### Watchtower, Skyguard, Mage Tower, Chapel, Trebuchet, Scholar's Hall)
 
-| Level | What changes |
-|---|---|
-| 1 | The model as built: sand-cream stone, terracotta roof |
-| 2 | One blue pennant on the left corner |
-| 3 | Roof turns slate blue (no roof: the timber is painted; glowing parts turn blue) |
-| 4 | Stone turns grey; the pennant (and any banner the model carries) turns red |
-| 5 | Iron trim turns gold; a gold ball on the pennant pole and on the highest roof point |
-| 6 | Roof turns royal red (glow pink); a second pennant; milestone: stands 5% taller |
-| 7 | Stone turns blue-grey |
-| 8 | Roof turns dark slate (glow white); pole and roof ornaments become glowing crystals |
-| 9 | Stone turns dark granite; two glowing braziers by the pennants |
-| 10 | Roof turns copper green (glow green); pennants turn gold; milestone: 10% taller |
-| 11 | Stone turns white marble |
-| 12 | Roof turns violet (glow gold); a bigger crystal |
+The ladder has 12 steps. A kind with 12 levels (Mint, Farm) walks it one level per step; a kind
+with fewer levels spreads them over it (`levels::step`), so its top level always wears the top of
+the ladder and each of its levels is a bigger jump: 3 levels (Chapel) are steps 1, 7, 12; 6 levels
+(Muster, Trebuchet, Skyguard, Mage Tower, Scholar's Hall) are 1, 3, 5, 8, 10, 12; 10 levels
+(Ballista, Watchtower, Barracks) are 1, 2, 3, 5, 6, 7, 8, 10, 11, 12; the Keep's 8 are
+1, 3, 4, 6, 7, 9, 10, 12.
+
+The roof changes at every step (it is the biggest surface at game zoom); stone, trim and parts
+come on top:
+
+| Step | Roof | Also |
+|---|---|---|
+| 1 | Terracotta (the model as built), sand-cream stone | |
+| 2 | Timber brown | one blue pennant |
+| 3 | Slate blue | |
+| 4 | Lead grey | stone turns grey; pennants (and the model's banners) turn red |
+| 5 | Royal red | iron trim turns gold; gold ball on the pennant pole and the roof's peak |
+| 6 | Gilt | second pennant; milestone: stands 7% taller |
+| 7 | Dark slate | stone turns blue-grey |
+| 8 | Copper green | ornaments become glowing crystals |
+| 9 | Midnight blue | stone turns dark granite; two glowing braziers |
+| 10 | Violet crystal | pennants turn gold; milestone: 14% taller |
+| 11 | Deep amethyst | stone turns white marble |
+| 12 | Obsidian | a bigger crystal; glowing parts turn lava orange |
+
+Buildings without a roof take the roof colour on their timber or earth (Farm, Skyguard, Mint's
+earth, Trebuchet's frame); glowing parts (Mage Tower crystal, Chapel cauldron and windows) take a
+matching glow at every step.
 
 Notes:
 - The Keep also swaps its model at 4 and 7 (keep_1, keep_2, keep_3), the big silhouette steps.
@@ -73,9 +87,10 @@ The Mason's Lodge has one level, so no ladder.
 
 ## Proof
 
-- levels/<kind>.png: every level of one kind in the game, level 1 first, along each row and then
-  the next row, from `dev levels <kind>` (a dev-only showcase village). The castle behind is the
-  level-8 Keep.
-- mixed-levels-*.png: the grown village with each building at its own level (`dev shuffle`).
-- Weakest steps at game zoom: the Farm and the Muster Ground (no roof or stone of their own; their
-  frame, earth and banners carry the ladder, plus pennants, ornaments and braziers).
+- logic/tests/levels.rs: every kind at every level up to the higher of its Keep-8 top and the
+  highest level a campaign camp uses has a look; neighbouring levels differ; every kind spans the
+  whole ladder.
+- artifacts/art-levels/levels/<kind>.png: every level of one kind, from `dev levels <kind>` (a
+  dev-only showcase village) at 1440x812 and game zoom, cropped and enlarged by
+  tools/level_sheets.py. Level 1 is nearest the castle (a Keep 8, not part of the set).
+- artifacts/art-levels/mixed-village.png (`dev shuffle`) and camp-42.png.

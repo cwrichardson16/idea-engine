@@ -1,8 +1,10 @@
 //! Level looks: every upgradable building and every wall looks different at
 //! each level, the way the reference game does it (artifacts/art-pack/LEVEL-LOOKS.md):
-//! a material ladder (sand stone → grey → blue-grey → granite → marble;
-//! terracotta roofs → slate → royal red → dark slate → copper → violet;
-//! iron trim turning gold) plus parts added on top (pennants, a gold then a
+//! a 12-step material ladder (sand stone → grey → blue-grey → granite →
+//! marble; a new roof every step, terracotta → timber → slate → lead → red →
+//! gilt → dark slate → copper → midnight → violet → amethyst → obsidian;
+//! iron trim turning gold; a kind with fewer levels spreads them over the
+//! steps, `step`) plus parts added on top (pennants, a gold then a
 //! crystal finial, glowing braziers) and a taller silhouette at milestone
 //! levels. Walls climb timber → sand stone → grey → gold-capped → crystal →
 //! spiked granite → gold spikes → obsidian with a lava cap.
@@ -25,24 +27,39 @@ const STONE: [[&str; 3]; 5] = [
     ["#8a8692", "#696571", "#78747f"],
     ["#f7f4ef", "#ddd6cc", "#ebe5dc"],
 ];
-/// Roof ladder: (light, dark). Tier 0 keeps the terracotta.
-const ROOF: [[&str; 2]; 6] = [
+/// Roof ladder, one colour per step so every level shows a new roof (the
+/// biggest surface at game zoom): (light, dark). Step 1 keeps the model's
+/// terracotta; then timber, slate, lead, royal red, gilt, dark slate,
+/// copper, midnight, violet crystal, deep amethyst, obsidian.
+const ROOF: [[&str; 2]; 12] = [
     ["", ""],
+    ["#a5764a", "#835a35"],
     ["#7ea3d6", "#5f84bd"],
+    ["#a3adb8", "#828c98"],
     ["#d65a4f", "#b2423b"],
+    ["#e3b23c", "#c4922a"],
     ["#5f6782", "#474e66"],
-    ["#5fbfa6", "#43987f"],
-    ["#9a6fd0", "#7a52b2"],
+    ["#4fae94", "#368a72"],
+    ["#34406e", "#252f55"],
+    ["#a77de0", "#8459c4"],
+    ["#6a3a96", "#4f2878"],
+    ["#2e2a36", "#1f1c26"],
 ];
 /// Glowing parts (a Mage Tower's crystal, a Chapel's cauldron and windows)
-/// follow the roof tier: (base colour, linear emission).
-const GLOW: [(&str, [f32; 3]); 6] = [
+/// follow the roof step: (base colour, linear emission).
+const GLOW: [(&str, [f32; 3]); 12] = [
     ("", [0.0; 3]),
+    ("#ffc98f", [2.2, 1.2, 0.4]),
     ("#8fc4ff", [0.5, 1.0, 2.4]),
+    ("#e6f0ff", [1.4, 1.6, 2.0]),
     ("#ff8fb0", [2.2, 0.6, 1.0]),
-    ("#f2f2ff", [1.6, 1.6, 2.0]),
-    ("#8fffc4", [0.6, 2.2, 1.2]),
     ("#ffd36b", [2.4, 1.6, 0.4]),
+    ("#c8d0ff", [1.0, 1.2, 2.4]),
+    ("#8fffc4", [0.6, 2.2, 1.2]),
+    ("#7fa8ff", [0.4, 0.9, 2.8]),
+    ("#d9a8ff", [1.6, 0.7, 2.6]),
+    ("#ff9cf0", [2.4, 0.6, 2.2]),
+    ("#ff7a2a", [2.6, 0.9, 0.15]),
 ];
 const GOLD: &str = "#e8b93a";
 
@@ -84,12 +101,33 @@ fn finial_fits(kind: Kind) -> bool {
     matches!(kind, Kind::TownHall | Kind::GoldStorage | Kind::ElixirStorage | Kind::Barracks | Kind::ArcherTower | Kind::Chapel | Kind::Lab | Kind::ArmyCamp)
 }
 
-/// The look of `kind` at `level` (1-based; a level past the ladder keeps its top).
+/// The ladder has 12 steps. A kind with fewer levels spreads its levels over
+/// them, so its top level always wears the top of the ladder (crystal,
+/// violet roof) and each of its steps is a bigger change, as the reference
+/// game's short-ladder buildings do.
+pub const STEPS: u8 = 12;
+
+/// The ladder step `kind` wears at `level` (1 to `STEPS`).
+pub fn step(kind: Kind, level: u8) -> u8 {
+    let top = kind.max_level();
+    let l = level.max(1);
+    if top <= 1 || top >= STEPS {
+        return l.min(STEPS);
+    }
+    if l >= top {
+        return STEPS;
+    }
+    // Rounded to the nearest step; strictly rising, so neighbours differ.
+    let span = u32::from(STEPS - 1);
+    1 + ((u32::from(l - 1) * span * 2 + u32::from(top - 1)) / (u32::from(top - 1) * 2)) as u8
+}
+
+/// The look of `kind` at `level` (1-based; a level past the top keeps the top).
 pub fn look(kind: Kind, level: u8) -> Look {
     if kind == Kind::Wall {
         return wall(level);
     }
-    let l = level.max(1);
+    let l = step(kind, level);
     let count = |steps: &[u8]| steps.iter().filter(|&&s| l >= s).count();
     let flags = match l {
         0..=1 => 0,
@@ -109,7 +147,7 @@ pub fn look(kind: Kind, level: u8) -> Look {
     };
     Look {
         stone: count(&[4, 7, 9, 11]),
-        roof: count(&[3, 6, 8, 10, 12]),
+        roof: usize::from(l - 1),
         gold: l >= 5,
         flags,
         flag,
@@ -118,8 +156,8 @@ pub fn look(kind: Kind, level: u8) -> Look {
         braziers: l >= 9,
         tall: match l {
             0..=5 => 1.0,
-            6..=9 => 1.05,
-            _ => 1.1,
+            6..=9 => 1.07,
+            _ => 1.14,
         },
         spikes: 0,
         wall: Vec::new(),

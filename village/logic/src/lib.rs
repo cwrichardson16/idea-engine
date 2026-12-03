@@ -1441,6 +1441,7 @@ pub fn command(w: &mut World, cmd: &str) {
                     b.level = 1 + ((b.id * 7 + b.x as u32) % u32::from(b.kind.max_level())) as u8;
                 }
             }
+            "grown" => w.insert_resource(Town::dev_grown()),
             // `dev levels <kind key>`: the level showcase village (contact sheets).
             "levels" => {
                 if let Some(kind) = words.next().and_then(Kind::from_key) {

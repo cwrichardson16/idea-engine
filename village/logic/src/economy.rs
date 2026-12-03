@@ -1598,6 +1598,55 @@ impl Town {
         t.dev_rich();
         t
     }
+    /// Dev only: a grown Keep-8 village with up to three of every kind at
+    /// mixed levels and a wall ring round the Keep whose level changes every
+    /// few pieces (`dev grown`, the mixed-level screenshot). It may break the
+    /// count rules: dev mode only.
+    pub fn dev_grown() -> Town {
+        let mut t = Town::new();
+        t.buildings.truncate(1);
+        let (kx, kz) = (20, 20);
+        let keep = &mut t.buildings[0];
+        (keep.level, keep.x, keep.z) = (MAX_LEVEL, kx, kz);
+        let mut id = 2;
+        // The ring: one tile out from the Keep's 4x4, level up every 3 pieces.
+        let mut ring = Vec::new();
+        for i in -2..6 {
+            ring.extend([(kx + i, kz - 2), (kx + i, kz + 5)]);
+        }
+        for i in -1..5 {
+            ring.extend([(kx - 2, kz + i), (kx + 5, kz + i)]);
+        }
+        for (i, &(x, z)) in ring.iter().enumerate() {
+            let level = (i / 3 % 8) as u8 + 1;
+            t.buildings.push(Building { id, kind: Kind::Wall, level, x, z, ..Building::default() });
+            id += 1;
+        }
+        let free = |t: &Town, x: i32, z: i32, s: i32| {
+            x >= 2 && z >= 2 && x + s <= GRID - 2 && z + s <= GRID - 2
+                && t.buildings.iter().all(|o| {
+                    let os = o.kind.size();
+                    x + s < o.x || o.x + os < x || z + s < o.z || o.z + os < z
+                })
+        };
+        let mut n = 0u32;
+        for kind in KINDS.into_iter().filter(|k| !matches!(k, Kind::TownHall | Kind::Wall)) {
+            let top = kind.max_level();
+            let copies = kind.max_count(MAX_LEVEL).min(3) as u32;
+            for c in 0..copies {
+                let s = kind.size();
+                let spot = (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).find(|&(x, z)| free(&t, x, z, s));
+                let Some((x, z)) = spot else { break };
+                let level = 1 + ((n * 5 + c * 3) % u32::from(top)) as u8;
+                t.buildings.push(Building { id, kind, level, x, z, ..Building::default() });
+                id += 1;
+                n += 1;
+            }
+        }
+        t.next_id = id;
+        t.dev_rich();
+        t
+    }
     /// Dev only: open every single-player level (a star on each unwon one).
     pub fn dev_camps(&mut self) {
         for s in self.stars.iter_mut().filter(|s| **s == 0) {
