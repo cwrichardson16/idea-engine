@@ -2188,3 +2188,79 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   expect disabled "hero-ability"
   expect state hud.raid_ability_reason == "Dragonfire is used up"
   screenshot "artifacts/lore/hero-raid-844.png"
+
+// First-run guide (day-1 onboarding): only a fresh save (no stored guideSeen) sees it.
+test "First-run guide: a fresh save shows five steps, Back works, Start playing closes it, and it stays closed"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  expect text "guide-step" == "Step 1 of 5"
+  expect text "guide-title" == "Welcome to your village"
+  expect tree missing "guide-back"
+  tap "guide-next"
+  expect text "guide-step" == "Step 2 of 5"
+  expect text "guide-title" == "Study in Anki, earn Knowledge"
+  tap "guide-back"
+  expect text "guide-step" == "Step 1 of 5"
+  tap "guide-next"
+  tap "guide-next"
+  expect text "guide-step" == "Step 3 of 5"
+  expect text "guide-title" == "Link your Anki"
+  expect tree has "guide-link"
+  expect tree has "guide-install"
+  tap "guide-next"
+  expect text "guide-title" == "Build and upgrade"
+  tap "guide-next"
+  expect text "guide-step" == "Step 5 of 5"
+  expect text "guide-title" == "Raid for loot"
+  tap "guide-next"
+  expect tree missing "guide"
+  expect state guideSeen == true
+  tap "shop-open"
+  expect tree has "shop"
+  reload
+  tap "play"
+  clock +500
+  expect tree has "world"
+  expect tree missing "guide"
+
+test "First-run guide: Skip closes it at once and it is not shown again"
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  tap "guide-next"
+  tap "guide-skip"
+  expect tree missing "guide"
+  expect state guideSeen == true
+  reload
+  tap "play"
+  clock +500
+  expect tree missing "guide"
+
+test "First-run guide: Open the Study panel goes to Link Anki"
+  size 844x390
+  tap "play"
+  clock +500
+  tap "guide-next"
+  tap "guide-next"
+  tap "guide-link"
+  expect tree missing "guide"
+  expect tree has "study-panel"
+  expect state guideSeen == true
+
+test "First-run guide: a player who has seen it doesn't get it, and Settings replays it"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree missing "guide"
+  tap "cloud"
+  expect tree has "account"
+  tap "guide-replay"
+  expect tree missing "account"
+  expect tree has "guide"
+  expect text "guide-step" == "Step 1 of 5"
+  tap "guide-skip"
+  expect tree missing "guide"
