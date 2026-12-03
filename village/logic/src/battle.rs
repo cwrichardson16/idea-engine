@@ -3,6 +3,7 @@
 //! are in thousandths of a tile; time is in ticks of the village's 30 Hz.
 
 use crate::economy::{Kind, Spell, Town, Troop, GRID, TROOPS};
+use crate::heroes::{Hero, DRAGONFIRE_REACH, HEROES};
 use exact_game::*;
 
 /// Ticks per second (the village's HZ).
@@ -769,6 +770,12 @@ pub struct Unit {
     /// A Sapper that has blown up (on contact, or as it fell), or a
     /// Balloonist that dropped its last bomb as it fell: once only.
     pub blew: bool,
+    /// A hero (its `heroes::HEROES` index + 1; 0: a troop) at `hero_level`.
+    /// A hero's `troop` is the Spearman (it goes for any building).
+    pub hero: u8,
+    pub hero_level: u8,
+    /// Its ability was used (once a battle).
+    pub ability_used: bool,
 }
 
 impl Unit {
@@ -872,6 +879,8 @@ pub struct Battle {
     /// Spells cast so far, and their bolts still to strike.
     pub cast: u32,
     pub bolts: Vec<Bolt>,
+    /// Heroes still to drop, their levels per `heroes::HEROES` index (0: none or dropped).
+    pub heroes: Vec<u8>,
     /// Each target's way in, kept between ticks while the standing walls
     /// stay the same: a speed-up only (never saved, hashed or compared).
     #[data(skip)]
@@ -979,6 +988,111 @@ impl Battle {
         self.spells = spells;
         self.spell_levels = levels;
         self
+    }
+
+    /// The same battle with heroes to drop (levels per `HEROES` index; 0: none).
+    pub fn with_heroes(mut self, heroes: Vec<u8>) -> Battle {
+        self.heroes = heroes;
+        self
+    }
+
+    /// Why hero `h` can't be dropped on (x, z): none, already dropped, or
+    /// where a troop couldn't go.
+    pub fn can_deploy_hero(&self, h: Hero, x: i32, z: i32) -> Result<(), String> {
+        if self.heroes.get(h.index()).copied().unwrap_or(0) == 0 {
+            return Err(format!("No {} in this battle", h.name()));
+        }
+        // The same ground rules as a troop (it walks like a Spearman).
+        let mut probe = self.clone();
+        probe.reserve = vec![1; TROOPS.len()];
+        probe.can_deploy(Troop::Fighter, x, z)
+    }
+
+    /// Drops hero `h` on tile (x, z) (once a battle).
+    pub fn deploy_hero(&mut self, h: Hero, x: i32, z: i32) -> Result<(), String> {
+        self.can_deploy_hero(h, x, z)?;
+        let level = self.heroes[h.index()];
+        self.heroes[h.index()] = 0;
+        let (hp, ..) = h.stats(level);
+        self.units.push(Unit {
+            troop: Troop::Fighter,
+            x: i64::from(x) * MILLI + MILLI / 2,
+            z: i64::from(z) * MILLI + MILLI / 2,
+            hp,
+            hero: h.index() as u8 + 1,
+            hero_level: level,
+            ..Unit::default()
+        });
+        self.deployed += 1;
+        Ok(())
+    }
+
+    /// The unit index of hero `h` in this battle, if dropped.
+    pub fn hero_unit(&self, h: Hero) -> Option<usize> {
+        self.units.iter().position(|u| u.hero == h.index() as u8 + 1)
+    }
+
+    /// Why hero `h`'s ability can't be used now.
+    pub fn can_use_ability(&self, h: Hero) -> Result<usize, String> {
+        if self.over {
+            return Err("The battle is over".into());
+        }
+        let Some(i) = self.hero_unit(h) else { return Err(format!("Drop the {} first", h.name())) };
+        let u = &self.units[i];
+        if !u.alive() {
+            return Err(format!("The {} is down", h.name()));
+        }
+        if u.ability_used {
+            return Err(format!("{} is used up", h.ability().0));
+        }
+        Ok(i)
+    }
+
+    /// Hero `h`'s ability. Dragonfire: every standing building (not a wall,
+    /// not a hidden trap) whose centre is within `DRAGONFIRE_REACH` (plus
+    /// its half size) of the knight and inside a 90-degree cone towards his
+    /// target (all round him when he has none) takes the dragon's fire.
+    /// Returns how many buildings it hit.
+    pub fn use_ability(&mut self, h: Hero) -> Result<u32, String> {
+        let i = self.can_use_ability(h)?;
+        self.units[i].ability_used = true;
+        let (hx, hz, level) = (self.units[i].x, self.units[i].z, self.units[i].hero_level);
+        let facing = self.units[i].target.map(|t| self.targets[t as usize].centre()).map(|(cx, cz)| (cx - hx, cz - hz));
+        let damage = h.ability_damage(level);
+        let mut hit = 0;
+        for ti in 0..self.targets.len() {
+            let t = &self.targets[ti];
+            if !t.alive() || !t.kind.scores() {
+                continue;
+            }
+            let (cx, cz) = t.centre();
+            let (vx, vz) = (cx - hx, cz - hz);
+            let reach = DRAGONFIRE_REACH + t.half();
+            if vx * vx + vz * vz > reach * reach {
+                continue;
+            }
+            // In the cone: within 45 degrees of facing (dot >= |v||f| cos 45).
+            if let Some((fx, fz)) = facing.filter(|&(fx, fz)| fx != 0 || fz != 0) {
+                let dot = vx * fx + vz * fz;
+                let (v2, f2) = (vx * vx + vz * vz, fx * fx + fz * fz);
+                // Milli-tile squares: scale down so the products fit in i64.
+                if v2 > 0 && (dot <= 0 || 2 * (dot / 1000) * (dot / 1000) < (v2 / 1000) * (f2 / 1000)) {
+                    continue;
+                }
+            }
+            self.shots.push(Shot { from_x: hx, from_z: hz, to_x: cx, to_z: cz, magic: 2, ..Shot::default() });
+            self.hurt(ti, damage);
+            hit += 1;
+        }
+        Ok(hit)
+    }
+
+    /// A unit's battle stats: a hero's from its kind and level, a troop's from its researched level.
+    fn unit_stats(&self, u: &Unit) -> (i32, i32, u32, i64, i64) {
+        match u.hero.checked_sub(1).and_then(|i| HEROES.get(i as usize)) {
+            Some(h) => h.stats(u.hero_level),
+            None => troop_stats(u.troop, self.level_of(u.troop)),
+        }
     }
 
     /// The same battle working every way in out afresh each tick, keeping
@@ -1179,6 +1293,7 @@ impl Battle {
             wall: None,
             flung: 0,
             blew: false,
+            ..Unit::default()
         });
         self.deployed += 1;
         Ok(())
@@ -1242,7 +1357,7 @@ impl Battle {
             };
             self.units[i].target = target.map(|t| t as u32);
             let Some(mut ti) = target else { continue };
-            let (_, damage, every, speed, reach) = troop_stats(self.units[i].troop, self.level_of(self.units[i].troop));
+            let (_, damage, every, speed, reach) = self.unit_stats(&self.units[i]);
             // Walls (only when some stand): a troop that can't reach its
             // building in a straight line follows the cheapest way in, going
             // round through a gap unless that is `WALL_DETOUR` tiles longer,
@@ -1630,6 +1745,7 @@ impl Battle {
         } else if (self.deployed > 0 || self.cast > 0)
             && self.units.iter().all(|u| !u.alive())
             && self.reserve.iter().all(|&n| n == 0)
+            && self.heroes.iter().all(|&n| n == 0)
             // Clash: a spell still to cast (or still striking) keeps it going.
             && self.spells.iter().all(|&n| n == 0)
             && self.bolts.is_empty()
@@ -1650,7 +1766,7 @@ impl Battle {
 
     /// Troops of each kind still standing (they don't come home: used up).
     pub fn alive(&self, t: Troop) -> u32 {
-        self.units.iter().filter(|u| u.troop == t && u.alive()).count() as u32
+        self.units.iter().filter(|u| u.troop == t && u.hero == 0 && u.alive()).count() as u32
     }
 }
 

@@ -100,6 +100,12 @@ pub struct Anki {
     pub streak: u32,
     /// Why some minutes didn't count ("" when none).
     pub gap: String,
+    /// Cards (v19): today's counted cards, how many card tiers this player
+    /// can open (3 free, 5 Pro; 0 from a server before cards) and the bits
+    /// of today's opened card chests (bit 0 Bronze ... bit 4 Mythic).
+    pub cards: u32,
+    pub card_tiers: u32,
+    pub card_chests: u32,
     /// The last failure to show ("" when fine).
     pub error: String,
 }
@@ -689,6 +695,9 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
                 remaining: n(6),
                 streak: n(7),
                 gap: rest.get(8).unwrap_or(&"").to_string(),
+                cards: n(9),
+                card_tiers: n(10),
+                card_chests: n(11),
                 error: String::new(),
             };
             if !c.anki.linked && !c.anki_code.is_empty() {

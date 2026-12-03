@@ -5,6 +5,7 @@
 
 use crate::battle::*;
 use crate::economy::*;
+use crate::heroes::{Hero, HEROES};
 use exact_game::*;
 
 #[derive(Default, Resource)]
@@ -13,7 +14,7 @@ pub struct Fight {
     pub battle: Option<Battle>,
     /// The troop kind the next tap drops, by `TROOPS` index; from
     /// `TROOPS.len()` on, the spell the next tap casts (by `SPELLS` index
-    /// after the troops).
+    /// after the troops); after the spells, the hero (by `HEROES` index).
     pub troop: u32,
     /// Thunderbolt bolts drawn this raid (page tests read it).
     pub bolts_drawn: u32,
@@ -212,6 +213,8 @@ pub const SAPPER_MODEL: &str = "sapper.model";
 pub const BALLOONIST_MODEL: &str = "balloonist.model";
 /// The Wizard: cream and rust hooded robe, a lantern staff, flame in hand.
 pub const WIZARD_MODEL: &str = "wizard.model";
+/// A hero is drawn as its troop model this much bigger (placeholder look).
+pub const HERO_SCALE: f32 = 1.6;
 /// Where a Mage Tower's crystal floats (its bolts leave from there;
 /// tools/blender/pack.py `CRYSTAL_Z`).
 pub const MAGE_ORB_Y: f32 = 3.05;
@@ -316,10 +319,12 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
                 s
             };
             let spell_levels = town.spell_levels_now();
+            // Recruited heroes join single-player raids (PvP waits for the referee to know heroes).
+            let heroes = town.battle_heroes();
             let first = reserve.iter().position(|&n| n > 0).unwrap_or(0) as u32;
             drop(town);
             let mut f = w.resource_mut::<Fight>();
-            f.battle = Some(Battle::level(camp, taken, levels, reserve).with_spells(spells, spell_levels));
+            f.battle = Some(Battle::level(camp, taken, levels, reserve).with_spells(spells, spell_levels).with_heroes(heroes));
             f.pvp = false;
             f.log.clear();
             f.bolts_drawn = 0;
@@ -333,9 +338,20 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         }
         "troop" => {
             let i: usize = arg.parse().map_err(|_| "No such troop".to_string())?;
-            if i < TROOPS.len() + SPELLS.len() {
+            if i < TROOPS.len() + SPELLS.len() + HEROES.len() {
                 w.resource_mut::<Fight>().troop = i as u32;
             }
+            Ok(true)
+        }
+        // `ability <hero key>`: the hero's ability (Dragonfire), once a battle.
+        "ability" => {
+            let h = Hero::from_key(arg).ok_or_else(|| "No such hero".to_string())?;
+            let mut f = w.resource_mut::<Fight>();
+            let Some(b) = f.battle.as_mut() else { return Ok(true) };
+            let hit = b.use_ability(h)?;
+            drop(f);
+            let (name, _) = h.ability();
+            crate::toast(w, &format!("🔥 {name}! {hit} {} scorched", if hit == 1 { "building" } else { "buildings" }));
             Ok(true)
         }
         // Dev only (page tests): `devkeg x,z` hides an armed Sky Keg on tile
@@ -358,8 +374,9 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         "devdrop" if w.resource::<crate::DevMode>().0 => {
             let f = w.resource::<Fight>();
             let tile = f.battle.as_ref().and_then(|b| {
-                let t = TROOPS.get(f.troop as usize).copied();
-                t.and_then(|t| dev_drop_tile(b, t))
+                // A hero walks like a Spearman: the same free tile.
+                let t = TROOPS.get(f.troop as usize).copied().or_else(|| (f.troop as usize >= TROOPS.len() + SPELLS.len()).then_some(Troop::Fighter));
+                t.and_then(|t| if f.troop as usize >= TROOPS.len() + SPELLS.len() { dev_drop_any(b, t) } else { dev_drop_tile(b, t) })
             });
             drop(f);
             let (x, z) = tile.unwrap_or(DEV_DROP);
@@ -405,9 +422,28 @@ pub fn dev_drop_tile(b: &Battle, t: Troop) -> Option<(i32, i32)> {
         .min_by_key(|&(x, z)| ((x - cx).pow(2) + (z - cz).pow(2), z, x))
 }
 
+/// Dev only: like `dev_drop_tile`, for a hero (ground rules only, no reserve needed).
+fn dev_drop_any(b: &Battle, t: Troop) -> Option<(i32, i32)> {
+    let mut probe = b.clone();
+    probe.reserve = vec![1; TROOPS.len()];
+    dev_drop_tile(&probe, t)
+}
+
 /// A tap on tile (x, z) during a raid drops the selected troop there.
 pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
     let mut f = w.resource_mut::<Fight>();
+    // A hero picked: the tap drops it (once a battle), then the first troop left is picked.
+    if let Some(&h) = (f.troop as usize).checked_sub(TROOPS.len() + SPELLS.len()).and_then(|i| HEROES.get(i)) {
+        let Some(b) = f.battle.as_mut() else { return Ok(()) };
+        if b.heroes.get(h.index()).copied().unwrap_or(0) == 0 {
+            return Ok(());
+        }
+        b.deploy_hero(h, x, z)?;
+        if let Some(next) = b.reserve.iter().position(|&n| n > 0) {
+            f.troop = next as u32;
+        }
+        return Ok(());
+    }
     // A spell picked: the tap casts it there (Keep 2-5 pack piece 5).
     if let Some(&s) = (f.troop as usize).checked_sub(TROOPS.len()).and_then(|i| SPELLS.get(i)) {
         let Some(b) = f.battle.as_mut() else { return Ok(()) };
@@ -491,7 +527,7 @@ fn spawn_arrow(w: &mut World, from: Vec3) -> Entity {
 pub fn draw_units(w: &mut World) {
     let half = GRID as f32 / 2.0;
     let tick = w.resource::<Fight>().battle.as_ref().map_or(0, |b| b.tick);
-    let units: Vec<(Troop, i64, i64, bool, Option<(f32, f32)>, u32)> = match &w.resource::<Fight>().battle {
+    let units: Vec<(Troop, i64, i64, bool, Option<(f32, f32)>, u32, bool)> = match &w.resource::<Fight>().battle {
         Some(b) => b
             .units
             .iter()
@@ -500,7 +536,7 @@ pub fn draw_units(w: &mut World) {
                     let (cx, cz) = b.targets[t as usize].centre();
                     (cx as f32 / MILLI as f32 - half, cz as f32 / MILLI as f32 - half)
                 });
-                (u.troop, u.x, u.z, u.alive(), aim, u.flung)
+                (u.troop, u.x, u.z, u.alive(), aim, u.flung, u.hero > 0)
             })
             .collect(),
         None => Vec::new(),
@@ -522,12 +558,14 @@ pub fn draw_units(w: &mut World) {
     }
     acts.truncate(units.len());
     let units_fly: Vec<bool> = units.iter().map(|u| u.0.flies()).collect();
-    for (i, (troop, x, z, alive, aim, flung)) in units.into_iter().enumerate() {
+    for (i, (troop, x, z, alive, aim, flung, hero)) in units.into_iter().enumerate() {
         let up = fling(flung);
         let (ox, oz) = ((i * 7 % 5) as f32 * 0.12 - 0.24, (i * 3 % 7) as f32 * 0.08 - 0.24);
         let (px, pz) = (x as f32 / MILLI as f32 - half + ox, z as f32 / MILLI as f32 - half + oz);
         {
             let (model, scale, _) = troop_look(troop);
+            // A hero: the troop model at hero size (generic look until its art comes).
+            let scale = if hero { scale * HERO_SCALE } else { scale };
             let (act, was_x, was_z) = acts.get(i).copied().unwrap_or((Act::Idle, x, z));
             let now = if !alive {
                 Act::Dead

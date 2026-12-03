@@ -1,0 +1,214 @@
+//! Heroes, Lore and XP (ROADMAP "cards -> Lore + uncapped XP"; owner roster
+//! 2026-12-02): the roster (Dragon Knight playable at Keep 4, three disabled
+//! entries hidden), Lore costs rising, level caps per Keep, instant upgrades
+//! with Lore, the card events, the player's level, the save, and the hero
+//! in battle with Dragonfire.
+use exact_game::*;
+use village_logic::battle::*;
+use village_logic::economy::*;
+use village_logic::heroes::*;
+use village_logic::*;
+
+fn town_at(th: u8) -> Town {
+    let mut t = Town::bare();
+    for _ in 1..th {
+        t.dev_town_hall(0);
+    }
+    t
+}
+
+fn plan(kind: Kind, x: i32, z: i32) -> Plan {
+    Plan { kind, level: 1, x, z, gold: 0, elixir: 0 }
+}
+
+#[test]
+fn the_roster_has_one_playable_hero_and_three_hidden_ones() {
+    let keys: Vec<&str> = HEROES.iter().map(|h| h.key()).collect();
+    assert_eq!(keys, ["dragonknight", "plaguedoctor", "huntress", "gargoyle"]);
+    assert_eq!(Hero::DragonKnight.name(), "Dragon Knight");
+    assert_eq!(Hero::DragonKnight.ability().0, "Dragonfire");
+    assert_eq!(HEROES.iter().filter(|h| h.enabled()).count(), 1);
+    assert_eq!(
+        HEROES.iter().map(|h| (h.role(), h.unlock_keep())).collect::<Vec<_>>(),
+        [("Melee", 4), ("Healer", 6), ("Ranged", 8), ("Flyer", 9)]
+    );
+    // Disabled kinds stay locked whatever the Keep.
+    for h in &HEROES[1..] {
+        assert_eq!(h.cap(8), 0, "{}", h.name());
+        assert!(town_at(8).can_level_hero(*h).is_err());
+    }
+    // Every key round-trips (the save keys hero levels by kind).
+    for h in HEROES {
+        assert_eq!(Hero::from_key(h.key()), Some(h));
+    }
+}
+
+#[test]
+fn level_caps_rise_with_the_keep_and_lore_costs_rise_with_the_level() {
+    let h = Hero::DragonKnight;
+    assert_eq!((1..=8).map(|k| h.cap(k)).collect::<Vec<_>>(), [0, 0, 0, 5, 7, 10, 10, 10]);
+    let costs: Vec<u32> = (0..HERO_MAX).map(|l| h.lore_cost(l).unwrap()).collect();
+    assert_eq!(costs[0], 0, "recruiting is free");
+    assert!(costs[1..].windows(2).all(|w| w[1] > w[0]), "each level costs more Lore: {costs:?}");
+    assert_eq!(h.lore_cost(HERO_MAX), None, "level 10 is the top");
+    // Stats grow every level; the dragon (Dragonfire) grows too.
+    for l in 1..HERO_MAX {
+        let (a, b) = (h.stats(l), h.stats(l + 1));
+        assert!(b.0 > a.0 && b.1 > a.1, "level {l}");
+        assert!(h.ability_damage(l + 1) > h.ability_damage(l));
+        assert!(h.dragon_scale(l + 1) > h.dragon_scale(l));
+    }
+    // Sturdier than a Lancer, a melee hitter.
+    assert!(h.stats(1).0 > troop_stats(Troop::Brute, 1).0);
+    assert!(h.stats(1).4 <= MELEE_REACH);
+}
+
+#[test]
+fn recruit_at_keep_4_then_level_with_lore_instantly_up_to_the_keeps_cap() {
+    let h = Hero::DragonKnight;
+    let mut t = town_at(3);
+    assert_eq!(t.can_level_hero(h), Err("Unlocks at Keep 4".into()));
+    t.dev_town_hall(0);
+    assert_eq!(t.town_hall_level(), 4);
+    assert_eq!(t.level_hero(h), Ok(1), "recruiting is free");
+    assert_eq!(t.lore, 0);
+    assert_eq!(t.can_level_hero(h), Err("Need 50 more Lore".into()));
+    t.lore = 1000;
+    let busy = t.builders_busy();
+    for want in 2..=5 {
+        assert_eq!(t.level_hero(h), Ok(want));
+    }
+    assert_eq!(t.builders_busy(), busy, "no mason, no timer");
+    assert_eq!(t.lore, 1000 - (50 + 80 + 110 + 150));
+    assert_eq!(t.can_level_hero(h), Err("Upgrade the Keep to level 5 for more".into()));
+    assert!(t.valid());
+}
+
+#[test]
+fn card_events_pay_lore_and_xp_and_the_level_curve_is_50_x_l() {
+    let mut t = town_at(1);
+    assert_eq!(player_level(0), (1, 0, 50));
+    assert_eq!(player_level(49), (1, 49, 50));
+    assert_eq!(player_level(50), (2, 0, 100));
+    assert_eq!(player_level(150), (3, 0, 150));
+    assert_eq!(player_level(2250).0, 10);
+    let msg = t.apply_study("xp", 60, 1, 0);
+    assert!(msg.contains("Level 2"), "{msg}");
+    assert_eq!(t.xp, 60);
+    let tiers = [(1, 20, "Bronze"), (2, 40, "Silver"), (3, 80, "Gold"), (4, 70, "Diamond"), (5, 70, "Mythic")];
+    let mut lore = 0;
+    for (n, pay, name) in tiers {
+        let msg = t.apply_study("card_chest", n, 1, 0);
+        lore += pay;
+        assert_eq!(t.lore, lore, "{msg}");
+        assert!(msg.contains(name) && msg.contains(&format!("+{pay} Lore")), "{msg}");
+    }
+    assert_eq!(t.apply_study("card_chest", 6, 1, 0), "", "no 6th tier");
+    assert_eq!(t.lore, 280);
+    // Lore comes from nothing else: the minute chests and Knowledge leave it alone.
+    t.apply_study("chest", 2, 1, 0);
+    t.apply_study("knowledge", 30, 1, 0);
+    assert_eq!(t.lore, 280);
+}
+
+#[test]
+fn lore_xp_and_heroes_survive_the_save() {
+    let mut t = town_at(5);
+    t.lore = 77;
+    t.xp = 123_456;
+    t.lore += 1000;
+    t.level_hero(Hero::DragonKnight).unwrap();
+    t.level_hero(Hero::DragonKnight).unwrap();
+    let text = t.encode();
+    assert!(text.ends_with("#1027,123456;dragonknight.2"), "{text}");
+    let back = Town::decode(&text).unwrap();
+    assert_eq!((back.lore, back.xp, back.hero_level(Hero::DragonKnight)), (1027, 123_456, 2));
+    assert_eq!(back, t);
+}
+
+#[test]
+fn the_dragon_knight_joins_a_battle_once_and_fights() {
+    let mut b = Battle::on(&[plan(Kind::GoldStorage, 20, 20)], vec![0; TROOPS.len()], 0).with_heroes(vec![3, 0, 0, 0]);
+    assert!(b.can_deploy_hero(Hero::PlagueDoctor, 0, 0).is_err(), "not brought");
+    b.deploy_hero(Hero::DragonKnight, 0, 0).unwrap();
+    assert!(b.deploy_hero(Hero::DragonKnight, 1, 0).is_err(), "once a battle");
+    let i = b.hero_unit(Hero::DragonKnight).unwrap();
+    assert_eq!(b.units[i].hp, Hero::DragonKnight.stats(3).0);
+    let mut end = None;
+    for _ in 0..30 * 120 {
+        if let Some(e) = b.step() {
+            end = Some(e);
+            break;
+        }
+    }
+    assert_eq!(end, Some(End::Destroyed), "he takes the store down alone");
+    assert_eq!(b.alive(Troop::Fighter), 0, "a hero isn't counted as a Spearman");
+}
+
+#[test]
+fn a_battle_with_a_hero_still_to_drop_isnt_wiped() {
+    let mut b = Battle::on(&[plan(Kind::GoldStorage, 20, 20), plan(Kind::Cannon, 30, 30)], vec![1, 0, 0, 0, 0, 0, 0], 0)
+        .with_heroes(vec![1, 0, 0, 0]);
+    b.deploy(Troop::Fighter, 0, 0).unwrap();
+    b.units[0].hp = 0;
+    assert_eq!(b.step(), None, "the hero can still come");
+    b.deploy_hero(Hero::DragonKnight, 0, 0).unwrap();
+    let i = b.hero_unit(Hero::DragonKnight).unwrap();
+    b.units[i].hp = 0;
+    assert_eq!(b.step(), Some(End::Wiped));
+}
+
+#[test]
+fn dragonfire_burns_buildings_in_the_cone_in_front_only_once() {
+    // The knight at (10.5, 10.5) walks for the store east of him; a hut sits west, behind him.
+    let mut b = Battle::on(
+        &[plan(Kind::GoldStorage, 12, 10), plan(Kind::ElixirStorage, 5, 10), plan(Kind::GoldMine, 30, 30)],
+        vec![0; TROOPS.len()],
+        0,
+    )
+    .with_heroes(vec![1, 0, 0, 0]);
+    assert!(b.use_ability(Hero::DragonKnight).is_err(), "not dropped yet");
+    b.deploy_hero(Hero::DragonKnight, 10, 10).unwrap();
+    b.step();
+    let i = b.hero_unit(Hero::DragonKnight).unwrap();
+    assert_eq!(b.units[i].target, Some(0), "he goes for the nearest building");
+    let before: Vec<i32> = b.targets.iter().map(|t| t.hp).collect();
+    assert_eq!(b.use_ability(Hero::DragonKnight), Ok(1));
+    let fire = Hero::DragonKnight.ability_damage(1);
+    assert_eq!(before[0] - b.targets[0].hp, fire.min(before[0]), "the store in front burns");
+    assert_eq!(b.targets[1].hp, before[1], "the Granary behind him doesn't");
+    assert_eq!(b.targets[2].hp, before[2], "the far Mint doesn't");
+    assert!(b.use_ability(Hero::DragonKnight).is_err(), "once a battle");
+}
+
+#[test]
+fn a_campaign_raid_brings_the_recruited_hero_and_the_hud_shows_it() {
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    sim.run(100.0);
+    let get = |sim: &Sim<Village>| {
+        let w = sim.world();
+        hud(w, now_ms(w), String::new())
+    };
+    sim.post("devmode on");
+    sim.run(100.0);
+    for _ in 0..3 {
+        sim.post("dev th");
+        sim.run(100.0);
+    }
+    sim.post("dev army");
+    sim.post("dev lore");
+    sim.run(100.0);
+    sim.post("heroup dragonknight");
+    sim.run(100.0);
+    sim.post("heroup dragonknight");
+    sim.run(100.0);
+    let hud = get(&sim);
+    assert!(hud.heroes_open);
+    assert_eq!(hud.heroes.len(), 1, "only playable heroes are listed");
+    assert_eq!((hud.heroes[0].name.as_str(), hud.heroes[0].level, hud.heroes[0].cap), ("Dragon Knight", 2, 5));
+    assert_eq!(hud.lore, 450);
+    sim.post("attack 0");
+    sim.run(100.0);
+    let hud = get(&sim);
+    assert!(hud.deploy.iter().any(|d| d.tid == "hero-dragonknight"), "{:?}", hud.deploy);
+}

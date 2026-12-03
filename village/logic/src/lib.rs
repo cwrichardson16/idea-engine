@@ -5,6 +5,7 @@
 pub mod battle;
 pub mod camps;
 pub mod economy;
+pub mod heroes;
 pub mod fight;
 pub mod referee;
 pub mod cloud;
@@ -498,6 +499,46 @@ pub struct DeployRow {
     pub tid: String,
 }
 
+/// A hero on the Heroes screen (only playable kinds are listed; the
+/// disabled roster entries stay hidden).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct HeroRow {
+    pub key: String,
+    pub name: String,
+    pub role: String,
+    /// 0: not recruited yet.
+    pub level: u32,
+    /// The highest level this Keep allows, and the top level.
+    pub cap: u32,
+    pub max: u32,
+    /// Lore for the next level (0 to recruit); why it can't happen now ("" when it can).
+    pub cost: u32,
+    pub reason: String,
+    pub unlock_keep: u32,
+    pub locked: bool,
+    /// Hit points and damage a second, now and at the next level.
+    pub hp: u32,
+    pub dps: u32,
+    pub next_hp: u32,
+    pub next_dps: u32,
+    pub ability: String,
+    pub ability_text: String,
+    pub ability_damage: u32,
+}
+
+/// A daily card chest in the study panel.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct CardChestRow {
+    pub name: String,
+    pub cards: u32,
+    pub lore: u32,
+    /// Opened today.
+    pub done: bool,
+    /// A Pro-only tier this player can't open.
+    pub pro: bool,
+    pub tid: String,
+}
+
 /// A spell in the army window's Spells part (Keep 2-5 pack piece 5).
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct SpellRow {
@@ -551,6 +592,25 @@ pub struct Hud {
     pub anki_error: String,
     /// Today's limit in counted minutes from the server (90 free, 180 Pro; 0 = not read yet).
     pub anki_cap: u32,
+    /// Cards (v19): today's counted cards, the line about the next card chest, and the chests.
+    pub anki_cards: u32,
+    pub anki_card_next: String,
+    pub card_chests: Vec<CardChestRow>,
+    /// Lore, XP and the player's level: XP into this level and what the next needs.
+    pub lore: u32,
+    pub xp: u32,
+    pub player_level: u32,
+    pub level_xp: u32,
+    pub level_need: u32,
+    pub level_pct: u32,
+    /// The Heroes screen: shown from the first hero's unlock Keep.
+    pub heroes_open: bool,
+    pub heroes: Vec<HeroRow>,
+    /// In a raid: the dropped hero's ability (key, name; "" when no hero is
+    /// out) and why it can't be used now ("" when it can).
+    pub raid_ability_key: String,
+    pub raid_ability: String,
+    pub raid_ability_reason: String,
     pub builders_free: u32,
     pub builders: u32,
     pub town_hall: u32,
@@ -1372,6 +1432,16 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "devmode" => w.resource_mut::<DevMode>().0 = arg == "on",
+        // Heroes: `heroup <key>` recruits a hero (free) or levels it with Lore (instant, no mason).
+        "heroup" => {
+            let Some(h) = heroes::Hero::from_key(arg) else { return };
+            let done = w.resource_mut::<Town>().level_hero(h);
+            match done {
+                Ok(1) => toast(w, format!("🛡️ The {} joins your village!", h.name())),
+                Ok(l) => toast(w, format!("🛡️ {} is now level {l}", h.name())),
+                Err(why) => toast(w, why),
+            }
+        }
         "review" | "dev" if !w.resource::<DevMode>().0 => {}
         "review" => study(w, "knowledge", 1),
         "tz" => {
@@ -1477,6 +1547,8 @@ pub fn command(w: &mut World, cmd: &str) {
             "bowmen" => w.resource_mut::<Town>().dev_bowmen(now),
             "mixed" => w.resource_mut::<Town>().dev_mixed(now),
             "every" => w.resource_mut::<Town>().dev_every(now),
+            "lore" => w.resource_mut::<Town>().lore += 500,
+            "xp" => w.resource_mut::<Town>().xp += 1234,
             _ => {}
         },
         "away" => {
@@ -3740,6 +3812,28 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         anki_gap: anki.gap.clone(),
         anki_error: anki.error.clone(),
         anki_cap: anki.cap,
+        anki_cards: anki.cards,
+        anki_card_next: card_next(&anki),
+        card_chests: heroes::CARD_TIERS
+            .iter()
+            .enumerate()
+            .map(|(i, &cards)| CardChestRow {
+                name: heroes::CARD_CHEST_NAMES[i].into(),
+                cards,
+                lore: heroes::CARD_LORE[i],
+                done: anki.card_chests & (1 << i) != 0,
+                pro: i >= anki.card_tiers.max(3) as usize,
+                tid: format!("card-chest-{i}"),
+            })
+            .collect(),
+        lore: town.lore,
+        xp: town.xp.min(u64::from(u32::MAX)) as u32,
+        player_level: town.player_level().0,
+        level_xp: town.player_level().1 as u32,
+        level_need: town.player_level().2 as u32,
+        level_pct: (town.player_level().1 * 100 / town.player_level().2.max(1)) as u32,
+        heroes_open: heroes::HEROES.iter().any(|h| h.enabled() && th >= h.unlock_keep()),
+        heroes: heroes::HEROES.iter().filter(|h| h.enabled()).map(|&h| hero_row(&town, h)).collect(),
         power_secs: (town.study.power_until.saturating_sub(now) / 1000).min(u64::from(u32::MAX)) as u32,
         builders_free: town.builders_free() as u32,
         builders: town.builders() as u32,
@@ -3938,6 +4032,50 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
     }
 }
 
+/// The study panel's line about the next daily card chest.
+fn card_next(anki: &cloud::Anki) -> String {
+    let tiers = anki.card_tiers.clamp(3, 5) as usize;
+    match (0..tiers).find(|&i| anki.card_chests & (1 << i) == 0 && anki.cards < heroes::CARD_TIERS[i]) {
+        Some(i) => format!(
+            "{} more {} for the {} chest (+{} Lore)",
+            heroes::CARD_TIERS[i] - anki.cards,
+            if heroes::CARD_TIERS[i] - anki.cards == 1 { "card" } else { "cards" },
+            heroes::CARD_CHEST_NAMES[i],
+            heroes::CARD_LORE[i]
+        ),
+        None => "Every card chest you can open today is open".into(),
+    }
+}
+
+/// A hero's row on the Heroes screen.
+fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
+    let th = town.town_hall_level();
+    let level = town.hero_level(h);
+    let (hp, hit, every, ..) = h.stats(level.max(1));
+    let (nhp, nhit, ..) = h.stats((level + 1).min(heroes::HERO_MAX));
+    let per_sec = |hit: i32| (hit as u32 / 10) * battle::TPS / every.max(1);
+    let (ability, text) = h.ability();
+    HeroRow {
+        key: h.key().into(),
+        name: h.name().into(),
+        role: h.role().into(),
+        level: u32::from(level),
+        cap: u32::from(h.cap(th)),
+        max: u32::from(heroes::HERO_MAX),
+        cost: h.lore_cost(level).unwrap_or(0),
+        reason: town.can_level_hero(h).err().unwrap_or_default(),
+        unlock_keep: u32::from(h.unlock_keep()),
+        locked: th < h.unlock_keep(),
+        hp: hp as u32 / 10,
+        dps: per_sec(hit),
+        next_hp: nhp as u32 / 10,
+        next_dps: per_sec(nhit),
+        ability: ability.into(),
+        ability_text: text.into(),
+        ability_damage: h.ability_damage(level.max(1)) as u32 / 10,
+    }
+}
+
 /// The raid part of the HUD (all zero outside a raid).
 fn raid_hud(w: &World) -> Hud {
     let f = w.resource::<fight::Fight>();
@@ -3955,6 +4093,13 @@ fn raid_hud(w: &World) -> Hud {
         pvp_waiting: f.pvp && p.waiting,
         result_trophies: if f.pvp { p.trophies_won } else { 0 },
         raid_level: b.camp,
+        raid_ability_key: heroes::HEROES.iter().find(|h| b.hero_unit(**h).is_some()).map(|h| h.key().to_string()).unwrap_or_default(),
+        raid_ability: heroes::HEROES.iter().find(|h| b.hero_unit(**h).is_some()).map(|h| h.ability().0.to_string()).unwrap_or_default(),
+        raid_ability_reason: heroes::HEROES
+            .iter()
+            .find(|h| b.hero_unit(**h).is_some())
+            .and_then(|h| b.can_use_ability(*h).err())
+            .unwrap_or_default(),
         raid_timed: !b.untimed,
         raid_scouting: b.scouting(),
         raid_secs: b.ticks_left().div_ceil(battle::TPS),
@@ -3995,6 +4140,15 @@ fn raid_hud(w: &World) -> Hud {
                 selected: f.troop as usize == TROOPS.len() + sp.index(),
                 spell: true,
                 tid: format!("spell-{}", sp.index()),
+            }))
+            // Heroes last, only those brought along (until dropped).
+            .chain(heroes::HEROES.iter().filter(|h| b.heroes.get(h.index()).is_some_and(|&l| l > 0)).map(|&h| DeployRow {
+                index: (TROOPS.len() + SPELLS.len() + h.index()) as u32,
+                name: h.name().into(),
+                count: 1,
+                selected: f.troop as usize == TROOPS.len() + SPELLS.len() + h.index(),
+                spell: false,
+                tid: format!("hero-{}", h.key()),
             }))
             .collect(),
         raid_damage: b.targets.iter().filter(|t| t.kind.scores()).map(|t| ((t.max_hp - t.hp).max(0) / 10) as u32).sum(),
