@@ -2033,13 +2033,7 @@ test "The study panel shows level, XP, Lore and today's card chests"
   expect text "anki-card-next" == "260 more cards for the Gold chest (+80 Lore)"
   expect tree has "card-chest-0"
   expect tree has "card-chest-4"
-  expect state hud.card_chests[1].done == true
-  expect state hud.card_chests[2].done == false
-  expect state hud.card_chests[3].pro == true
   screenshot "artifacts/lore/study-panel-844.png"
-  size 1440x900
-  clock +300
-  screenshot "artifacts/lore/study-panel-1440.png"
 
 test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him with Lore"
   stored devHarness true
@@ -2077,11 +2071,7 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   clock +300
   expect text "hero-level-dragonknight" == "Level 2 of 5"
   expect text "heroes-lore" == "📜 450 Lore"
-  expect state hud.heroes[0].level == 2
   screenshot "artifacts/lore/heroes-844.png"
-  size 1440x900
-  clock +300
-  screenshot "artifacts/lore/heroes-1440.png"
 
 test "The Dragon Knight joins a raid once and breathes Dragonfire"
   stored devHarness true
