@@ -233,3 +233,4 @@ Owner 2026-12-02: bots = 120 (≈15/Keep 1–8, extra at 2–5), 5 player types 
 - Start simpler at level 1 and add complexity level by level, mirroring how much Clash adds per level (study Clash's progression; our own designs, never copied art).
 - The approved painted shop icons (Mint, Farm, Treasury, Granary, Mason's Lodge, Barracks, Muster Ground, Ballista, Watchtower) are the look he likes; in-game models should match that style.
 - claude/art-levels is ON HOLD (do not merge/deploy).
+- Owner 2026-12-02 20:55: the painted SHOP ICONS are the target look ("what I thought we were building towards"). Do NOT go live with art (art phase 1 + art-levels held). Take per-level design to Gemini: art step 8 method (one Gemini sheet per building, all levels side by side in the shop-icon style, 2–3 options, owner picks), now guided by village/LEVEL-PROGRESSION-RESEARCH.md. Start: Ballista, Mint, Keep.
