@@ -85,3 +85,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-03 03:00 Art R2 done (committed). My review: Keep + Barracks grow clearly; weak: Farm L9≈L8, early near-duplicates (Keep L2/L3, Barracks L4–6, Farm L4–6). Gallery published. Panel: locked 90–180 min added to B1-d (scratchpad/panel-b1d-180) shown.
 - 12-03 03:05 pvp delta skeptic SHIP at 3388dce. Verifier re-run started (b,d,g + quick a,c,f). If PASS → deploy per PVP-LAUNCH.md (pre-approved).
 - 12-03 03:10 OWNER: B1-d + locked 180 FINAL. Overnight standing permission to merge+deploy (after SHIP+PASS). Queue in HANDOFF.md.
+- 12-03 03:50 Art weak-spot fixes done+committed; strips3 review: good; Farm L11/L12 windmill now shorter than L9/L10 → redo. Next art agent: Farm L11/12 + R3.
