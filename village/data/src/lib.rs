@@ -136,8 +136,11 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
 /// The server events the game applies (the Anki link's v3 payouts, and
 /// PvP's raid events, MULTIPLAYER-SPEC 2.1). Others (the old count-based
 /// `review`) are left alone.
-pub const EVENT_KINDS: [&str; 14] = [
+pub const EVENT_KINDS: [&str; 16] = [
     "knowledge",
+    // Cards (v19): 1 counted card = 1 XP; a daily card chest (n = tier 1 to 5) pays Lore.
+    "xp",
+    "card_chest",
     "chest",
     "power",
     "streak",
@@ -265,8 +268,13 @@ fn reason_sentence(code: &str, n: u64) -> String {
     }
 }
 
+/// The card tiers (server `CARD_TIERS`): `card_chests` arrives as the thresholds opened today.
+const CARD_TIERS: [u64; 5] = [100, 300, 600, 1000, 1200];
+
 /// The Anki state reply as one line: `id ok 0` (not linked) or
-/// `id ok 1 credited raw cap cleared due remaining streak gap`. The gap says
+/// `id ok 1 credited raw cap cleared due remaining streak gap cards tiers chests`
+/// (cards: today's counted cards; tiers: how many card tiers this player can
+/// open; chests: bits of today's opened card chests; all 0 from a server before cards). The gap says
 /// why any answers didn't count, whether or not the minutes show it (37 fast
 /// answers can cost under a minute), most answers first, up to three.
 fn anki_line(id: u64, j: &Json) -> String {
@@ -299,13 +307,18 @@ fn anki_line(id: u64, j: &Json) -> String {
         why.push(format!("Today's limit is {cap} counted minutes"));
     }
     let gap = why.join(". ");
+    let tiers = j["card_tiers"].as_array().map_or(0, |a| a.len().min(CARD_TIERS.len()));
+    let chests = j["card_chests"].as_array().map_or(0, |a| {
+        a.iter().filter_map(|v| v.as_u64()).filter_map(|t| CARD_TIERS.iter().position(|&c| c == t)).fold(0u32, |m, i| m | (1 << i))
+    });
     format!(
-        "{id}\tok\t1\t{credited}\t{raw}\t{cap}\t{}\t{}\t{}\t{}\t{}",
+        "{id}\tok\t1\t{credited}\t{raw}\t{cap}\t{}\t{}\t{}\t{}\t{}\t{}\t{tiers}\t{chests}",
         u8::from(q["cleared"] == true),
         num(&q["due"]),
         num(&q["remaining"]),
         num(&j["streak"]),
-        clean(&gap)
+        clean(&gap),
+        num(&j["cards"])
     )
 }
 
@@ -561,17 +574,22 @@ mod tests {
         assert_eq!(normalize(6, "anki", 200, br#"{"paired":false}"#), "6\tok\t0");
         assert_eq!(
             normalize(6, "anki", 200, br#"{"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{"fast":2,"early":5},"flags":[]}"#),
-            "6\tok\t1\t12\t15\t60\t0\t20\t4\t3\t5 cards were reviewed before they were due. 2 answers were too fast to count (under 1.5 seconds)"
+            "6\tok\t1\t12\t15\t60\t0\t20\t4\t3\t5 cards were reviewed before they were due. 2 answers were too fast to count (under 1.5 seconds)\t0\t0\t0"
         );
         assert_eq!(
             normalize(6, "anki", 200, br#"{"paired":true,"credited_min":0,"raw_min":0,"cap_min":60,"counted":"counted 0 of 0 minutes","queue":{"cleared":false,"due":0,"remaining":0,"frozen":false},"streak":0,"reasons":{}}"#),
-            "6\tok\t1\t0\t0\t60\t0\t0\t0\t0\t"
+            "6\tok\t1\t0\t0\t60\t0\t0\t0\t0\t\t0\t0\t0"
+        );
+        // Cards (v19): today's count, the tiers this player can open, the chests opened (bits).
+        assert_eq!(
+            normalize(6, "anki", 200, br#"{"paired":true,"credited_min":40,"raw_min":40,"cap_min":90,"queue":{"cleared":false,"due":0,"remaining":0},"streak":2,"reasons":{},"cards":340,"card_tiers":[100,300,600],"card_chests":[100,300]}"#),
+            "6\tok\t1\t40\t40\t90\t0\t0\t0\t2\t\t340\t3\t3"
         );
         // Conner's first real review (11-30): 37 fast answers cost under a
         // minute, so the minutes matched, and the reason still shows.
         assert_eq!(
             normalize(6, "anki", 200, br#"{"paired":true,"credited_min":1,"raw_min":1,"cap_min":60,"queue":{"cleared":false,"due":22,"remaining":17},"streak":1,"reasons":{"fast":37,"lapse_short":1,"lapse_cap":1},"flags":[]}"#),
-            "6\tok\t1\t1\t1\t60\t0\t22\t17\t1\t37 answers were too fast to count (under 1.5 seconds). 2 answers relearned very young cards"
+            "6\tok\t1\t1\t1\t60\t0\t22\t17\t1\t37 answers were too fast to count (under 1.5 seconds). 2 answers relearned very young cards\t0\t0\t0"
         );
         assert_eq!(normalize(6, "anki", 401, b""), "6\tauth");
         assert_eq!(normalize(7, "claim", 404, br#"{"error":"no account has that code"}"#), "7\terror\tno account has that code");
