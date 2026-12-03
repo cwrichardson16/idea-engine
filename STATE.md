@@ -32,3 +32,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 
 ## LOG (newest last)
 - 12-02 18:45 STATE reset to goal + plan; older log moved to STATE-archive.md.
+- 12-02 18:52 Camps+art verifier PARTLY: rust 269/0, contract [], live play PASS (models, training, camps 3/14, animations, console clean, 844 troop bar swipe OK); full page suite NOT RUN (stale mini lock 18:21–18:50, cleared; self-matching pgrep fixed). Its queued page-suite job is now in line; deploy waits for it.
