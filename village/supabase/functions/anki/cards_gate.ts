@@ -19,6 +19,24 @@ export async function cardColumnsReady(admin: Any): Promise<boolean> {
   }
 }
 
+/** The batch's card payout when the columns may be missing: when not ready, drop the card events AND put
+ *  every day's paid_cards / paid_card_chests back to what was loaded (0 for a new day), so nothing records
+ *  a payment that wasn't written. A probe that fails for a moment while 012 IS present then only delays
+ *  the payout: the next batch pays those XP and chests, once. Changes `out` in place. */
+export function gateCardPayout<E extends [string, ...unknown[]]>(
+  out: { events: E[]; days: { day: number; paid_cards: number; paid_card_chests: number }[] },
+  loaded: Map<number, { paid_cards?: number; paid_card_chests?: number }>,
+  cardsReady: boolean,
+): void {
+  out.events = gateCardEvents(out.events, cardsReady);
+  if (cardsReady) return;
+  for (const d of out.days) {
+    const prev = loaded.get(d.day);
+    d.paid_cards = Number(prev?.paid_cards ?? 0);
+    d.paid_card_chests = Number(prev?.paid_card_chests ?? 0);
+  }
+}
+
 /** The events to write: all of them when card columns exist, else all but the card kinds. */
 export function gateCardEvents<E extends [string, ...unknown[]]>(events: E[], cardsReady: boolean): E[] {
   return cardsReady ? events : events.filter((e) => !CARD_KINDS.has(e[0]));
