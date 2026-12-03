@@ -123,6 +123,20 @@ class RealAnki(unittest.TestCase):
         held_cids = set(self.col.db.list("select id from cards where odid != 0"))
         self.assertTrue({r.h(c) for c in today_cids if c not in held_cids} <= set(due))
 
+    def test_collection_hash_from_real_crt(self):
+        """The add-on reads col.crt (addon.py _reader) and hashes it with the first review id, read-only."""
+        before = fingerprint(self.col)
+        crt = self.col.crt
+        self.assertIsInstance(crt, int)
+        r = core.Reader(self.col.db, self.col.sched.today, 4, lambda d: False, "a" * 64, crt=crt)
+        r2 = core.Reader(self.col.db, self.col.sched.today, 4, lambda d: False, "b" * 64, crt=crt)
+        h = r.coll_hash()
+        self.assertRegex(h, r"^[0-9a-f]{64}$")
+        self.assertEqual(h, r2.coll_hash())  # another profile's salt, same collection
+        first = self.col.db.scalar("select min(id) from revlog")
+        self.assertEqual(h, hashlib.sha256(f"stonehaven-coll:{crt}:{first}".encode()).hexdigest())
+        self.assertEqual(fingerprint(self.col), before)
+
     def test_today_counts_match_ankis_own(self):
         """The shared filter vs Anki's own count of today's reviews (types 0-2 with time >= 1.5 s)."""
         r = self.reader()

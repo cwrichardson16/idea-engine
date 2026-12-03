@@ -433,5 +433,126 @@ class DayMaths(unittest.TestCase):
         self.assertEqual(r.abs_day(-10 ** 7), 0)
 
 
+class LinkDay(unittest.TestCase):
+    """First link: the server answers count_from_ms = start of the Anki day; sending starts there."""
+
+    def test_pair_sends_collection_hash(self):
+        db = FakeDB()
+        db.card(2, due=SCHED_TODAY + 3)
+        db.rev(at(TODAY, 9), 2)
+        r = core.Reader(db, SCHED_TODAY, ROLL, resched_off, "s" * 64, now_ms=NOW, utc_offset_min=OFF, crt=1_700_000_000)
+        srv = Server()
+        core.pair_step(r, "ABCDEFGH", http=srv)
+        coll = srv.posts[0]["coll"]
+        self.assertRegex(coll, r"^[0-9a-f]{64}$")
+        # Same collection, another profile's salt: same hash. No creation time: no hash sent.
+        r2 = core.Reader(db, SCHED_TODAY, ROLL, resched_off, "t" * 64, now_ms=NOW, utc_offset_min=OFF, crt=1_700_000_000)
+        self.assertEqual(r2.coll_hash(), coll)
+        srv2 = Server()
+        core.pair_step(reader(db), "ABCDEFGH", http=srv2)
+        self.assertNotIn("coll", srv2.posts[0])
+
+    def test_sends_from_start_of_link_day(self):
+        db = FakeDB()
+        db.card(7, due=SCHED_TODAY)
+        db.rev(at(TODAY - 1, 20), 7)  # yesterday: never sent
+        db.rev(at(TODAY, 4, 30), 7)  # today before linking at 2 pm: sent (first link)
+        db.rev(NOW + 60_000, 7)  # after linking
+        start = day_start_ms(TODAY, OFF, ROLL)
+        srv = Server([(200, {"ok": True, "device_key": "d.k", "paired_ms": NOW, "pair_day": TODAY, "count_from_ms": start})])
+        link, _ = core.pair_step(reader(db, now=NOW + 120_000), "ABCDEFGH", http=srv)
+        self.assertEqual(link["count_from_ms"], start)
+        prep = core.prepare_batch(reader(db, now=NOW + 120_000), link, core.SentStore(os.path.join(tempfile.mkdtemp(), "s")))
+        self.assertEqual([x["id"] for x in prep["body"]["reviews"]], [at(TODAY, 4, 30), NOW + 60_000])
+        # An old server (no count_from_ms) or a re-pair: from pairing only.
+        link2 = {"device_key": "d.k", "paired_ms": NOW, "pair_day": TODAY}
+        prep2 = core.prepare_batch(reader(db, now=NOW + 120_000), link2, core.SentStore(os.path.join(tempfile.mkdtemp(), "s")))
+        self.assertEqual([x["id"] for x in prep2["body"]["reviews"]], [NOW + 60_000])
+        # A count_from later than pairing is never trusted past pairing.
+        self.assertEqual(core.count_from({"paired_ms": 5, "count_from_ms": 9}), 5)
+
+
+class QrLink(unittest.TestCase):
+    def test_start_and_poll(self):
+        q, msg = core.qr_start(http=Server([(200, {"token": "T" * 22, "poll": "P" * 43, "expires_ms": 9})]))
+        self.assertIsNone(msg)
+        self.assertEqual(q["url"], core.GAME_URL + "?link=" + "T" * 22)
+        self.assertEqual(q["poll"], "P" * 43)
+        srv = Server([(200, {"waiting": True}), (200, {"ok": True, "code": "abcd2345"}), (404, {"expired": True}),
+                      core.Offline("down"), (500, {"error": "x"})])
+        self.assertEqual(core.qr_poll("P" * 43, http=srv), ("waiting", None))
+        self.assertEqual(srv.posts[0], {"action": "qr_poll", "poll": "P" * 43})
+        self.assertEqual(core.qr_poll("P", http=srv), ("code", "ABCD2345"))
+        self.assertEqual(core.qr_poll("P", http=srv), ("expired", None))
+        self.assertEqual(core.qr_poll("P", http=srv)[0], "error")
+        self.assertEqual(core.qr_poll("P", http=srv)[0], "error")
+        q, msg = core.qr_start(http=Server([(429, {"error": "too many link codes, wait an hour"})]))
+        self.assertIsNone(q)
+        self.assertIn("wait an hour", msg)
+
+    def test_qr_matrix(self):
+        from stonehaven import qr
+        url = "https://stonehaven-spike.vercel.app/?link=AbCdEfGhIjKlMnOpQrStUv"
+        m = qr.matrix(url)
+        self.assertEqual(len(m), 37)  # version 5
+        finder = [[max(abs(x - 3), abs(y - 3)) not in (2, 4) for x in range(7)] for y in range(7)]
+        n = len(m)
+        self.assertEqual([row[:7] for row in m[:7]], finder)
+        self.assertEqual([row[n - 7:] for row in m[:7]], finder)
+        self.assertEqual([row[:7] for row in m[n - 7:]], finder)
+        self.assertTrue(m[n - 8][8])  # the dark module
+        # Pinned: this exact symbol was read back by a real QR reader (zxing-cpp) when the encoder was written.
+        import hashlib
+        bits = "".join("1" if v else "0" for row in m for v in row)
+        self.assertEqual(hashlib.sha256(bits.encode()).hexdigest(), "c3bad03df17b34adf2bb8706ab2297cc7ed26a8f8ca4768ec66e1da05568810e")
+        with self.assertRaises(ValueError):
+            qr.matrix("x" * 500)
+
+
+class MainThreadNoSqlite(unittest.TestCase):
+    """The callback that runs on Anki's main thread does no SQLite I/O; the store is written in the background."""
+
+    def test_send_result_does_no_io(self):
+        class Fut:
+            def __init__(self, v=None, exc=None):
+                self.v, self.exc = v, exc
+
+            def result(self):
+                if self.exc:
+                    raise self.exc
+                return self.v
+
+        real = sqlite3.connect
+        calls = []
+        sqlite3.connect = lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError("SQLite on main thread"))
+        try:
+            res = core.send_result(Fut({"sent": 3, "error": None}))
+            self.assertEqual(res["sent"], 3)
+            res = core.send_result(Fut(exc=RuntimeError("boom")))
+            self.assertEqual((res["sent"], res["retry_s"]), (0, 300))
+            self.assertIn("boom", res["error"])
+        finally:
+            sqlite3.connect = real
+        self.assertEqual(calls, [])
+
+    def test_background_writes_the_store(self):
+        db = FakeDB()
+        db.card(7, due=SCHED_TODAY)
+        db.rev(NOW - 60_000, 7)
+        store = core.SentStore(os.path.join(tempfile.mkdtemp(), "s"))
+        link = {"device_key": "k", "paired_ms": NOW - DAY_MS, "pair_day": TODAY - 1}
+        prep = core.prepare_batch(reader(db), link, store)
+        res = core.send_background(prep, store, http=Server())
+        self.assertEqual(res["sent"], 1)
+        self.assertEqual(store.ids(), {NOW - 60_000})
+        # The add-on's main-thread callback only calls send_result and _record (config JSON), never finish_batch.
+        src = open(os.path.join(os.path.dirname(HERE), "stonehaven", "addon.py")).read()
+        done = src[src.index("        def done(fut):\n            _state[\"busy\"] = False"):]
+        done = done[:done.index("_bg(")]
+        self.assertIn("core.send_result(fut)", done)
+        self.assertNotIn("finish_batch", done)
+        self.assertNotIn("store", done.replace("sent-id store", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

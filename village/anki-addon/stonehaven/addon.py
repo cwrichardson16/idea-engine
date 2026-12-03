@@ -7,17 +7,19 @@ import time
 
 from aqt import gui_hooks, mw
 from aqt.operations import QueryOp
-from aqt.qt import QAction, QMenu, QTimer
+from aqt.qt import (QAction, QColor, QDialog, QHBoxLayout, QLabel, QMenu, QPainter, QPixmap, QPushButton, Qt,
+                    QTimer, QVBoxLayout)
 from aqt.utils import getText, showInfo, tooltip
 
-from . import core
+from . import core, qr
 
 MODULE = __name__.split(".")[0]
 TIMER_S = 5 * 60  # catch-up timer while a profile is open
 AFTER_ANSWER_S = 60  # debounce after a review
 AFTER_SYNC_S = 5
+LINK_WINDOW_DELAY_S = 3  # after a profile opens unlinked, the "Link Stonehaven" window pops up
 
-_state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None}
+_state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None}
 
 
 # ---------------------------------------------------------------- config (the add-on's own, never the collection)
@@ -60,7 +62,11 @@ def _reader(col, salt):
         d = col.decks.get(did, default=False)
         return bool(d and d.get("dyn") and not d.get("resched", True))
 
-    return core.Reader(col.db, col.sched.today, col.get_config("rollover", 4), resched_off, salt)
+    try:
+        crt = col.crt
+    except Exception:
+        crt = None
+    return core.Reader(col.db, col.sched.today, col.get_config("rollover", 4), resched_off, salt, crt=crt)
 
 
 # ---------------------------------------------------------------- sending
@@ -98,16 +104,12 @@ def _send():
             _state["busy"] = False
             return
 
+        # Main thread: only state and the result (no SQLite; the sent-id store is written in the background).
         def done(fut):
             _state["busy"] = False
-            try:
-                status, resp = fut.result()
-            except Exception as e:  # never bother the player; retry later
-                status, resp = None, "error: " + str(e)[:120]
-            res = core.finish_batch(prep, status, resp, store)
-            _record(res, prof)
+            _record(core.send_result(fut), prof)
 
-        _bg(lambda: core.network_batch(prep), done)
+        _bg(lambda: core.send_background(prep, store), done)
 
     def failed(e):
         _state["busy"] = False
@@ -152,11 +154,19 @@ def _note_error(msg):
 
 # ---------------------------------------------------------------- pairing
 def _pair():
+    """Tools > Stonehaven > Link with a code: the typed fallback."""
     if not mw.col:
         return
     code, ok = getText("Enter the 8-letter code from the Stonehaven game (Study panel, Link Anki):",
                        parent=mw, title="Link Stonehaven")
     if not ok or not core.clean_code(code):
+        return
+    _pair_with(core.clean_code(code))
+
+
+def _pair_with(code):
+    """Pair this profile with a one-time code (typed, or collected after the phone claimed the QR code)."""
+    if not mw.col:
         return
     prof = _profile()
     salt = _link(prof).get("salt") or core.new_salt()
@@ -179,12 +189,153 @@ def _pair():
             link["linked_s"] = time.time()
             _store(prof).clear()
             _save_link(link, prof)
-            showInfo(msg or "Linked. Your reviews from now on count in Stonehaven.", title="Stonehaven")
+            if link["count_from_ms"] < link["paired_ms"]:
+                ok_msg = "Linked. Today's reviews (from the start of your Anki day) and everything from now on count in Stonehaven."
+            else:
+                ok_msg = "Linked. Your reviews from now on count in Stonehaven."
+            showInfo(msg or ok_msg, title="Stonehaven")
             _schedule(2)
 
         _bg(lambda: core.pair_network(first, more), done)
 
     QueryOp(parent=mw, op=gather, success=gathered).with_progress("Reading your collection...").run_in_background()
+
+
+# ---------------------------------------------------------------- the "Link Stonehaven" window (QR code)
+def _qr_pixmap(text, scale=7, quiet=4):
+    mods = qr.matrix(text)
+    n = len(mods) + 2 * quiet
+    pm = QPixmap(n * scale, n * scale)
+    pm.fill(QColor("white"))
+    p = QPainter(pm)
+    for y, row in enumerate(mods):
+        for x, dark in enumerate(row):
+            if dark:
+                p.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale, QColor("black"))
+    p.end()
+    return pm
+
+
+class LinkWindow(QDialog):
+    """Shows a QR code holding a one-time game link (5 minutes). The phone that scans it opens the game,
+    which asks "Link this Anki to your village?"; once the player says yes, the poll here gets a pairing
+    code and the add-on pairs exactly as with a typed code. A fresh code replaces an expired one."""
+
+    def __init__(self):
+        super().__init__(mw)
+        self.setWindowTitle("Link Stonehaven")
+        self.prof = _profile()
+        self.qr = None
+        self.busy = False
+        self.closed = False  # replies after closing are dropped
+        lay = QVBoxLayout(self)
+        head = QLabel("<b>Link Anki to your Stonehaven village</b><br>"
+                      "Scan this with your phone's camera. Stonehaven opens and asks "
+                      "\"Link this Anki to your village?\" Tap Link.")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        self.image = QLabel("Getting a link code...")
+        self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.image.setMinimumSize(260, 260)
+        lay.addWidget(self.image)
+        self.note = QLabel("The code works once, for 5 minutes. On your first link, today's earlier reviews count too.")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        row = QHBoxLayout()
+        typed = QPushButton("Type a code instead")
+        typed.clicked.connect(self.type_code)
+        later = QPushButton("Not now")
+        later.clicked.connect(self.close)
+        row.addWidget(typed)
+        row.addStretch(1)
+        row.addWidget(later)
+        lay.addLayout(row)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(core.QR_POLL_S * 1000)
+        self.fresh()
+
+    def fresh(self):
+        self.busy = True
+        self.qr = None
+
+        def done(fut):
+            self.busy = False
+            try:
+                q, msg = fut.result()
+            except Exception as e:
+                q, msg = None, "Couldn't get a link code: " + str(e)[:120]
+            if self.closed:
+                return
+            if q is None:
+                self.image.setText(msg or "Couldn't get a link code. Retrying...")
+                return
+            self.qr = q
+            self.image.setPixmap(_qr_pixmap(q["url"]))
+
+        _bg(core.qr_start, done)
+
+    def tick(self):
+        if self.busy or self.closed:
+            return
+        # A profile switch or close (mw.col None) or a link made meanwhile ends the window.
+        if not mw.col or _profile() != self.prof or _link(self.prof).get("device_key"):
+            self.close()
+            return
+        if self.qr is None:
+            self.fresh()
+            return
+        self.busy = True
+        poll = self.qr["poll"]
+
+        def done(fut):
+            self.busy = False
+            try:
+                what, val = fut.result()
+            except Exception as e:
+                what, val = "error", str(e)[:120]
+            if self.closed:
+                return
+            if what == "code":
+                self.close()
+                if mw.col and self.prof == _profile():
+                    _pair_with(val)
+            elif what == "expired":
+                self.fresh()
+            elif what == "error":
+                self.note.setText(val or "Something went wrong. Retrying...")
+
+        _bg(lambda: core.qr_poll(poll), done)
+
+    def type_code(self):
+        self.close()
+        _pair()
+
+    def closeEvent(self, ev):
+        self.closed = True
+        self.timer.stop()
+        _state["window"] = None
+        super().closeEvent(ev)
+
+    def close(self):
+        self.closed = True
+        self.timer.stop()
+        _state["window"] = None
+        return super().close()
+
+
+def _link_window(auto=False):
+    """Tools > Stonehaven > Link Stonehaven, and on start while this profile isn't linked."""
+    if not mw.col:
+        return
+    if auto and _link().get("device_key"):
+        return
+    w = _state["window"]
+    if w is None:
+        w = _state["window"] = LinkWindow()
+    w.show()
+    w.raise_()
+    w.activateWindow()
 
 
 # ---------------------------------------------------------------- status
@@ -200,7 +351,7 @@ def status_text():
     elif link.get("unpaired_reason"):
         lines.append("Not linked any more: " + str(link["unpaired_reason"]))
     else:
-        lines.append("Not linked. Use Tools > Stonehaven > Link Stonehaven.")
+        lines.append("Not linked. Use Tools > Stonehaven > Link Stonehaven (QR code), or Link with a code.")
     if link.get("device_key"):
         lines.append(f"Last sent: {_when(link.get('last_sent_s'))}" +
                      (f" ({link.get('last_sent_rows')} reviews)" if link.get("last_sent_s") else ""))
@@ -233,6 +384,8 @@ def _on_profile_open():
     t.start(TIMER_S * 1000)
     _state["tick"] = t
     _schedule(10)
+    if not _link().get("device_key"):
+        QTimer.singleShot(LINK_WINDOW_DELAY_S * 1000, lambda: _link_window(auto=True))
     path = os.environ.get("STONEHAVEN_SELFTEST")
     if path:
         _selftest(path)
@@ -243,6 +396,8 @@ def _on_profile_close():
         if _state[k] is not None:
             _state[k].stop()
             _state[k] = None
+    if _state["window"] is not None:
+        _state["window"].close()
 
 
 def _selftest(path):
@@ -266,7 +421,8 @@ def _selftest(path):
 
 def setup():
     menu = QMenu("Stonehaven", mw)
-    for label, fn in (("Link Stonehaven...", _pair), ("Status", _status), ("Send reviews now", _send_now)):
+    for label, fn in (("Link Stonehaven (QR code)...", _link_window), ("Link with a code...", _pair),
+                      ("Status", _status), ("Send reviews now", _send_now)):
         a = QAction(label, mw)
         a.triggered.connect(fn)
         menu.addAction(a)
@@ -275,4 +431,5 @@ def setup():
     gui_hooks.profile_did_open.append(_on_profile_open)
     gui_hooks.profile_will_close.append(_on_profile_close)
     gui_hooks.reviewer_did_answer_card.append(lambda *a: _schedule(AFTER_ANSWER_S))
+    # Debounced: one timer; a sync burst only ever moves the next send, never stacks sends or windows.
     gui_hooks.sync_did_finish.append(lambda: _schedule(AFTER_SYNC_S))

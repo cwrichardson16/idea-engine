@@ -47,6 +47,11 @@ export type Input = {
   weeks: Set<number>;
   lastStreak: number;
   pro?: boolean; // Pro: 180 counted minutes a day instead of 90
+  // When the link was made. On a first link, rows from earlier that Anki day count too (index.ts
+  // count_from_ms); the snapshot was taken AFTER them, so for a snapshot card whose first row is
+  // before pairing, that row's own last_ivl is the card's state, and a first-ever learning answer
+  // (type 0, last_ivl 0) makes it a new card of that day (the 50 new cards a day rule).
+  pairedMs?: number;
 };
 export type Output = {
   newCards: Card[];
@@ -102,6 +107,22 @@ export function run(inp: Input): Output {
   }
   const firsts = [...byCard.entries()].filter(([k]) => !cards.has(k)).map(([k, l]) => [k, l.find((r) => !skipped.has(r.id)) ?? l[0]] as const)
     .sort((a, b) => a[1].id - b[1].id);
+  // Link-day snapshot cards first answered before pairing: state from that row (not stored; recomputed each run).
+  const earlyFirst = new Set<string>();
+  const effOrigin = new Map<string, Card["origin"]>();
+  if (inp.pairedMs != null) {
+    const early = [...byCard.entries()]
+      .map(([k, l]) => [k, l.find((r) => !skipped.has(r.id))] as const)
+      .filter(([k, r]) => r && r.id < inp.pairedMs! && cards.get(k)?.origin === "snapshot")
+      .sort((a, b) => a[1]!.id - b[1]!.id);
+    for (const [card, r] of early) {
+      earlyFirst.add(card);
+      if (r!.type === 0 && r!.last_ivl === 0) {
+        const n = newPerDay.get(r!.day) ?? 0;
+        if (n < NEW_PER_DAY) { effOrigin.set(card, "new_counted"); newPerDay.set(r!.day, n + 1); } else effOrigin.set(card, "new_uncounted");
+      }
+    }
+  }
   for (const [card, r] of firsts) {
     let origin: Card["origin"] = "unknown";
     if (r.type === 0 && r.ease > 0) {
@@ -128,9 +149,12 @@ export function run(inp: Input): Output {
     marks.set(card, mk);
     let tampered = false, tamperId = 0;
     let last: Row | null = null; // last answer (ease > 0, types 0-2)
-    let expIvl = c.snap_ivl ?? 0; // expected interval in days
-    let lastIvl = c.snap_ivl ?? 0; // last scored interval in days (lapse rule)
-    let lastIvlRaw: number | null = c.snap_ivl;
+    const early = earlyFirst.has(card);
+    const origin = effOrigin.get(card) ?? c.origin;
+    const first = early ? list.find((r) => !skipped.has(r.id))! : null;
+    let expIvl = first ? ivlDays(first.last_ivl) : c.snap_ivl ?? 0; // expected interval in days
+    let lastIvl = first ? ivlDays(first.last_ivl) : c.snap_ivl ?? 0; // last scored interval in days (lapse rule)
+    let lastIvlRaw: number | null = first ? first.last_ivl : c.snap_ivl;
     let resched = false;
     const perDay = new Map<number, number[]>(); // day -> credited [t0, t1, t2]
     for (const r of list) {
@@ -169,7 +193,7 @@ export function run(inp: Input): Output {
           // Rescheduled before any answer: judged from the snapshot day, with the new interval.
           const base = c.snap_due != null && c.snap_ivl != null ? c.snap_due - c.snap_ivl : r.day;
           if (r.day < base + 0.8 * expIvl - 0.5) no("early");
-        } else if (c.origin === "snapshot" && c.snap_due != null) {
+        } else if (c.origin === "snapshot" && c.snap_due != null && !early) {
           if (r.day < c.snap_due - 1) no("early");
         }
         // Rule 7: Good/Easy must grow the interval (Hard may honestly stay at 1 day).
@@ -192,7 +216,7 @@ export function run(inp: Input): Output {
         if (r.last_ivl !== lastIvlRaw) ch.broken++;
       }
       let eligible = valid;
-      if (eligible && (c.origin === "new_uncounted" || c.origin === "unknown")) { eligible = false; reason = "uncounted"; }
+      if (eligible && (origin === "new_uncounted" || origin === "unknown")) { eligible = false; reason = "uncounted"; }
       if (eligible && r.type === 1 && r.ease === 1 && lastIvl < 2) { eligible = false; reason = "lapse_short"; }
       if (eligible) {
         const k = add(perDay, r.day, () => [0, 0, 0]);
