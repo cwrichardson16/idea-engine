@@ -23,4 +23,8 @@ rsync -a --delete "${EXCL[@]}" "$SRC/" "$MINI:Projects/runs/$NAME/"
 ARGS="$(printf '%q ' "$@")"
 "${SSH[@]}" "$MINI" "set -e; export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
   cd ~/Projects/runs/$NAME/village; mkdir -p .exact; ln -sfn ~/Projects/exact .exact/checkout;
+  # Tests and agent drives must never reach production Supabase. The engine reuses target/web-dist
+  # when sources match, whatever trust built it, so a release build left there is thrown away first.
+  if [ -d target/web-dist ] && LC_ALL=C grep -r -a -q -F lqcecndhhmbifrxbexne target/web-dist; then
+    rm -rf target/web-dist target/web-dist.previous; echo 'mini-test: removed a production build from target/web-dist'; fi
   bun exact.mjs $ARGS"

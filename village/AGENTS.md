@@ -61,6 +61,10 @@ exact2's commit and the last exit code, never output or code. `bun exact.mjs fee
 whether notes are sent and whether to keep a diary; under `never`, skip all of this.
 <!-- exact:end -->
 
+## Production Supabase: release builds only
+
+Only a production-trust build talks to production Supabase (`data/src/lib.rs` picks the URL at compile time). `test web`, `agent web`, `web` and local native builds talk to `https://stonehaven.invalid` (never resolves); page tests mock it with `answer fetch "https://stonehaven.invalid/…"`. A local stack: build with `STONEHAVEN_SUPA_URL`/`STONEHAVEN_SUPA_KEY`. Release (deploy) build: `tools/release-build.sh` (into `target/release-dist`, never `target/web-dist`, then the deploy gate). Gates: `tools/check-build-url.sh --dev target/web-dist` (no prod), `tools/check-build-url.sh <release dist>` (prod, no local URL).
+
 ## SAVE_CONTRACT (save safety, ROADMAP step 1)
 
 Any change to a number that `valid()` or `decode` reads (caps, holds, housing, max_count, size, max_level, troop or camp count) must bump SAVE_CONTRACT, add a migration from the old version, and add the old format's frozen string to `old_saves_decode` before it ships. This applies during the test week too.
