@@ -315,8 +315,9 @@ def first_draw(p):
     check("deck_tree_rendered", p["decks"] >= 70, p["decks"])
     check("village_image_served", p["img"]["w"] > 0, p["img"])
     check("game_icons_served", p["icons"] >= 8, {"icons_loaded": p["icons"], "font_ready": p["font"]})
-    want = ("Harness Hamlet", "25 / 100 XP", "41 / 90 min counted", "+41 Knowledge", "230 cards, 370 to Gold (80 Lore)",
-            "12,345", "800", "25", "410", "60", "Builder free", "This week: #3 of 12 in friends", "Open my village")
+    want = ("Harness Hamlet", "25 / 100 XP", "41 / 90 min counted", "+41 Knowledge", "230 cards, 70 to Silver (40 Lore)",
+            "12,345", "800", "25", "410", "60", "Builder free", "Open my village")
+    check("no_rank_line", "This week" not in p["text"] and "of 12" not in p["text"], p["text"])
     check("panel_shows_server_fields", all(s in p["text"] for s in want),
           {"text": p["text"], "missing": [s for s in want if s not in p["text"]]})
     check("iframe_off_by_default", not p["iframe"])
@@ -337,7 +338,7 @@ def scrolled():
 
         def after(q):
             mw.deckBrowser.refresh = orig
-            check("update_in_place_text", "55 / 90" in q["text"] and "420 cards, 180 to Gold" in q["text"], q["text"])
+            check("update_in_place_text", "55 / 90" in q["text"] and "420 cards, 180 to Gold (80 Lore)" in q["text"], q["text"])
             check("update_kept_scroll", y0 > 0 and q["y"] == y0, {"before": y0, "after": q["y"], "height": q["h"]})
             check("update_no_deckbrowser_refresh", not calls and q["decks"] >= 70 and q["stub"] and q["panels"] == 1,
                   {"refresh_calls": len(calls)})

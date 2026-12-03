@@ -10,7 +10,7 @@ Layout (owner-approved, 2026-12-02), top to bottom, every line shown only when t
              cards today with a bar to the next card tier ("212 cards, 88 to Silver")
   3 wallet   Gold, Grain, Crowns, Knowledge, Lore (the game's own icons)
   4 nudge    "Builder free" / "Upgrade ready"
-  5 ranking  weekly rank among friends/clan (hidden until the league exists)
+  5 ranking  left out on purpose (owner, 2026-12-02): no rank line, whatever the server sends
   6 "Open my village" (a separate Anki window; never the deck screen)
 Collapsed (remembered in config): one row about a deck row tall.
 
@@ -19,9 +19,9 @@ today.ramp_min (90 or 180), today.knowledge (earned today), today.credited_revie
 (minute chests opened: [10, 30, ...]). Expected later (card tiers / Lore / XP / wallet), at the top
 level, in `player`, in `wallet` or in `today`, all optional:
   name, xp (total; 1 card = 1 XP, level L -> L+1 costs 50 x L) or level + xp_into + xp_need,
-  cards (today, for the card tiers), next_chest {"name", "at", "lore"?} or null,
+  today.cards (counted today; claude/lore-hero ed91e51 summary()), today.card_chests (tiers opened today,
+  e.g. [100, 300]); the next chest is worked out here from cards, Pro (ramp_min 180) and card_chests,
   gold, grain, crowns, knowledge_total, lore, builder_free (bool), upgrade_ready (bool),
-  rank {"rank", "of"?, "group"?}
 """
 import html
 import json
@@ -31,14 +31,15 @@ from .revfilter import anki_day
 
 ELEMENT_ID = "stonehaven-panel"
 # Card tier chests (STATE.md step 5): Diamond and Mythic are Pro only.
-TIERS = (("Bronze", 100, False), ("Silver", 300, False), ("Gold", 600, False),
-         ("Diamond", 1000, True), ("Mythic", 1200, True))
+# Same numbers as engine.ts CARD_TIERS / CARD_LORE / CARD_TIER_NAMES / FREE_CARD_TIERS (claude/lore-hero).
+TIERS = (("Bronze", 100, False, 20), ("Silver", 300, False, 40), ("Gold", 600, False, 80),
+         ("Diamond", 1000, True, 70), ("Mythic", 1200, True, 70))
 MINUTE_CHESTS = (10, 30, 60, 90)
 XP_STEP = 50  # level L -> L+1 costs 50 x L XP
 WALLET = (("gold", "Gold", "coin.png"), ("grain", "Grain", "wheat.png"), ("crowns", "Crowns", "crown.png"),
           ("knowledge_total", "Knowledge", "scroll.png"), ("lore", "Lore", "study.png"))
 ICONS = ("village.png", "coin.png", "wheat.png", "crown.png", "scroll.png", "study.png", "chest.png",
-         "builder.png", "trophy.png")
+         "builder.png")
 
 
 def _num(v):
@@ -61,13 +62,14 @@ def level_from_xp(total):
     return level, left, XP_STEP * level
 
 
-def next_chest(cards, pro):
-    """{"name", "at"} for the next tier chest at `cards` cards today, or None when all are open."""
-    for name, at, pro_only in TIERS:
+def next_chest(cards, pro, opened=()):
+    """{"name", "at", "lore"} for the next card chest at `cards` cards today, or None when every chest this
+    player can open (3 free, 5 Pro) is open. `opened`: thresholds the server says were paid today."""
+    for name, at, pro_only, lore in TIERS:
         if pro_only and not pro:
             continue
-        if cards < at:
-            return {"name": name, "at": at}
+        if cards < at and at not in opened:
+            return {"name": name, "at": at, "lore": lore}
     return None
 
 
@@ -83,14 +85,9 @@ def cache_from_reply(resp, day, utc_offset_min, rollover_hour, now_s=None):
             keep[k] = _num(today[k])
     if isinstance(today.get("chests"), list):
         keep["chests"] = sorted({_num(x) for x in today["chests"] if _num(x) in MINUTE_CHESTS})
-    if "next_chest" in today:
-        nc = today["next_chest"]
-        if nc is None:
-            keep["next_chest"] = None
-        elif isinstance(nc, dict) and _text(nc.get("name")) and _num(nc.get("at")) is not None:
-            keep["next_chest"] = {"name": _text(nc["name"]), "at": _num(nc["at"])}
-            if _num(nc.get("lore")) is not None:
-                keep["next_chest"]["lore"] = _num(nc["lore"])
+    if isinstance(today.get("card_chests"), list):
+        tiers = {t[1] for t in TIERS}
+        keep["card_chests"] = sorted({_num(x) for x in today["card_chests"] if _num(x) in tiers})
     sources = [resp] + [resp[k] for k in ("player", "wallet") if isinstance(resp.get(k), dict)] + [today]
     for src in sources:
         for k in ("xp", "level", "xp_into", "xp_need", "gold", "grain", "crowns", "knowledge_total", "lore"):
@@ -101,13 +98,6 @@ def cache_from_reply(resp, day, utc_offset_min, rollover_hour, now_s=None):
         for k in ("builder_free", "upgrade_ready"):
             if k not in keep and isinstance(src.get(k), bool):
                 keep[k] = src[k]
-        r = src.get("rank")
-        if "rank" not in keep and isinstance(r, dict) and _num(r.get("rank")):
-            keep["rank"] = {"rank": _num(r["rank"])}
-            if _num(r.get("of")):
-                keep["rank"]["of"] = _num(r["of"])
-            if _text(r.get("group")):
-                keep["rank"]["group"] = _text(r["group"])
     return keep
 
 
@@ -138,17 +128,16 @@ def view(link, now_s=None):
             v["cards"] = c["cards"] if fresh else 0
         elif "credited_reviews" in c:
             v["cards"] = c["credited_reviews"] if fresh else 0
-        if "next_chest" in c and fresh:
-            v["chest"] = c["next_chest"]  # None: every chest open today
-        elif tier_server:
-            v["chest"] = next_chest(v["cards"], (c.get("ramp_min") or 0) >= 180)
+        if tier_server:  # None: every chest open today
+            v["chest"] = next_chest(v["cards"], (c.get("ramp_min") or 0) >= 180,
+                                    c.get("card_chests", ()) if fresh else ())
     if "level" in c and "xp_into" in c and c.get("xp_need"):
         v["level"], v["xp_into"], v["xp_need"] = c["level"], min(c["xp_into"], c["xp_need"]), c["xp_need"]
     elif "xp" in c:
         v["level"], v["xp_into"], v["xp_need"] = level_from_xp(c["xp"])
     elif "level" in c:
         v["level"] = c["level"]
-    for k in ("name", "gold", "grain", "crowns", "knowledge_total", "lore", "rank"):
+    for k in ("name", "gold", "grain", "crowns", "knowledge_total", "lore"):
         if k in c:
             v[k] = c[k]
     if c.get("upgrade_ready"):
@@ -294,13 +283,7 @@ def render(v, web="", collapsed=False, iframe_url=None):
     # 4 nudge
     if v.get("nudge"):
         p.append(f'<div class="sh-nudge">{_img(web, "builder.png", "sh-ic")}{_e(v["nudge"])}</div>')
-    # 5 ranking (only when the server has a league)
-    r = v.get("rank")
-    if isinstance(r, dict) and r.get("rank"):
-        of = f" of {_e(r['of'])}" if r.get("of") else ""
-        grp = f" in {_e(r['group'])}" if r.get("group") else ""
-        p.append(f'<div class="sh-sec sh-row" style="gap:4px">{_img(web, "trophy.png", "sh-ic")}'
-                 f"This week: #{_e(r['rank'])}{of}{grp}</div>")
+    # 5 ranking: none (owner, 2026-12-02)
     # 6 open
     if iframe_url:
         p.append(f'<iframe src="{_e(iframe_url)}" title="Stonehaven" '

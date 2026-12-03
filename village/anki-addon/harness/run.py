@@ -59,7 +59,7 @@ def main():
             # the temp collection has no reviews, so no send is even prepared
             "panel": {"day": day, "off": off, "roll": 4, "at_s": now, "credited_min": 41, "ramp_min": 90,
                       "knowledge": 41, "credited_reviews": 230, "cards": 230, "chests": [10, 30],
-                      "next_chest": {"name": "Gold", "at": 600, "lore": 80}, "xp": 75, "name": "Harness Hamlet",
+                      "card_chests": [100], "xp": 75, "name": "Harness Hamlet",
                       "gold": 12345, "grain": 800, "crowns": 25, "knowledge_total": 410, "lore": 60,
                       "builder_free": True, "rank": {"rank": 3, "of": 12, "group": "friends"}}}
     with open(os.path.join(addons, "stonehaven", "meta.json"), "w") as f:
