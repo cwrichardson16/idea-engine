@@ -122,13 +122,22 @@ Check after (in Chrome, then on a phone held sideways):
 - Ideas wait for the 8 am digest (or run it now: `select public.feedback_ping('{"mode":"digest"}')`).
 Rollback: redeploy the previous release folder (the old client uses the old insert, still open).
 
-## 6. Later: 015, the RPC as the only way in
+## 6. Later: 015, the RPC as the only way in. DO NOT APPLY until no pre-feedback client can be open (forced reload by version)
 
-Only once step 5 has been live for a few days (old tabs reloaded; `select count(*) from public.bug_reports
-where at > now() - interval '2 days' and meta = '{}'` → 0, i.e. no old-client reports lately): move
+**DO NOT APPLY until no pre-feedback client can be open (forced reload by version).** The game has no
+forced reload by version today, so this step waits for one to ship (a minimum build the server names;
+an older tab reloads itself). A quiet period is not enough: a tab left open for a week is still an old client.
+
+Why it matters: after 015 the old client's direct insert gets 401/403. The old cloud.rs (2d0eb17,
+lines 186-191 and 415-423) reads that as a sign-in failure, signs in again, re-sends the same report and
+gets 401/403 again, forever. It never gets back to uploading the save, so that player's village stops
+saving to the cloud. Until 015 is applied, 014's guard trigger caps the old path (2,000 characters,
+10 a day, server-stamped), so leaving it open is safe.
+
+When the forced reload has shipped and had time to land (`select count(*) from public.bug_reports
+where at > now() - interval '2 days' and meta = '{}'` → 0, no old-client reports lately): move
 `supabase/deferred/015_feedback_rpc_only.sql` into `supabase/migrations/` and apply it as
 `015_feedback_rpc_only`. It drops the "file a bug" policy and the direct insert/update/delete grants.
-An old client after this can't send its bug box (it keeps the report waiting and plays on).
 Check: `select count(*) from pg_policies where tablename = 'bug_reports'` → 0; a new report from the game
 still files. Rollback: `supabase/rollback/015_feedback_rpc_only_down.sql`.
 

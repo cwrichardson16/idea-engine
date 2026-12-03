@@ -10,8 +10,9 @@
 --    `at`, `status` and `notified_at` (a client can't backdate past the limit).
 --  * Old live clients still POST /rest/v1/bug_reports (the "file a bug" policy).
 --    That policy STAYS in this migration so they keep working (now capped by the
---    guard); 015_feedback_rpc_only.sql drops it once the new client is live
---    (FEEDBACK-LAUNCH.md step 5).
+--    guard); deferred/015_feedback_rpc_only.sql drops it, but DO NOT APPLY 015
+--    until no pre-feedback client can be open (forced reload by version): an old
+--    client loops on sign-in after a 401/403 (FEEDBACK-LAUNCH.md step 6).
 --  * Notify: a 'broken' report pings the notify-feedback edge function at once
 --    (pg_net); a daily pg_cron job asks it for the digest of everything not yet
 --    sent (ideas, "could be better", and any alert that failed). The function's
