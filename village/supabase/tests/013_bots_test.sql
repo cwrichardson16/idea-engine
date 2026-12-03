@@ -35,7 +35,7 @@ create function bots_t.id(n text) returns uuid language sql immutable as $$
 create function bots_t.claims(uid uuid) returns text language sql immutable as $$
   select json_build_object('sub', uid, 'role', 'authenticated', 'iat', extract(epoch from now())::bigint)::text $$;
 create function bots_t.call(uid uuid, q text) returns text language plpgsql as $$
-declare res text;
+declare res text; was text := current_user;
 begin
   perform set_config('request.jwt.claims', bots_t.claims(uid), true);
   perform set_config('role', 'authenticated', true);
@@ -44,7 +44,8 @@ begin
   exception when others then
     res := 'ERROR: ' || sqlerrm;
   end;
-  perform set_config('role', 'postgres', true);
+  -- Back to the caller (inside a DO block the role would otherwise stick).
+  perform set_config('role', was, true);
   return res;
 end $$;
 create function bots_t.j(uid uuid, q text) returns jsonb language sql as $$ select bots_t.call(uid, q)::jsonb $$;
