@@ -218,3 +218,11 @@ Owner 2026-12-02: bots = 120 (≈15/Keep 1–8, extra at 2–5), 5 player types 
 - On first link, reviews from earlier that same Anki day count (under the day's limit); older days stay refused.
 - Easier linking: Anki pops a "Link Stonehaven" window on start until linked, showing a QR code; scanning it with the phone opens the game and links (one-time, short-lived). Typed code stays as a fallback.
 - Removed the test_secret row from production anki_config (owner OK). Tests must never need it on production.
+
+## Owner decision 2026-12-02 19:00: cards → Lore chests + uncapped XP (proposal numbers pending final OK)
+- Material name: Lore. Lore comes ONLY from daily card tier chests: Bronze 100, Silver 300, Gold 600 (free tops out here), Diamond 1,000, one more tier at 1,200 (Pro only). So effective Lore cap = 600 cards free / 1,200 Pro.
+- XP: 1 card = 1 XP, uncapped; levels the player (badge, leaderboard, small level-up rewards). Leaderboard/league uncapped.
+- Hero (levelled with Lore, no builder timer): unlock at Keep 4 (Clash's is TH7; ours tops at Keep 8, so earlier keeps cards meaningful). Owner left the unlock to Claude.
+- Proposed XP curve: level L→L+1 costs 50×L cards (cumulative 25·L·(L−1)).
+- Alec baseline (30 d): avg 900 cards/day, median 926, max 2,478; 300+ on 26 d, 600+ on 22, 1,000+ on 13.
+- Order: current study build (90/180, link day, QR) → hero + Lore chests + XP → league/leaderboard after bots.
