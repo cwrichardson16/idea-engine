@@ -16,11 +16,23 @@ NAME="$(basename "$SRC")"
 ENGINE="$(readlink "$SRC/village/.exact/checkout" 2>/dev/null || echo "$HOME/Projects/exact")"
 EXCL=(--exclude target --exclude .claude/worktrees --exclude node_modules --exclude web-dist
       --exclude '.env*' --exclude .mcp.json --exclude HANDOFF-done.md --exclude village/.exact/checkout)
-"${SSH[@]}" "$MINI" 'until mkdir ~/.mini-test.lock 2>/dev/null; do sleep 15; done'
-trap '"${SSH[@]}" "$MINI" "rmdir ~/.mini-test.lock" >/dev/null 2>&1 || true' EXIT
+# Wait for the lock. The waiter gives up if its caller is gone (orphaned: parent is launchd), so a
+# killed waiter can't take the lock later; a lock with no test running for 20+ minutes is stale and broken.
+"${SSH[@]}" "$MINI" 'until mkdir ~/.mini-test.lock 2>/dev/null; do
+  [ "$(ps -o ppid= -p $$ | tr -d " ")" = 1 ] && exit 3
+  if [ -n "$(find ~/.mini-test.lock -maxdepth 0 -mmin +20 2>/dev/null)" ] && ! pgrep -f "[b]un exact.mjs|[c]argo |[r]ustc " >/dev/null; then
+    rmdir ~/.mini-test.lock 2>/dev/null; continue
+  fi
+  sleep 15
+done'
+trap '"${SSH[@]}" "$MINI" "rmdir ~/.mini-test.lock" >/dev/null 2>&1 || true' EXIT INT TERM HUP
 rsync -a --delete --exclude target --exclude node_modules --exclude '.env*' --exclude .mcp.json "$ENGINE/" "$MINI:Projects/exact/"
 rsync -a --delete "${EXCL[@]}" "$SRC/" "$MINI:Projects/runs/$NAME/"
 ARGS="$(printf '%q ' "$@")"
-"${SSH[@]}" "$MINI" "set -e; export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
+"${SSH[@]}" "$MINI" "set -e; export CARGO_BUILD_JOBS=6; ${STONEHAVEN_PVP_TEST:+export STONEHAVEN_PVP_TEST=$STONEHAVEN_PVP_TEST;} export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
   cd ~/Projects/runs/$NAME/village; mkdir -p .exact; ln -sfn ~/Projects/exact .exact/checkout;
+  # Tests and agent drives must never reach production Supabase. The engine reuses target/web-dist
+  # when sources match, whatever trust built it, so a release build left there is thrown away first.
+  if [ -d target/web-dist ] && LC_ALL=C grep -r -a -q -F lqcecndhhmbifrxbexne target/web-dist; then
+    rm -rf target/web-dist target/web-dist.previous; echo 'mini-test: removed a production build from target/web-dist'; fi
   bun exact.mjs $ARGS"

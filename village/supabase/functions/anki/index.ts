@@ -361,29 +361,34 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
 
   // Link-day rows from before pairing: never if another player's ledger already holds the same revlog row
   // (the same collection linked to a second account; the add-on's collection hash is the first check).
-  // anki_claims keeps every link-day row ever accepted (with the collection hash) and is never cleared by a
-  // re-pair, so an account that re-pairs (which empties its own ledger) still holds them against other accounts,
+  // "The same row" is the revlog id (ms) AND its type, ease, answer time and interval: another player who
+  // merely answered in the same millisecond is a coincidence, not a copy, and never blocks this one.
+  // anki_claims keeps every link-day row ever accepted (unique per player) and is never cleared by a re-pair,
+  // so an account that re-pairs (which empties its own ledger) still holds them against other accounts,
   // whatever hash the other add-on sends.
   const early = fresh.filter((r) => r.id < paired);
   if (early.length) {
-    const taken = new Set<number>();
+    const print = (x: Any) => `${Number(x.id)}|${Number(x.type)}|${Number(x.ease)}|${Number(x.time_ms)}|${Number(x.ivl)}`;
+    const taken = new Set<string>();
     for (let i = 0; i < early.length; i += 500) {
       const ids = early.slice(i, i + 500).map((r) => r.id);
+      const cols = "id,type,ease,time_ms,ivl";
       const [a, b] = await Promise.all([
-        admin.from("anki_reviews").select("id").neq("player_id", player).in("id", ids),
-        admin.from("anki_claims").select("id").neq("player_id", player).in("id", ids),
+        admin.from("anki_reviews").select(cols).neq("player_id", player).in("id", ids),
+        admin.from("anki_claims").select(cols).neq("player_id", player).in("id", ids),
       ]);
       if (a.error || b.error) return json({ error: "could not check" }, 500);
-      for (const x of [...(a.data ?? []), ...(b.data ?? [])]) taken.add(Number(x.id));
+      for (const x of [...(a.data ?? []), ...(b.data ?? [])]) taken.add(print(x));
     }
     for (let i = fresh.length - 1; i >= 0; i--) {
-      if (taken.has(fresh[i].id)) { fresh.splice(i, 1); refuse("claimed"); }
+      if (fresh[i].id < paired && taken.has(print(fresh[i]))) { fresh.splice(i, 1); refuse("claimed"); }
     }
     const kept = fresh.filter((r) => r.id < paired);
     for (let i = 0; i < kept.length; i += 500) {
       const { error } = await admin.from("anki_claims").upsert(
-        kept.slice(i, i + 500).map((r) => ({ id: r.id, coll: link.coll ?? "", player_id: player, claimed_ms: now })),
-        { onConflict: "id,coll,player_id", ignoreDuplicates: true },
+        kept.slice(i, i + 500).map((r) => ({ player_id: player, id: r.id, coll: link.coll ?? "", type: r.type, ease: r.ease,
+          time_ms: r.time_ms, ivl: r.ivl, claimed_ms: now })),
+        { onConflict: "player_id,id", ignoreDuplicates: true },
       );
       if (error) return json({ error: "could not save" }, 500);
     }

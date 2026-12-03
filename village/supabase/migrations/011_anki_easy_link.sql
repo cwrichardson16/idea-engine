@@ -20,20 +20,27 @@ create table if not exists public.anki_colls (
 );
 alter table public.anki_colls enable row level security;
 
--- The server also refuses link-day rows another player's ledger already holds (same revlog id).
+-- The server also refuses link-day rows another player's ledger already holds: the same revlog row, matched on
+-- its id (ms) AND its answer time, ease, type and interval, so two players who merely answered in the same
+-- millisecond never block each other. This index serves that lookup by id.
 create index if not exists anki_reviews_id on public.anki_reviews (id);
 
 -- Every link-day row (revlog id from before pairing) a player was credited for, with the collection hash
--- it came from. Never deleted on re-pair (unlike anki_reviews), so a re-pair can't free those rows for a
--- second account; the check is on the revlog id alone, so a different (edited) hash doesn't help either.
+-- it came from and the row's fingerprint. Never deleted on re-pair (unlike anki_reviews), so a re-pair can't
+-- free those rows for a second account; the check ignores the hash, so a different (edited) hash doesn't help.
+-- Unique per player: one row per (player, revlog id). Other players may hold the same id (a coincidence).
 create table if not exists public.anki_claims (
+  player_id uuid not null references public.players (id) on delete cascade,
   id bigint not null,                  -- the revlog id (ms)
   coll text not null check (coll = '' or coll ~ '^[0-9a-f]{64}$'),
-  player_id uuid not null references public.players (id) on delete cascade,
+  type smallint not null,
+  ease smallint not null,
+  time_ms int not null,
+  ivl int not null,
   claimed_ms bigint not null,
-  primary key (id, coll, player_id)
+  primary key (player_id, id)
 );
-create index if not exists anki_claims_coll on public.anki_claims (coll);
+create index if not exists anki_claims_id on public.anki_claims (id);
 alter table public.anki_claims enable row level security;
 
 -- QR linking: a one-time token shown in Anki (5 minutes), claimed by the phone's signed-in game,

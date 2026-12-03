@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
 """Stonehaven Anki link: server proof (ROADMAP step 4, part A).
 
-Posts to the DEPLOYED `anki` edge function exactly like the add-on will
+Runs against a LOCAL Supabase stack only (STONEHAVEN_SUPA_URL=http://127.0.0.1:54321,
+STONEHAVEN_SUPA_KEY=<its publishable key>, with the migrations and the `anki` function
+served locally); it refuses any other URL, so it can never write to production.
+
+Posts to the `anki` edge function exactly like the add-on will
 (pair with a one-time code, then batches of revlog rows + due lists), and
 checks every ROADMAP step-4 fixture and every ANTICHEAT.md cheat-table and
 queue-cleared-table row. Standard library only.
 
-Needs ANKI_TEST_URL and ANKI_TEST_KEY (a LOCAL Supabase stack: `supabase status`'s
-API URL and publishable/anon key) and ANKI_TEST_SECRET (env, or
-village/anki-addon/.env.test, never committed): test mode lets the script set
-the server clock so a 30-day history runs in minutes. Test mode exists only
-where public.anki_config holds 'test_secret' (a local stack); production never
-has it, and the script refuses the production URL.
+Needs ANKI_TEST_SECRET (env, or village/anki-addon/.env.test, never committed):
+test mode lets the script set the server clock so a 30-day history runs in
+minutes. Test mode exists only where public.anki_config holds 'test_secret'
+(a local stack); production never has it.
 
 Every player the script creates is deleted at the end (test_cleanup), with
 all its rows (cascade), plus the rate-limit rows for the script's fake address.
 
-    ANKI_TEST_URL=http://127.0.0.1:54321 ANKI_TEST_KEY=... ANKI_TEST_SECRET=... python3 village/anki-addon/test_server.py
+    STONEHAVEN_SUPA_URL=http://127.0.0.1:54321 STONEHAVEN_SUPA_KEY=<local key> ANKI_TEST_SECRET=... python3 village/anki-addon/test_server.py
 """
 import json
 import os
@@ -32,12 +34,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stonehaven import core as addon_core  # noqa: E402  the add-on's own payload code
 from stonehaven import revfilter  # noqa: E402  the ONE revlog filter (ROADMAP Same-filter test)
 
-URL = os.environ.get("ANKI_TEST_URL", "").rstrip("/")
-PUBLISHABLE = os.environ.get("ANKI_TEST_KEY", "")
-if not URL or not PUBLISHABLE:
-    sys.exit("set ANKI_TEST_URL and ANKI_TEST_KEY to a LOCAL Supabase stack")
-if "lqcecndhhmbifrxbexne" in URL or not URL.startswith(("http://127.0.0.1", "http://localhost")):
-    sys.exit(f"refusing {URL}: this script writes test players; run it against a local stack only")
+def local_stack():
+    """The stack to test: a LOCAL Supabase only (`supabase start`), never production.
+    STONEHAVEN_SUPA_URL (e.g. http://127.0.0.1:54321) and STONEHAVEN_SUPA_KEY (its
+    publishable/anon key) are required; any other host is refused before a request."""
+    from urllib.parse import urlparse
+    url = os.environ.get("STONEHAVEN_SUPA_URL", "").rstrip("/")
+    key = os.environ.get("STONEHAVEN_SUPA_KEY", "")
+    host = urlparse(url).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1") or "supabase.co" in url:
+        sys.exit("refusing: STONEHAVEN_SUPA_URL must be a local Supabase stack "
+                 "(http://127.0.0.1:54321), got %r. This test never runs against production." % url)
+    if not key:
+        sys.exit("refusing: STONEHAVEN_SUPA_KEY (the local stack's publishable key) is not set")
+    return url, key
+
+
+URL, PUBLISHABLE = local_stack()
 FN = URL + "/functions/v1/anki"
 ROLL = 4
 OFF = 0
@@ -847,6 +860,20 @@ def link_day_cases():
     s, j = f.post(at(D, 19, 5), morning, due=cards)
     check(g, "after the 1st account re-pairs, the rows stay claimed against a 3rd", ({"claimed": 100}, 0),
           (j.get("refused"), f.ev(D)["knowledge"]))
+    # A different player's own collection whose reviews merely share this morning's millisecond timestamps
+    # (revlog ids) with rows other players hold: a coincidence, not a copy. Uniqueness is per player, so
+    # every row is accepted and credited.
+    gp = Player("linkday-g")
+    g_cards = [hexid() for _ in range(100)]
+    g_sn = [snap(c, D + 60, ivl=60) for c in g_cards] + filler(1000, D + 70)
+    s, j = fn({"action": "pair", "code": gp.make(at(D, 17)), "utc_offset_min": OFF, "rollover_hour": ROLL,
+               "snapshot": g_sn, "coll": uuid.uuid4().hex * 2}, now=at(D, 17))
+    gp.key = j.get("device_key")
+    same_ms = [dict(r, card=g_cards[i], time_ms=r["time_ms"] + 300) for i, r in enumerate(morning)]
+    s, j = gp.post(at(D, 17, 5), same_ms, due=g_cards)
+    check(g, "another player's rows at the same ms timestamps: all accepted, none refused", ({}, 100),
+          (j.get("refused"), j.get("accepted")))
+    check(g, "...and credited (Knowledge > 0)", True, gp.ev(D)["knowledge"], gp.ev(D)["knowledge"] > 0)
     # A faked time zone at pairing (14 h east) would put the "start of the day" almost a day back: capped at 12 h.
     e = Player("linkday-e")
     pair_at = at(D, 23)

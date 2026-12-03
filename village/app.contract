@@ -289,6 +289,20 @@ shape Hud
   raid_sky_kegs: number
   offer: Offer
   fills: FillRow[]
+  pvp_on: bool
+  pvp_cost: number
+  pvp_searching: bool
+  pvp_trophies: number
+  pvp: bool
+  pvp_keep: number
+  pvp_their_trophies: number
+  pvp_win: number
+  pvp_lose: number
+  pvp_waiting: bool
+  result_trophies: number
+  raided: bool
+  raided_gold: number
+  raided_grain: number
 
 shape Time
   epochAtZero: number
@@ -440,6 +454,8 @@ component Village
   // Dev tools stay hidden for testers: 5 taps on the Keep badge turn them on.
   // This device's cloud player account (made by the join function; never shown).
   state cred = "" persist
+  // A PvP raid's result the server hasn't answered yet (pvp.rs): sent again after a reload.
+  state pvpKept = "" persist
   resource hud = exactSurface("world") as shape Hud
   // The cloud call the world asked for (village/data), answered into the world's `net`.
   resource reply = supa(hud.ask) as shape string
@@ -493,6 +509,8 @@ component Village
     // The account first, so the world never makes a second one for this device.
     if cred != ""
       postMessage(`cred ${cred}`, "world")
+    if pvpKept != ""
+      postMessage(`pvpkeep ${pvpKept}`, "world")
     postMessage(`tz ${time.utcOffset}`, "world")
     postMessage(`load ${time.epochAtZero + performanceNow()} ${village}`, "world")
     if devHarness
@@ -505,6 +523,8 @@ component Village
       cred = t.slice(5)
     if t.startsWith("kept ")
       village = t.slice(5)
+    if t.startsWith("pvpkeep ")
+      pvpKept = t.slice(8)
     // Bought what was missing, but every mason is busy: the masons prompt.
     if t.startsWith("open busy ")
       busyWhat = t.slice(10)
@@ -599,9 +619,17 @@ component Village
   // Return Home from a raid lands back on the map (Clash): on the level
   // just unlocked after a win at the frontier, else on the level played.
   action goHome
-    campSel = (hud.result_stars > 0 and hud.raid_level + 1 == hud.campaign_next) ? -1 : hud.raid_level
-    campOpen = true
-    postMessage("home", "world")
+    if hud.pvp
+      postMessage("home", "world")
+    else
+      campSel = (hud.result_stars > 0 and hud.raid_level + 1 == hud.campaign_next) ? -1 : hud.raid_level
+      campOpen = true
+      postMessage("home", "world")
+
+  // Multiplayer (PvP slice S1b): search for another player's village.
+  action findMatch
+    campOpen = false
+    postMessage("findmatch", "world")
 
   action attack(i: number)
     campOpen = false
@@ -1093,6 +1121,12 @@ component Village
               row testId="campaign-head" justify-content="space-between" align-items="center" gap=8 flex-shrink=0 padding="calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 10px) 6px calc(env(safe-area-inset-left) + 14px)" background-color="#5b3f28" background-image="linear-gradient(180deg, #6e4d30 0%, #533823 100%)" border-bottom-width=3 border-bottom-style="solid" border-bottom-color="#f3e3c3" box-shadow="0 3px 8px #00000066" z-index=2
                 text "Single player" font-size=(big ? 28 : 21) text-shadow="0 2px 0 #2a1c12"
                 row gap=10 align-items="center"
+                  // Multiplayer, only once the server has it (get_state's pvp block).
+                  if hud.pvp_on
+                    button class=Press press=findMatch testId="find-match" aria-label=`Find a Match, costs ${hud.pvp_cost} gold` min-height=44 padding="4px 12px" border-radius=10 background-color="#ea7a3c" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #b4501f" display="flex" align-items="center" gap=6
+                      text "⚔ Find a Match" font-size=(big ? 20 : 16)
+                      Icon(name="gold", size=20)
+                      text fmt(hud.pvp_cost) testId="find-match-cost" font-size=(big ? 18 : 15) font-variant-numeric="tabular-nums"
                   text `★ ${hud.campaign_stars} / ${hud.campaign_stars_max}` testId="campaign-stars" font-size=(big ? 22 : 18) color="#ffd54f" font-variant-numeric="tabular-nums" padding="3px 12px" border-radius=14 background-color="#2f2216" border-width=2 border-style="solid" border-color="#a57c4c"
                   button class=Press press=toggleCamp testId="campaign-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
                     text "✕" font-size=20
@@ -1450,6 +1484,9 @@ component Village
           if hud.raiding and not hud.has_result
             column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16
               text hud.raid_camp testId="raid-camp" font-size=19
+              if hud.pvp
+                text `Keep ${hud.pvp_keep} · 🏆 ${hud.pvp_their_trophies}` testId="pvp-info" font-size=14
+                text `Win +${hud.pvp_win} 🏆 · Lose −${hud.pvp_lose} 🏆` testId="pvp-offer" font-size=14 color="#c9d6e3"
               text `Available loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` testId="raid-left" font-size=14 color="#ffe29a"
               row gap=14 align-items="center"
                 if hud.raid_timed
@@ -1465,17 +1502,28 @@ component Village
                 for d in hud.deploy key=d.index
                   button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`troop ${d.index}`) testId=d.tid aria-pressed=d.selected disabled=(d.count == 0) padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(d.selected ? (d.spell ? "#5b8def" : "#ea7a3c") : (d.spell ? "#34507a" : "#3e4f5c")) border-width=(d.spell ? 2 : 0) border-style="solid" border-color="#90caf9"
                     text (d.spell ? `⚡ ${d.name} ×${d.count}` : `${d.name} ×${d.count}`)
-            button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
-              text "🏳 Surrender"
+            // Scouting another player's village: Next (a new search, its
+            // Gold) or End (no drop yet: nothing lost); then Surrender.
+            if hud.pvp and hud.raid_scouting
+              column position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" gap=8 align-items="stretch"
+                button class=Press min-height=44 press=send("next") testId="pvp-next" aria-label=`Next, costs ${hud.pvp_cost} gold` padding=12 border-radius=14 background-color="#ea7a3c" border-width=3 border-style="solid" border-color="#fff3e0" display="flex" align-items="center" justify-content="center" gap=6
+                  text "Next ▶"
+                  Icon(name="gold", size=20)
+                  text fmt(hud.pvp_cost) font-variant-numeric="tabular-nums"
+                button class=Press min-height=44 press=send("endraid") testId="pvp-end" padding=12 border-radius=14 background-color="#455a64" border-width=3 border-style="solid" border-color="#fff3e0"
+                  text "End"
+            else
+              button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
+                text "🏳 Surrender"
             // Dev only: drop one of the selected troop on the map's middle, else on the free tile nearest it (fight::dev_drop_tile; page tests, screenshots).
             if hud.dev
-              button class=Press press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=70 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=(hud.pvp ? 170 : 70) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
               // Dev only: drop one on the map's left edge (free on every level).
-              button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=120 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=(hud.pvp ? 220 : 120) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev edge"
               // Dev only: hide an armed Sky Keg 3 tiles in from Dev edge (Keep 2-5 pack piece 5).
-              button class=Press press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=170 right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=(hud.pvp ? 270 : 170) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev keg"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
@@ -1502,11 +1550,35 @@ component Village
                 Icon(name="grain", size=28)
                 text fmt(hud.result_elixir_shown) font-size=20 font-variant-numeric="tabular-nums"
               text `Loot: ${hud.result_gold} gold · ${hud.result_elixir} grain` testId="result-loot" font-size=13 color="#c9d6e3"
+              if hud.pvp
+                if hud.pvp_waiting
+                  text "Sending the result…" testId="result-trophies" font-size=16 color="#c9d6e3"
+                else
+                  row gap=6 align-items="center"
+                    Icon(name="trophy", size=24)
+                    text (hud.result_trophies >= 0 ? `+${hud.result_trophies}` : `−${0 - hud.result_trophies}`) testId="result-trophies" font-size=20 color=(hud.result_trophies >= 0 ? "#ffd54f" : "#ff8a80")
+                  text "The loot lands in your storage in a moment" testId="result-loot-note" font-size=12 color="#c9d6e3"
               if hud.result_capped
                 text "Storage full: some loot didn't fit" testId="result-capped" font-size=14 color="#ff8a80"
               text `Troops used: ${hud.result_used}` font-size=13
               button class=Press min-height=44 press=goHome testId="home" padding=12 border-radius=12 background-color="#43a047"
                 text "Return home"
+          // Multiplayer: a search is out (find_match).
+          if hud.pvp_searching
+            column testId="pvp-searching" position="absolute" top=0 left=0 right=0 bottom=0 align-items="center" justify-content="center" gap=10 background-color="#b9dcf2e6" z-index=8
+              text "Searching for a village to raid…" font-size=24 color="#ffffff" text-shadow="0 2px 2px #2c5a86"
+          // Multiplayer: another player raided this village (its loss, once).
+          if hud.raided and not hud.raiding
+            column testId="raided" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(20rem, calc(100% - 24px))" box-sizing="border-box" gap=10 animation="Pop 220ms ease-out" padding=18 border-radius=18 background-color="#26324af5" border-width=3 border-style="solid" border-color="#f3f6fa" align-items="center" z-index=7
+              text "You were raided!" testId="raided-title" font-size=26 color="#ff8a80"
+              row gap=8 align-items="center"
+                Icon(name="gold", size=26)
+                text `−${fmt(hud.raided_gold)}` testId="raided-gold" font-size=20 font-variant-numeric="tabular-nums"
+                Icon(name="grain", size=26)
+                text `−${fmt(hud.raided_grain)}` testId="raided-grain" font-size=20 font-variant-numeric="tabular-nums"
+              text `Lost ${fmt(hud.raided_gold)} gold · ${fmt(hud.raided_grain)} grain` testId="raided-loss" font-size=13 color="#c9d6e3"
+              button class=Press min-height=44 press=send("raidedok") testId="raided-ok" padding=12 border-radius=12 background-color="#43a047"
+                text "OK"
           // Phones held upright: the game is landscape; say so (and allow playing on).
           if portrait and not portraitOk
             column testId="turn-phone" position="absolute" top=0 left=0 right=0 bottom=0 align-items="center" justify-content="center" gap=16 padding=24 background-color="#1b2433e6" z-index=9

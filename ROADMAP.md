@@ -218,3 +218,19 @@ Owner 2026-12-02: bots = 120 (≈15/Keep 1–8, extra at 2–5), 5 player types 
 - On first link, reviews from earlier that same Anki day count (under the day's limit); older days stay refused.
 - Easier linking: Anki pops a "Link Stonehaven" window on start until linked, showing a QR code; scanning it with the phone opens the game and links (one-time, short-lived). Typed code stays as a fallback.
 - Removed the test_secret row from production anki_config (owner OK). Tests must never need it on production.
+
+## Owner decision 2026-12-02 19:00: cards → Lore chests + uncapped XP (proposal numbers pending final OK)
+- Material name: Lore. Lore comes ONLY from daily card tier chests: Bronze 100, Silver 300, Gold 600 (free tops out here), Diamond 1,000, one more tier at 1,200 (Pro only). So effective Lore cap = 600 cards free / 1,200 Pro.
+- XP: 1 card = 1 XP, uncapped; levels the player (badge, leaderboard, small level-up rewards). Leaderboard/league uncapped.
+- Hero (levelled with Lore, no builder timer): unlock at Keep 4 (Clash's is TH7; ours tops at Keep 8, so earlier keeps cards meaningful). Owner left the unlock to Claude.
+- Proposed XP curve: level L→L+1 costs 50×L cards (cumulative 25·L·(L−1)).
+- Alec baseline (30 d): avg 900 cards/day, median 926, max 2,478; 300+ on 26 d, 600+ on 22, 1,000+ on 13.
+- Order: current study build (90/180, link day, QR) → hero + Lore chests + XP → league/leaderboard after bots.
+- Owner 2026-12-02: add a Stonehaven panel on Anki's home screen (village picture, minutes/Knowledge, cards, next chest, level/XP) — only if it loads reliably; plan in village/ANKI-PANEL-PLAN.md, pressure-tested before building. Owner approved the Lore chest amounts and XP curve as proposed.
+
+## Owner feedback 2026-12-02 20:40: per-level art rejected ("officially horrible")
+- Colour-swaps per level are not enough: Clash buildings change visibly in SHAPE and PARTS per level.
+- Start simpler at level 1 and add complexity level by level, mirroring how much Clash adds per level (study Clash's progression; our own designs, never copied art).
+- The approved painted shop icons (Mint, Farm, Treasury, Granary, Mason's Lodge, Barracks, Muster Ground, Ballista, Watchtower) are the look he likes; in-game models should match that style.
+- claude/art-levels is ON HOLD (do not merge/deploy).
+- Owner 2026-12-02 20:55: the painted SHOP ICONS are the target look ("what I thought we were building towards"). Do NOT go live with art (art phase 1 + art-levels held). Take per-level design to Gemini: art step 8 method (one Gemini sheet per building, all levels side by side in the shop-icon style, 2–3 options, owner picks), now guided by village/LEVEL-PROGRESSION-RESEARCH.md. Start: Ballista, Mint, Keep.
