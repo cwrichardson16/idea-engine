@@ -96,10 +96,10 @@ fn a_sapper_trains_at_barracks_5() {
     let mut t = town_with_barracks(3, 5);
     let grain = t.elixir;
     t.train(Troop::Sapper, 0).unwrap();
-    assert_eq!(t.elixir, grain - 500);
+    assert_eq!(t.elixir, grain - 360);
     assert_eq!(t.queue, vec![Troop::Sapper]);
     assert_eq!(t.housing_used(), 2, "two spaces each");
-    assert_eq!((Troop::Sapper.cost(), Troop::Sapper.housing(), Troop::Sapper.train_secs()), (500, 2, 60));
+    assert_eq!((Troop::Sapper.cost(1), Troop::Sapper.housing(), Troop::Sapper.train_secs()), (360, 2, 60));
     assert_eq!((Troop::Sapper.key(), Troop::Sapper.name(), Troop::Sapper.plural()), ("sapper", "Sapper", "Sappers"));
 }
 

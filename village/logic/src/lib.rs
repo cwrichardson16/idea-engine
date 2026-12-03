@@ -1817,7 +1817,7 @@ pub fn missing(town: &Town, selected: u32, row: &[u32], what: &str) -> Option<(R
 pub fn grain_job_cost(town: &Town, key: &str) -> Option<u32> {
     let (verb, k) = key.split_once(':')?;
     match verb {
-        "train" => Some(Troop::from_key(k)?.cost()),
+        "train" => Some(town.train_cost(Troop::from_key(k)?)),
         "research" => match (Troop::from_key(k), Spell::from_key(k)) {
             (Some(t), _) => Some(t.research(town.troop_level(t) + 1)?.0),
             (None, Some(sp)) => Some(sp.research(town.spell_level(sp) + 1)?.0),
@@ -4289,7 +4289,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             .map(|&t| TrainRow {
                 key: t.key().into(),
                 name: t.name().into(),
-                cost: t.cost(),
+                cost: town.train_cost(t),
                 secs: t.train_secs() as u32,
                 housing: t.housing(),
                 count: town.trained(t),
@@ -4422,9 +4422,9 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         army_training: town.queue.len() as u32,
         army_short: town.barracks_level() > 0 && town.housing_used() < town.housing_cap(),
         last_army: !last_plan.is_empty(),
-        last_army_cost: last_plan.iter().map(|t| t.cost()).sum(),
+        last_army_cost: last_plan.iter().map(|&t| town.train_cost(t)).sum(),
         last_army_reason: {
-            let cost: u32 = last_plan.iter().map(|t| t.cost()).sum();
+            let cost: u32 = last_plan.iter().map(|&t| town.train_cost(t)).sum();
             if !last_plan.is_empty() && town.elixir < cost {
                 format!("Need {} more grain", screens::num(u64::from(cost - town.elixir)))
             } else {

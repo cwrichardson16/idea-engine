@@ -62,10 +62,10 @@ fn a_balloonist_trains_at_barracks_6() {
     let mut t = town_with_barracks(4, 6);
     let grain = t.elixir;
     t.train(Troop::Balloon, 0).unwrap();
-    assert_eq!(t.elixir, grain - 2000);
+    assert_eq!(t.elixir, grain - 1050);
     assert_eq!(t.queue, vec![Troop::Balloon]);
     assert_eq!(t.housing_used(), 5, "five spaces each");
-    assert_eq!((Troop::Balloon.cost(), Troop::Balloon.housing(), Troop::Balloon.train_secs()), (2000, 5, 480));
+    assert_eq!((Troop::Balloon.cost(1), Troop::Balloon.housing(), Troop::Balloon.train_secs()), (1050, 5, 120));
     assert_eq!((Troop::Balloon.key(), Troop::Balloon.name(), Troop::Balloon.plural()), ("balloon", "Balloonist", "Balloonists"));
     assert!(Troop::Balloon.flies());
     assert!(TROOPS.iter().filter(|t| t.flies()).eq([Troop::Balloon].iter()), "the only flyer");
@@ -337,7 +337,7 @@ fn the_page_tests_village_is_keep_4_with_barracks_6() {
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
     let row = h.army.iter().find(|r| r.key == "balloon").cloned().unwrap();
-    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Balloonist", false, 5, 2000));
+    assert_eq!((row.name.as_str(), row.locked, row.housing, row.cost), ("Balloonist", false, 5, 1050));
     let shop = h.shop.iter().find(|r| r.key == "skyguard").cloned().unwrap();
     assert_eq!((shop.name.as_str(), shop.owned, shop.max, shop.cost), ("Skyguard", 0, 1, 22_000));
     sim.post("train balloon");

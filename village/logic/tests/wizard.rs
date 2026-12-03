@@ -70,10 +70,10 @@ fn a_wizard_trains_at_barracks_7() {
     let mut t = town_with_barracks(5, 7);
     let grain = t.elixir;
     t.train(Troop::Wizard, 0).unwrap();
-    assert_eq!(t.elixir, grain - 1500);
+    assert_eq!(t.elixir, grain - 600);
     assert_eq!(t.queue, vec![Troop::Wizard]);
     assert_eq!(t.housing_used(), 4, "four spaces each");
-    assert_eq!((Troop::Wizard.cost(), Troop::Wizard.housing(), Troop::Wizard.train_secs()), (1500, 4, 480));
+    assert_eq!((Troop::Wizard.cost(1), Troop::Wizard.housing(), Troop::Wizard.train_secs()), (600, 4, 120));
     assert_eq!((Troop::Wizard.key(), Troop::Wizard.name(), Troop::Wizard.plural()), ("wizard", "Wizard", "Wizards"));
     assert!(!Troop::Wizard.flies());
     // Trained in 8 minutes.

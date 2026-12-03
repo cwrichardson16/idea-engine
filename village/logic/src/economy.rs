@@ -304,6 +304,27 @@ const RESEARCH: [[(u32, u64, u8); 4]; 7] = [
     [(120_000, 14_400, 3), (300_000, 18_000, 4), (600_000, 43_200, 5), (1_200_000, 64_800, 6)],
 ];
 
+/// Grain to train one troop at levels 1 to 5, by `TROOPS` index (classic
+/// Clash, which priced training by troop level; today's Clash trains for
+/// free, but the owner kept classic training on 2026-12-01). Source:
+/// village/TROOP-STATS-AUDIT-2026-12-03.md "Training: proposed replacement
+/// numbers". Where the fandom wiki's history gives a value it is used:
+/// Barbarian 15 then 30, Archer 30 then 60, Giant 150 / 300 / 750 / 1,500
+/// (CLASH-NUMBERS-COMBAT.md 1.2), Giant level 5 2,250 on the wiki's trend.
+/// Every other cell is a fan clone's last-classic table (about 2022) x 0.6,
+/// the factor that turns its Barbarian, Archer and Giant level 1 into the
+/// wiki's 15 / 30 / 150; it keeps Clash's ratios between troops and levels.
+/// UNVERIFIED for the Goblin, Wall Breaker, Balloon and Wizard rows.
+const TRAIN_COST: [[u32; 5]; 7] = [
+    [15, 30, 36, 60, 90],              // Spearman (Barbarian)
+    [30, 60, 72, 120, 180],            // Bowman (Archer)
+    [150, 300, 750, 1_500, 2_250],     // Lancer (Giant)
+    [15, 24, 36, 48, 60],              // Cutpurse (Goblin)
+    [360, 480, 600, 720, 840],         // Sapper (Wall Breaker)
+    [1_050, 1_350, 1_650, 2_100, 2_400], // Balloonist (Balloon)
+    [600, 840, 1_080, 1_320, 1_560],   // Wizard
+];
+
 /// `table[level - 1]`, the last entry past its end (level 0 counts as 1).
 fn lv<T: Copy, const N: usize>(table: &[T; N], level: u8) -> T {
     table[usize::from(level.clamp(1, N as u8)) - 1]
@@ -706,30 +727,18 @@ impl Troop {
             _ => 1,
         }
     }
-    /// Grain to train one: classic Clash (Barbarian 15, Archer 30, Giant 150
-    /// at level 1, CLASH-NUMBERS-COMBAT.md 1.2; owner 2026-12-01: training
-    /// stays classic). Goblin 25: classic level-1 cost, not in the notes
-    /// (the wiki's history wasn't reachable on 2026-12-02; a 2014 guide
-    /// agrees: 25 Elixir, 30 s). Wall Breaker 500: classic level 1 after
-    /// 2016 (a 2014 guide says 1,000; Clash cut it again in Oct 2018 without
-    /// numbers; CLASH-NUMBERS-COMBAT.md 1.2). Balloon 2,000 and 8 min:
-    /// classic level 1 (Pocket Gamer's 2014 Balloon page; the fandom wiki
-    /// refused fetches on 2026-12-02). Wizard 1,500 and 8 min: classic level
-    /// 1 (Pocket Gamer's Wizard page, 25 Jun 2014; same caveat).
-    pub fn cost(self) -> u32 {
-        match self {
-            Troop::Fighter => 15,
-            Troop::Archer => 30,
-            Troop::Brute => 150,
-            Troop::Looter => 25,
-            Troop::Sapper => 500,
-            Troop::Balloon => 2000,
-            Troop::Wizard => 1500,
-        }
+    /// Grain to train one at troop `level` (`TRAIN_COST`; level 0 counts as
+    /// 1, past the top as the top).
+    pub fn cost(self, level: u8) -> u32 {
+        lv(&TRAIN_COST[self.index()], level)
     }
-    /// Classic training times: Barbarian 20 s, Archer 24 s, Giant 2 min,
-    /// Goblin 30 s (classic, same caveat as its cost), Wall Breaker 1 min
-    /// (2 min until Clash's May 2016 update).
+    /// Classic training times, in Clash's last-classic ratios (Barbarian 5 :
+    /// Archer 6 : Giant 30 : Goblin 7 : Wall Breaker 15 : Balloon 30 :
+    /// Wizard 30, a fan clone's table of about 2022) scaled by 4 so the
+    /// Spearman keeps 20 s: Spearman 20 s, Bowman 24 s, Lancer 2 min,
+    /// Cutpurse 28 s (kept at 30 s), Sapper 1 min, Balloonist and Wizard
+    /// 2 min (8 min, the 2014 value, until 2026-12-03;
+    /// TROOP-STATS-AUDIT-2026-12-03.md). Times don't change with level.
     pub fn train_secs(self) -> u64 {
         match self {
             Troop::Fighter => 20,
@@ -737,8 +746,8 @@ impl Troop {
             Troop::Brute => 120,
             Troop::Looter => 30,
             Troop::Sapper => 60,
-            Troop::Balloon => 480,
-            Troop::Wizard => 480,
+            Troop::Balloon => 120,
+            Troop::Wizard => 120,
         }
     }
     /// Researching it to `level` (2 to `TROOP_TOP`): (Grain, seconds,
@@ -1175,25 +1184,32 @@ impl Town {
         if self.housing_used() + t.housing() > self.housing_cap() {
             return Err("Muster Ground full".into());
         }
-        self.afford(Res::Elixir, t.cost())
+        self.afford(Res::Elixir, self.train_cost(t))
+    }
+    /// Grain to train one `t` now: its price at the level it has reached.
+    pub fn train_cost(&self, t: Troop) -> u32 {
+        t.cost(self.troop_level(t))
     }
     pub fn train(&mut self, t: Troop, now: u64) -> Result<(), String> {
         self.can_train(t)?;
-        self.spend(Res::Elixir, t.cost());
+        self.spend(Res::Elixir, self.train_cost(t));
         if self.queue.is_empty() {
             self.queue_start = now;
         }
         self.queue.push(t);
         Ok(())
     }
-    /// Takes queued troop `i` out and refunds it in full. Cancelling the one
+    /// Takes queued troop `i` out and refunds it in full, at today's price
+    /// for its level (the queue keeps no price, so old saves read unchanged;
+    /// a troop queued before its research finished refunds the new level's
+    /// price, at most a Muster Ground's worth of the difference). Cancelling the one
     /// in training restarts the next from now.
     pub fn cancel_training(&mut self, i: usize, now: u64) -> Result<(), String> {
         if i >= self.queue.len() {
             return Err("Nothing to cancel".into());
         }
         let t = self.queue.remove(i);
-        self.earn_refund(t.cost());
+        self.earn_refund(self.train_cost(t));
         if i == 0 {
             self.queue_start = if self.queue.is_empty() { 0 } else { now };
         }
