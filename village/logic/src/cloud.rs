@@ -79,6 +79,10 @@ pub struct Cloud {
     pub anki_watch: bool,
     pub anki_next: u64,
     pub anki: Anki,
+    /// QR linking: the one-time token from Anki's QR code (`?link=`), claimed for
+    /// this account once the player said yes and the device is signed in.
+    pub anki_claim: String,
+    pub anki_claim_sent: String,
 }
 
 /// The server's view of today's studying (the anki function's `state`).
@@ -183,6 +187,12 @@ pub fn step(w: &mut World, net: &str) {
         c.send("mkcode", &t, &[]);
         return;
     }
+    if !c.anki_claim.is_empty() && !c.token.is_empty() {
+        let (t, token) = (c.token.clone(), std::mem::take(&mut c.anki_claim));
+        c.anki_claim_sent = token.clone();
+        c.send("ankiqr", &t, &[&token]);
+        return;
+    }
     if c.want_anki_code && !c.token.is_empty() {
         c.want_anki_code = false;
         let t = c.token.clone();
@@ -265,7 +275,7 @@ fn answer(w: &mut World, line: &str, now: u64) {
     if kind == "mkcode" || kind == "claim" {
         return restore_answer(w, &kind, what, &rest);
     }
-    if kind == "ankicode" || kind == "anki" {
+    if kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
         return anki_answer(w, &kind, what, &rest, now);
     }
     match what {
@@ -522,6 +532,21 @@ pub fn ask_anki_code(w: &mut World) {
     c.anki.error.clear();
 }
 
+/// `anki claim <token>`: the player said yes to "Link this Anki to your village?"
+/// (the game was opened from Anki's QR code). Sent once signed in.
+pub fn claim_anki(w: &mut World, token: &str) {
+    if w.resource::<Cloud>().step == Step::Moved {
+        return toast(w, "This village moved to another device");
+    }
+    let token: String = token.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
+    if token.is_empty() {
+        return;
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    c.anki_claim = token;
+    c.anki.error.clear();
+}
+
 /// `study open` / `study close`: the study panel reads the server's state while open.
 pub fn watch_anki(w: &mut World, on: bool) {
     let mut c = w.resource_mut::<Cloud>();
@@ -532,6 +557,31 @@ pub fn watch_anki(w: &mut World, on: bool) {
 }
 
 fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
+    if kind == "ankiqr" {
+        let said = match what {
+            "ok" => {
+                // Anki collects its pairing code within seconds; read the panel's state soon.
+                let mut c = w.resource_mut::<Cloud>();
+                c.anki_next = now + PAIR_POLL_MS;
+                c.anki.error.clear();
+                "🔗 Anki is linking to this village: it finishes in a few seconds".to_string()
+            }
+            "auth" => {
+                // Sign in again, then claim the same token.
+                let mut c = w.resource_mut::<Cloud>();
+                c.token.clear();
+                c.step = Step::SignIn;
+                c.anki_claim = std::mem::take(&mut c.anki_claim_sent);
+                return;
+            }
+            "offline" => "Offline: Anki wasn't linked. Scan the QR code again when connected".to_string(),
+            _ => rest.first().copied().unwrap_or("Anki wasn't linked: scan the QR code again").to_string(),
+        };
+        if what != "ok" {
+            w.resource_mut::<Cloud>().anki.error = said.clone();
+        }
+        return toast(w, said);
+    }
     let mut c = w.resource_mut::<Cloud>();
     match (kind, what) {
         ("ankicode", "ok") => {

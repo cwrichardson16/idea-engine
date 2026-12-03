@@ -548,6 +548,8 @@ pub struct Hud {
     pub anki_queue: String,
     pub anki_gap: String,
     pub anki_error: String,
+    /// Today's limit in counted minutes from the server (90 free, 180 Pro; 0 = not read yet).
+    pub anki_cap: u32,
     pub builders_free: u32,
     pub builders: u32,
     pub town_hall: u32,
@@ -1021,6 +1023,9 @@ pub fn command(w: &mut World, cmd: &str) {
     }
     if cmd == "anki link" {
         return cloud::ask_anki_code(w);
+    }
+    if let Some(token) = cmd.strip_prefix("anki claim ") {
+        return cloud::claim_anki(w, token);
     }
     if cmd == "study open" || cmd == "study close" {
         return cloud::watch_anki(w, cmd == "study open");
@@ -3693,6 +3698,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         },
         anki_gap: anki.gap.clone(),
         anki_error: anki.error.clone(),
+        anki_cap: anki.cap,
         power_secs: (town.study.power_until.saturating_sub(now) / 1000).min(u64::from(u32::MAX)) as u32,
         builders_free: town.builders_free() as u32,
         builders: town.builders() as u32,
