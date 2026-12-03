@@ -1,8 +1,14 @@
 // Stonehaven: the Anki link (v3: minutes + queue cleared; ANTICHEAT.md Design B).
 //  make     game, bearer token          → {code}: one-time 8-letter pairing code, 10 minutes (a new one replaces the old)
-//  pair     add-on, {code, utc_offset_min, rollover_hour, snapshot, baseline}
-//                                       → {device_key, paired_ms, pair_day}: long-lived key (only a salted hash is stored);
-//                                         revokes older keys, resets the card ledger, restarts the ramp
+//  pair     add-on, {code, utc_offset_min, rollover_hour, snapshot, baseline, coll?}
+//                                       → {device_key, paired_ms, pair_day, count_from_ms}: long-lived key (only a salted
+//                                         hash is stored); revokes older keys, resets the card ledger. count_from_ms is the
+//                                         start of pair_day on the player's FIRST link when no other player ever linked this
+//                                         collection (`coll`, a hash the add-on sends), else paired_ms (re-pairs, relinks)
+//  qr_start add-on (not linked)         → {token, poll, expires_ms}: a one-time QR token (5 minutes) and a poll secret
+//  qr_claim game, bearer token, {token} → {ok}: the phone's account claims the QR token (single use, after the game asks)
+//  qr_poll  add-on, {poll}              → {waiting} | {code}: once claimed, a pairing code for that account (the
+//                                         add-on then pairs as with a typed code); the QR row is deleted
 //  snapshot add-on, {key, snapshot}     → more snapshot cards, only before the first review batch
 //  reviews  add-on, {key, anki_day, utc_offset_min, rollover_hour, reviews, due_list, held_list, past_due}
 //                                       → stores ledger rows (idempotent on revlog id), applies every v3 rule,
@@ -13,7 +19,7 @@
 // server clock (x-anki-now), the rate-limit address (x-anki-ip) and skip the 20 s gap (x-anki-norate);
 // action test_cleanup deletes the given test players. Never put a test_secret row on production.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { type Card, type DayIn, type Row, DAY_MS, run, rampMin, STREAK_MIN_MS, TIERS_MIN } from "./engine.ts";
+import { type Card, type DayIn, type Row, capMin, DAY_MS, run, TIERS_MIN } from "./engine.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -23,6 +29,8 @@ const CORS = {
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const WRONG_PER_HOUR = 10;
 const CODE_MS = 10 * 60_000;
+const QR_MS = 5 * 60_000; // a QR token lives 5 minutes; the add-on shows a fresh one after that
+const QR_PER_HOUR = 30; // QR tokens per address per hour
 const BATCH_GAP_MS = 20_000;
 const MAX_ROWS = 2_000;
 const MAX_DUE = 30_000;
@@ -54,6 +62,10 @@ const isInt = (v: unknown, lo = -Number.MAX_SAFE_INTEGER, hi = Number.MAX_SAFE_I
 /** The player's Anki day of an epoch-ms time. */
 export const ankiDay = (ms: number, off: number, roll: number) =>
   Math.floor((ms / 1000 + off * 60 - roll * 3600) / 86400);
+/** First epoch ms of Anki day `day`. */
+export const dayStartMs = (day: number, off: number, roll: number) => (day * 86400 - off * 60 + roll * 3600) * 1000;
+const HEX64 = /^[0-9a-f]{64}$/;
+const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -106,16 +118,72 @@ Deno.serve(async (req) => {
     return same(await sha256(data.salt + secret), data.key_hash) ? data : null;
   };
 
-  if (body.action === "make") {
-    const me = await bearerUser();
-    if (!me) return json({ error: "sign in first" }, 401);
+  // A one-time 8-letter pairing code for a player (a new one replaces the old).
+  const makeCode = async (player: string) => {
     const code = pick(8);
     const salt = pick(16);
     const { error } = await admin.from("anki_codes").upsert({
-      player_id: me, salt, code_hash: await sha256(salt + code), expires_ms: now + CODE_MS,
+      player_id: player, salt, code_hash: await sha256(salt + code), expires_ms: now + CODE_MS,
     });
-    if (error) return json({ error: "could not make a code" }, 500);
+    return error ? null : code;
+  };
+
+  if (body.action === "make") {
+    const me = await bearerUser();
+    if (!me) return json({ error: "sign in first" }, 401);
+    const code = await makeCode(me);
+    if (!code) return json({ error: "could not make a code" }, 500);
     return json({ code, expires_ms: now + CODE_MS });
+  }
+
+  // Easy linking: Anki shows a QR code holding a game link with a one-time token; the phone's game
+  // asks "Link this Anki to your village?" and claims it; the add-on's poll then gets a pairing code.
+  if (body.action === "qr_start") {
+    const { count } = await admin.from("anki_qr").select("id", { count: "exact", head: true })
+      .eq("who", ip).gt("created_ms", now - 3_600_000);
+    if ((count ?? 0) >= QR_PER_HOUR) return json({ error: "too many link codes, wait an hour" }, 429);
+    await admin.from("anki_qr").delete().lt("expires_ms", now - 3_600_000);
+    const token = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const poll = b64url(crypto.getRandomValues(new Uint8Array(32)));
+    const { error } = await admin.from("anki_qr").insert({
+      token_hash: await sha256("t:" + token), poll_hash: await sha256("p:" + poll), who: ip,
+      created_ms: now, expires_ms: now + QR_MS,
+    });
+    if (error) return json({ error: "could not make a link code" }, 500);
+    return json({ token, poll, expires_ms: now + QR_MS });
+  }
+
+  if (body.action === "qr_claim") {
+    const me = await bearerUser();
+    if (!me) return json({ error: "sign in first" }, 401);
+    if (await tooManyWrong()) return json({ error: "too many wrong link codes, wait an hour" }, 429);
+    const token = String(body.token ?? "");
+    let ok = false;
+    if (TOKEN.test(token)) {
+      const { data } = await admin.from("anki_qr").update({ player_id: me, claimed_ms: now })
+        .eq("token_hash", await sha256("t:" + token)).is("player_id", null).gt("expires_ms", now).select("id");
+      ok = (data ?? []).length === 1;
+    }
+    if (!ok) {
+      await wrong();
+      return json({ error: "That Anki link has expired or was already used. Scan the fresh QR code Anki shows." }, 404);
+    }
+    return json({ ok: true });
+  }
+
+  if (body.action === "qr_poll") {
+    const poll = String(body.poll ?? "");
+    if (!TOKEN.test(poll)) return json({ error: "bad poll" }, 400);
+    const { data: q } = await admin.from("anki_qr").select("id, player_id, expires_ms")
+      .eq("poll_hash", await sha256("p:" + poll)).maybeSingle();
+    if (!q || (!q.player_id && Number(q.expires_ms) <= now)) return json({ expired: true }, 404);
+    if (!q.player_id) return json({ waiting: true, expires_ms: Number(q.expires_ms) });
+    // Single use: only the poll that deletes the row gets the code.
+    const { data: gone } = await admin.from("anki_qr").delete().eq("id", q.id).select("id");
+    if ((gone ?? []).length !== 1) return json({ expired: true }, 404);
+    const code = await makeCode(q.player_id);
+    if (!code) return json({ error: "could not make a code" }, 500);
+    return json({ ok: true, code });
   }
 
   if (body.action === "state") {
@@ -157,6 +225,7 @@ Deno.serve(async (req) => {
     const snap = cleanSnapshot(body.snapshot);
     if (snap === null) return json({ error: "bad snapshot" }, 400);
     const pairDay = ankiDay(now, off, roll);
+    const coll = typeof body.coll === "string" && HEX64.test(body.coll) ? body.coll : null;
     const info: Record<string, unknown> = { snapshot_cards: snap.length };
     if (snap.length > 20_000) info.snapshot_big = true;
     const front = snap.filter((c) => (c[4] as number) < pairDay + 3).length;
@@ -164,12 +233,15 @@ Deno.serve(async (req) => {
     const secretBytes = crypto.getRandomValues(new Uint8Array(32));
     const secret = b64url(secretBytes);
     const salt = pick(16);
-    const { data: dev, error } = await admin.rpc("anki_pair", {
+    if (!coll) info.no_coll = true;
+    const { data: res, error } = await admin.rpc("anki_pair_v2", {
       p_player: player, p_salt: salt, p_key_hash: await sha256(salt + secret), p_now: now, p_day: pairDay,
       p_offset: off, p_rollover: roll, p_baseline: cleanBaseline(body.baseline), p_cards: snap, p_info: info,
+      p_coll: coll, p_day_start: dayStartMs(pairDay, off, roll),
     });
-    if (error || !dev) return json({ error: "could not pair" }, 500);
-    return json({ ok: true, device_key: `${dev}.${secret}`, paired_ms: now, pair_day: pairDay, info });
+    if (error || !res?.device) return json({ error: "could not pair" }, 500);
+    const countFrom = Number(res.count_from_ms);
+    return json({ ok: true, device_key: `${res.device}.${secret}`, paired_ms: now, pair_day: pairDay, count_from_ms: countFrom, info });
   }
 
   if (body.action === "snapshot" || body.action === "reviews") {
@@ -257,6 +329,8 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
   }
 
   const paired = Number(link.paired_ms);
+  // Rows count from the start of the link day on a first link (count_from_ms), else from pairing.
+  const countFrom = Math.min(paired, Number(link.count_from_ms ?? paired));
   const pairDay: number = link.pair_day;
   const existing = new Set<number>();
   const rows: Row[] = (s.reviews as Any[]).map((r) => {
@@ -279,10 +353,26 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
     }
     if (existing.has(r.id) || seen.has(r.id)) { dupes++; continue; }
     if (r.id > now + 120_000) { refuse("future"); continue; }
-    if (r.id < paired) { refuse("before_pairing"); continue; }
+    if (r.id < countFrom) { refuse("before_pairing"); continue; }
     seen.add(r.id);
     fresh.push({ id: r.id, card: r.card, type: r.type, ease: r.ease, time_ms: r.time_ms, ivl: r.ivl, last_ivl: r.last_ivl,
       factor: r.factor ?? 0, day: ankiDay(r.id, off, roll), received_ms: now, batch, credited_ms: 0, reason: null });
+  }
+
+  // Link-day rows from before pairing: never if another player's ledger already holds the same revlog row
+  // (the same collection linked to a second account; the add-on's collection hash is the first check).
+  const early = fresh.filter((r) => r.id < paired);
+  if (early.length) {
+    const taken = new Set<number>();
+    for (let i = 0; i < early.length; i += 500) {
+      const { data, error } = await admin.from("anki_reviews").select("id").neq("player_id", player)
+        .in("id", early.slice(i, i + 500).map((r) => r.id));
+      if (error) return json({ error: "could not check" }, 500);
+      for (const x of data ?? []) taken.add(Number(x.id));
+    }
+    for (let i = fresh.length - 1; i >= 0; i--) {
+      if (taken.has(fresh[i].id)) { fresh.splice(i, 1); refuse("claimed"); }
+    }
   }
 
   // Due lists: today's (anki_day) plus rebuilt lists for late past days.
@@ -331,6 +421,7 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
   const out = run({
     pairDay, today, rows: [...rows, ...fresh], cards, due, days,
     budgetUsed: Number(s.budget?.[String(today)] ?? 0), weeks: new Set(s.weeks as number[]), lastStreak: link.streak,
+    pro: link.pro === true,
   });
   if (batchInfo.backfill_days) {
     for (const d of out.days) if (backDays.has(d.day) && !d.info.includes("backfill")) d.info.push("backfill");
@@ -390,7 +481,7 @@ function summary(d: Any) {
 }
 
 async function state(admin: Any, player: string, now: number, body: Any) {
-  const { data: link } = await admin.from("anki_links").select("paired_ms, pair_day, utc_offset_min, rollover_hour, streak, info")
+  const { data: link } = await admin.from("anki_links").select("paired_ms, pair_day, utc_offset_min, rollover_hour, streak, info, pro, count_from_ms")
     .eq("player_id", player).maybeSingle();
   if (!link) return { paired: false };
   const today = ankiDay(now, link.utc_offset_min, link.rollover_hour);
@@ -403,11 +494,8 @@ async function state(admin: Any, player: string, now: number, body: Any) {
     .not("reason", "is", null).limit(5000);
   const reasons: Record<string, number> = {};
   for (const r of rs ?? []) reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
-  // Ramp for today (completed past days with >= 10 credited minutes).
-  const { data: past } = await admin.from("anki_days").select("earned_ms").eq("player_id", player)
-    .gte("day", link.pair_day).lt("day", today);
-  const d = (past ?? []).filter((x: Any) => Number(x.earned_ms) >= STREAK_MIN_MS).length;
-  const ramp = rampMin(d);
+  // The day's limit: 90 counted minutes free, 180 Pro, from the first day (no ramp).
+  const cap = capMin(link.pro === true);
   // The streak as of today: if today isn't stored yet, yesterday's run (unless it already broke).
   let streak = t ? t.streak : 0;
   if (!t) {
@@ -415,7 +503,8 @@ async function state(admin: Any, player: string, now: number, body: Any) {
     streak = y?.streak ?? 0;
   }
   return {
-    paired: true, today, pair_day: link.pair_day, ramp_min: ramp, cap_min: Math.min(120, ramp),
+    paired: true, today, pair_day: link.pair_day, ramp_min: cap, cap_min: cap, pro: link.pro === true,
+    count_from_ms: link.count_from_ms == null ? null : Number(link.count_from_ms),
     ...(t ? summary(t) : { credited_min: 0, raw_min: 0, counted: "counted 0 of 0 minutes", queue: { cleared: false, due: 0, remaining: 0, frozen: false } }),
     streak, reasons, info: link.info,
     days: (days ?? []).map(summary),
