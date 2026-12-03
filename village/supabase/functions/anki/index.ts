@@ -492,8 +492,8 @@ async function reviews(admin: Any, player: string, deviceId: string, now: number
     ok: true, accepted: fresh.length, duplicates: dupes, refused, info: batchInfo, server_day: today,
     events: out.events.length,
     today: t ? summary(t) : null,
-    // The Anki panel (panel_view.ts): player, wallet, builders. Read-only.
-    ...(await loadPanel(admin, player, now)),
+    // The Anki panel (panel_view.ts): player, wallet, builders, streak, village news. Read-only.
+    ...(await loadPanel(admin, player, now, today)),
   });
 }
 
