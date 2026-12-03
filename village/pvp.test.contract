@@ -6,10 +6,10 @@
 test "Without the server's PvP there is no Find a Match"
   stored devHarness true
   size 844x390
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
   tap "play"
   clock +500
   clock data
@@ -26,13 +26,13 @@ test "Without the server's PvP there is no Find a Match"
 test "Find a Match: scout, Next costs gold, raid, the server's result"
   stored devHarness true
   size 844x390
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Berry Hill","keep":1,"trophies":120,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":1,"x":20,"z":20,"gold":0,"grain":0},{"kind":"goldstorage","level":1,"x":14,"z":20,"gold":400,"grain":0},{"kind":"elixirstorage","level":1,"x":26,"z":20,"gold":0,"grain":400},{"kind":"goldmine","level":1,"x":20,"z":14,"gold":400,"grain":0},{"kind":"collector","level":1,"x":20,"z":26,"gold":0,"grain":400},{"kind":"wall","level":1,"x":18,"z":18,"gold":0,"grain":0}]}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/finish_raid" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","stars":1,"percent":60,"gold":300,"grain":200,"trophies":20,"defender_trophies":-20,"shield_h":14,"destroyed":[1,2,3],"flags":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Berry Hill","keep":1,"trophies":120,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":1,"x":20,"z":20,"gold":0,"grain":0},{"kind":"goldstorage","level":1,"x":14,"z":20,"gold":400,"grain":0},{"kind":"elixirstorage","level":1,"x":26,"z":20,"gold":0,"grain":400},{"kind":"goldmine","level":1,"x":20,"z":14,"gold":400,"grain":0},{"kind":"collector","level":1,"x":20,"z":26,"gold":0,"grain":400},{"kind":"wall","level":1,"x":18,"z":18,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/finish_raid" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","stars":1,"percent":60,"gold":300,"grain":200,"trophies":20,"defender_trophies":-20,"shield_h":14,"destroyed":[1,2,3],"flags":[]}
   tap "play"
   clock +500
   clock data
@@ -87,10 +87,10 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
 
 test "A defender sees You were raided and loses the loot once"
   size 844x390
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/auth/v1/token" with 200 {"access_token":"TOKEN"}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
-  answer fetch "https://lqcecndhhmbifrxbexne.supabase.co/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":51,"kind":"lost_gold","n":300,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"},{"id":52,"kind":"lost_grain","n":200,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"}],"pvp":{"trophies":0,"shield_until":null,"keep":1,"unseen_defenses":1}}
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":51,"kind":"lost_gold","n":300,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"},{"id":52,"kind":"lost_grain","n":200,"day":null,"raid":"aaaaaaaa-0000-4000-8000-000000000001"}],"pvp":{"trophies":0,"shield_until":null,"keep":1,"unseen_defenses":1}}
   tap "play"
   clock +500
   clock data
