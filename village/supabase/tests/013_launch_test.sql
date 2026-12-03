@@ -286,6 +286,10 @@ select is((select keep from public.bots where id = (select to_bot from public.bo
 select is((select name from public.bots where id = (select from_bot from public.bot_weeks where week = 1)), (select fresh from public.bot_weeks where week = 1),
           'a fresh bot holds the Keep 1 village it left');
 select ok((select fresh ~ '^Resident [1-9][0-9]{3}$' and fresh <> promoted from public.bot_weeks where week = 1), 'the fresh bot is named like a player');
+select is((select trophies from public.bots where id = (select from_bot from public.bot_weeks where week = 1)),
+          (select min(trophies) from public.bots where keep = 1), 'the fresh bot starts low: the Keep''s fewest trophies');
+select ok((select trophies from public.bots where id = (select to_bot from public.bot_weeks where week = 1))
+          > (select min(trophies) from public.bots where keep = 2), 'the promoted bot isn''t the next one replaced at Keep 2');
 select is((select count(*)::int from public.bots where name = (select retired from public.bot_weeks where week = 1)), 0, 'the replaced Keep 2 name retires');
 select is((select debt_gold + debt_grain from public.bot_state where bot = (select from_bot from public.bot_weeks where week = 1)), 0::bigint, 'the fresh bot owes nothing');
 select is((select (public.bot_now(from_bot)).ups from public.bot_weeks where week = 1), 0, 'and its slow upgrades start over');

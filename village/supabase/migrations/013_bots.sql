@@ -1452,9 +1452,10 @@ $$;
 -- The bots' weekly Keep promotion. Week w (w >= 1) is due 7 x w days after
 -- the launch; find_match runs any due weeks. Week w promotes at Keep
 -- k = 1 + (w - 1) % 7: the Keep-k bot with the most trophies (not under
--- attack) moves into the Keep k+1 village that has been in place longest,
--- whose old name retires; a fresh bot with a new "Resident NNNN" name takes
--- the village it left, with no debt and its slow upgrades starting over.
+-- attack) moves into the Keep k+1 village with the fewest trophies (it
+-- keeps its buildings and upgrades), whose old name retires; a fresh bot with
+-- a new "Resident NNNN" name and the Keep's lowest trophies takes the village
+-- it left, with no debt and its slow upgrades starting over.
 -- Villages never change Keep, so the per-Keep spread and the no-duplicate
 -- layouts stay exactly as generated.
 create function public.bots_weekly()
@@ -1490,10 +1491,10 @@ begin
       where o.active and o.keep = k
         and not exists (select 1 from public.raids x where x.bot = o.id and x.status in ('scouting', 'fighting'))
       order by o.trophies desc, o.id limit 1;
-    select o.* into b from public.bots o join public.bot_state s on s.bot = o.id
+    select o.* into b from public.bots o
       where o.active and o.keep = k + 1
         and not exists (select 1 from public.raids x where x.bot = o.id and x.status in ('scouting', 'fighting'))
-      order by s.born, o.id limit 1;
+      order by o.trophies, o.id limit 1;
     if a.id is null or b.id is null then
       insert into public.bot_weeks (week, from_keep) values (wk, k);
       continue;
@@ -1505,8 +1506,14 @@ begin
     end loop;
     insert into public.bot_weeks (week, from_keep, promoted, from_bot, to_bot, retired, fresh)
       values (wk, k, a.name, a.id, b.id, b.name, fresh);
-    update public.bots set name = a.name, trophies = greatest(a.trophies, b.trophies) where id = b.id;
-    update public.bots set name = fresh where id = a.id;
+    -- It arrives mid-table at its new Keep (at least the trophies it had).
+    update public.bots set name = a.name,
+                           trophies = greatest(a.trophies, (select percentile_disc(0.5) within group (order by o.trophies)
+                                                            from public.bots o where o.active and o.keep = k + 1))
+      where id = b.id;
+    update public.bots set name = fresh,
+                           trophies = (select min(o.trophies) from public.bots o where o.active and o.keep = k)
+      where id = a.id;
     update public.bot_state set debt_gold = 0, debt_grain = 0, as_of = now(), born = now(), shield_until = null
       where bot = a.id;
     done := done + 1;

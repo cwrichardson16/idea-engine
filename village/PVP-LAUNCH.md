@@ -29,6 +29,10 @@ Check after:
 Rollback: run `supabase/rollback/013_bots_down.sql` (one transaction; puts back 010's
 `find_match`, `pvp_score`, `pvp_raid_plan`, `finish_raid`, drops everything 013 added).
 Checked locally by `supabase/tests/013_bots_rollback_check.sh` (schema identical to before).
+ONLY before step 3. Once the PvP game is live, rolling 013 back would reopen raids with no
+launch gate and drop the referee's functions, so every raid's end would fail and time out as
+a loss. After step 3: first close PvP (`delete from public.pvp_launch;`, step 4's rollback)
+and ship the `PVP_LIVE = false` build (step 3's rollback), then roll 013 back if still needed.
 
 ## 2. Edge function raid-check (`supabase/functions/raid-check`)
 
