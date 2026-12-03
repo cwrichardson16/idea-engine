@@ -2723,3 +2723,143 @@ test "Quick wins: Upgrade in the Build list upgrades that building, not the one 
   clock +300
   expect state hud.jobs.0.name == "Mint"
   expect state hud.jobs.length == 1
+
+// ---- Feedback (the lightbulb; FEEDBACK-SPEC phase 1). Phones are landscape only. ----
+test "Feedback: the lightbulb sits beside Settings and the panel fits a landscape phone"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  expect tree has "feedback-open"
+  expect layout "feedback-open" right <= layout "cloud" left
+  expect layout "feedback-open" bottom <= layout "shop-open" top
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "store-open" bottom <= layout "cloud" top
+  tap "feedback-open"
+  expect tree has "feedback"
+  expect text "feedback-title" == "Tell us"
+  expect tree has "feedback-kind-broken"
+  expect tree has "feedback-kind-idea"
+  expect tree has "feedback-kind-better"
+  expect layout "feedback" top >= 0
+  expect layout "feedback" bottom <= 390
+  expect layout "feedback" left >= 0
+  expect layout "feedback" right <= 844
+  expect layout "feedback-send" bottom <= 390
+  expect layout "feedback-kind-broken" right <= layout "feedback-kind-idea" left
+  expect layout "feedback-kind-idea" right <= layout "feedback-kind-better" left
+  tap "feedback-close"
+  expect tree missing "feedback"
+
+test "Feedback: choose, write, send, thanks; the report goes up and the game plays on"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 200 {"ok":true,"id":41}
+  tap "play"
+  clock +500
+  clock data
+  tap "feedback-open"
+  // Send does nothing until a kind is picked and there are words.
+  tap "feedback-send"
+  expect tree missing "feedback-thanks"
+  tap "feedback-kind-idea"
+  expect state fbKind == "idea"
+  tap "feedback-send"
+  expect tree missing "feedback-thanks"
+  type "feedback-text" "More wall shapes please"
+  tap "feedback-send"
+  expect tree has "feedback-thanks"
+  expect text "feedback-title" == "Thanks, we got it"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  expect state hud.feedback_sent == 1
+  expect state hud.feedback_waiting == 0
+  expect tree missing "feedback-waiting"
+  // Send another starts fresh; Close closes.
+  tap "feedback-again"
+  expect state fbKind == ""
+  expect state fbDraft == ""
+  tap "feedback-close"
+  expect tree missing "feedback"
+  expect text "hud-level" == "1"
+
+test "Feedback: offline, it is kept and sent by itself when the connection is back"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  fail fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback"
+  tap "play"
+  clock +500
+  clock data
+  tap "feedback-open"
+  tap "feedback-kind-broken"
+  type "feedback-text" "The shop froze"
+  tap "feedback-send"
+  expect tree has "feedback-thanks"
+  clock +500
+  clock data
+  clock +500
+  expect state hud.feedback_waiting == 1
+  expect text "feedback-waiting" == "No connection right now: it will send by itself when you're back online."
+  expect state hud.feedback_sent == 0
+  pass fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback"
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 200 {"ok":true,"id":42}
+  clock +16000
+  clock data
+  clock +500
+  clock data
+  expect state hud.feedback_sent == 1
+  expect state hud.feedback_waiting == 0
+  expect tree missing "feedback-waiting"
+
+test "Feedback: a refusal from the server (daily limit) is said in a toast"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 400 {"code":"P0001","message":"That's 10 reports today. Thank you! Send more tomorrow."}
+  tap "play"
+  clock +500
+  clock data
+  tap "feedback-open"
+  tap "feedback-kind-better"
+  type "feedback-text" "Bigger buttons"
+  tap "feedback-send"
+  clock +300
+  clock data
+  expect text "toast" == "Couldn't send your feedback: That's 10 reports today. Thank you! Send more tomorrow."
+  expect state hud.feedback_waiting == 0
+
+test "Feedback: Settings has a Send feedback button that opens the same panel"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "cloud"
+  expect tree has "account"
+  tap "bug-send"
+  expect tree missing "account"
+  expect tree has "feedback"
+
+test "Feedback: desktop, the panel is centred and roomy"
+  stored guideSeen true
+  size 1440x900
+  tap "play"
+  clock +500
+  expect layout "feedback-open" right <= layout "cloud" left
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  tap "feedback-open"
+  expect layout "feedback" top >= 0
+  expect layout "feedback" bottom <= 900
+  expect layout "feedback-send" bottom <= 900

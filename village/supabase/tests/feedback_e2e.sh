@@ -100,7 +100,8 @@ echo "== notify-feedback served locally (no real Telegram)"
 R=$(post /functions/v1/notify-feedback "$PUBLISHABLE_KEY" '{"mode":"test"}')
 case "${R%% *}" in 401|500) check "without the shared secret it refuses" refused refused ;; *) check "without the shared secret it refuses" refused "${R%% *}" ;; esac
 R=$(curl -s -w ' %{http_code}' -X POST "$API_URL/functions/v1/notify-feedback" -H 'content-type: application/json' --data '{"mode":"test"}')
-check "it needs no JWT (the database calls it), and still refuses a stranger" "yes" "$(case "${R##* }" in 401|500) echo yes;; *) echo "no: ${R##* }";; esac)"
+check "no JWT needed (the database calls it); with its secret unset it refuses everyone and says so" \
+  '{"error":"not set up: NOTIFY_FEEDBACK_SECRET missing"} 500' "$R"
 
 q "delete from auth.users where id in ('$ME', '$P2')" >/dev/null
 echo "feedback e2e ok: $n_ok  not ok: $n_fail"

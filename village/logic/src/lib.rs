@@ -120,6 +120,10 @@ pub struct Ui {
     pub mask_flash_until: u64,
     pub toast: String,
     pub toast_until: u64,
+    /// The player's last actions, by name only (the first word of each HUD
+    /// command: `buy`, `upgrade`, `attack`; never its arguments or any text),
+    /// newest last, at most `ACTIONS_KEPT`. Feedback reports carry them.
+    pub actions: Vec<String>,
     /// True once the page has sent what it kept (or that it kept nothing);
     /// saving waits for this so a fresh world never overwrites the real village.
     pub loaded: bool,
@@ -587,6 +591,12 @@ pub struct SpellRow {
 pub struct Hud {
     /// The network request out now (village/data reads it); "" when none.
     pub ask: String,
+    /// Feedback: reports waiting to go (queued or out now), what the panel says
+    /// while they wait for a connection ("" when none), and how many the server
+    /// took this session.
+    pub feedback_waiting: u32,
+    pub feedback_note: String,
+    pub feedback_sent: u32,
     /// Dev shortcuts are on (only a `devmode on` message from a test or a
     /// local agent turns them on; the page never sends one).
     pub dev: bool,
@@ -988,6 +998,7 @@ impl Game for Village {
         w.resource_mut::<Town>().settle(now);
         let commands: Vec<String> = input.messages().iter().map(|m| m.to_string()).collect();
         for cmd in commands {
+            note_action(w, &cmd);
             if let Some(rest) = cmd.strip_prefix("load") {
                 load(w, rest.trim());
             } else {
@@ -1013,6 +1024,77 @@ impl Game for Village {
         }
         draw(w);
     }
+}
+
+/// This build, for feedback reports: the git commit a release build was made
+/// from (tools/release-build.sh sets STONEHAVEN_BUILD), else "dev".
+pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
+    Some(b) => b,
+    None => "dev",
+};
+/// How many recent actions a feedback report carries.
+pub const ACTIONS_KEPT: usize = 20;
+/// Messages the page sends by itself (not the player's doing), left out of the action log.
+const NOT_ACTIONS: [&str; 7] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback"];
+
+/// The single spot every HUD command passes (the tick's message loop): keeps
+/// its name, only the first word, letters, digits, `_` and `-`, at most 20.
+fn note_action(w: &mut World, cmd: &str) {
+    let verb: String = cmd
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(20)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if verb.is_empty() || NOT_ACTIONS.contains(&verb.as_str()) {
+        return;
+    }
+    let mut ui = w.resource_mut::<Ui>();
+    ui.actions.push(verb);
+    let n = ui.actions.len();
+    if n > ACTIONS_KEPT {
+        ui.actions.drain(..n - ACTIONS_KEPT);
+    }
+}
+
+/// Keeps only `[a-z0-9_-]` (and `x` for sizes), at most `max`: page-given words never carry anything else.
+fn tag(s: &str, max: usize) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(max)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// The auto-context a feedback report carries (a JSON object, a few hundred
+/// bytes): build, Keep level, screen, GPU tier, screen size, save contract, the
+/// cloud step and the last actions by name. Never card contents or typed text.
+pub fn feedback_meta(w: &World, screen: &str, size: &str, tier: &str) -> String {
+    let keep = w.resource::<Town>().town_hall_level();
+    let actions: Vec<String> = w.resource::<Ui>().actions.iter().map(|a| format!("\"{}\"", tag(a, 20))).collect();
+    let step = format!("{:?}", w.resource::<cloud::Cloud>().step).to_ascii_lowercase();
+    format!(
+        "{{\"build\":\"{}\",\"keep\":{keep},\"screen\":\"{}\",\"gpu_tier\":\"{}\",\"screen_size\":\"{}\",\"save_contract\":{SAVE_CONTRACT},\"cloud\":\"{step}\",\"actions\":[{}]}}",
+        tag(BUILD, 40),
+        tag(screen, 24),
+        tag(tier, 12),
+        tag(size, 12),
+        actions.join(",")
+    )
+}
+
+/// `feedback <kind> <w>x<h> <gpu tier> <screen> <text>`: the lightbulb panel's Send.
+fn feedback(w: &mut World, rest: &str) {
+    let mut f = rest.splitn(5, ' ');
+    let (Some(kind), Some(size), Some(tier), Some(screen), Some(text)) = (f.next(), f.next(), f.next(), f.next(), f.next())
+    else {
+        return;
+    };
+    let meta = feedback_meta(w, screen, size, tier);
+    cloud::queue_feedback(w, kind, text, meta);
 }
 
 /// Village milliseconds: world time plus time away.
@@ -1276,8 +1358,14 @@ pub fn command(w: &mut World, cmd: &str) {
     if let Some(rest) = cmd.strip_prefix("cred ") {
         return cloud::set_cred(w, rest);
     }
+    if let Some(rest) = cmd.strip_prefix("feedback ") {
+        return feedback(w, rest);
+    }
+    // Settings' old "Report a bug" (kept for any page that still sends it): a broken report.
     if let Some(text) = cmd.strip_prefix("bug ") {
-        return cloud::report_bug(w, text);
+        let meta = feedback_meta(w, "settings", "", "");
+        cloud::queue_feedback(w, "broken", text, meta);
+        return;
     }
     if cmd == "restorecode" {
         return cloud::ask_code(w);
@@ -4221,6 +4309,12 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         gems: town.gems,
         knowledge: town.knowledge,
         ask: w.resource::<cloud::Cloud>().ask.clone(),
+        feedback_waiting: {
+            let c = w.resource::<cloud::Cloud>();
+            (c.feedback.len() + usize::from(c.feedback_sending.is_some())) as u32
+        },
+        feedback_note: w.resource::<cloud::Cloud>().feedback_note.clone(),
+        feedback_sent: w.resource::<cloud::Cloud>().feedback_sent,
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
         streak: town.study.streak_on(today),

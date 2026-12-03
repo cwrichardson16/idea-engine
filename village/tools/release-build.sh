@@ -8,6 +8,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$(mkdir -p "${1:-target/release-dist}" && cd "${1:-target/release-dist}" && pwd)
 unset STONEHAVEN_SUPA_URL STONEHAVEN_SUPA_KEY
+# The build version feedback reports carry (lib.rs BUILD): this commit, "-dirty" with uncommitted changes.
+STONEHAVEN_BUILD="$(git rev-parse --short=10 HEAD 2>/dev/null || echo unknown)$(git diff --quiet HEAD -- . 2>/dev/null || echo -dirty)"
+export STONEHAVEN_BUILD
 EXACT_UPDATE_TRUST=production EXACT_WEB_DIST="$OUT" bun exact.mjs web-build
 # The Anki add-on ships beside the game: /stonehaven.ankiaddon (the Link Anki panel's download)
 # and /stonehaven-addon.json (the installed add-on's once-a-day "update available" check).

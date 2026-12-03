@@ -211,6 +211,9 @@ shape Hud
   elixir_pct: number
   trophies: number
   ask: string
+  feedback_waiting: number
+  feedback_note: string
+  feedback_sent: number
   cloud: string
   restore_code: string
   streak: number
@@ -525,7 +528,14 @@ component Village
   state studyOpen = false
   state heroesOpen = false
   state claimDraft = ""
-  state bugDraft = ""
+  // The lightbulb's feedback panel (FEEDBACK-SPEC phase 1): open, the kind
+  // picked ("broken", "idea", "better"; "" none yet), the words, the screen it
+  // was opened from, and "Thanks, we got it" once sent.
+  state fbOpen = false
+  state fbKind = ""
+  state fbDraft = ""
+  state fbFrom = "village"
+  state fbDone = false
   // The village, kept by the page between visits (Rust writes it).
   state village = "" persist
   // Dev tools stay hidden for testers: 5 taps on the Keep badge turn them on.
@@ -556,6 +566,8 @@ component Village
   derive mapSel = campSel >= 0 ? campSel : hud.campaign_next
   // A landscape phone (844×390): windows tighten up so nothing falls off the bottom.
   derive low = vp.height < 500
+  // The screen under the feedback panel, for the report (names only).
+  derive fbScreen = hud.raiding ? "raid" : (campOpen ? "campaign-map" : (researchOpen ? "research" : (armyOpen ? "army" : (shopOpen ? "build-list" : (storeOpen ? "store" : (studyOpen ? "study" : (heroesOpen ? "heroes" : (attackOpen ? "attack" : (accountOpen ? "settings" : (hud.selected.id > 0 ? "building" : "village"))))))))))
   // The camp card is always a sheet along the bottom (owner 2026-12-02:
   // a card beside a fort covered forts on desktop).
   derive campSheet = vp.height > 0
@@ -683,13 +695,34 @@ component Village
     claimDraft = ""
     accountOpen = false
 
-  action editBug(v: string)
-    bugDraft = v
+  // The lightbulb (and Settings' "Send feedback"): open the panel. Nothing pauses.
+  action openFeedback
+    fbFrom = fbScreen
+    note = ""
+    accountOpen = false
+    fbDone = false
+    fbOpen = true
 
-  action sendBug
-    if bugDraft.trim() != ""
-      postMessage(`bug ${bugDraft}`, "world")
-      bugDraft = ""
+  action closeFeedback
+    fbOpen = false
+    fbDone = false
+
+  action pickFb(k: string)
+    fbKind = k
+
+  action editFb(v: string)
+    fbDraft = v.slice(0, 2000)
+
+  // Send: the world adds the context (Keep, actions, build) and queues it; offline it waits and retries.
+  action sendFb
+    if fbKind != "" and fbDraft.trim() != ""
+      postMessage(`feedback ${fbKind} ${vp.width}x${vp.height} ${vp.gpuTier == "" ? "unknown" : vp.gpuTier} ${fbFrom} ${fbDraft}`, "world")
+      fbDraft = ""
+      fbKind = ""
+      fbDone = true
+
+  action fbAgain
+    fbDone = false
 
   action showNote(t: string)
     note = t
@@ -1110,11 +1143,15 @@ component Village
                     text "Opens soon" testId="attack-multiplayer-soon" font-size=14 color="#ffe29a"
           // Right side, above Shop: move buildings (coming) and settings (account).
           if hud.placing == "" and not hud.raiding
-            column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 scale=k transform-origin="bottom right"
+            column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
               button class=Press press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="crown", size=36)
-              button class=Press press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                Icon(name="gear", size=36)
+              // Feedback (the lightbulb) sits beside Settings.
+              row gap=6 align-items="center"
+                button class=Press press=openFeedback testId="feedback-open" aria-label="Send feedback: something broken, an idea, or something that could be better" aria-expanded=fbOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe48a 0%, #f7c948 55%, #e3a52a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                  Icon(name="bulb", size=36)
+                button class=Press press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                  Icon(name="gear", size=36)
           // Bottom-right: Build (the building list), with the masons' free/total tag.
           if hud.placing == "" and not hud.raiding
             button class=Press press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
@@ -1164,11 +1201,10 @@ component Village
                 button class=Press min-height=44 press=claimCode testId="claim" disabled=(claimDraft.length != 8) padding=10 border-radius=10 background-color="#1565c0"
                   text "Restore"
               text "Restoring replaces the village on this device." font-size=13
-              text "Something broken or confusing? Tell us." font-size=13
-              row gap=8
-                input value=bugDraft input=editBug submit=sendBug aria-label="Describe the bug" testId="bug-input" maxlength=2000 flex=1 padding=8 border-radius=8 background-color="#ffffff" color="#111111" text-shadow="none"
-                button class=Press min-height=44 press=sendBug testId="bug-send" disabled=(bugDraft.trim() == "") padding=10 border-radius=10 background-color="#8e24aa"
-                  text "Report a bug"
+              text "Something broken, an idea, or something that could be better?" font-size=13
+              button class=Press min-height=44 press=openFeedback testId="bug-send" padding=10 border-radius=10 background-color="#e3a52a" display="flex" align-items="center" justify-content="center" gap=6
+                Icon(name="bulb", size=24)
+                text "Send feedback"
               button class=Press min-height=44 press=toggleAccount testId="account-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
           if studyOpen and not hud.raiding
@@ -1660,6 +1696,43 @@ component Village
                   text `${hud.selected.skip_gems}` font-size=18
               if hud.gems < hud.selected.skip_gems
                 text `You have ${hud.gems} ${hud.gems == 1 ? "Crown" : "Crowns"}.` font-size=13 color="#c62828" text-shadow="none"
+          // Feedback (the lightbulb; FEEDBACK-SPEC phase 1, style B: cream card, stone
+          // frame, amber buttons). Three kinds, a text box, Send, then "Thanks, we got it".
+          // It pauses nothing; the world queues the report and sends it when it can.
+          if fbOpen
+            column testId="feedback" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 600 : "min(34rem, calc(100% - 24px))") max-height="calc(100% - 12px)" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? "8px 12px 10px" : "14px 18px 16px") border-radius=20 background-color="#fffaf0" background-image="linear-gradient(180deg, #fffaf0 0%, #f6ead2 100%)" border-width=5 border-style="solid" border-color="#9c9383" box-shadow="inset 0 0 0 2px #fff3d6, 0 0 0 2px #6f685c, 0 6px 0 #5a544a, 0 12px 26px #00000080" color="#3d220c" text-shadow="none" z-index=8 animation="Pop 180ms ease-out"
+              row justify-content="space-between" align-items="center" gap=8
+                row gap=8 align-items="center" min-width=0
+                  Icon(name="bulb", size=(low ? 28 : 36))
+                  text (fbDone ? "Thanks, we got it" : "Tell us") testId="feedback-title" font-size=(big ? 30 : (low ? 21 : 25)) color="#3d220c"
+                button class=Press press=closeFeedback testId="feedback-close" aria-label="Close" width=(low ? 40 : 44) height=(low ? 40 : 44) flex-shrink=0 padding=0 border-radius=14 background-color="#fff3d6" border-width=2.5 border-style="solid" border-color="#c9a877" box-shadow="0 3px 0 #a8855a" color="#6b430b" display="flex" align-items="center" justify-content="center"
+                  text "✕" font-size=20 color="#6b430b"
+              if fbDone
+                column testId="feedback-thanks" gap=(low ? 6 : 10) align-items="center" padding=(low ? 4 : 10) aria-live="polite"
+                  text "Thanks for helping make Stonehaven better. We read every one." font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
+                  if hud.feedback_note != ""
+                    text hud.feedback_note testId="feedback-waiting" font-size=14 color="#a8550a" text-align="center"
+                  row gap=10 justify-content="center" flex-wrap="wrap"
+                    button class=Press press=fbAgain testId="feedback-again" min-height=46 padding="0 16px" border-radius=16 background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b"
+                      text "Send another" font-size=17 color="#6b430b"
+                    button class=Press press=closeFeedback testId="feedback-done" min-height=46 min-width=120 padding="0 18px" border-radius=16 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=0 box-shadow="inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08" color="#ffffff" text-shadow="0 2px 0 #7832008c"
+                      text "Close" font-size=19
+              else
+                row testId="feedback-kinds" role="radiogroup" aria-label="What kind of feedback" gap=(low ? 6 : 10)
+                  button class=Press press=pickFb("broken") testId="feedback-kind-broken" role="radio" aria-checked=(fbKind == "broken") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "broken" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "broken" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                    text "🐞" font-size=(low ? 20 : 26)
+                    text "Something's broken" font-size=(low ? 14 : 16) color=(fbKind == "broken" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                  button class=Press press=pickFb("idea") testId="feedback-kind-idea" role="radio" aria-checked=(fbKind == "idea") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "idea" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "idea" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                    text "💡" font-size=(low ? 20 : 26)
+                    text "I have an idea" font-size=(low ? 14 : 16) color=(fbKind == "idea" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                  button class=Press press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                    text "✨" font-size=(low ? 20 : 26)
+                    text "This could be better" font-size=(low ? 14 : 16) color=(fbKind == "better" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family="system-ui, sans-serif" font-size=16 resize="none"
+                row gap=10 align-items="center" justify-content="space-between"
+                  text "We also send your Keep level, the screen and your device, never your cards." font-size=(low ? 11 : 13) color="#8a6a4a" flex=1 min-width=0
+                  button class=Press press=sendFb testId="feedback-send" disabled=(fbKind == "" or fbDraft.trim() == "") min-height=(low ? 44 : 50) min-width=(low ? 110 : 140) padding="0 18px" border-radius=16 background-color=(fbKind == "" or fbDraft.trim() == "" ? "#e6dac2" : "#f7a42c") background-image=(fbKind == "" or fbDraft.trim() == "" ? "none" : "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)") border-width=0 box-shadow=(fbKind == "" or fbDraft.trim() == "" ? "inset 0 0 0 2px #d2c2a3" : "inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08") color=(fbKind == "" or fbDraft.trim() == "" ? "#9a8a72" : "#ffffff") text-shadow=(fbKind == "" or fbDraft.trim() == "" ? "none" : "0 2px 0 #7832008c")
+                    text "Send" font-size=(low ? 18 : 20)
           // The Scholar's Hall's Research window (step 5.5, Clash's Laboratory):
           // the research running (its own timer, Finish now in Crowns, Stop
           // for half the grain back), then each troop: level now, the next
@@ -2002,6 +2075,13 @@ component Icon
       image "assets/icons/shop.png" width=size height=size flex-shrink=0 aria-hidden=true
     if name == "gear"
       image "assets/icons/settings.png" width=size height=size flex-shrink=0 aria-hidden=true
+    if name == "bulb"
+      svg width=size height=size viewBox="0 0 40 40" flex-shrink=0 aria-hidden=true
+        path d="M 20 3.5 C 11.5 3.5 6.5 9.6 6.5 16.4 C 6.5 21.4 9.4 24.4 11.8 27 C 13 28.3 13.6 29.6 13.6 31 L 26.4 31 C 26.4 29.6 27 28.3 28.2 27 C 30.6 24.4 33.5 21.4 33.5 16.4 C 33.5 9.6 28.5 3.5 20 3.5 Z" fill="#ffd84a" stroke="#5a3a0a" stroke-width=2.4 stroke-linejoin="round"
+        path d="M 12.5 15 C 13 10.5 16 8 19.5 7.6" fill="none" stroke="#fff8d0" stroke-width=3 stroke-linecap="round"
+        path d="M 16.5 30 L 16.5 23 Q 20 19.5 23.5 23 L 23.5 30" fill="none" stroke="#c27a12" stroke-width=1.8 stroke-linecap="round" stroke-linejoin="round"
+        path d="M 13.6 31 L 26.4 31 L 25.6 34.6 L 14.4 34.6 Z" fill="#b9b2a4" stroke="#4a4438" stroke-width=2 stroke-linejoin="round"
+        path d="M 15 34.6 L 25 34.6 L 23.4 37.4 L 16.6 37.4 Z" fill="#8f877a" stroke="#4a4438" stroke-width=2 stroke-linejoin="round"
     if name == "army"
       image "assets/icons/troop.png" width=size height=size flex-shrink=0 aria-hidden=true
     if name == "troops"

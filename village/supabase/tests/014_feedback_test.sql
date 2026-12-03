@@ -28,7 +28,11 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', r)::text, true);
   perform set_config('role', r, true);
   begin
-    execute q into res;
+    if q ~* '^\s*insert' then
+      execute q;  -- PostgREST's insert (return=minimal): no RETURNING, so nothing to read back
+    else
+      execute q into res;
+    end if;
     res := coalesce(res, 'done');
   exception when others then
     res := 'ERROR: ' || sqlerrm;
@@ -175,8 +179,10 @@ begin
   select convert_from(body, 'utf8')::jsonb into r from net.http_request_queue where url = 'http://127.0.0.1:9/notify-test' order by id desc limit 1;
   return r;
 end $$;
-select is(fb_t.last_ping(), jsonb_build_object('mode', 'alert', 'id', (select max(id) from public.bug_reports where text = 'ping body')),
+create temp table fb_ping as select fb_t.last_ping() as body;
+select is((select body from fb_ping), jsonb_build_object('mode', 'alert', 'id', (select max(id) from public.bug_reports where text = 'ping body')),
           'the ping carries only the mode and the report id');
+drop table fb_ping;
 select ok((select headers ->> 'x-notify-secret' = 'test-secret-not-real' from net.http_request_queue where url = 'http://127.0.0.1:9/notify-test' order by id desc limit 1)
           or not exists (select 1 from net.http_request_queue where url = 'http://127.0.0.1:9/notify-test'),
           'with the shared secret header');

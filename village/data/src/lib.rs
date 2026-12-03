@@ -94,9 +94,16 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
         "anki" => ("/functions/v1/anki?a=state".to_string(), json!({ "action": "state" })),
         // QR linking: claim Anki's one-time token for this account (after the player said yes).
         "ankiqr" => ("/functions/v1/anki?a=qr_claim".to_string(), json!({ "action": "qr_claim", "token": args.first()? })),
-        "bug" => (
-            "/rest/v1/bug_reports".to_string(),
-            json!({ "text": args.first()?, "save": args.get(1).copied().unwrap_or("") }),
+        // Feedback (migration 014's file_feedback): kind, text, the auto-context (a JSON
+        // object) and this device's save. The RPC is the only way in once 015 lands.
+        "feedback" => (
+            "/rest/v1/rpc/file_feedback".to_string(),
+            json!({
+                "p_kind": args.first()?,
+                "p_text": args.get(1)?,
+                "p_meta": args.get(2).and_then(|m| serde_json::from_str::<Json>(m).ok()).filter(Json::is_object).unwrap_or_else(|| json!({})),
+                "p_save": args.get(3).copied().unwrap_or(""),
+            }),
         ),
         "mkcode" => ("/functions/v1/restore".to_string(), json!({ "action": "make" })),
         "claim" => ("/functions/v1/restore".to_string(), json!({ "action": "claim", "code": args.first()? })),
@@ -331,10 +338,6 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
     if status == 401 || status == 403 {
         return format!("{id}\tauth");
     }
-    // A table insert answers 201 with no body.
-    if kind == "bug" && (200..300).contains(&status) {
-        return format!("{id}\tok");
-    }
     let Ok(j) = serde_json::from_slice::<Json>(body) else {
         return format!("{id}\terror\tHTTP {status}");
     };
@@ -344,7 +347,11 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             return format!("{id}\tauth");
         }
         let why = j["error"].as_str().or(j["msg"].as_str()).or(j["message"].as_str()).unwrap_or("error");
-        if kind == "claim" || kind == "mkcode" || kind == "bug" || kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
+        // Feedback's refusals (a limit, a cap) read as sentences; a 5xx keeps "HTTP 5xx" so it is retried.
+        if kind == "feedback" && status < 500 {
+            return format!("{id}\terror\t{}", clean(why));
+        }
+        if kind == "claim" || kind == "mkcode" || kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
             // Shown to the player as is ("no account has that code").
             return format!("{id}\terror\t{}", clean(why));
         }
@@ -353,6 +360,10 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
     match kind {
         "anki" => anki_line(id, &j),
         "ankiqr" => format!("{id}\tok"),
+        "feedback" => match j["id"].as_i64() {
+            Some(n) => format!("{id}\tok\t{n}"),
+            None => format!("{id}\terror\tHTTP {status}: no id"),
+        },
         "mkcode" | "ankicode" => match j["code"].as_str() {
             Some(c) => format!("{id}\tok\t{}", clean(c)),
             None => format!("{id}\terror\tno code"),
@@ -562,9 +573,21 @@ mod tests {
         assert_eq!(normalize(4, "signin", 400, br#"{"error":"invalid_grant"}"#), "4\tauth");
         assert_eq!(normalize(4, "state", 401, b""), "4\tauth");
         assert_eq!(normalize(5, "join", 200, br#"{"email":"a@b","password":"p"}"#), "5\tok\ta@b\tp");
-        assert_eq!(normalize(9, "bug", 201, b""), "9\tok");
-        let (_, path, _, body) = request("9\tbug\ttok\tit froze\tv2|1|x").unwrap();
-        assert_eq!((path.as_str(), body["text"].as_str(), body["save"].as_str()), ("/rest/v1/bug_reports", Some("it froze"), Some("v2|1|x")));
+        // Feedback: the RPC, the meta as an object, the save; refusals as sentences, 5xx kept retryable.
+        let (_, path, token, body) = request("9\tfeedback\ttok\tidea\tmore walls\t{\"keep\":3,\"actions\":[\"buy\"]}\tv2|1|x").unwrap();
+        assert_eq!((path.as_str(), token.as_str()), ("/rest/v1/rpc/file_feedback", "tok"));
+        assert_eq!(body, json!({"p_kind": "idea", "p_text": "more walls", "p_meta": {"keep": 3, "actions": ["buy"]}, "p_save": "v2|1|x"}));
+        assert_eq!(request("9\tfeedback\ttok\tbroken\tx\tnot json\t").unwrap().3["p_meta"], json!({}));
+        assert_eq!(request("9\tfeedback\ttok\tbroken\tx\t[1]\t").unwrap().3["p_meta"], json!({}));
+        assert!(request("9\tfeedback\ttok\tbroken").is_none());
+        assert_eq!(normalize(9, "feedback", 200, br#"{"ok":true,"id":41}"#), "9\tok\t41");
+        assert_eq!(
+            normalize(9, "feedback", 400, br#"{"code":"P0001","message":"That's 10 reports today. Thank you! Send more tomorrow."}"#),
+            "9\terror\tThat's 10 reports today. Thank you! Send more tomorrow."
+        );
+        assert_eq!(normalize(9, "feedback", 503, b"upstream down"), "9\terror\tHTTP 503");
+        assert_eq!(normalize(9, "feedback", 500, br#"{"message":"boom"}"#), "9\terror\tHTTP 500: boom");
+        assert_eq!(normalize(9, "feedback", 401, b""), "9\tauth");
         assert_eq!(normalize(6, "mkcode", 200, br#"{"code":"ABCD2345"}"#), "6\tok\tABCD2345");
         assert_eq!(normalize(6, "ankicode", 200, br#"{"code":"WXYZ2345","expires_ms":1}"#), "6\tok\tWXYZ2345");
         let (_, path, _, body) = request("6\tankicode\ttok").unwrap();
