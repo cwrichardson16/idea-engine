@@ -227,3 +227,9 @@ Owner 2026-12-02: bots = 120 (≈15/Keep 1–8, extra at 2–5), 5 player types 
 - Alec baseline (30 d): avg 900 cards/day, median 926, max 2,478; 300+ on 26 d, 600+ on 22, 1,000+ on 13.
 - Order: current study build (90/180, link day, QR) → hero + Lore chests + XP → league/leaderboard after bots.
 - Owner 2026-12-02: add a Stonehaven panel on Anki's home screen (village picture, minutes/Knowledge, cards, next chest, level/XP) — only if it loads reliably; plan in village/ANKI-PANEL-PLAN.md, pressure-tested before building. Owner approved the Lore chest amounts and XP curve as proposed.
+
+## Owner feedback 2026-12-02 20:40: per-level art rejected ("officially horrible")
+- Colour-swaps per level are not enough: Clash buildings change visibly in SHAPE and PARTS per level.
+- Start simpler at level 1 and add complexity level by level, mirroring how much Clash adds per level (study Clash's progression; our own designs, never copied art).
+- The approved painted shop icons (Mint, Farm, Treasury, Granary, Mason's Lodge, Barracks, Muster Ground, Ballista, Watchtower) are the look he likes; in-game models should match that style.
+- claude/art-levels is ON HOLD (do not merge/deploy).
