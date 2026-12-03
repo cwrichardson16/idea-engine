@@ -34,3 +34,4 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - 12-02 18:45 STATE reset to goal + plan; older log moved to STATE-archive.md.
 - 12-02 18:52 Camps+art verifier PARTLY: rust 269/0, contract [], live play PASS (models, training, camps 3/14, animations, console clean, 844 troop bar swipe OK); full page suite NOT RUN (stale mini lock 18:21–18:50, cleared; self-matching pgrep fixed). Its queued page-suite job is now in line; deploy waits for it.
 - 12-02 19:10 First live saves after migration 010 confirmed (Alec, 9 saves by 18:04). HANDOFF.md acted on → HANDOFF-done.md. Started writer: stop tests creating production accounts (test builds must not point at prod).
+- 12-02 19:20 Art-levels skeptic SHIP pending test-rust; Ballista L2/L3 too alike → writer fixing. Mac mini UNREACHABLE since ~19:15 (ping 0%, ssh timeout; earlier load 50). All queued mini jobs stalled (page-suite rerun bw99r7976, writers' tests).
