@@ -462,7 +462,7 @@ def panel_html():
             return None
         c = _conf()
         frame = core.GAME_URL if c.get("village_iframe") is True and _link().get("device_key") else None
-        return panel.render(panel.view(_link()), _panel_web(), collapsed=c.get("panel_collapsed") is True,
+        return panel.render(panel.view(_link()), _panel_web(), collapsed=c.get("panel_collapsed") is not False,
                             iframe_url=frame)
     except Exception as e:
         _log(e)
@@ -515,6 +515,8 @@ def _on_js_message(handled, message, context):
             open_village()
         elif what == "link":
             _link_window()
+        elif what == "pro":
+            pro_window()
         elif what in ("collapse", "expand"):
             c = _conf()
             c["panel_collapsed"] = what == "collapse"
@@ -524,6 +526,67 @@ def _on_js_message(handled, message, context):
     except Exception as e:
         _log(e)
         return handled if not (isinstance(message, str) and message.startswith("stonehaven:")) else (True, None)
+
+
+# ---------------------------------------------------------------- "See Pro": an explainer, no payments (PANEL-SPEC.md)
+PRO_TEXT = ("<h3>Stonehaven Pro</h3>"
+            "<p>Pro is coming soon. With Pro:</p>"
+            "<ul><li>Study rewards count up to 180 minutes a day (90 without Pro).</li>"
+            "<li>Two more card chests each day: Diamond at 1,000 cards and Mythic at 1,200.</li></ul>"
+            "<p>Pro isn't available yet, and nothing here asks for payment.</p>")
+PRO_THANKS = "Thanks! We'll let you know in Stonehaven when Pro is ready."
+
+
+def pro_interest():
+    """When this person asked to hear about Pro (seconds), or None. Kept only in the add-on's own config."""
+    try:
+        s = _conf().get("pro_interest_s")
+        return s if isinstance(s, (int, float)) and not isinstance(s, bool) else None
+    except Exception:
+        return None
+
+
+def note_pro_interest():
+    """'Coming soon, tell me when': remembered locally (the add-on config); nothing is sent or charged."""
+    c = _conf()
+    if not pro_interest():
+        c["pro_interest_s"] = int(time.time())
+        mw.addonManager.writeConfig(MODULE, c)
+
+
+def pro_window():
+    d = QDialog(mw)
+    d.setWindowTitle("Stonehaven Pro")
+    lay = QVBoxLayout(d)
+    text = QLabel(PRO_TEXT)
+    text.setWordWrap(True)
+    lay.addWidget(text)
+    done = QLabel(PRO_THANKS)
+    done.setWordWrap(True)
+    done.setVisible(bool(pro_interest()))
+    lay.addWidget(done)
+    row = QHBoxLayout()
+    tell = QPushButton("Coming soon: tell me when")
+    tell.setEnabled(not pro_interest())
+
+    def told():
+        try:
+            note_pro_interest()
+        except Exception as e:
+            _log(e)
+        tell.setEnabled(False)
+        done.setVisible(True)
+
+    tell.clicked.connect(told)
+    close = QPushButton("Close")
+    close.clicked.connect(d.accept)
+    row.addWidget(tell)
+    row.addWidget(close)
+    lay.addLayout(row)
+    d.setMinimumWidth(380)
+    d.show()
+    _state["pro"] = d  # keep a reference so it isn't collected while open
+    return d
 
 
 # ---------------------------------------------------------------- "Open my village": the live game in its own window

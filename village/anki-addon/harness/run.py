@@ -34,7 +34,7 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     for f in ("report.json", "panel-light.png", "panel-night.png", "panel-collapsed.png", "village-window.png",
-              "panel-iframe.png", "village-title.png", "trace.txt"):
+              "panel-iframe.png", "village-title.png", "pro-explainer.png", "trace.txt"):
         if os.path.exists(os.path.join(out, f)):
             os.remove(os.path.join(out, f))
 
@@ -63,7 +63,8 @@ def main():
                       "gold": 12345, "grain": 800, "crowns": 25, "knowledge_total": 410, "lore": 60,
                       "builder_free": True, "rank": {"rank": 3, "of": 12, "group": "friends"}}}
     with open(os.path.join(addons, "stonehaven", "meta.json"), "w") as f:
-        json.dump({"config": {"profiles": {"User 1": link}, "show_panel": True}}, f)
+        # Start on the board (the default is the bar); the driver collapses and expands it.
+        json.dump({"config": {"profiles": {"User 1": link}, "show_panel": True, "panel_collapsed": False}}, f)
 
     game = "about:blank"
     if args.game:

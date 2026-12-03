@@ -92,7 +92,8 @@ row_h:(document.querySelector('tr.deck')||{}).offsetHeight||0, iframe:p?!!p.quer
 stub:!!document.getElementById('stub-stats'), decks:document.querySelectorAll('tr.deck').length,
 img:img?{w:img.naturalWidth,done:img.complete,src:img.getAttribute('src')}:null,
 icons:p?Array.from(p.querySelectorAll('img')).filter(function(i){return i.naturalWidth>0}).length:0,
-font:(document.fonts&&document.fonts.check)?document.fonts.check('13px "Stonehaven Lilita"'):null,
+font:(document.fonts&&document.fonts.check)?['SH Lilita','SH Nunito','SH Cinzel'].map(function(f){return document.fonts.check('13px "'+f+'"')}):null,
+fonts_loaded:document.fonts?Array.from(document.fonts).filter(function(f){return f.status==='loaded'&&f.family.indexOf('SH ')>=0}).length:null,
 old:!!window.__shOld, y:window.pageYOffset, h:document.body.scrollHeight, night:document.body.className});})()"""
 
 
@@ -155,6 +156,23 @@ def shot(widget, name):
     except Exception as e:
         R["notes"].append(f"screenshot {name} failed: {e}")
         return 0
+
+
+def stub_reply():
+    """A `reviews` reply as the lore server sends it (supabase/functions/anki summary() + panel_view.ts)."""
+    now = time.time()
+    off = int(time.localtime(now).tm_gmtoff // 60)
+    day = sys.modules["stonehaven.revfilter"].anki_day(int(now * 1000), off, 4)
+    return {"ok": True,
+            "today": {"day": day, "credited_min": 41, "ramp_min": 90, "knowledge": 41, "credited_reviews": 230,
+                      "cards": 230, "chests": [10, 30], "card_chests": [100], "streak": 12},
+            "player": {"name": "Harness Hamlet", "xp": 75, "dragon_knight_level": 3},
+            "wallet": {"gold": 12345, "grain": 800, "crowns": 25, "knowledge_total": 410, "lore": 60},
+            "builders": 2, "builders_free": 1, "builder_free": True,
+            "streak": {"days": 12, "week": [True, True, True, True, True, True, False]},
+            "news": [{"kind": "raided", "gold": 9400, "grain": 0}, {"kind": "shield", "hours": 14},
+                     {"kind": "chests", "n": 2}, {"kind": "upgrade", "k": 6, "name": "Barracks", "left_min": 120},
+                     {"kind": "army", "left_min": 0}]}
 
 
 def set_cache(**kw):
@@ -298,6 +316,12 @@ def game_probe(win, then, tries=40):
 @step
 def start():
     mw.resize(900, 640)
+    # The panel's numbers come from a stub reply through the add-on's own cache_from_reply.
+    c = mw.addonManager.getConfig("stonehaven")
+    now = time.time()
+    c["profiles"]["User 1"]["panel"] = sh().panel.cache_from_reply(stub_reply(), None,
+                                                                    int(time.localtime(now).tm_gmtoff // 60), 4, now)
+    mw.addonManager.writeConfig("stonehaven", c)
     hooks = gui_hooks.deck_browser_will_render_content
     check("hook_registered_late", sh()._on_deck_browser_render in hooks._hooks,
           "our hook is in the list after profile_did_open")
@@ -314,10 +338,15 @@ def first_draw(p):
     check("stub_stats_kept", p["stub"], "the other add-on's replaced stats are still there")
     check("deck_tree_rendered", p["decks"] >= 70, p["decks"])
     check("village_image_served", p["img"]["w"] > 0, p["img"])
-    check("game_icons_served", p["icons"] >= 8, {"icons_loaded": p["icons"], "font_ready": p["font"]})
-    want = ("Harness Hamlet", "25 / 100 XP", "41 / 90 min counted", "+41 Knowledge", "230 cards, 70 to Silver (40 Lore)",
-            "12,345", "800", "25", "410", "60", "Builder free", "Open my village")
-    check("no_rank_line", "This week" not in p["text"] and "of 12" not in p["text"], p["text"])
+    check("game_icons_served", p["icons"] >= 15, {"icons_loaded": p["icons"]})
+    check("panel_fonts_served", p["font"] == [True, True, True] or (p.get("fonts_loaded") or 0) >= 3,
+          {"font_ready": p["font"], "fonts_loaded": p.get("fonts_loaded")})
+    want = ("Level 2", "25 / 100 XP", "12-day streak", "41 / 90 min", "230 cards", "70 more for Silver",
+            "Bronze 100", "Diamond 1,000", "Mythic 1,200", "12,345", "800", "25", "410", "Gold", "Grain", "Crowns",
+            "Knowledge", "1 free", "Dragon Knight", "Lv 3", "Village news", "You were raided", "lost 9,400 gold",
+            "Shield up", "14 h left", "2 chests", "Barracks", "upgrade, 2 h left", "Army", "Open my village", "See Pro")
+    check("no_leaderboard", "Friends" not in p["text"] and "This week" not in p["text"], p["text"])
+    check("no_pro_upsell_text", "missed" not in p["text"] and "with Pro" not in p["text"], p["text"])
     check("panel_shows_server_fields", all(s in p["text"] for s in want),
           {"text": p["text"], "missing": [s for s in want if s not in p["text"]]})
     check("iframe_off_by_default", not p["iframe"])
@@ -338,7 +367,8 @@ def scrolled():
 
         def after(q):
             mw.deckBrowser.refresh = orig
-            check("update_in_place_text", "55 / 90" in q["text"] and "420 cards, 180 to Gold (80 Lore)" in q["text"], q["text"])
+            check("update_in_place_text", "55 / 90" in q["text"] and "420 cards" in q["text"]
+                  and "180 more for Gold" in q["text"], q["text"])
             check("update_kept_scroll", y0 > 0 and q["y"] == y0, {"before": y0, "after": q["y"], "height": q["h"]})
             check("update_no_deckbrowser_refresh", not calls and q["decks"] >= 70 and q["stub"] and q["panels"] == 1,
                   {"refresh_calls": len(calls)})
@@ -358,8 +388,9 @@ def collapse():
         wait_for(lambda q: q.get("cls") == "sh-collapsed", collapsed, "collapsed panel", tries=20)
 
     def collapsed(q):
-        check("collapse_one_row", q["h_panel"] <= max(48, 2 * q["row_h"]),
-              {"collapsed_px": q["h_panel"], "deck_row_px": q["row_h"]})
+        check("collapse_is_the_bar", q["h_panel"] <= 100 and "Village news" not in q["text"]
+              and "Open my village" in q["text"] and "You were raided" in q["text"],
+              {"collapsed_px": q["h_panel"], "deck_row_px": q["row_h"], "text": q["text"]})
         check("collapse_remembered", mw.addonManager.getConfig("stonehaven").get("panel_collapsed") is True)
         check("collapse_kept_scroll", q["y"] == y0, {"before": y0, "after": q["y"]})
         F["panel_height_px"]["collapsed"] = q["h_panel"]
@@ -375,7 +406,8 @@ def collapse():
 
 def pycmd_test():
     js = ("window.__r={};pycmd('stubcmd:ping',function(r){window.__r.stub=r;});"
-          "pycmd('stonehaven:village',function(r){window.__r.ours=(r===null||r===undefined)?'none':r;});")
+          "pycmd('stonehaven:village',function(r){window.__r.ours=(r===null||r===undefined)?'none':r;});"
+          "pycmd('stonehaven:pro');")
     mw.deckBrowser.web.eval(js)
 
     def poll(n=20):
@@ -385,6 +417,19 @@ def pycmd_test():
                 check("pycmd_other_addon_passes_through", r.get("stub") == "stub-ok:ping", r)
                 check("open_my_village_default_is_browser", opened == [GAME] and sh()._state.get("village") is None,
                       {"browser_opened": opened})
+                d = sh()._state.get("pro")
+                check("see_pro_opens_explainer", d is not None and d.isVisible() and d.windowTitle() == "Stonehaven Pro",
+                      {"dialog": bool(d)})
+                if d is not None:
+                    from aqt.qt import QPushButton
+                    shot(d, "pro-explainer.png")
+                    b = [x for x in d.findChildren(QPushButton) if x.text().startswith("Coming soon")]
+                    if b:
+                        b[0].click()
+                    conf = mw.addonManager.getConfig("stonehaven")
+                    check("tell_me_when_noted_locally", bool(b) and isinstance(conf.get("pro_interest_s"), int)
+                          and not b[0].isEnabled() and opened == [GAME], {"pro_interest_s": conf.get("pro_interest_s")})
+                    d.reject()
                 F["qt"] = __import__("PyQt6.QtCore", fromlist=["x"]).QT_VERSION_STR
                 F["window_supported"] = sh().window_supported()
                 set_conf(village_in_anki=True)  # the opt-in experiment

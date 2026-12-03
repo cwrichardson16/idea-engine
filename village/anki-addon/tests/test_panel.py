@@ -52,72 +52,133 @@ def linked(cache):
 WEB = "/_addons/stonehaven/web/"
 
 
+FULL = {  # the lore server's `reviews` reply (supabase/functions/anki panel_view.ts + summary())
+    "player": {"name": "Conner", "level": 7, "xp_into": 150, "xp_need": 350, "dragon_knight_level": 3},
+    "wallet": {"gold": 12345, "grain": 8200, "crowns": 25, "knowledge_total": 410, "lore": 60},
+    "builders": 2, "builders_free": 2, "builder_free": True,
+    "streak": {"days": 12, "week": [False, True, True, True, True, True, True]},
+    "news": [{"kind": "raided", "gold": 9400, "grain": 0}, {"kind": "shield", "hours": 14},
+             {"kind": "chests", "n": 2}, {"kind": "upgrade", "k": 6, "name": "Barracks", "left_min": 120},
+             {"kind": "army", "left_min": 0}],
+}
+
+
+def full_reply(now_s=NOW_S, **today):
+    r = reply(now_s, cards=250, card_chests=[100], streak=12, **today)
+    r.update(json.loads(json.dumps(FULL)))
+    return r
+
+
+def body(h):
+    """The HTML without its <style> block."""
+    return h.split("</style>", 1)[1]
+
+
 class Data(unittest.TestCase):
     def test_live_server_shows_minutes_knowledge_cards_only(self):
         c = panel.cache_from_reply(reply(), today_day(), -420, 4, NOW_S)
         v = panel.view(linked(c), NOW_S)
-        self.assertEqual(v, {"linked": True, "minutes": 41, "cap": 90, "chests": [10, 30], "knowledge": 41,
-                             "cards": 230})
-        h = panel.render(v, WEB)
-        self.assertIn("41 / 90 min counted", h)
-        self.assertIn("+41 Knowledge", h)
-        self.assertIn("230 cards</div>", h)  # no tier server yet: no "to Silver"
-        self.assertNotIn(" to ", h.split("230 cards")[1][:20])
-        self.assertNotIn('class="sh-lv"', h)  # no level yet
-        self.assertNotIn('class="sh-wallet"', h)
-        self.assertNotIn('class="sh-nudge"', h)
-        self.assertNotIn("This week", h)
+        self.assertEqual(v, {"linked": True, "minutes": 41, "cap": 90, "pro": False, "chests": [10, 30],
+                             "knowledge": 41, "cards": 230})
+        h = body(panel.render(v, WEB, collapsed=False))
+        self.assertIn('41<small> / 90 min</small>', h)
+        self.assertIn("230<small> cards</small>", h)  # no tier server yet: no "more for Silver"
+        self.assertNotIn("more<br>for", h)
+        self.assertNotIn("Level", h)  # no level yet
+        self.assertNotIn('class="sh-wal"><div', h)  # no wallet
+        self.assertNotIn("Village news", h)
+        self.assertNotIn("Friends", h)  # the leaderboard stays hidden
         self.assertIn("pycmd('stonehaven:village')", h)
-        self.assertIn("Open my village", h)
+        self.assertIn("pycmd('stonehaven:pro')", h)
         self.assertNotIn("<iframe", h)
-        # minute chest ticks at 10/30/60/90 of 90 (90 sits on the end, so 3 marks), 10 and 30 opened
-        self.assertEqual(h.count('<b class="on"'), 2)
-        self.assertEqual(h.count('<b class=""'), 1)
+        # chest ticks at 10/30/60/90: two earned
+        self.assertEqual(h.count('class="sh-tk sh-got"'), 2)
+        self.assertEqual(h.count('class="sh-tk"'), 2)
 
-    def test_full_layout_from_the_tier_server(self):
-        r = reply(cards=212, card_chests=[100])  # the exact fields claude/lore-hero ed91e51 sends
-        r["player"] = {"xp": 149, "name": "Conner"}
-        r["wallet"] = {"gold": 12345, "grain": 800, "crowns": 25, "knowledge_total": 410, "lore": 60}
-        r["builder_free"] = True
-        r["rank"] = {"rank": 3, "of": 12, "group": "friends"}  # owner: no rank line, even when sent
-        v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
-        self.assertEqual((v["cards"], v["chest"], v["level"], v["xp_into"], v["xp_need"], v["name"]),
-                         (212, {"name": "Silver", "at": 300, "lore": 40}, 2, 99, 100, "Conner"))
-        h = panel.render(v, WEB)
-        self.assertIn('<div class="sh-name">Conner</div>', h)
-        self.assertIn('<span class="sh-lv">2</span>', h)
-        self.assertIn("99 / 100 XP", h)
-        self.assertIn("212 cards, 88 to Silver (40 Lore)", h)
-        self.assertIn("width:71%", h)  # 212 of 300
-        for icon, val in (("coin", "12,345"), ("wheat", "800"), ("crown", "25"), ("scroll", "410"), ("study", "60")):
-            self.assertIn(f'src="{WEB}{icon}.png" alt="">{val}', h)
-        self.assertIn("Builder free", h)
-        self.assertNotIn("This week", h)
-        self.assertNotIn("of 12", h)
-        self.assertNotIn("rank", v)
-        order = [h.index(s) for s in ('class="sh-name"', "min counted", "to Silver", 'class="sh-wallet"', "Builder free",
-                                      "Open my village")]
-        self.assertEqual(order, sorted(order))
-        r["upgrade_ready"] = True
-        v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
-        self.assertEqual(v["nudge"], "Upgrade ready")
+    def test_full_board_matches_the_spec(self):
+        c = panel.cache_from_reply(full_reply(credited_min=90, chests=[10, 30, 60, 90]), None, -420, 4, NOW_S)
+        v = panel.view(linked(c), NOW_S)
+        self.assertEqual((v["level"], v["xp_into"], v["xp_need"], v["cards"], v["chest"]["name"], v["streak"],
+                          v["builders_free"], v["dragon_knight_level"]), (7, 150, 350, 250, "Silver", 12, 2, 3))
+        h = body(panel.render(v, WEB, collapsed=False))
+        self.assertIn("Level 7", h)
+        self.assertIn("12-day streak", h)
+        self.assertIn("150 / 350 XP", h)
+        for icon, val, label in (("coin", "12,345", "Gold"), ("wheat", "8,200", "Grain"), ("crown", "25", "Crowns"),
+                                 ("scroll", "410", "Knowledge")):
+            self.assertIn(f'src="{WEB}{icon}.png" alt=""><div class="sh-wt"><b class="sh-num">{val}</b><small>{label}', h)
+        self.assertNotIn("Lore", h)  # the wallet is Gold, Grain, Crowns, Knowledge (PANEL-SPEC.md)
+        self.assertIn("90<small> / 90 min</small>", h)
+        self.assertIn("all 4 chests<br>earned", h)
+        self.assertIn("Today's study rewards are maxed. Cards still count toward chests.", h)
+        self.assertIn("50 more<br>for Silver", h)
+        self.assertIn("width:83.33%", h)  # 250 of 300 cards
+        # Diamond and Mythic are always shown, greyed and locked, for a free player
+        self.assertEqual(h.count('class="sh-lockd"'), 2)
+        self.assertIn('Diamond<br>1,000', h)
+        self.assertIn('Mythic<br>1,200', h)
+        # the minutes bar runs to 180: 90-180 greyed with a lock and no text
+        self.assertIn('<span class="sh-lockseg"></span>', h)
+        self.assertIn('class="sh-locki"', h)
+        self.assertIn('style="left:50.0%"><span class="sh-mk"', h)  # the 90 tick sits halfway
+        self.assertNotIn("180", h)
+        for gone in ("missed", "with Pro", "+40", "+90 min"):
+            self.assertNotIn(gone, h)
+        self.assertIn("2 free", h)
+        self.assertIn("Dragon Knight", h)
+        self.assertIn("Lv 3", h)
+        self.assertEqual(h.count('class="sh-day sh-on'), 6)
+        self.assertIn("Today</div>", h)
+        self.assertIn("Village news", h)
+        for line in ("You were raided", "lost 9,400 gold", "Shield up", "14 h left", "2 chests", "ready to open",
+                     "Barracks", "upgrade, 2 h left", "Army", ">ready<"):
+            self.assertIn(line, h)
+        self.assertIn(f'src="{WEB}b-barracks.png"', h)
+        self.assertLess(h.index("Open my village"), h.index("See Pro"))
+        self.assertNotIn("Friends", h)
 
-    def test_collapsed_is_one_row(self):
-        r = reply(cards=212)
-        r["xp"] = 149
-        v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
+    def test_pro_sees_a_real_180(self):
+        c = panel.cache_from_reply(full_reply(credited_min=120, ramp_min=180, chests=[10, 30, 60, 90]), None, -420, 4,
+                                   NOW_S)
+        v = panel.view(linked(c), NOW_S)
+        self.assertTrue(v["pro"])
+        h = body(panel.render(v, WEB, collapsed=False))
+        self.assertIn("120<small> / 180 min</small>", h)
+        self.assertNotIn("sh-lockseg", h)
+        self.assertNotIn("sh-locki", h)
+        self.assertNotIn("sh-lockd", h)
+        self.assertNotIn("maxed", h)  # 120 of 180
+        self.assertIn("width:66.67%", h)
+        v["minutes"] = 180
+        self.assertIn("rewards are maxed", panel.render(v, WEB, collapsed=False))
+        self.assertIn('class="sh-maxtag">Maxed', panel.render(v, WEB, collapsed=True))
+
+    def test_collapsed_bar_is_the_default_shape(self):
+        c = panel.cache_from_reply(full_reply(credited_min=90, chests=[10, 30, 60, 90]), None, -420, 4, NOW_S)
+        v = panel.view(linked(c), NOW_S)
         h = panel.render(v, WEB, collapsed=True)
         self.assertIn('class="sh-collapsed"', h)
-        self.assertIn("41/90 min", h)
-        self.assertIn("212 cards", h)
-        self.assertIn("pycmd('stonehaven:expand')", h)
-        self.assertIn("Open my village", h)
-        for gone in ("sh-wallet", "sh-bar\"", "sh-name", "<iframe"):
-            self.assertNotIn(gone, h.split("</style>")[1])
+        b = body(h)
+        self.assertIn('<small>Level</small><span class="sh-num">7</span>', b)
+        self.assertIn('90</span><small>/ 90 min</small><span class="sh-maxtag">Maxed</span>', b)
+        self.assertIn('50</span><small>cards to Silver</small>', b)
+        self.assertIn('12</span><small>day streak</small>', b)
+        self.assertIn("pycmd('stonehaven:expand')", b)
+        self.assertIn("Open my village", b)
+        self.assertNotIn("See Pro", b)
+        # the news line rotates through the first three items, with pure CSS
+        self.assertEqual(b.count('class="sh-tmsg sh-r'), 3)
+        self.assertIn("<b>You were raided:</b> lost 9,400 gold", b)
+        self.assertIn("@keyframes sh-rot3", h)
+        for gone in ("Study today", "Village news", "Dragon Knight"):
+            self.assertNotIn(gone, b)
         self.assertIn("pycmd('stonehaven:collapse')", panel.render(v, WEB))
+        one = dict(v, news=v["news"][:1])
+        self.assertNotIn("@keyframes", panel.render(one, WEB, collapsed=True))
+        self.assertNotIn("sh-ticker", body(panel.render(dict(v, news=[]), WEB, collapsed=True)))
 
     def test_iframe_only_when_asked(self):
-        v = {"linked": True, "minutes": 1}
+        v = panel.view(linked(panel.cache_from_reply(reply(), None, -420, 4, NOW_S)), NOW_S)
         self.assertNotIn("<iframe", panel.render(v, WEB))
         h = panel.render(v, WEB, iframe_url="https://example.invalid/")
         self.assertIn('<iframe src="https://example.invalid/"', h)
@@ -125,35 +186,36 @@ class Data(unittest.TestCase):
         self.assertNotIn("<iframe", panel.render({"linked": False}, WEB, iframe_url="https://example.invalid/"))
 
     def test_all_chests_open(self):
-        r = reply(cards=1300, ramp_min=180, level=7, xp_into=20, xp_need=350)
-        v = panel.view(linked(panel.cache_from_reply(r, None, -420, 4, NOW_S)), NOW_S)
-        self.assertEqual((v["chest"], v["level"], v["xp_into"], v["xp_need"]), (None, 7, 20, 350))
-        self.assertIn("1,300 cards, every chest open", panel.render(v, ""))
+        c = panel.cache_from_reply(reply(cards=1300, card_chests=[100, 300, 600], xp=1520), None, -420, 4, NOW_S)
+        v = panel.view(linked(c), NOW_S)
+        self.assertEqual((v["chest"], v["level"], v["xp_into"], v["xp_need"]), (None, 8, 120, 400))  # 1,400 XP reach level 8
+        h = panel.render(v, "", collapsed=False)
+        self.assertIn("every chest<br>open", h)
+        self.assertIn('<div class="sh-cbar2"><i style="width:100%">', h)
+        self.assertIn("every chest open", panel.render(v, "", collapsed=True))
 
     def test_card_tier_boundaries(self):
         def line(cards, pro=False):
-            r = reply(cards=cards, ramp_min=180 if pro else 90)
-            return panel.cards_line(panel.view(linked(panel.cache_from_reply(r, None, 0, 4, NOW_S)), NOW_S))
-        self.assertEqual(line(0), "0 cards, 100 to Bronze (20 Lore)")
-        self.assertEqual(line(99), "99 cards, 1 to Bronze (20 Lore)")
-        self.assertEqual(line(100), "100 cards, 200 to Silver (40 Lore)")
-        self.assertEqual(line(230), "230 cards, 70 to Silver (40 Lore)")
-        self.assertEqual(line(299), "299 cards, 1 to Silver (40 Lore)")
-        self.assertEqual(line(300), "300 cards, 300 to Gold (80 Lore)")
-        self.assertEqual(line(599), "599 cards, 1 to Gold (80 Lore)")
-        self.assertEqual(line(600), "600 cards, every chest open")  # Gold is the free top tier
-        self.assertEqual(line(5000), "5,000 cards, every chest open")
-        self.assertEqual(line(600, pro=True), "600 cards, 400 to Diamond (70 Lore)")
-        self.assertEqual(line(999, pro=True), "999 cards, 1 to Diamond (70 Lore)")
-        self.assertEqual(line(1000, pro=True), "1,000 cards, 200 to Mythic (70 Lore)")
-        self.assertEqual(line(1199, pro=True), "1,199 cards, 1 to Mythic (70 Lore)")
-        self.assertEqual(line(1200, pro=True), "1,200 cards, every chest open")
-        self.assertEqual(line(9999, pro=True), "9,999 cards, every chest open")
-        # a chest the server already paid is never "next" (e.g. a flagged day halved the count afterwards)
+            return panel.cards_line({"cards": cards, "chest": panel.next_chest(cards, pro)})
+
+        self.assertEqual(line(0), "100 cards to Bronze")
+        self.assertEqual(line(99), "1 cards to Bronze")
+        self.assertEqual(line(100), "200 cards to Silver")
+        self.assertEqual(line(299), "1 cards to Silver")
+        self.assertEqual(line(300), "300 cards to Gold")
+        self.assertEqual(line(600), "every chest open")  # Gold is the free top tier
+        self.assertEqual(line(5000), "every chest open")
+        self.assertEqual(line(600, pro=True), "400 cards to Diamond")
+        self.assertEqual(line(1000, pro=True), "200 cards to Mythic")
+        self.assertEqual(line(1199, pro=True), "1 cards to Mythic")
+        self.assertEqual(line(1200, pro=True), "every chest open")
         self.assertEqual(panel.next_chest(80, False, opened=[100]), {"name": "Silver", "at": 300, "lore": 40})
-        # without the tier server's `cards`, no chest line at all
-        v = panel.view(linked(panel.cache_from_reply(reply(), None, 0, 4, NOW_S)), NOW_S)
-        self.assertNotIn("chest", v)
+        self.assertEqual(panel.cards_line({"cards": 212}), "212 cards")  # tiers not known yet
+
+    def test_minute_hints(self):
+        self.assertEqual(panel.minutes_hint({"minutes": 42, "chests": [10, 30]}), ("18 min to", "next chest"))
+        self.assertEqual(panel.minutes_hint({"minutes": 0}), ("10 min to", "next chest"))
+        self.assertEqual(panel.minutes_hint({"minutes": 95, "chests": [10, 30, 60, 90]}), ("all 4 chests", "earned"))
 
     def test_level_from_xp(self):
         self.assertEqual(panel.level_from_xp(0), (1, 0, 50))
@@ -163,65 +225,105 @@ class Data(unittest.TestCase):
         self.assertEqual(panel.level_from_xp(10 ** 12)[0] > 100, True)
 
     def test_yesterday_reads_zero_but_level_and_wallet_stay(self):
-        r = reply(cards=500, card_chests=[100, 300])
-        r["xp"] = 60
-        r["gold"] = 9
-        c = panel.cache_from_reply(r, None, -420, 4, NOW_S)
-        v = panel.view(linked(c), NOW_S + 86_400)
+        c = panel.cache_from_reply(full_reply(NOW_S - 86400), None, -420, 4, NOW_S - 86400)
+        v = panel.view(linked(c), NOW_S)
         self.assertEqual((v["minutes"], v["knowledge"], v["cards"], v["chests"], v["level"], v["gold"]),
-                         (0, 0, 0, [], 2, 9))
+                         (0, 0, 0, [], 7, 12345))
         self.assertEqual(v["chest"], {"name": "Bronze", "at": 100, "lore": 20})  # a fresh day
+        # one day on: the streak still stands (today not studied yet) and the week slides
+        self.assertEqual(v["streak"], 12)
+        self.assertEqual(v["week"], [True, True, True, True, True, True, False])
+        # news counts down: a day later the Barracks is done and the shield is gone
+        kinds = {n["kind"]: n for n in v["news"]}
+        self.assertNotIn("shield", kinds)
+        self.assertEqual(kinds["upgrade"]["left_min"], 0)
+        self.assertIn("upgrade done", panel.render(v, "", collapsed=False))
+        # two days on: the streak broke
+        self.assertEqual(panel.view(linked(c), NOW_S + 86400)["streak"], 0)
 
     def test_junk_is_missing_not_shown(self):
-        r = reply(knowledge="lots", cards=True, credited_reviews=-3, card_chests=["x", 7, True],
-                  chests="all")
-        r["today"].pop("credited_min")
-        r["xp"] = float("nan")
-        r["gold"] = "12"
-        r["name"] = "   "
-        r["builder_free"] = "yes"
-        r["rank"] = {"rank": 0}
-        c = panel.cache_from_reply(r, None, -420, 4, NOW_S)
+        bad = {"today": {"day": "x", "credited_min": -5, "ramp_min": "90", "knowledge": True, "chests": [7, "10", 30],
+                         "cards": None, "card_chests": [100, 5]},
+               "xp": "lots", "gold": float("nan"), "name": "   ", "builder_free": "yes",
+               "streak": {"days": -1, "week": [1, 2]}, "news": [{"kind": "nuke"}, {"kind": "upgrade", "k": 99,
+                                                                                     "name": "x", "left_min": 1},
+                                                                    {"kind": "shield", "hours": 0}, "x",
+                                                                    {"kind": "raided", "gold": "<b>"}]}
+        c = panel.cache_from_reply(bad, today_day(), -420, 4, NOW_S)
+        self.assertEqual(c["chests"], [30])
+        self.assertEqual(c["card_chests"], [100])
+        self.assertEqual(c["news"], [])
+        for k in ("xp", "gold", "name", "builder_free", "streak", "knowledge"):
+            self.assertNotIn(k, c)
         v = panel.view(linked(c), NOW_S)
-        self.assertEqual(v, {"linked": True, "minutes": 0, "cap": 90})
+        self.assertEqual(v, {"linked": True, "minutes": 0, "cap": 90, "pro": False, "chests": [30], "news": []})
         self.assertIsNone(panel.cache_from_reply("oops", 1, 0, 4))
         self.assertEqual(panel.view(None), {"linked": False})
         self.assertEqual(panel.view({"device_key": "k", "panel": "bad"}), {"linked": True})
-        h = panel.render({"linked": True}, "")
+        h = panel.render(panel.view({"device_key": "k"}), WEB)
         self.assertIn("after the next send", h)
+        self.assertIn("after the next send", panel.render(panel.view({"device_key": "k"}), WEB, collapsed=True))
 
     def test_unlinked_offers_link(self):
-        h = panel.render(panel.view({}), WEB)
-        self.assertIn("pycmd('stonehaven:link')", h)
-        self.assertNotIn("stonehaven:village", h)
-        h = panel.render(panel.view({"unpaired_reason": "revoked"}), WEB)
-        self.assertIn("Link Stonehaven", h)
+        for collapsed in (True, False):
+            h = panel.render(panel.view({}), WEB, collapsed=collapsed)
+            self.assertIn("pycmd('stonehaven:link')", h)
+            self.assertNotIn("stonehaven:village", h)
+            self.assertNotIn("stonehaven:pro", h)
+            self.assertIn("Link Stonehaven", h)
 
 
 class Html(unittest.TestCase):
     def full(self):
-        return panel.render({"linked": True, "name": "<b>x</b>", "minutes": 1, "cap": 90, "knowledge": 1,
-                             "cards": 1, "chest": {"name": "<img src=x onerror=alert(1)>", "at": 9}, "level": 1,
-                             "xp_into": 1, "xp_need": 50, "gold": 1, "nudge": "Builder free",
-                             "rank": {"rank": 1, "group": "<i>"}}, '/_addons/stonehaven/web/"x/')
+        v = panel.view(linked(panel.cache_from_reply(full_reply(), None, -420, 4, NOW_S)), NOW_S)
+        v["name"] = '<img src=x onerror="alert(1)">'
+        v["news"][3]["name"] = "<b>x</b>"
+        return panel.render(v, '/_addons/stonehaven/web/"x/', collapsed=False)
 
     def test_self_contained_and_scoped(self):
+        for h in (self.full(), panel.render(panel.view({}), WEB),
+                  panel.render(panel.view(linked(panel.cache_from_reply(full_reply(), None, -420, 4, NOW_S)), NOW_S),
+                               WEB, collapsed=True)):
+            self.assertTrue(h.startswith('<div id="stonehaven-panel" class="sh-'))
+            self.assertEqual(h.count("<div"), h.count("</div>"))
+            self.assertNotIn("<script", h.lower())
+            # no external fetches: pictures and fonts are the add-on's own /_addons/ files; the wood grain is an
+            # inline data: SVG (its xmlns is a name, never fetched)
+            self.assertNotIn("http", re.sub(r"url\(\"data:[^\"]*\"\)", "", h))
+            self.assertNotIn(" id=", body(h).replace('id="stonehaven-panel"', ""))  # no ids to clash with
+            css = h.split("<style>")[1].split("</style>")[0]
+            css = re.sub(r"/\*.*?\*/", "", re.sub(r"@font-face\{[^}]*\}", "", css), flags=re.S)
+            css = re.sub(r"@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}", "", css)
+            for rule in css.split("}"):
+                sel = rule.split("{")[0].strip()
+                if sel:
+                    for one in sel.split(","):
+                        self.assertTrue(one.strip().startswith("#stonehaven-panel"), one)
+            # every class in the markup is ours
+            for cls in re.findall(r'class="([^"]*)"', body(h)):
+                for name in cls.split():
+                    self.assertTrue(name.startswith("sh-"), name)
         h = self.full()
-        self.assertTrue(h.startswith('<div id="stonehaven-panel" class="sh-open">'))
-        self.assertEqual(h.count("<div"), h.count("</div>"))
-        self.assertNotIn("<script", h.lower())
-        self.assertNotIn("http", h)  # no external fetches: pictures and font are the add-on's own /_addons/ files
-        css = h[h.index("<style>") + 7:h.index("</style>")]
-        css = re.sub(r"@font-face\{[^}]*\}", "", css)
-        for rule in re.findall(r"([^{}]+)\{", css):
-            for sel in rule.split(","):
-                self.assertTrue(sel.strip().startswith("#stonehaven-panel"), sel)
         self.assertNotIn("<img src=x", h)  # escaped
         self.assertNotIn("<b>x</b>", h)
-        self.assertNotIn("<i>", h)
         self.assertIn('stonehaven/web/&quot;x/village.png"', h)
         for cmd in re.findall(r"pycmd\('([^']*)'\)", h):
-            self.assertIn(cmd, ("stonehaven:village", "stonehaven:collapse"))
+            self.assertIn(cmd, ("stonehaven:village", "stonehaven:collapse", "stonehaven:pro"))
+
+    def test_pictures_and_fonts_ship(self):
+        h = panel.render(panel.view(linked(panel.cache_from_reply(full_reply(), None, -420, 4, NOW_S)), NOW_S), WEB,
+                         collapsed=False) + panel.render(panel.view(linked(panel.cache_from_reply(
+                             full_reply(), None, -420, 4, NOW_S)), NOW_S), WEB, collapsed=True)
+        files = set(re.findall(re.escape(WEB) + r"([\w.-]+)", h))
+        files |= {i + ".png" for i in panel.KIND_ICONS}
+        for f in sorted(files):
+            self.assertTrue(os.path.isfile(os.path.join(SRC, "web", f)), f)
+        self.assertEqual(len(panel.KIND_ICONS), 20)  # economy.rs KINDS
+
+    def test_python_39_syntax(self):
+        import ast
+        for f in ("panel.py", "addon.py", "core.py", "qr.py", "revfilter.py", "__init__.py"):
+            ast.parse(open(os.path.join(SRC, f)).read(), f, feature_version=(3, 9))
 
     def test_update_js_is_in_place(self):
         js = panel.update_js(self.full())
@@ -231,8 +333,7 @@ class Html(unittest.TestCase):
         self.assertIn("insertAdjacentHTML('beforeend'", js)
         self.assertNotIn("location", js)
         self.assertIn("e.remove()", panel.update_js(None))
-        # the HTML round-trips through the JS string literal
-        lit = js[js.index("outerHTML=") + len("outerHTML="):js.index(";return;}")]
+        lit = js[js.index("outerHTML=") + len("outerHTML="):js.index(";return;")]
         self.assertEqual(json.loads(lit.replace("<\\/", "</")), self.full())
 
 
@@ -295,8 +396,8 @@ class Glue(unittest.TestCase):
         a = self.addon
         c = Content("<div id='other-addon'>replaced stats</div>")
         a._on_deck_browser_render(None, c)
-        self.assertTrue(c.stats.startswith("<div id='other-addon'>replaced stats</div><div id=\"stonehaven-panel\" class=\"sh-open\">"))
-        self.assertIn("41 / 90 min counted", c.stats)
+        self.assertTrue(c.stats.startswith("<div id='other-addon'>replaced stats</div><div id=\"stonehaven-panel\" class=\"sh-collapsed\">"))
+        self.assertIn('41</span><small>/ 90 min</small>', c.stats)  # the bar is the default
         self.assertIn("/_addons/stonehaven/web/village.png", c.stats)
         self.assertEqual(c.tree, "<tr>deck tree</tr>")
         c = Content(None)  # another add-on blanked stats
@@ -410,8 +511,8 @@ class Glue(unittest.TestCase):
         link = self.store["c"]["profiles"]["User 1"]
         self.assertEqual((link["panel"]["cards"], link["panel"]["xp"]), (120, 75))
         js = self.mw.deckBrowser.web.eval.call_args[0][0]
-        self.assertIn("120 cards, 180 to Silver", js)
-        self.assertIn('sh-lv\\">2<\\/span>', js)
+        self.assertIn('180<\\/span><small>cards to Silver', js)
+        self.assertIn('Level<\\/small><span class=\\"sh-num\\">2<\\/span>', js)
         self.mw.deckBrowser.refresh.assert_not_called()
 
     def test_collapse_is_remembered_and_in_place(self):
@@ -430,6 +531,7 @@ class Glue(unittest.TestCase):
 
     def test_iframe_off_by_default(self):
         a = self.addon
+        self.store["c"]["panel_collapsed"] = False  # the board (the bar never has the game in it)
         c = Content("")
         a._on_deck_browser_render(None, c)
         self.assertNotIn("<iframe", c.stats)
@@ -443,7 +545,29 @@ class Glue(unittest.TestCase):
         self.assertIn(f'<iframe src="{a.core.GAME_URL}"', c.stats)
         defaults = json.load(open(os.path.join(SRC, "config.json")))
         self.assertIs(defaults["village_iframe"], False)
-        self.assertIs(defaults["panel_collapsed"], False)
+        self.assertIs(defaults["panel_collapsed"], True)  # the bar is the default (PANEL-SPEC.md)
+
+    def test_see_pro_opens_the_explainer_and_only_notes_interest_locally(self):
+        a = self.addon
+        with mock.patch.object(a, "pro_window") as pw:
+            self.assertEqual(a._on_js_message((False, None), "stonehaven:pro", None), (True, None))
+            pw.assert_called_once_with()
+        self.assertIsNone(a.pro_interest())
+        a.note_pro_interest()
+        first = self.store["c"]["pro_interest_s"]
+        self.assertIsInstance(first, int)
+        a.note_pro_interest()  # a second tap keeps the first time
+        self.assertEqual(self.store["c"]["pro_interest_s"], first)
+        self.assertIn("User 1", self.store["c"]["profiles"])  # the link is untouched
+        d = a.pro_window()  # builds against the stub Qt without raising
+        self.assertIsNotNone(d)
+        for word in ("price", "$", "buy", "missed", "you lose"):
+            self.assertNotIn(word, (a.PRO_TEXT + a.PRO_THANKS).lower())
+        self.assertIn("coming soon", a.PRO_TEXT.lower())
+        src = open(os.path.join(SRC, "addon.py")).read()
+        block = src[src.index("def pro_interest"):src.index("def _web_classes")]
+        for net in ("urlopen", "core.post", "requests", "http"):
+            self.assertNotIn(net, block)
 
     def test_sync_is_debounced(self):
         a = self.addon
