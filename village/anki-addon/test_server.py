@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Stonehaven Anki link: server proof (ROADMAP step 4, part A).
 
-Posts to the DEPLOYED `anki` edge function exactly like the add-on will
+Runs against a LOCAL Supabase stack only (STONEHAVEN_SUPA_URL=http://127.0.0.1:54321,
+STONEHAVEN_SUPA_KEY=<its publishable key>, with the migrations and the `anki` function
+served locally); it refuses any other URL, so it can never write to production.
+
+Posts to the `anki` edge function exactly like the add-on will
 (pair with a one-time code, then batches of revlog rows + due lists), and
 checks every ROADMAP step-4 fixture and every ANTICHEAT.md cheat-table and
 queue-cleared-table row. Standard library only.
@@ -14,7 +18,7 @@ minutes. Test mode exists only where public.anki_config holds 'test_secret'
 Every player the script creates is deleted at the end (test_cleanup), with
 all its rows (cascade), plus the rate-limit rows for the script's fake address.
 
-    python3 village/anki-addon/test_server.py
+    STONEHAVEN_SUPA_URL=http://127.0.0.1:54321 STONEHAVEN_SUPA_KEY=<local key> python3 village/anki-addon/test_server.py
 """
 import json
 import os
@@ -30,8 +34,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from stonehaven import core as addon_core  # noqa: E402  the add-on's own payload code
 from stonehaven import revfilter  # noqa: E402  the ONE revlog filter (ROADMAP Same-filter test)
 
-URL = "https://lqcecndhhmbifrxbexne.supabase.co"
-PUBLISHABLE = "sb_publishable_INxedNXuIKyn3VJZxYpSgg_enBjwiaY"  # public by design (same as data/src/lib.rs)
+def local_stack():
+    """The stack to test: a LOCAL Supabase only (`supabase start`), never production.
+    STONEHAVEN_SUPA_URL (e.g. http://127.0.0.1:54321) and STONEHAVEN_SUPA_KEY (its
+    publishable/anon key) are required; any other host is refused before a request."""
+    from urllib.parse import urlparse
+    url = os.environ.get("STONEHAVEN_SUPA_URL", "").rstrip("/")
+    key = os.environ.get("STONEHAVEN_SUPA_KEY", "")
+    host = urlparse(url).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1") or "supabase.co" in url:
+        sys.exit("refusing: STONEHAVEN_SUPA_URL must be a local Supabase stack "
+                 "(http://127.0.0.1:54321), got %r. This test never runs against production." % url)
+    if not key:
+        sys.exit("refusing: STONEHAVEN_SUPA_KEY (the local stack's publishable key) is not set")
+    return url, key
+
+
+URL, PUBLISHABLE = local_stack()
 FN = URL + "/functions/v1/anki"
 ROLL = 4
 OFF = 0
