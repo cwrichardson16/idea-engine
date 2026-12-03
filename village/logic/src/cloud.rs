@@ -95,7 +95,7 @@ pub struct Cloud {
 /// words and the auto-context (a JSON object: build, Keep, screen, device,
 /// the last actions by name; never card contents). The save goes with it when
 /// it is sent. `tries` counts server errors (a report is dropped after many).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct Feedback {
     pub kind: String,
     pub text: String,
