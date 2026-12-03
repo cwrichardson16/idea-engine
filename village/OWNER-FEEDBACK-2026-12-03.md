@@ -11,3 +11,5 @@
 10. When placing walls (and ideally any building), make all other buildings semi-transparent and not clickable, so the wall can go exactly where you want.
 11. Moving a section of walls: be able to rotate it while moving.
 12. Tapping a resource in the HUD opens that resource's tab in the store (grain → grain, gold/coins → coins, crowns → crowns, etc.).
+13. Dragon Knight: bought in the Build store for X Lore (not a separate heroes panel recruit); placed on the base as a hero altar/spot and walks around the village like a guardian hero, idle wandering near his post.
+14. UI looks 'pretty bad and cheesy' overall. Do a UI quality pass: screenshot every screen, compare to the round-2 art style the owner loves, show 2-3 mockup directions for him to pick BEFORE changing the game.
