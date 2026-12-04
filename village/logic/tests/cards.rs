@@ -304,3 +304,28 @@ fn a_cancelled_ghost_leaves_no_painting_behind() {
     sim.run(500.0);
     assert_eq!(treasuries(&sim), 0, "none left");
 }
+
+/// The plain stand-ins (the Trebuchet's, the Scholar's Hall's, the Mage
+/// Tower's, the Chapel's: kinds with no 3D model) are cosmetic models the
+/// present builds, never files: the page must never fetch one (it 404'd).
+#[test]
+fn stand_ins_are_never_fetched() {
+    let village = "3000,90000,500,0,16;1,0,8,20,20,0,0,0,0;2,6,10,7,7,0,0,0,0;3,7,6,12,7,0,0,0,0;4,4,11,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,11,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,6,26,24,0,0,0,0;9,8,9,8,14,0,0,0,0;10,1,12,16,12,0,0,0,0;11,2,12,8,20,0,0,0,0;12,11,6,24,10,0,0,0,0;13,17,6,12,30,0,0,0,0;14,9,10,29,29,0,0,0,0;15,2,1,4,26,0,0,0,0;16,8,6,20,31,0,0,0,0;17,16,4,33,24,0,0,0,0;18,20,1,5,31,0,0,0,0#3,2,1,1,1,1,1,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,2,3,4,5,3,5#0;0;;1";
+    let town = economy::Town::decode(village).expect("the polish village decodes");
+    assert_eq!(town.buildings.len(), 18, "every building kept");
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    sim.viewport(VIEW.x, VIEW.y);
+    let mut asked: Vec<String> = sim.take_assets();
+    sim.run(1.0);
+    asked.extend(sim.take_assets());
+    sim.world_mut().insert_resource(town);
+    let mut stood = false;
+    for _ in 0..60 {
+        sim.run(17.0);
+        asked.extend(sim.take_assets());
+        stood |= sim.world().query::<&Mesh>().iter().any(|(_, m)| matches!(m, Mesh::Asset(n) if n.starts_with("stand_in_")));
+    }
+    assert!(stood, "a stand-in drew");
+    let fetched: Vec<&String> = asked.iter().filter(|n| n.starts_with("stand_in_")).collect();
+    assert!(fetched.is_empty(), "stand-ins asked of the host: {fetched:?}");
+}

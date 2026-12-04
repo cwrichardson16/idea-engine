@@ -363,6 +363,23 @@ pub fn zoom_to_fit(parts: impl Iterator<Item = (i32, i32, i32)>) -> f32 {
     ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
 }
 
+/// A landscape phone's home framing, against the zoom's (1 elsewhere): a
+/// short, wide screen (844x390, 667x375) shows the village small and leaves
+/// grey ground round it, so the view comes in until the village fills it
+/// side to side (half way to framing by width, then a little closer). A
+/// desktop or tablet keeps its framing.
+pub fn phone_frame(view: Vec2) -> f32 {
+    if view.x <= 0.0 || view.y <= 0.0 || view.y >= PHONE_HEIGHT {
+        return 1.0;
+    }
+    let wide = (FRAME_ASPECT / (view.x / view.y)).min(1.0);
+    (1.0 - 0.5 * (1.0 - wide)) * PHONE_CLOSER
+}
+/// Screens shorter than this (CSS px) are landscape phones.
+pub const PHONE_HEIGHT: f32 = 500.0;
+/// How much closer a landscape phone's home view sits.
+pub const PHONE_CLOSER: f32 = 0.92;
+
 pub const PAN_LIMIT: f32 = 12.0 * look::S;
 pub const ZOOM_MIN: f32 = 0.45;
 pub const ZOOM_MAX: f32 = 1.2 * look::S;
@@ -2224,6 +2241,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         Some(b) => zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))) * 0.92,
         None => zoom_for(&w.resource::<Town>()),
     };
+    let target = (target * phone_frame(view)).max(ZOOM_MIN);
     let pressed = input.pointers().iter().any(|p| p.down);
     let fingers: Vec<PointerContact> = if carrying {
         Vec::new()
@@ -3050,15 +3068,15 @@ fn spawn_chapel(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<E
 /// perched on it, a red banner with a gold diamond hanging from it, a straw
 /// nest with two glowing eggs in front, and a fire bowl.
 fn spawn_roost(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
-    let stone = "#3d3944";
-    let red = colour(Kind::Roost);
+    let stone = "#6f675e";
+    let red = ROOST_RED;
     let back = cz - 0.55;
     let mut parts = vec![
         w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.17, cz), Mesh::cylinder(1.38, 0.34), Material::hex("#57525e").rough(0.95))),
-        w.spawn((Transform::at(cx, 0.36, cz), Mesh::cylinder(1.18, 0.06), Material::hex("#6b6672").rough(0.95))),
+        w.spawn((Transform::at(cx, 0.17, cz), Mesh::cylinder(1.38, 0.34), Material::hex("#8e8273").rough(0.95))),
+        w.spawn((Transform::at(cx, 0.36, cz), Mesh::cylinder(1.18, 0.06), Material::hex("#a99d8b").rough(0.95))),
         // The perch: a dark timber beam across two pillars.
-        w.spawn((Transform::at(cx, 2.55, back), Mesh::cuboid(Vec3::new(2.3, 0.26, 0.34)), Material::hex("#4e3420").rough(0.9))),
+        w.spawn((Transform::at(cx, 2.55, back), Mesh::cuboid(Vec3::new(2.3, 0.26, 0.34)), Material::hex("#5e4636").rough(0.9))),
         // The banner under the beam: red cloth, gold hems.
         w.spawn((Transform::at(cx, 1.78, back + 0.2), Mesh::cuboid(Vec3::new(0.86, 1.25, 0.05)), Material::hex(red).rough(0.8))),
         w.spawn((Transform::at(cx, 1.2, back + 0.23), Mesh::cuboid(Vec3::new(0.86, 0.09, 0.05)), Material::hex("#e0b03a").rough(0.4))),
@@ -3069,14 +3087,14 @@ fn spawn_roost(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
         w.spawn((Transform::at(cx + 0.02, 0.6, cz + 0.55), Mesh::sphere(0.17), Material::hex("#e8742a").emissive(1.4, 0.45, 0.1))),
         w.spawn((Transform::at(cx + 0.3, 0.58, cz + 0.68), Mesh::sphere(0.15), Material::hex("#4fb08a").emissive(0.2, 0.9, 0.5))),
         // A fire bowl at the front corner.
-        w.spawn((Transform::at(cx + 1.0, 0.55, cz + 0.95), Mesh::cylinder(0.12, 0.4), Material::hex("#2e2b33").rough(0.7))),
-        w.spawn((Transform::at(cx + 1.0, 0.8, cz + 0.95), Mesh::cylinder(0.26, 0.14), Material::hex("#2e2b33").rough(0.7))),
+        w.spawn((Transform::at(cx + 1.0, 0.55, cz + 0.95), Mesh::cylinder(0.12, 0.4), Material::hex("#4f4943").rough(0.7))),
+        w.spawn((Transform::at(cx + 1.0, 0.8, cz + 0.95), Mesh::cylinder(0.26, 0.14), Material::hex("#4f4943").rough(0.7))),
         w.spawn((Transform::at(cx + 1.0, 1.0, cz + 0.95), Mesh::cone(0.18, 0.36), Material::hex("#ff9a3c").emissive(2.2, 0.9, 0.2))),
     ];
     for dx in [-0.9f32, 0.9] {
         // A dark stone pillar, its cap, and a pale horn curling outward.
         parts.push(w.spawn((Transform::at(cx + dx, 1.4, back), Mesh::cuboid(Vec3::new(0.5, 2.3, 0.5)), Material::hex(stone).rough(0.9))));
-        parts.push(w.spawn((Transform::at(cx + dx, 2.62, back), Mesh::cuboid(Vec3::new(0.62, 0.16, 0.62)), Material::hex("#2e2b33").rough(0.9))));
+        parts.push(w.spawn((Transform::at(cx + dx, 2.62, back), Mesh::cuboid(Vec3::new(0.62, 0.16, 0.62)), Material::hex("#4f4943").rough(0.9))));
         let mut horn = Transform::at(cx + dx * 1.08, 3.0, back);
         horn.rotation = Quat::from_rotation_z(-dx.signum() * 0.4);
         parts.push(w.spawn((horn, Mesh::cone(0.16, 0.62), Material::hex("#e8dcc0").rough(0.6))));
@@ -3093,14 +3111,14 @@ fn spawn_roost(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
     neck.rotation = Quat::from_rotation_x(0.6);
     parts.push(w.spawn((neck, Mesh::cuboid(Vec3::new(0.16, 0.34, 0.16)), Material::hex(red).rough(0.7))));
     parts.push(w.spawn((Transform::at(cx + dx, top + 0.58, back + 0.36), Mesh::cuboid(Vec3::new(0.24, 0.2, 0.3)), Material::hex(red).rough(0.7))));
-    parts.push(w.spawn((Transform::at(cx + dx, top + 0.53, back + 0.54), Mesh::cuboid(Vec3::new(0.16, 0.12, 0.14)), Material::hex("#8a1c14").rough(0.7))));
+    parts.push(w.spawn((Transform::at(cx + dx, top + 0.53, back + 0.54), Mesh::cuboid(Vec3::new(0.16, 0.12, 0.14)), Material::hex("#8a3028").rough(0.7))));
     for side in [-1.0f32, 1.0] {
         let mut h = Transform::at(cx + dx + side * 0.08, top + 0.74, back + 0.3);
         h.rotation = Quat::from_rotation_x(-0.5);
         parts.push(w.spawn((h, Mesh::cone(0.04, 0.18), Material::hex("#e8dcc0"))));
         let mut wing = Transform::at(cx + dx + side * 0.36, top + 0.45, back - 0.02);
         wing.rotation = Quat::from_rotation_z(side * 0.75);
-        parts.push(w.spawn((wing, Mesh::cuboid(Vec3::new(0.5, 0.04, 0.42)), Material::hex("#6e1610").rough(0.8))));
+        parts.push(w.spawn((wing, Mesh::cuboid(Vec3::new(0.5, 0.04, 0.42)), Material::hex("#6e2a22").rough(0.8))));
         parts.push(w.spawn((Transform::at(cx + dx + side * 0.1, top + 0.6, back + 0.5), Mesh::sphere(0.03), Material::hex("#ffd36b").emissive(1.6, 1.2, 0.3))));
     }
     let mut tail = Transform::at(cx + dx - 0.05, top - 0.05, back - 0.32);
@@ -3147,6 +3165,11 @@ fn spawn_mage_tower(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> V
     parts
 }
 
+/// The Skyguard's blue trim and the Roost's red, in the paintings' muted
+/// slate blue and brick red (the 3D defences stand among the paintings).
+const SKYGUARD_BLUE: &str = "#55688f";
+const ROOST_RED: &str = "#a8423a";
+
 /// The Skyguard's launcher sits this high, on top of its tower.
 const SKYGUARD_DECK: f32 = 2.05;
 /// The launcher at rest aims toward the camera's side of the map.
@@ -3165,17 +3188,17 @@ fn spawn_skyguard(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool, ghost:
     let up = skyguard_rise(level);
     let mut parts = vec![
         w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.5, 0.3, 2.5)), Material::hex(&tint("#8d8a84")).rough(0.95))),
+        w.spawn((Transform::at(cx, 0.15, cz), Mesh::cuboid(Vec3::new(2.5, 0.3, 2.5)), Material::hex(&tint("#a99d8b")).rough(0.95))),
         // The tower, a little narrower at the top.
-        w.spawn((Transform::at(cx, 0.3 + (1.2 + up) / 2.0, cz), Mesh::cylinder(0.95, 1.2 + up), Material::hex(&tint("#b8b0a0")).rough(0.9))),
-        w.spawn((Transform::at(cx, 1.5 + up + 0.2, cz), Mesh::cylinder(0.85, 0.4), Material::hex(&tint("#a39f97")).rough(0.9))),
+        w.spawn((Transform::at(cx, 0.3 + (1.2 + up) / 2.0, cz), Mesh::cylinder(0.95, 1.2 + up), Material::hex(&tint("#cfc3ae")).rough(0.9))),
+        w.spawn((Transform::at(cx, 1.5 + up + 0.2, cz), Mesh::cylinder(0.85, 0.4), Material::hex(&tint("#b9ad98")).rough(0.9))),
         // The deck and its blue ring.
-        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.1, cz), Mesh::cylinder(1.05, 0.14), Material::hex(&tint("#7b5230")).rough(0.85))),
-        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.2, cz), Mesh::torus(1.0, 0.07), Material::hex(&tint(colour(Kind::AirDefense))).rough(0.5))),
+        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.1, cz), Mesh::cylinder(1.05, 0.14), Material::hex(&tint("#8a6a4e")).rough(0.85))),
+        w.spawn((Transform::at(cx, SKYGUARD_DECK + up - 0.2, cz), Mesh::torus(1.0, 0.07), Material::hex(&tint(SKYGUARD_BLUE)).rough(0.5))),
     ];
     // Four merlons round the deck.
     for (dx, dz) in [(0.8f32, 0.0f32), (-0.8, 0.0), (0.0, 0.8), (0.0, -0.8)] {
-        parts.push(w.spawn((Transform::at(cx + dx, SKYGUARD_DECK + up + 0.12, cz + dz), Mesh::cuboid(Vec3::new(0.28, 0.3, 0.28)), Material::hex(&tint("#a39f97")).rough(0.9))));
+        parts.push(w.spawn((Transform::at(cx + dx, SKYGUARD_DECK + up + 0.12, cz + dz), Mesh::cuboid(Vec3::new(0.28, 0.3, 0.28)), Material::hex(&tint("#b9ad98")).rough(0.9))));
     }
     for (e, ..) in skyguard_bow(w, cx, cz, level, SKYGUARD_REST) {
         parts.push(e);
@@ -3203,11 +3226,11 @@ fn skyguard_bow(w: &mut World, cx: f32, cz: f32, level: u8, yaw: f32) -> Vec<(En
     let (s, c) = (0.5646f32, 0.8253f32);
     let along = |d: f32, lift: f32| Vec3::new(0.0, 0.35 + s * d + lift, c * d);
     let shapes: [(Vec3, Quat, Mesh, Material); SKYGUARD_BOW_PARTS] = [
-        (Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Mesh::cylinder(0.5, 0.16), Material::hex("#5f5b55").rough(0.8)),
-        (along(0.0, 0.0), tilt, Mesh::cuboid(Vec3::new(0.22, 0.2, 1.5)), Material::hex("#7b5230").rough(0.85)),
-        (along(0.5, 0.0), tilt, Mesh::cuboid(Vec3::new(1.5, 0.12, 0.12)), Material::hex("#4e3420").rough(0.8)),
+        (Vec3::new(0.0, 0.08, 0.0), Quat::IDENTITY, Mesh::cylinder(0.5, 0.16), Material::hex("#6b625a").rough(0.8)),
+        (along(0.0, 0.0), tilt, Mesh::cuboid(Vec3::new(0.22, 0.2, 1.5)), Material::hex("#8a6a4e").rough(0.85)),
+        (along(0.5, 0.0), tilt, Mesh::cuboid(Vec3::new(1.5, 0.12, 0.12)), Material::hex("#5e4636").rough(0.8)),
         (along(0.1, 0.16), tilt, Mesh::cuboid(Vec3::new(0.08, 0.08, 1.3)), Material::hex("#cfd8dc").rough(0.4)),
-        (along(0.82, 0.16), tilt * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Mesh::cone(0.1, 0.22), Material::hex(colour(Kind::AirDefense)).rough(0.5)),
+        (along(0.82, 0.16), tilt * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2), Mesh::cone(0.1, 0.22), Material::hex(SKYGUARD_BLUE).rough(0.5)),
     ];
     shapes
         .into_iter()
@@ -3437,6 +3460,42 @@ fn joins(walls: &[(i32, i32)], x: i32, z: i32) -> u8 {
 /// straight section from its centre to each neighbour on +x and +z (each
 /// neighbour on -x or -z draws the section back to it). The set's
 /// `wall_straight` runs along x; turned a quarter it runs along z.
+/// A destroyed building in a raid (drawing only): a scorched pad, darker at
+/// its heart, and a few low stone chunks in the paintings' warm stone, with a
+/// charred beam and a roof tile among them. Laid out from the tile, so the
+/// same ruin always looks the same. `s` is the footprint's side in tiles.
+fn spawn_rubble(w: &mut World, cx: f32, cz: f32, s: f32, x: i32, z: i32) -> Vec<Entity> {
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.008, cz), Mesh::cuboid(Vec3::new(s - 0.35, 0.016, s - 0.35)), Material::hex("#3b2f27").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.018, cz), Mesh::cuboid(Vec3::new(s - 1.0, 0.016, s - 1.0)), Material::hex("#251d19").rough(1.0))),
+    ];
+    // A small fixed hash of the tile and the chunk: 0 to 1.
+    let r = |k: u32| -> f32 {
+        let h = (x as u32).wrapping_mul(73_856_093) ^ (z as u32).wrapping_mul(19_349_663) ^ k.wrapping_mul(83_492_791);
+        let h = h ^ (h >> 13);
+        (h.wrapping_mul(0x5bd1_e995) >> 8) as f32 / (1u32 << 24) as f32
+    };
+    const LOOKS: [&str; 6] = ["#b7a184", "#9c8a70", "#c9b494", "#857360", "#5a3d26", "#a2513a"];
+    let n = 3 + s as u32;
+    let reach = (s - 0.9) / 2.0;
+    for k in 0..n {
+        let (a, b, c, d) = (r(k * 4), r(k * 4 + 1), r(k * 4 + 2), r(k * 4 + 3));
+        let (px, pz) = (cx + (a * 2.0 - 1.0) * reach, cz + (b * 2.0 - 1.0) * reach);
+        // Mostly stone; the fifth a charred beam, the sixth a roof tile.
+        let look = LOOKS[(k as usize) % LOOKS.len()];
+        let size = if look == "#5a3d26" {
+            Vec3::new(0.7 + 0.3 * c, 0.1, 0.12)
+        } else {
+            let e = 0.22 + 0.26 * c;
+            Vec3::new(e, e * (0.55 + 0.3 * d), e * (0.8 + 0.3 * d))
+        };
+        let mut t = Transform::at(px, size.y * 0.4, pz);
+        t.rotation = Quat::from_rotation_y(d * 6.0) * Quat::from_rotation_x((c - 0.5) * 0.7) * Quat::from_rotation_z((a - 0.5) * 0.5);
+        parts.push(w.spawn((t, Mesh::cuboid(size), Material::hex(look).rough(0.95))));
+    }
+    parts
+}
+
 fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
     let (cx, cz) = centre(x, z, 1);
     let mut parts = Vec::new();
@@ -3822,6 +3881,9 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
     }
 }
 
+/// How tall the bottom buttons (Info, Move, Upgrade, Build) stand, in CSS px.
+const BOTTOM_BAND: f32 = 92.0;
+
 /// Screen rectangles (left, top, right, bottom) overlap.
 fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
@@ -3880,7 +3942,10 @@ fn place_labels(w: &mut World) {
                 // The name tag: two lines, about a quarter as tall as wide.
                 0.27
             };
-            // Too near the top HUD: the stack sits on the building itself.
+            // Too near the top HUD: the stack hangs under the footprint's
+            // near corner (clear of the painting); with no room there either
+            // (the bottom buttons), it sits on the building itself.
+            let under = centre + Vec3::new(s / 2.0, 0.0, s / 2.0);
             let below = centre + Vec3::new(0.0, 0.6, 0.0);
             // Over the building; a label that would cover one already placed
             // rises clear of it (two sites side by side), within reason.
@@ -3892,10 +3957,26 @@ fn place_labels(w: &mut World) {
                 let Some((p, wpx)) = px(above, placed.width) else { break };
                 let hpx = wpx * tall;
                 let flip = p.y - hpx < hud_band(view, p.x);
-                (at, anchor) = if flip { (below + Vec3::Y * lift, [0.5, 0.5]) } else { (above, [0.5, 0.0]) };
+                let hang = flip && px(under, placed.width).is_some_and(|(u, _)| u.y + hpx < view.y - BOTTOM_BAND);
+                // No room under it either: as high over the building as the
+                // HUD allows (its top just under the band), so it covers the
+                // painting's roof at most, never its middle.
+                let squeeze = || -> Option<Vec3> {
+                    let (c, _) = px(centre, placed.width)?;
+                    let per = (c.y - p.y) / label_height(kind, level).max(0.1);
+                    let h = (c.y - (hud_band(view, p.x) + 2.0 + hpx)) / per.max(1e-3);
+                    Some(centre + Vec3::Y * h.max(0.6))
+                };
+                (at, anchor) = if hang {
+                    (under - Vec3::Y * lift, [0.5, 1.0])
+                } else if flip {
+                    (squeeze().unwrap_or(below) + Vec3::Y * lift, [0.5, 0.0])
+                } else {
+                    (above, [0.5, 0.0])
+                };
                 let Some((q, _)) = px(at, placed.width) else { break };
-                rect = if flip {
-                    [q.x - wpx / 2.0, q.y - hpx / 2.0, q.x + wpx / 2.0, q.y + hpx / 2.0]
+                rect = if hang {
+                    [q.x - wpx / 2.0, q.y, q.x + wpx / 2.0, q.y + hpx]
                 } else {
                     [q.x - wpx / 2.0, q.y - hpx, q.x + wpx / 2.0, q.y]
                 };
@@ -4237,11 +4318,7 @@ fn draw(w: &mut World) {
                     Material::hex("#a89b86"),
                 ))]
             } else {
-                vec![w.spawn((
-                    Transform::at(cx, 0.15, cz),
-                    Mesh::cuboid(Vec3::new(s - 0.6, 0.3, s - 0.6)),
-                    Material::hex("#5d4037"),
-                ))]
+                spawn_rubble(w, cx, cz, s, x, z)
             };
             // The red no-drop border is one merged mask (`draw_mask`), not a
             // square per building: overlapping squares z-fought and stacked.
