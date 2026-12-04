@@ -1202,9 +1202,9 @@ component Village
     postMessage("researchcancel", "world")
 
   view
-    main viewport-fit="cover" width="100%" height="100%" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
+    main viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
       if playing
-        canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" touch-action="none"
+        canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" overflow="hidden" touch-action="none"
           // Distance haze: the top quarter lifts a little toward the sky blue.
           column aria-hidden=true position="absolute" top=0 left=0 width="100%" height="25%" pointer-events="none" background-image="linear-gradient(180deg, #a7c9e366 0%, #a7c9e300 100%)"
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile.
@@ -1353,9 +1353,9 @@ component Village
           // piece; let go over the tray to store it; tap a tray card to take one out.
           if hud.editing and not hud.raiding
             row testId="edit-bar" position="absolute" top=0 left=0 right=0 box-sizing="border-box" min-height=(big ? 72 : 48) padding=(big ? "calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) 8px calc(env(safe-area-inset-left) + 22px)" : "calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 12px)") gap=(big ? 10 : 6) align-items="center" background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a66" font-family=bTitle() font-weight=800 z-index=3
-              column flex=1 min-width=0 gap=0
-                text hud.edit_title testId="edit-title" font-size=(big ? 28 : 17) line-height=1.05 color="#ffffff" text-shadow="0 2px 2px #5023058c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                text (hud.edit_reason != "" ? hud.edit_reason : (hud.edit_selected != "" ? `${hud.edit_selected}: drag it, or send it to storage` : "Drag anything. Drop it on the tray to store it.")) testId="edit-sub" font-family=bBody() font-size=(big ? 14 : 10) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              column flex=1 min-width=(big ? 0 : 104) gap=0
+                text hud.edit_title testId="edit-title" font-size=(big ? 28 : (vp.width < 760 ? 14 : 17)) line-height=1.05 color="#ffffff" text-shadow="0 2px 2px #5023058c" overflow-wrap="anywhere"
+                text (hud.edit_reason != "" ? hud.edit_reason : (hud.edit_selected != "" ? `${hud.edit_selected}: drag it, or send it to storage` : "Drag anything. Drop it on the tray to store it.")) testId="edit-sub" font-family=bBody() font-size=(big ? 14 : 10) line-height=1.15 color="#ffe2b8" overflow-wrap="anywhere"
               if hud.edit_selected != ""
                 EditBtn(tid="edit-store", label="To storage", kind="stone", big=big, press=send("edit store"))
               if hud.edit_row > 0
@@ -1378,14 +1378,14 @@ component Village
                   for t in hud.edit_tray key=`${t.key}-${t.level}`
                     button class=Press press=send(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
                       BPic(pic=t.pic, level=t.level, size=(big ? 84 : 56), tid=`tray-pic-${t.key}-${t.level}`)
-                      text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=-4 bottom=-4 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
+                      text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=2 bottom=2 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
           // The Layouts window (style B): three slots; copy the village in, edit a slot
           // (the village stays as it is), apply one, rename it.
           if hud.editing and layoutsOpen and not hud.raiding
             BWin(tid="layouts", title="Layouts", sub="Save up to three layouts and switch between them", big=big, grain=hud.elixir, gems=hud.gems, closeTid="layouts-close", close=toggleLayouts)
-              row flex=1 min-height=0 overflow-x="auto" overflow-y="auto" gap=(big ? 18 : 9) padding=(big ? "20px 24px 22px" : "8px 10px 10px") align-items="stretch"
+              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : 7) padding=(big ? "20px 24px 22px" : "8px 8px 10px") align-items="stretch"
                 for l in hud.layouts key=l.slot
-                  column testId=`layout-${l.slot}` flex=(big ? "1 1 0" : "0 0 236px") min-width=0 gap=(big ? 10 : 5) padding=(big ? 18 : 9) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=(l.empty ? bCard() : bCardOn())
+                  column testId=`layout-${l.slot}` flex="1 1 0" min-width=0 gap=(big ? 10 : 5) padding=(big ? 18 : 9) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=(l.empty ? bCard() : bCardOn())
                     if renameSlot == l.slot
                       row gap=6 align-items="center"
                         input value=nameDraft input=editName submit=saveName aria-label=`Name of layout ${l.slot}` testId=`layout-name-${l.slot}` maxlength=16 flex=1 min-width=0 height=(big ? 44 : 30) box-sizing="border-box" padding="0 8px" border-radius=(big ? 12 : 9) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 18 : 14) text-shadow="none"
@@ -1840,8 +1840,9 @@ component Village
                     BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
           // Floating labels, placed over their buildings by Rust (Placed):
           // a building site's name, level, green timer bar and time left; the
-          // selected building's name and level; a sleeping mason's Z.
-          if not hud.raiding
+          // selected building's name and level; a sleeping mason's Z. None in edit
+          // mode, where pieces move under them.
+          if not hud.raiding and not hud.editing
             for j in hud.jobs key=j.id
               column testId=`site-${j.id}` width=170 align-items="center" gap=2 pointer-events="none"
                 // Name and level only while it is selected (Clash): a bare bar

@@ -55,7 +55,7 @@ test "Edit: drop the Keep on the tray, Save greys, take it back, Undo, Cancel"
   expect tree has "tray-townhall-1"
   expect text "tray-count-townhall-1" == "×1"
   expect disabled "edit-save"
-  expect text "edit-sub" == "Place everything first: 1 in storage"
+  expect text "edit-sub" == "Place all first: 1 in storage"
   screenshot "artifacts/base-edit/tray-844.png"
   tap "tray-townhall-1"
   clock +300
@@ -202,3 +202,73 @@ test "Edit mode is gone in a reload, and the saved layouts are not"
   expect state hud.editing == false
   expect state hud.layouts.2.spots == 4
   expect state hud.layouts.2.empty == false
+
+// The verifier's small-phone round (fe8f72a): at 667x375 and 844x390 the tray's
+// count badges sit inside the tray, no collect bubble or sleeping Z shows in edit
+// mode (they used to pile up at the left edge and scroll the page), the bar stays
+// at the top, and all three layout slots fit the window with no sideways scroll.
+test "Edit on a small phone (667x375): badges in the tray, no bubbles or Zs, slots fit"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  clock +480000
+  clock +480000
+  expect state hud.idle.length >= 1
+  tap "edit-open"
+  clock +300
+  expect state hud.editing == true
+  expect state hud.idle.length == 0
+  expect state hud.bubbles.length == 0
+  expect layout "edit-bar" top >= 0
+  expect layout "edit-save" right <= 667
+  expect layout "edit-tray" bottom <= 375
+  tap "edit-clear"
+  clock +300
+  expect text "edit-sub" == "Place all first: 4 in storage"
+  expect layout "edit-sub" bottom <= layout "edit-bar" bottom
+  expect layout "edit-title" right <= layout "edit-undo" left
+  expect layout "tray-count-townhall-1" bottom <= layout "edit-tray" bottom
+  expect layout "tray-count-townhall-1" bottom <= layout "tray-townhall-1" bottom
+  expect layout "tray-count-townhall-1" right <= layout "tray-townhall-1" right
+  expect layout "edit-bar" top >= 0
+  expect layout "edit-tray" bottom <= 375
+  screenshot "artifacts/base-edit/remove-all-667.png"
+  tap "edit-undo"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  expect layout "layouts" right <= 667
+  expect layout "layouts" bottom <= 375
+  expect layout "layout-3" right <= layout "layouts" right
+  expect layout "layout-copy-3" right <= layout "layout-3" right
+  expect layout "layout-apply-3" right <= layout "layout-3" right
+  expect layout "edit-bar" top >= 0
+  screenshot "artifacts/base-edit/layouts-667.png"
+
+test "Edit on a phone (844x390): badges in the tray, no bubbles or Zs, slots fit"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +480000
+  clock +480000
+  expect state hud.idle.length >= 1
+  tap "edit-open"
+  clock +300
+  expect state hud.idle.length == 0
+  expect state hud.bubbles.length == 0
+  tap "edit-clear"
+  clock +300
+  expect layout "edit-sub" bottom <= layout "edit-bar" bottom
+  expect layout "tray-count-townhall-1" bottom <= layout "edit-tray" bottom
+  expect layout "tray-count-townhall-1" bottom <= layout "tray-townhall-1" bottom
+  expect layout "edit-bar" top >= 0
+  expect layout "edit-tray" bottom <= 390
+  tap "edit-undo"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  expect layout "layout-3" right <= layout "layouts" right
+  expect layout "layout-copy-3" right <= layout "layout-3" right
+  expect layout "edit-bar" top >= 0

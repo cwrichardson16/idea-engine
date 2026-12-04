@@ -17,7 +17,7 @@ reference for behaviour and numbers; the names and art are ours.
   - Title bar: the title (`Edit village` or `Edit layout: <name>`), Undo (`edit-undo`, greyed
     with nothing to undo), Remove all (`edit-clear`), Layouts (`edit-layouts`), Cancel
     (`edit-cancel`, throws the edit away) and Save (`edit-save`, amber; greyed with
-    "Place everything first: N in storage" while the tray has anything).
+    "Place all first: N in storage" while the tray has anything).
   - Tray (`edit-tray`): one card per kind and level with its picture and count
     (`tray-<key>-<level>`). A tap takes one out and puts it on the nearest free spot to the
     middle (a wall: beside the last wall put down, carrying on the line), selected, ready to drag.

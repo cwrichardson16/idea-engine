@@ -4755,6 +4755,8 @@ fn res_name(r: Res) -> String {
 /// The HUD as the player sees it now.
 pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
     let eh = edit::hud(w);
+    // Edit mode moves pieces around: no collect bubbles or sleeping Zs over them.
+    let editing_now = eh.editing;
     let town = w.resource::<Town>();
     let today = economy::review_day(wall_ms(w), w.resource::<Tz>().0);
     let anki = w.resource::<cloud::Cloud>().anki.clone();
@@ -5027,7 +5029,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
             go: now >= ui.fly_from + 100,
         },
         // (Not over the selected building: its name tag is there.)
-        idle: idle_lodges(w).into_iter().filter(|&id| id != ui.selected).collect(),
+        idle: idle_lodges(w).into_iter().filter(|&id| id != ui.selected && !editing_now).collect(),
         flies: if ui.fly_seq > 0 && now < ui.fly_from + 1100 {
             vec![screens::Fly {
                 seq: ui.fly_seq,
@@ -5089,7 +5091,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         bubbles: town
             .buildings
             .iter()
-            .filter(|b| b.id != ui.selected && !b.busy())
+            .filter(|b| b.id != ui.selected && !b.busy() && !editing_now)
             .filter_map(|b| {
                 let (r, _, holds) = b.kind.production(b.level)?;
                 ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds).then(|| Bubble { id: b.id, res: res_name(r) })

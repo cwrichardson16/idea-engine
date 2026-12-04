@@ -392,14 +392,14 @@ impl Plan {
     pub fn check(&self, town: &Town) -> Result<(), String> {
         let n = self.tray_count();
         if n > 0 {
-            return Err(format!("Place everything first: {n} in storage"));
+            return Err(format!("Place all first: {n} in storage"));
         }
         let same = self.pieces.len() == town.buildings.len() && town.buildings.iter().all(|b| self.piece(b.id).is_some_and(|p| p.kind == b.kind));
         if !same {
             return Err("Your village changed: edit it again".into());
         }
         for p in &self.pieces {
-            let (x, z) = p.at.ok_or("Place everything first")?;
+            let (x, z) = p.at.ok_or("Place all first")?;
             self.fits(p.id, x, z)?;
         }
         Ok(())

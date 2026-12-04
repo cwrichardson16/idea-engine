@@ -80,7 +80,7 @@ fn store_take_undo_and_remove_all() {
     assert!(!plan.dirty() && plan.complete());
     plan.store(keep).unwrap();
     assert_eq!((plan.tray_count(), plan.complete()), (1, false));
-    assert!(plan.check(&t).unwrap_err().starts_with("Place everything first: 1 in storage"));
+    assert!(plan.check(&t).unwrap_err().starts_with("Place all first: 1 in storage"));
     // Taking it out puts it on free ground near the middle, selected.
     let got = plan.take(Kind::TownHall, 5).unwrap();
     assert_eq!((got, plan.selected, plan.complete()), (keep, keep, true));
