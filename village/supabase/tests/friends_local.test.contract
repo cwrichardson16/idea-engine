@@ -21,7 +21,7 @@ test "Local stack: Ada adds Bea by her code"
   clock +1500 real
   clock data
   expect text "friend-code" == "ADAAA2"
-  expect text "ft-1-name" == "Ada Local (you)"
+  expect text "ft-1-name" == "Ada Local"
   expect tree has "friends-empty"
   type "friend-input" "beaaa3"
   tap "friend-add"
@@ -50,7 +50,7 @@ test "Local stack: Bea accepts Ada"
   clock +1500 real
   clock data
   expect text "fin-1-name" == "Ada Local"
-  expect text "ft-1-name" == "Bea Local (you)"
+  expect text "ft-1-name" == "Bea Local"
   screenshot "artifacts/friends/local-bea-request-844.png"
   tap "fin-1-accept"
   clock +1500 real
@@ -60,7 +60,7 @@ test "Local stack: Bea accepts Ada"
   clock +1500 real
   clock data
   expect tree missing "friend-requests"
-  expect text "ft-1-name" == "Bea Local (you)"
+  expect text "ft-1-name" == "Bea Local"
   expect text "ft-2-name" == "Ada Local"
 
 test "Local stack: Ada sees the ranking, then removes Bea"
@@ -82,7 +82,7 @@ test "Local stack: Ada sees the ranking, then removes Bea"
   expect text "ft-1-name" == "Bea Local"
   expect text "ft-1-rank" == "1"
   expect text "ft-1-trophies" == "340"
-  expect text "ft-2-name" == "Ada Local (you)"
+  expect text "ft-2-name" == "Ada Local"
   expect text "ft-2-trophies" == "120"
   screenshot "artifacts/friends/local-ada-board-844.png"
   tap "friends-tab-study"
@@ -102,5 +102,5 @@ test "Local stack: Ada sees the ranking, then removes Bea"
   clock +1500 real
   clock data
   expect tree missing "ft-2"
-  expect text "ft-1-name" == "Ada Local (you)"
+  expect text "ft-1-name" == "Ada Local"
   expect tree has "friends-empty"

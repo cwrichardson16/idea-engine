@@ -24,6 +24,7 @@ test "Friends: open the board, add by code, accept, see the ranking, remove (844
   clock +500
   clock data
   expect tree has "friends-open"
+  screenshot "artifacts/friends/home-844.png"
   expect layout "friends-open" right <= layout "hud-centre" left
   expect layout "friends-open" bottom <= layout "study" top
   tap "friends-open"
@@ -36,8 +37,8 @@ test "Friends: open the board, add by code, accept, see the ranking, remove (844
   expect state hud.friends_fetched == true
   expect text "friend-code" == "ABC234"
   expect text "friends-title" == "Friends"
-  expect text "ft-1-name" == "Resident 4821 (you)"
-  expect text "ft-1-level" == "Keep 3"
+  expect text "ft-1-name" == "Resident 4821"
+  expect text "ft-1-level" == "Keep 3 · You"
   expect text "ft-1-trophies" == "120"
   expect tree has "ft-1-keep"
   expect tree missing "ft-1-remove"
@@ -66,7 +67,7 @@ test "Friends: open the board, add by code, accept, see the ranking, remove (844
   expect text "ft-1-rank" == "1"
   expect text "ft-1-trophies" == "340"
   expect text "ft-1-level" == "Keep 5"
-  expect text "ft-2-name" == "Resident 4821 (you)"
+  expect text "ft-2-name" == "Resident 4821"
   expect text "ft-2-rank" == "2"
   expect tree missing "friends-empty"
   expect tree missing "friend-requests"
@@ -85,7 +86,7 @@ test "Friends: open the board, add by code, accept, see the ranking, remove (844
   // Study this week: ranked by counted minutes, me first.
   tap "friends-tab-study"
   clock +300
-  expect text "fs-1-name" == "Resident 4821 (you)"
+  expect text "fs-1-name" == "Resident 4821"
   expect text "fs-1-study" == "95 min"
   expect text "fs-2-study" == "30 min"
   expect text "fs-2-trophies" == "340"
@@ -108,7 +109,7 @@ test "Friends: open the board, add by code, accept, see the ranking, remove (844
   clock data
   clock +300
   clock data
-  expect text "ft-1-name" == "Resident 4821 (you)"
+  expect text "ft-1-name" == "Resident 4821"
   expect tree missing "ft-2"
   expect tree has "friends-empty"
   tap "friends-close"
@@ -130,6 +131,7 @@ test "Friends on a small phone (667x375): the board and the side fit"
   clock +500
   clock data
   expect layout "friends-open" right <= 667
+  screenshot "artifacts/friends/home-667.png"
   tap "friends-open"
   clock +300
   clock data
@@ -155,6 +157,8 @@ test "Friends on a small phone (667x375): the board and the side fit"
   tap "friends-tab-study"
   clock +300
   expect text "fs-1-study" == "1 250 min"
+  expect text "fs-3-name" == "Resident 4821"
+  expect layout "fs-3-name" right <= layout "fs-3-trophies" left
   expect layout "fs-1-study" right <= layout "fs-1" right
   expect layout "fs-1-name" right <= layout "fs-1-trophies" left
   expect layout "fs-1" right <= layout "friends-list" right
@@ -185,7 +189,7 @@ test "Friends on a desktop (1440x900): style B, roomy"
   expect layout "friends" left >= 0
   expect layout "friends" right <= 1440
   expect layout "friends" bottom <= 900
-  expect text "ft-3-name" == "Resident 4821 (you)"
+  expect text "ft-3-name" == "Resident 4821"
   expect layout "ft-1-name" right <= layout "ft-1-trophies" left
   expect layout "ft-1" right <= layout "friends-list" right
   screenshot "artifacts/friends/board-1440.png"
