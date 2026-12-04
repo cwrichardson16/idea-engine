@@ -564,6 +564,8 @@ pub struct HeroRow {
     pub ability: String,
     pub ability_text: String,
     pub ability_damage: u32,
+    /// Which look he wears, 1 to 6: a new one every 10 levels (art comes later).
+    pub look: u32,
 }
 
 /// A daily card chest in the study panel.
@@ -4607,7 +4609,7 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
     let th = town.town_hall_level();
     let level = town.hero_level(h);
     let (hp, hit, every, ..) = h.stats(level.max(1));
-    let (nhp, nhit, ..) = h.stats((level + 1).min(heroes::HERO_MAX));
+    let (nhp, nhit, ..) = h.stats((level + 1).min(h.max_level()));
     let per_sec = |hit: i32| (hit as u32 / 10) * battle::TPS / every.max(1);
     let (ability, text) = h.ability();
     HeroRow {
@@ -4616,7 +4618,7 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
         role: h.role().into(),
         level: u32::from(level),
         cap: u32::from(h.cap(th)),
-        max: u32::from(heroes::HERO_MAX),
+        max: u32::from(h.max_level()),
         cost: h.lore_cost(level).unwrap_or(0),
         reason: town.can_level_hero(h).err().unwrap_or_default(),
         unlock_keep: u32::from(h.unlock_keep()),
@@ -4628,6 +4630,7 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
         ability: ability.into(),
         ability_text: text.into(),
         ability_damage: h.ability_damage(level.max(1)) as u32 / 10,
+        look: u32::from(h.look_tier(level)) + 1,
     }
 }
 

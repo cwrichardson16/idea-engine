@@ -2350,7 +2350,8 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   expect tree has "heroes-panel"
   expect text "hero-name-dragonknight" == "Dragon Knight"
   expect text "hero-level-dragonknight" == "Not recruited"
-  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 10"
+  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 60"
+  expect text "hero-look-dragonknight" == "🎨 Look 1 of 6 · a new look every 10 levels"
   expect tree missing "hero-plaguedoctor"
   expect tree missing "hero-huntress"
   expect tree missing "hero-gargoyle"
@@ -2371,6 +2372,58 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   expect text "hero-level-dragonknight" == "Level 2 of 5"
   expect text "heroes-lore" == "📜 450 Lore"
   screenshot "artifacts/lore/heroes-844.png"
+
+test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next Lore cost and his look"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  clock +300
+  expect state hud.town_hall == 8
+  tap "heroes-open"
+  clock +300
+  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 60"
+  tap "hero-up-dragonknight"
+  clock +300
+  expect text "hero-level-dragonknight" == "Level 1 of 60"
+  expect text "hero-cost-dragonknight" == "Level up · 50 📜"
+  expect text "hero-look-dragonknight" == "🎨 Look 1 of 6 · a new look every 10 levels"
+  tap "heroes-close"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  clock +200
+  tap "heroes-open"
+  clock +300
+  expect text "heroes-lore" == "📜 3 000 Lore"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  clock +300
+  expect text "hero-level-dragonknight" == "Level 11 of 60"
+  expect text "heroes-lore" == "📜 405 Lore"
+  expect text "hero-cost-dragonknight" == "Level up · 510 📜"
+  expect text "hero-reason-dragonknight" == "Need 105 more Lore"
+  expect text "hero-look-dragonknight" == "🎨 Look 2 of 6 · a new look every 10 levels"
+  screenshot "artifacts/lore/heroes-60-844.png"
 
 test "The Dragon Knight joins a raid once and breathes Dragonfire"
   stored guideSeen true

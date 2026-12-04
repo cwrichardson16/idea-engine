@@ -192,6 +192,7 @@ shape HeroRow
   ability: string
   ability_text: string
   ability_damage: number
+  look: number
 
 shape CardChestRow
   name: string
@@ -1360,6 +1361,7 @@ component Village
                     text h.name testId=`hero-name-${h.key}` font-size=18
                     text (h.level == 0 ? "Not recruited" : `Level ${h.level} of ${h.cap}`) testId=`hero-level-${h.key}` font-size=14 color="#ffe082"
                   text `${h.role} · joins your campaign raids · top level ${h.max}` testId=`hero-role-${h.key}` font-size=12 color="#cfd8dc"
+                  text `🎨 Look ${h.look} of 6 · a new look every 10 levels` testId=`hero-look-${h.key}` font-size=12 color="#e1c6ff"
                   // The baby dragon grows with his level (art comes later).
                   row gap=12
                     text (h.level == 0 ? `❤️ ${fmt(h.hp)}` : `❤️ ${fmt(h.hp)} → ${fmt(h.next_hp)}`) testId=`hero-hp-${h.key}` font-size=14 font-variant-numeric="tabular-nums"
@@ -1369,7 +1371,7 @@ component Village
                     text `🔒 Unlocks at Keep ${h.unlock_keep}` testId=`hero-locked-${h.key}` font-size=14
                   else
                     button class=Press min-height=44 press=send(`heroup ${h.key}`) testId=`hero-up-${h.key}` disabled=(h.reason != "") padding=10 border-radius=10 background-color=(h.reason == "" ? "#7b4fd0" : "#4a4a5a")
-                      text (h.level == 0 ? "Recruit (free)" : `Level up · ${fmt(h.cost)} 📜`)
+                      text (h.level == 0 ? "Recruit (free)" : `Level up · ${fmt(h.cost)} 📜`) testId=`hero-cost-${h.key}`
                     if h.reason != ""
                       text h.reason testId=`hero-reason-${h.key}` font-size=13 color="#ffcc80"
               button class=Press min-height=44 press=toggleHeroes testId="heroes-close" padding=8 border-radius=10 background-color="#455a64"

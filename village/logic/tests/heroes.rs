@@ -46,21 +46,115 @@ fn the_roster_has_one_playable_hero_and_three_hidden_ones() {
 #[test]
 fn level_caps_rise_with_the_keep_and_lore_costs_rise_with_the_level() {
     let h = Hero::DragonKnight;
-    assert_eq!((1..=8).map(|k| h.cap(k)).collect::<Vec<_>>(), [0, 0, 0, 5, 7, 10, 10, 10]);
-    let costs: Vec<u32> = (0..HERO_MAX).map(|l| h.lore_cost(l).unwrap()).collect();
+    assert_eq!(h.max_level(), 60);
+    assert_eq!(HERO_MAX, 60);
+    assert_eq!((1..=8).map(|k| h.cap(k)).collect::<Vec<_>>(), [0, 0, 0, 5, 10, 20, 40, 60]);
+    assert_eq!(h.cap(MAX_LEVEL), 60, "the top Keep reaches the top level");
+    // No cap went down from the 10-level hero (Keep 4: 5, 5: 7, 6 up: 10),
+    // so no kept Dragon Knight is ever clamped by this change.
+    let was = [0, 0, 0, 5, 7, 10, 10, 10];
+    for k in 1..=8u8 {
+        assert!(h.cap(k) >= was[k as usize - 1], "Keep {k}");
+    }
+    let costs: Vec<u32> = (0..h.max_level()).map(|l| h.lore_cost(l).unwrap()).collect();
     assert_eq!(costs[0], 0, "recruiting is free");
     assert!(costs[1..].windows(2).all(|w| w[1] > w[0]), "each level costs more Lore: {costs:?}");
-    assert_eq!(h.lore_cost(HERO_MAX), None, "level 10 is the top");
-    // Stats grow every level; the dragon (Dragonfire) grows too.
-    for l in 1..HERO_MAX {
+    assert_eq!(h.lore_cost(60), None, "level 60 is the top");
+    assert_eq!(h.lore_cost(255), None);
+    assert_eq!((costs[1], costs[59]), (50, 1250), "50 for 1 to 2, 1,250 for 59 to 60");
+    assert_eq!(costs.iter().sum::<u32>(), 38_905, "1 to 60 (village/DK60.md)");
+    // Stats grow every level; Dragonfire never shrinks and grows every 5 levels past 10.
+    for l in 1..h.max_level() {
         let (a, b) = (h.stats(l), h.stats(l + 1));
         assert!(b.0 > a.0 && b.1 > a.1, "level {l}");
-        assert!(h.ability_damage(l + 1) > h.ability_damage(l));
-        assert!(h.dragon_scale(l + 1) > h.dragon_scale(l));
+        assert!(h.ability_damage(l + 1) >= h.ability_damage(l));
+        assert!(h.dragon_scale(l + 1) >= h.dragon_scale(l));
+        if l < 10 {
+            assert!(h.ability_damage(l + 1) > h.ability_damage(l));
+            assert!(h.dragon_scale(l + 1) > h.dragon_scale(l));
+        } else {
+            assert_eq!(h.ability_damage(l + 1) > h.ability_damage(l), (l + 1) % 5 == 0, "level {}", l + 1);
+        }
     }
+    // Level 60 is 6 to 8 times level 1 (hit points and damage), like Clash's first hero.
+    let (one, top) = (h.stats(1), h.stats(60));
+    for (a, b) in [(one.0, top.0), (one.1, top.1), (h.ability_damage(1), h.ability_damage(60))] {
+        assert!((6 * a..=8 * a).contains(&b), "{a} -> {b}");
+    }
+    // Past the top: the top's numbers.
+    assert_eq!(h.stats(61), h.stats(60));
+    assert_eq!(h.stats(255), h.stats(60));
+    assert_eq!(h.ability_damage(255), h.ability_damage(60));
     // Sturdier than a Lancer, a melee hitter.
     assert!(h.stats(1).0 > troop_stats(Troop::Brute, 1).0);
     assert!(h.stats(1).4 <= MELEE_REACH);
+}
+
+#[test]
+fn levels_1_to_10_are_unchanged() {
+    // The 10-level hero's numbers, frozen (2026-12-03): battles at these
+    // levels must play exactly as before.
+    let h = Hero::DragonKnight;
+    let hp = [1100, 1180, 1260, 1350, 1440, 1540, 1640, 1750, 1860, 1980];
+    let hit = [70, 74, 78, 83, 88, 93, 98, 104, 110, 116];
+    let lore = [50, 80, 110, 150, 200, 260, 330, 410, 500];
+    let fire = [300, 340, 380, 420, 460, 500, 540, 580, 620, 660];
+    for l in 1..=10u8 {
+        let i = l as usize - 1;
+        assert_eq!(h.stats(l), (hp[i] * HP, hit[i] * HP, TPS, 2000 / i64::from(TPS), 600), "level {l}");
+        assert_eq!(h.ability_damage(l), fire[i] * HP, "level {l}");
+        assert!((h.dragon_scale(l) - (0.35 + 0.05 * f32::from(l))).abs() < 1e-6, "level {l}");
+        if l < 10 {
+            assert_eq!(h.lore_cost(l), Some(lore[i]), "level {l}");
+        }
+    }
+    // Keep 4 still allows 5.
+    assert_eq!(h.cap(4), 5);
+}
+
+#[test]
+fn the_other_heroes_keep_their_10_levels() {
+    for h in &HEROES[1..] {
+        assert_eq!(h.max_level(), 10, "{}", h.name());
+        assert_eq!(h.lore_cost(10), None, "{}", h.name());
+        assert_eq!(h.stats(60), h.stats(10), "{}", h.name());
+        assert_eq!(h.look_tier(60), 0, "{}", h.name());
+    }
+}
+
+#[test]
+fn a_new_look_every_10_levels() {
+    let h = Hero::DragonKnight;
+    let tiers: Vec<u8> = (1..=60).map(|l| h.look_tier(l)).collect();
+    for (i, t) in tiers.iter().enumerate() {
+        assert_eq!(*t as usize, i / 10, "level {}", i + 1);
+    }
+    assert_eq!((h.look_tier(0), h.look_tier(10), h.look_tier(11), h.look_tier(60), h.look_tier(255)), (0, 0, 1, 5, 5));
+}
+
+#[test]
+fn a_keep_8_dragon_knight_levels_to_60_and_survives_the_save() {
+    let h = Hero::DragonKnight;
+    let mut t = town_at(8);
+    t.lore = 38_905;
+    for want in 1..=60u8 {
+        assert_eq!(t.level_hero(h), Ok(want));
+    }
+    assert_eq!(t.lore, 0, "1 to 60 costs exactly 38,905 Lore");
+    assert_eq!(t.can_level_hero(h), Err("Top level".into()));
+    assert!(t.valid());
+    let back = Town::decode(&t.encode()).unwrap();
+    assert_eq!(back.hero_level(h), 60);
+    assert_eq!(back, t);
+    // At Keep 6 he stops at 20 and the next Keep is named.
+    let mut t = town_at(6);
+    t.lore = 100_000;
+    while t.level_hero(h).is_ok() {}
+    assert_eq!(t.hero_level(h), 20);
+    assert_eq!(t.can_level_hero(h), Err("Upgrade the Keep to level 7 for more".into()));
+    // A saved level over this Keep's cap is clamped to it on load.
+    let text = t.encode().replace("dragonknight.20", "dragonknight.60");
+    assert_eq!(Town::decode(&text).unwrap().hero_level(h), 20);
 }
 
 #[test]

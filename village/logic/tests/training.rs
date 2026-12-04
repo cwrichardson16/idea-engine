@@ -130,7 +130,7 @@ fn a_saved_village_with_troop_levels_and_a_queue_still_loads() {
     assert_eq!(back, t);
     assert_eq!(back.queue, vec![Troop::Brute, Troop::Balloon]);
     assert_eq!(back.train_cost(Troop::Brute), 300);
-    assert_eq!(SAVE_CONTRACT, 20);
+    assert!(SAVE_CONTRACT >= 20, "the queue keeps what was paid since v20");
 }
 
 /// The page test's save (app.test.contract "Train panel: each troop's price
