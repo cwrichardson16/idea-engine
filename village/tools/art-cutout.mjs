@@ -60,6 +60,18 @@ const FUZZ = {
 // Pictures with a lighter-than-cream patch shut in by shadow (look 5 and 6's
 // pasted backdrop): light, grey pockets of 200+ pixels go too.
 const LIGHT_POCKETS = new Set(["dragon-knight/look5", "dragon-knight/look6", "skyguard/L5", "skyguard/L6"]);
+// Figures where the shadow's teal survived the fills (beside the bow, round the
+// feet): every greenish pixel goes. Nothing on these two is green.
+const NO_GREEN = new Set(["bowman/L3", "spearman/L1"]);
+// Look 6 stands on a glowing rainbow pad. The pad's top face (corners in the
+// 1024 frame) goes, but warm gold (the dragon's legs and tail) and the red
+// toes round his feet stay.
+const PADS = {
+  "dragon-knight/look6": { quad: [[563, 570], [825, 666], [640, 786], [400, 700]], feet: [[360, 625, 435, 695], [445, 685, 520, 750], [590, 590, 665, 650]] },
+};
+// Wall 6 to 8: the grass pad is mottled with light blotches; tile pixels are
+// evened out with a blur of the tile alone.
+const SMOOTH_GRASS = new Set(["wall/L6", "wall/L7", "wall/L8"]);
 
 const S = 1024;
 
@@ -333,6 +345,52 @@ function cutout(file, key, mode) {
     for (let p = 0; p < S * S; p++) {
       if (alpha[p] && !opened[p] && inDiamond(p) && px[p * 3 + 1] > px[p * 3] + 8) alpha[p] = 0;
     }
+  }
+
+  // 3b. Per-picture touch-ups (see NO_GREEN, PADS, SMOOTH_GRASS above).
+  if (NO_GREEN.has(key)) {
+    for (let p = 0; p < S * S; p++) if (alpha[p] && px[p * 3 + 1] > px[p * 3] + 4) alpha[p] = 0;
+  }
+  if (PADS[key]) {
+    const { quad, feet } = PADS[key];
+    const inside = (x, y) => {
+      let c = false;
+      for (let i = 0, j = quad.length - 1; i < quad.length; j = i++) {
+        const [xi, yi] = quad[i], [xj, yj] = quad[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    for (let p = 0; p < S * S; p++) {
+      if (!alpha[p]) continue;
+      const x = p % S, y = (p / S) | 0;
+      if (!inside(x, y)) continue;
+      const r = px[p * 3], g = px[p * 3 + 1], b = px[p * 3 + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), h = hue(r, g, b), sat = mx ? (mx - mn) / mx : 0;
+      const gold = h >= 22 && h <= 58 && sat > 0.35 && mx > 110;
+      const toe = feet.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1) && (h <= 22 || h >= 340 || gold);
+      if (!gold && !toe) alpha[p] = 0;
+    }
+  }
+  if (SMOOTH_GRASS.has(key)) {
+    const grass = (p) => alpha[p] && px[p * 3 + 1] > px[p * 3] + 8 && px[p * 3 + 1] > 80;
+    const R = 7, out = Buffer.from(px);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const p = y * S + x;
+        if (!grass(p)) continue;
+        let n = 0, sr = 0, sg = 0, sb = 0;
+        for (let dy = -R; dy <= R; dy++)
+          for (let dx = -R; dx <= R; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= S || yy >= S) continue;
+            const q = yy * S + xx;
+            if (!grass(q)) continue;
+            n++; sr += px[q * 3]; sg += px[q * 3 + 1]; sb += px[q * 3 + 2];
+          }
+        out[p * 3] = sr / n; out[p * 3 + 1] = sg / n; out[p * 3 + 2] = sb / n;
+      }
+    out.copy(px);
   }
 
   // 4. Islands: specks the fills left (a bevel highlight, a stray shadow) go;

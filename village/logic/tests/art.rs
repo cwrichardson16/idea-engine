@@ -18,9 +18,16 @@ fn contract_builds_these_paths() {
     for line in [
         "fn troopPic(key: string, level: number): string = key == \"thunderbolt\" ? portrait(key) : `assets/portraits/${key}-${min(5, max(1, level))}.webp`",
         "fn heroPic(key: string, look: number): string = `assets/portraits/${key}-${min(6, max(1, look))}.webp`",
-        "fn bPic(pic: string, level: number): string = `assets/icons/b-${pic}-${max(1, level)}.webp`",
+        "fn bPic(pic: string, level: number): string = `assets/icons/b-${pic}-${min(bTop(pic), max(1, level))}.webp`",
     ] {
         assert!(contract.contains(line), "app.contract lost: {line}");
+    }
+    // bTop clamps each building to its top level, which must be the game's.
+    let top = contract.lines().find(|l| l.starts_with("fn bTop(pic: string): number = ")).expect("app.contract lost fn bTop");
+    for kind in KINDS {
+        let want = format!("pic == \"{}\" ? {} ", pic(kind), kind.max_level());
+        let want_last = format!("pic == \"{}\" ? {}", pic(kind), kind.max_level());
+        assert!(top.contains(&want) || top.ends_with(&want_last), "bTop has the wrong top level for {}: want {}", pic(kind), kind.max_level());
     }
     assert_eq!(TROOP_TOP, 5, "troopPic clamps to 5 looks: cut art for the new levels and change it");
 }
