@@ -7,7 +7,8 @@ use village_logic::heroes::HEROES;
 use village_logic::screens::pic;
 
 fn village() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    // The tests build from a generated crate one folder below village/ (as bots.rs and paint.rs find theirs).
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// The contract's own picture functions, so a renamed path fails here too.
