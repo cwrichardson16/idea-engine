@@ -41,3 +41,17 @@ fn every_roof_and_gold_material_is_muted_by_its_index() {
         assert_eq!(have, want, "{model}: materials {names:?}");
     }
 }
+
+/// The Ballista and the Watchtower take the paintings' palette on every
+/// material, by the right index, and the present finds them by model name.
+#[test]
+fn the_defences_wear_the_painted_palette() {
+    use village_logic::look::{muted, DEFENCES, PAINTED_PALETTE};
+    for (model, mats) in DEFENCES {
+        let names = material_names(model);
+        let want: Vec<(u32, &str)> = names.iter().enumerate().map(|(i, n)| (i as u32, n.as_str())).collect();
+        assert_eq!(mats.to_vec(), want, "{model}: materials {names:?}");
+        assert!(mats.iter().all(|(_, n)| PAINTED_PALETTE.iter().any(|(p, _)| p == n)), "{model}: a material with no painted colour");
+        assert_eq!(muted(&format!("{model}.model")).len(), names.len(), "{model}.model is tinted");
+    }
+}

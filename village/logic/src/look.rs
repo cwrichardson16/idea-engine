@@ -404,12 +404,46 @@ pub const PAINTED: &[(&str, &[(u32, &str)])] = &[
     ("watchtower", &[(5, "roof"), (6, "roof_dark")]),
 ];
 
-/// The muted overrides for one model, empty for models without roof or gold.
+/// The 3D defences that stand among the paintings (the Ballista and the
+/// Watchtower), every material by glTF index and name: `tests/paint.rs`
+/// checks these against art/custom/*.glb.
+pub const DEFENCES: &[(&str, &[(u32, &str)])] = &[
+    ("ballista", &[(0, "mortar"), (1, "stone"), (2, "stone_dark"), (3, "roof_dark"), (4, "wood_dark"), (5, "wood"), (6, "iron"), (7, "plaster"), (8, "banner")]),
+    ("watchtower", &[(0, "stone_dark"), (1, "mortar"), (2, "stone"), (3, "wood"), (4, "wood_dark"), (5, "roof"), (6, "roof_dark"), (7, "banner"), (8, "plaster")]),
+];
+
+/// The paintings' own palette (sampled from art/textures/paint_*.png): warm
+/// grey stone, muted wood browns, slate-blue roofs and a brick-red banner, in
+/// place of the Blender set's bright sand and orange, so a 3D defence sits
+/// with the painted buildings round it.
+pub const PAINTED_PALETTE: &[(&str, &str)] = &[
+    ("stone", "#b9ae9b"),
+    ("stone_dark", "#958a7a"),
+    ("mortar", "#8e8273"),
+    ("plaster", "#cdc0a8"),
+    ("wood", "#8a6a4e"),
+    ("wood_dark", "#5e4636"),
+    ("roof", "#7884a0"),
+    ("roof_dark", "#5a6580"),
+    ("banner", "#b04a3e"),
+    ("iron", "#4a4c52"),
+];
+
+/// The muted overrides for one model (`name` or `name.model`): a defence in
+/// the paintings' palette; another set model's roof and gold muted; empty
+/// for the rest.
 pub fn muted(model: &str) -> Vec<MaterialOverride> {
-    let Some((_, mats)) = PAINTED.iter().find(|(m, _)| *m == model) else { return Vec::new() };
+    let model = model.strip_suffix(".model").unwrap_or(model);
+    let (mats, palette) = match DEFENCES.iter().find(|(m, _)| *m == model) {
+        Some((_, mats)) => (*mats, PAINTED_PALETTE),
+        None => match PAINTED.iter().find(|(m, _)| *m == model) {
+            Some((_, mats)) => (*mats, MUTED),
+            None => return Vec::new(),
+        },
+    };
     mats.iter()
         .filter_map(|&(i, name)| {
-            let (_, hex) = MUTED.iter().find(|(n, _)| *n == name)?;
+            let (_, hex) = palette.iter().find(|(n, _)| *n == name)?;
             Some(MaterialOverride { material: i, color: Some(Color::hex(hex).0), ..Default::default() })
         })
         .collect()

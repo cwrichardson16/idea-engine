@@ -62,3 +62,33 @@ fn screen_at_inverts_ground_at() {
     assert!(back.distance(p) < 0.5, "{back:?} vs {p:?}");
 }
 
+/// A raid frames its camp exactly as main did, phones too (fit x 0.92): at
+/// 844x390 and 667x375 the edge defences stay clear of the troop tray and the
+/// info panel.
+#[test]
+fn raid_framing_is_unchanged_on_phones() {
+    for fit in [0.3_f32, 0.6, 1.0, 1.4, 2.2] {
+        for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
+            assert_eq!(frame_target(Some(fit), 1.0, view), fit * 0.92, "raid at {view:?}");
+        }
+    }
+}
+
+/// Home framing is main's at every size: the village's own zoom (`zoom_for`),
+/// the camera centred (no slide), on the grown village and a new one.
+#[test]
+fn home_framing_equals_main() {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures/grown-village.txt")).unwrap();
+    let (_, _, grown) = read_kept(text.trim().split_once(' ').unwrap().1).expect("the grown village loads");
+    for town in [grown, Town::new()] {
+        for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
+            assert_eq!(frame_target(None, zoom_for(&town), view), zoom_for(&town), "home at {view:?}");
+        }
+    }
+    // Main's camera at its default pose (pan 0, zoom 1, fit 1) looks where main's did.
+    let pose = camera_pose(&CamView::home());
+    let slide = (9.5f32 - 3.7).max(0.0);
+    let look = Vec3::new(LOOK.x + slide, 0.0, LOOK.z + slide);
+    let eye = look + (EYE - LOOK);
+    assert!(pose.position.distance(eye) < 1e-4, "{:?} vs {eye:?}", pose.position);
+}
