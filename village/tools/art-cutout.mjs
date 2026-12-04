@@ -128,7 +128,7 @@ function median(xs) {
 // Tile green: mint on top, a darker green or teal side (green over red, blue at most a little over green).
 const isTile = (px, i) => px[i + 1] > px[i] + 8 && px[i + 1] > px[i + 2] - 12 && px[i + 1] > 80;
 
-function cutout(file, key, mode) {
+function cutout(file, key, mode, { noZoom = false } = {}) {
   const px = readRgb(file);
   const alpha = new Uint8Array(S * S).fill(255);
   // 1. The cream: its colour is the border's median; fill in from every border pixel.
@@ -434,7 +434,8 @@ function cutout(file, key, mode) {
   for (let p = 0; p < S * S; p++) if (alpha[p] && drop[label[p]]) alpha[p] = 0;
 
   // 4b. Zoom (see ZOOM): only the box round the small things stays, its rim faded.
-  if (ZOOM[key]) {
+  let zoomed = null;
+  if (ZOOM[key] && !noZoom) {
     const { margin, fade, least } = ZOOM[key];
     // The things: not tile green, after an opening (radius 5) that drops the
     // pad's thin light rim and grass tufts, in pieces of at least 600 pixels.
@@ -487,6 +488,7 @@ function cutout(file, key, mode) {
     const hw = Math.max(least * w / 2, cw * (1 + 2 * margin));
     const hh = hw * slope;
     const cx = (bx0 + bx1) / 2, cy = by1 - hh * 0.55;
+    zoomed = { cx, cy, hw, hh };
     const mx = (bx1 - bx0) * margin, my = (by1 - by0) * margin;
     for (let p = 0; p < S * S; p++) {
       if (!alpha[p]) continue;
@@ -506,6 +508,21 @@ function cutout(file, key, mode) {
     rgba[p * 4 + 3] = alpha[p];
   }
   if (process.env.CUT_SAVE) execFileSync("magick", ["-size", `${S}x${S}`, "-depth", "8", "rgba:-", join(process.env.CUT_SAVE, key.replace("/", "-") + ".png")], { input: rgba });
+  // The kept top face's front, left and right corners (1024 frame), for the
+  // village's painted buildings (`paint` below): the front where the two
+  // fitted front edges meet, raised by the band; the left and right ends at
+  // the tile's outermost columns. A zoomed picture's pad is its small diamond.
+  if (zoomed) {
+    const { cx, cy, hw, hh } = zoomed;
+    rgba.corners = { f: [cx, cy + hh], l: [cx - hw, cy], r: [cx + hw, cy] };
+  } else {
+    const xf = (right[1] - left[1]) / (left[0] - right[0]);
+    rgba.corners = {
+      f: [xf, left[0] * xf + left[1] - band],
+      l: [x0, left[0] * x0 + left[1] - band],
+      r: [x1, right[0] * x1 + right[1] - band],
+    };
+  }
   return rgba;
 }
 
@@ -523,6 +540,212 @@ function finish(rgba, out, w, h, pad) {
     "-strip", "-define", "webp:method=6", "-define", "webp:alpha-quality=95", "-quality", "86",
     out,
   ], { input: rgba });
+}
+
+// 6. The village's painted buildings (ART-IN-GAME-PLAN.md phase B, `--paint`):
+// each (kind, level) as art/textures/paint_<pic>_<level>.png, the whole
+// picture on its pad (the tile's side and shadow cut away), 64 px for each
+// tile of the footprint's width (its left-to-right corners), sides a
+// multiple of 4 with at least a 4 px clear border; the colour runs on under
+// the clear pixels so filtering never pulls in a dark fringe. Its pad's
+// corners (texture px) go to art/textures/paint.json and to
+// logic/src/paint_cards.rs, which the game's hinged cards are built from.
+export const PAINTED = {
+  keep: 4, mint: 3, farm: 3, treasury: 3, granary: 3, lodge: 2, barracks: 3,
+  muster: 4, scholarshall: 3, chapel: 3, trebuchet: 3, magetower: 3,
+};
+const PX_PER_TILE = 64;
+// The village's square of a sparse pad: the things' span plus 6% of the pad
+// each side, at least 60% of it.
+const VILLAGE_ZOOM = { margin: 0.06, least: 0.6, fade: 0.04 };
+const BORDER = 4;
+
+function rawRgba(args, input) {
+  return execFileSync("magick", args, { input, maxBuffer: 64 << 20 });
+}
+
+function paint(pic, level, dir, size) {
+  const key = `${dir}/L${level}`;
+  const file = join(src, `${key}.png`);
+  if (!existsSync(file)) throw new Error(`missing source ${file}`);
+  const cut = cutout(file, key, "building", { noZoom: !!ZOOM[key] });
+  let { f, l, r } = cut.corners;
+  // Level-1 Farm, Granary and Mint: a few small things on a big empty pad
+  // (ZOOM). The menu crops round them; in the village the footprint takes a
+  // smaller square of the pad instead (inside the pad, round the things'
+  // feet), so they fill it, and the pad outside that square fades away.
+  if (ZOOM[key]) [f, l, r] = shrinkPad(cut, f, l, r, VILLAGE_ZOOM, key);
+  // The same feather as the menu pictures.
+  const soft = rawRgba(["-size", `${S}x${S}`, "-depth", "8", "rgba:-", "-channel", "A", "-morphology", "Erode", "Disk:1", "-blur", "0x1", "+channel", "-depth", "8", "rgba:-"], cut);
+  let bx0 = S, by0 = S, bx1 = -1, by1 = -1;
+  for (let p = 0; p < S * S; p++) {
+    if (soft[p * 4 + 3] < 4) continue;
+    const x = p % S, y = (p / S) | 0;
+    bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y);
+  }
+  for (const [x, y] of [f, l, r]) {
+    bx0 = Math.min(bx0, Math.floor(x)); bx1 = Math.max(bx1, Math.ceil(x));
+    by0 = Math.min(by0, Math.floor(y)); by1 = Math.max(by1, Math.ceil(y));
+  }
+  bx0 = Math.max(0, bx0); by0 = Math.max(0, by0); bx1 = Math.min(S - 1, bx1); by1 = Math.min(S - 1, by1);
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+  const k = (PX_PER_TILE * size) / (r[0] - l[0]);
+  const iw = Math.round(bw * k), ih = Math.round(bh * k);
+  const up4 = (n) => Math.ceil(n / 4) * 4;
+  const W = up4(iw + 2 * BORDER), H = up4(ih + 2 * BORDER);
+  const ox = Math.floor((W - iw) / 2), oy = Math.floor((H - ih) / 2);
+  const sx = iw / bw, sy = ih / bh;
+  const at = ([x, y]) => [+(ox + (x - bx0) * sx).toFixed(2), +(oy + (y - by0) * sy).toFixed(2)];
+  const small = rawRgba(["-size", `${S}x${S}`, "-depth", "8", "rgba:-", "-crop", `${bw}x${bh}+${bx0}+${by0}`, "+repage",
+    "-filter", "Lanczos", "-resize", `${iw}x${ih}!`, "-background", "none", "-gravity", "northwest", "-extent", `${W}x${H}-${ox}-${oy}`, "-depth", "8", "rgba:-"], soft);
+  if (small.length !== W * H * 4) throw new Error(`${key}: resize gave ${small.length} bytes`);
+  // Colour under the clear pixels: grow the visible colour outward, pass by
+  // pass, then the average for anything still unreached.
+  const solid = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) solid[p] = small[p * 4 + 3] > 0 ? 1 : 0;
+  for (let pass = 0; pass < 24; pass++) {
+    const grow = [];
+    for (let p = 0; p < W * H; p++) {
+      if (solid[p]) continue;
+      const x = p % W, y = (p / W) | 0;
+      let n = 0, c = [0, 0, 0];
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, y > 0 ? p - W : -1, y < H - 1 ? p + W : -1]) {
+        if (q < 0 || !solid[q]) continue;
+        n++; c[0] += small[q * 4]; c[1] += small[q * 4 + 1]; c[2] += small[q * 4 + 2];
+      }
+      if (n) grow.push([p, c.map((v) => Math.round(v / n))]);
+    }
+    if (!grow.length) break;
+    for (const [p, c] of grow) { small[p * 4] = c[0]; small[p * 4 + 1] = c[1]; small[p * 4 + 2] = c[2]; solid[p] = 1; }
+  }
+  let n = 0; const avg = [0, 0, 0];
+  for (let p = 0; p < W * H; p++) if (small[p * 4 + 3] > 128) { n++; for (let c = 0; c < 3; c++) avg[c] += small[p * 4 + c]; }
+  for (let p = 0; p < W * H; p++) if (!solid[p]) for (let c = 0; c < 3; c++) small[p * 4 + c] = Math.round(avg[c] / Math.max(1, n));
+  // A clear border, whatever the feather left there.
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++)
+      if (x < BORDER || y < BORDER || x >= W - BORDER || y >= H - BORDER) small[(y * W + x) * 4 + 3] = 0;
+  let top = H;
+  for (let p = 0; p < W * H && top === H; p++) if (small[p * 4 + 3] >= 32) top = (p / W) | 0;
+  const out = join(village, `art/textures/paint_${pic}_${level}.png`);
+  mkdirSync(dirname(out), { recursive: true });
+  execFileSync("magick", ["-size", `${W}x${H}`, "-depth", "8", "rgba:-", "-strip", "-define", "png:compression-level=9", "-define", "png:color-type=6", out], { input: small });
+  if (process.env.PAINT_DEBUG) {
+    const [F, L, R] = [f, l, r].map(at);
+    const B = [L[0] + R[0] - F[0], L[1] + R[1] - F[1]];
+    mkdirSync(process.env.PAINT_DEBUG, { recursive: true });
+    execFileSync("magick", [out, "-background", "#f3e6cb", "-flatten", "-fill", "none", "-stroke", "#ff00ff", "-strokewidth", "1",
+      "-draw", `polygon ${F.join(",")} ${L.join(",")} ${B.join(",")} ${R.join(",")}`, "-draw", `line ${L.join(",")} ${R.join(",")}`,
+      "-stroke", "#0000ff", "-draw", `line 0,${top} ${W},${top}`, join(process.env.PAINT_DEBUG, `paint_${pic}_${level}.png`)]);
+  }
+  return { pic, level, size, w: W, h: H, f: at(f), l: at(l), r: at(r), top };
+}
+
+// A square of the pad (ground coordinates a toward the left corner, b toward
+// the right, 0 to 1 on the pad) round the things' feet: at least `least` of
+// the pad, the things' span plus `margin` each side, kept inside the pad. The
+// pad's pixels outside it fade out over `fade`. Returns its front, left and
+// right corners (1024 frame).
+function shrinkPad(rgba, f, l, r, { margin, least, fade }, key) {
+  const ex = [l[0] - f[0], l[1] - f[1]], ey = [r[0] - f[0], r[1] - f[1]];
+  const det = ex[0] * ey[1] - ex[1] * ey[0];
+  const ground = (x, y) => {
+    const dx = x - f[0], dy = y - f[1];
+    return [(dx * ey[1] - dy * ey[0]) / det, (ex[0] * dy - ex[1] * dx) / det];
+  };
+  const tile = (p) => rgba[p * 4 + 1] > rgba[p * 4] + 8 && rgba[p * 4 + 1] > rgba[p * 4 + 2] - 12 && rgba[p * 4 + 1] > 80;
+  // The things: opaque, not tile green, opened (radius 4) to drop the pad's
+  // rim and grass tufts, in pieces of at least 600 pixels.
+  let thing = new Uint8Array(S * S);
+  for (let p = 0; p < S * S; p++) thing[p] = rgba[p * 4 + 3] && !tile(p) ? 1 : 0;
+  const R = 4;
+  const pass = (src, take, horiz) => {
+    const out = new Uint8Array(S * S);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        let v = take === "min" ? 1 : 0;
+        for (let d = -R; d <= R; d++) {
+          const xx = horiz ? Math.min(S - 1, Math.max(0, x + d)) : x;
+          const yy = horiz ? y : Math.min(S - 1, Math.max(0, y + d));
+          v = take === "min" ? Math.min(v, src[yy * S + xx]) : Math.max(v, src[yy * S + xx]);
+        }
+        out[y * S + x] = v;
+      }
+    return out;
+  };
+  thing = pass(pass(pass(pass(thing, "min", true), "min", false), "max", true), "max", false);
+  const seen = new Uint8Array(S * S);
+  const feet = new Int32Array(S).fill(-1);
+  for (let p = 0; p < S * S; p++) {
+    if (!thing[p] || seen[p]) continue;
+    const piece = [p], stack = [p];
+    seen[p] = 1;
+    while (stack.length) {
+      const q = stack.pop();
+      const x = q % S, y = (q / S) | 0;
+      for (const m of [x > 0 ? q - 1 : -1, x < S - 1 ? q + 1 : -1, y > 0 ? q - S : -1, y < S - 1 ? q + S : -1]) {
+        if (m >= 0 && thing[m] && !seen[m]) { seen[m] = 1; stack.push(m); piece.push(m); }
+      }
+    }
+    if (piece.length < 600) continue;
+    // Its feet: its lowest pixel in each column, in its bottom third (a
+    // scarecrow's arms are not where it stands).
+    let lo = S, hi = 0;
+    for (const q of piece) { lo = Math.min(lo, (q / S) | 0); hi = Math.max(hi, (q / S) | 0); }
+    const floor = hi - (hi - lo) / 3;
+    for (const q of piece) if (((q / S) | 0) >= floor) feet[q % S] = Math.max(feet[q % S], (q / S) | 0);
+  }
+  let a0 = 1, a1 = 0, b0 = 1, b1 = 0;
+  for (let x = 0; x < S; x++) {
+    if (feet[x] < 0) continue;
+    const [a, b] = ground(x, feet[x]);
+    a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+  }
+  if (a1 < a0) throw new Error(`${key}: nothing to fit the pad round`);
+  const t = Math.min(1, Math.max(least, Math.max(a1 - a0, b1 - b0) + 2 * margin));
+  const clamp = (v) => Math.min(1 - t, Math.max(0, v));
+  const oa = clamp((a0 + a1) / 2 - t / 2), ob = clamp((b0 + b1) / 2 - t / 2);
+  if (process.env.CUT_DEBUG) console.error(key, "pad square", { a0, a1, b0, b1, t, oa, ob });
+  for (let p = 0; p < S * S; p++) {
+    if (!rgba[p * 4 + 3] || !tile(p) || thing[p]) continue;
+    const [a, b] = ground(p % S, (p / S) | 0);
+    const out = Math.max(oa - a, a - (oa + t), ob - b, b - (ob + t)) / t;
+    if (out >= 0) rgba[p * 4 + 3] = 0;
+    else if (out > -fade) rgba[p * 4 + 3] = Math.round((rgba[p * 4 + 3] * -out) / fade);
+  }
+  const at = (a, b) => [f[0] + a * ex[0] + b * ey[0], f[1] + a * ex[1] + b * ey[1]];
+  return [at(oa, ob), at(oa + t, ob), at(oa, ob + t)];
+}
+
+if (args.includes("--paint")) {
+  const cards = [];
+  for (const [pic, size] of Object.entries(PAINTED)) {
+    const [dir, levels] = BUILDINGS[pic];
+    for (let level = 1; level <= levels; level++) {
+      if (only && !only.includes(pic)) continue;
+      const c = paint(pic, level, dir, size);
+      cards.push(c);
+      process.stdout.write(`art/textures/paint_${pic}_${level}.png ${c.w}x${c.h}\n`);
+    }
+  }
+  if (!only) {
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(join(village, "art/textures/paint.json"), JSON.stringify(cards, null, 1) + "\n");
+    const row = (c) => `    Card { pic: "${c.pic}", level: ${c.level}, size: ${c.size}, w: ${c.w}, h: ${c.h}, f: [${c.f.map(fl).join(", ")}], l: [${c.l.map(fl).join(", ")}], r: [${c.r.map(fl).join(", ")}], top: ${c.top} },`;
+    const fl = (v) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+    writeFileSync(join(village, "logic/src/paint_cards.rs"), [
+      "// GENERATED by tools/art-cutout.mjs --paint (from art/textures/paint.json): do not edit.",
+      "//! Each painted building's texture: its size in pixels, its pad's front,",
+      "//! left and right corners and its top row (texture pixels, from the top left).",
+      "use crate::paint::Card;",
+      "",
+      "pub const CARDS: &[Card] = &[",
+      ...cards.map(row),
+      "];",
+      "",
+    ].join("\n"));
+  }
+  process.exit(0);
 }
 
 const jobs = [];
