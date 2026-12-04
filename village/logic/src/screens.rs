@@ -405,6 +405,8 @@ pub struct ResearchRow {
     pub reason: String,
     /// How much more Grain it needs (0 when enough).
     pub short: u32,
+    /// What buys that shortfall in Crowns or Knowledge (0: none to buy).
+    pub short_gems: u32,
     /// This troop is the one researching now.
     pub running: bool,
     pub rows: Vec<StatRow>,
@@ -464,6 +466,7 @@ pub fn spell_research_rows(town: &Town) -> Vec<ResearchRow> {
                 need_hall: u32::from(need),
                 reason: if town.research_spell == Some(sp) { "Researching".into() } else { town.can_research_spell(sp).err().unwrap_or_default() },
                 short: short(town, Res::Elixir, cost),
+                short_gems: short_gems(town, short(town, Res::Elixir, cost)),
                 running: town.research_spell == Some(sp),
                 rows,
             }
@@ -511,9 +514,88 @@ fn troop_research_rows(town: &Town) -> Vec<ResearchRow> {
                 need_hall: u32::from(need),
                 reason: if town.research == Some(t) { "Researching".into() } else { town.can_research(t).err().unwrap_or_default() },
                 short: short(town, Res::Elixir, cost),
+                short_gems: short_gems(town, short(town, Res::Elixir, cost)),
                 running: town.research == Some(t),
                 rows,
             }
         })
         .collect()
+}
+
+/// The Crowns (or Knowledge, the same) that buy `short` more Grain, as the
+/// "Get N grain" popup prices it; 0 when nothing is short or it can't be
+/// bought (more than storage holds: the popup says why).
+pub fn short_gems(town: &Town, short: u32) -> u32 {
+    if short == 0 {
+        return 0;
+    }
+    town.resource_offer(Res::Elixir, short).unwrap_or(0)
+}
+
+/// One run of the same troop (or spell) in a training queue, for the army
+/// window's queue row (Clash groups them: "Bowman ×4"). `last` is the queue
+/// index a cancel takes off (the run's last one), `left` the time until the
+/// run is done, and `pct` how far the one training now is (first run only).
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct QueueRow {
+    pub key: String,
+    pub name: String,
+    pub count: u32,
+    pub last: u32,
+    pub left: String,
+    pub pct: u32,
+}
+
+/// Groups a queue into runs. `ends[i]` is when item `i` is done (ms) and
+/// `start` when the first one started.
+fn runs(keys: &[(&'static str, &'static str)], ends: &[u64], start: u64, now: u64) -> Vec<QueueRow> {
+    let mut rows: Vec<QueueRow> = Vec::new();
+    for (i, &(key, name)) in keys.iter().enumerate() {
+        match rows.last_mut() {
+            Some(r) if r.key == key => {
+                r.count += 1;
+                r.last = i as u32;
+            }
+            _ => rows.push(QueueRow { key: key.into(), name: name.into(), count: 1, last: i as u32, ..Default::default() }),
+        }
+    }
+    for (n, r) in rows.iter_mut().enumerate() {
+        let end = ends[r.last as usize];
+        r.left = crate::duration(end.saturating_sub(now).div_ceil(1000));
+        if n == 0 {
+            let span = ends[0].saturating_sub(start).max(1);
+            r.pct = (now.saturating_sub(start).min(span) * 100 / span) as u32;
+        }
+    }
+    rows
+}
+
+/// The Barracks queue as runs (see `QueueRow`).
+pub fn queue_rows(town: &Town, now: u64) -> Vec<QueueRow> {
+    let mut at = town.queue_start;
+    let ends: Vec<u64> = town
+        .queue
+        .iter()
+        .map(|&t| {
+            at += town.train_ms(t, at);
+            at
+        })
+        .collect();
+    let keys: Vec<_> = town.queue.iter().map(|t| (t.key(), t.name())).collect();
+    runs(&keys, &ends, town.queue_start, now)
+}
+
+/// The Chapel's brewing queue as runs (see `QueueRow`).
+pub fn brew_rows(town: &Town, now: u64) -> Vec<QueueRow> {
+    let mut at = town.spell_start;
+    let ends: Vec<u64> = town
+        .spell_queue
+        .iter()
+        .map(|&s| {
+            at += town.brew_ms(s, at);
+            at
+        })
+        .collect();
+    let keys: Vec<_> = town.spell_queue.iter().map(|s| (s.key(), s.name())).collect();
+    runs(&keys, &ends, town.spell_start, now)
 }

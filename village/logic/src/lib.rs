@@ -491,6 +491,11 @@ pub struct TrainRow {
     /// with the level that brings it).
     pub locked: bool,
     pub unlock: u32,
+    /// The troop's researched level (the army card's badge).
+    pub level: u32,
+    /// Grain still missing to train one (0 when enough), and what buys it.
+    pub short: u32,
+    pub short_gems: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -559,6 +564,8 @@ pub struct HeroRow {
     pub ability: String,
     pub ability_text: String,
     pub ability_damage: u32,
+    /// Which look he wears, 1 to 6: a new one every 10 levels (art comes later).
+    pub look: u32,
 }
 
 /// A daily card chest in the study panel.
@@ -585,6 +592,9 @@ pub struct SpellRow {
     pub count: u32,
     pub reason: String,
     pub time: String,
+    /// Grain still missing to brew one (0 when enough), and what buys it.
+    pub short: u32,
+    pub short_gems: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -600,6 +610,11 @@ pub struct Hud {
     /// The feedback queue is full (offline, earlier reports waiting): the panel
     /// keeps the draft and says so instead of sending.
     pub feedback_full: bool,
+    /// The last report number given, taken by the server, and refused (with why).
+    pub feedback_queued: u32,
+    pub feedback_ok_id: u32,
+    pub feedback_refused_id: u32,
+    pub feedback_refused: String,
     /// Dev shortcuts are on (only a `devmode on` message from a test or a
     /// local agent turns them on; the page never sends one).
     pub dev: bool,
@@ -684,6 +699,10 @@ pub struct Hud {
     pub housing_cap: u32,
     /// Names of queued troops, the first one training.
     pub queue: Vec<String>,
+    /// The queue as runs of one troop, for the army window's queue row.
+    pub queue_rows: Vec<screens::QueueRow>,
+    /// The Chapel's queue the same way.
+    pub brew_rows: Vec<screens::QueueRow>,
     pub training_left: u32,
     /// The name of the troop training now; empty when none.
     pub training: String,
@@ -4316,6 +4335,10 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         feedback_full: w.resource::<cloud::Cloud>().feedback_full(),
         feedback_note: w.resource::<cloud::Cloud>().feedback_note.clone(),
         feedback_sent: w.resource::<cloud::Cloud>().feedback_sent,
+        feedback_queued: w.resource::<cloud::Cloud>().feedback_queued,
+        feedback_ok_id: w.resource::<cloud::Cloud>().feedback_ok_id,
+        feedback_refused_id: w.resource::<cloud::Cloud>().feedback_refused_id,
+        feedback_refused: w.resource::<cloud::Cloud>().feedback_refused.clone(),
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
         streak: town.study.streak_on(today),
@@ -4392,11 +4415,16 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 time: duration(t.train_secs()),
                 locked: town.barracks_level() < t.barracks_level(),
                 unlock: u32::from(t.barracks_level()),
+                level: u32::from(town.troop_level(t)),
+                short: screens::short(&town, Res::Elixir, town.train_cost(t)),
+                short_gems: screens::short_gems(&town, screens::short(&town, Res::Elixir, town.train_cost(t))),
             })
             .collect(),
         housing_used: town.housing_used(),
         housing_cap: town.housing_cap(),
         queue: town.queue.iter().map(|t| t.name().to_string()).collect(),
+        queue_rows: screens::queue_rows(&town, now),
+        brew_rows: screens::brew_rows(&town, now),
         training_left: town.training_left(now) as u32,
         training: town.queue.first().map(|t| t.name().to_string()).unwrap_or_default(),
         training_time: duration(town.training_left(now)),
@@ -4494,6 +4522,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
                 count: town.brewed(sp),
                 reason: town.can_brew(sp).err().unwrap_or_default(),
                 time: duration(sp.brew_secs()),
+                short: screens::short(&town, Res::Elixir, sp.cost(town.spell_level(sp))),
+                short_gems: screens::short_gems(&town, screens::short(&town, Res::Elixir, sp.cost(town.spell_level(sp)))),
             })
             .collect(),
         spell_used: town.spell_used(),
@@ -4579,7 +4609,7 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
     let th = town.town_hall_level();
     let level = town.hero_level(h);
     let (hp, hit, every, ..) = h.stats(level.max(1));
-    let (nhp, nhit, ..) = h.stats((level + 1).min(heroes::HERO_MAX));
+    let (nhp, nhit, ..) = h.stats((level + 1).min(h.max_level()));
     let per_sec = |hit: i32| (hit as u32 / 10) * battle::TPS / every.max(1);
     let (ability, text) = h.ability();
     HeroRow {
@@ -4588,7 +4618,7 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
         role: h.role().into(),
         level: u32::from(level),
         cap: u32::from(h.cap(th)),
-        max: u32::from(heroes::HERO_MAX),
+        max: u32::from(h.max_level()),
         cost: h.lore_cost(level).unwrap_or(0),
         reason: town.can_level_hero(h).err().unwrap_or_default(),
         unlock_keep: u32::from(h.unlock_keep()),
@@ -4600,6 +4630,7 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
         ability: ability.into(),
         ability_text: text.into(),
         ability_damage: h.ability_damage(level.max(1)) as u32 / 10,
+        look: u32::from(h.look_tier(level)) + 1,
     }
 }
 

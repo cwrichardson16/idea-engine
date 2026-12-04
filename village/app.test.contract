@@ -881,6 +881,8 @@ test "Check and cross float above the new building, not in the bottom bar"
   expect layout "place-pair" bottom <= layout "placing" top
   expect layout "place" width >= 44
   expect layout "place-pair" top >= 0
+  // Never over the shield badge (owner 2026-12-03 #14).
+  expect layout "place-pair" top >= layout "hud-centre" bottom
 
 test "The Build list keeps its rows while open when a timer ends"
   stored guideSeen true
@@ -1332,7 +1334,7 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   clock +300
   expect state hud.army_training == 2
   expect tree missing "army-short"
-  expect text "army-training" == "(2 training)"
+  expect text "army-training" == "+ 2 training"
 
 test "Hurry training: Finish now trains the whole queue for Crowns"
   stored guideSeen true
@@ -1606,6 +1608,131 @@ test "Train panel: at Barracks level 6 the Balloonist trains, 5 spaces each"
   clock +2000
   expect state hud.army.5.count == 1
 
+// Style B (owner 2026-12-03 #6, #17): the army window's troop cards, the
+// queue in runs with a cancel on each, the army bar, Finish now after "Are
+// you sure?". The save: Keep 5, Barracks 7, a Muster Ground, a Chapel and a
+// Scholar's Hall 3, with 3 Spearmen and 2 Bowmen ready.
+test "Style B army: troop cards, queue runs with cancel, Finish now asks first"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,26,24,0,0,0,0#3,2,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###2,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  clock +300
+  expect tree has "army"
+  expect text "army-title" == "Train Army"
+  expect text "army-count" == "5/30"
+  expect text "train-level-fighter" == "Lv 2"
+  expect text "train-count-fighter" == "×3"
+  expect text "train-count-archer" == "×2"
+  expect tree missing "locked-wizard"
+  // Seven troops and a spell fill two rows: no empty "next" cell.
+  expect tree missing "train-next"
+  expect text "spell-count" == "Spells · 0/2 ready"
+  expect tree has "queue-empty"
+  tap "train-fighter"
+  tap "train-fighter"
+  tap "train-archer"
+  clock +200
+  expect state hud.queue.length == 3
+  expect state hud.queue_rows.length == 2
+  expect text "queue-1-count" == "×2"
+  expect text "queue-2-count" == "×1"
+  expect text "army-training" == "+ 3 training"
+  expect text "training" == "3 queued"
+  // ✕ on the Bowman's run takes that one off (and refunds it).
+  tap "queue-2-x"
+  clock +200
+  expect state hud.queue.length == 2
+  expect state hud.queue_rows.length == 1
+  expect layout "train-cards" right <= layout "train-queue" left
+  expect layout "army" bottom <= 390
+  tap "train-finish"
+  expect tree has "train-finish-window"
+  tap "train-finish-no"
+  clock +200
+  expect tree missing "train-finish-window"
+  expect state hud.queue.length == 2
+  tap "train-finish"
+  tap "train-finish-confirm"
+  clock +300
+  expect state hud.queue.length == 0
+  expect state hud.gems <= 499
+  expect text "train-count-fighter" == "×5"
+  resize 1440x900
+  clock +300
+  expect layout "train-cards" right <= layout "train-queue" left
+  expect layout "army" bottom <= 900
+  tap "army-close"
+  clock +200
+  expect tree missing "army"
+
+// Style B research (owner 2026-12-03 #15): each troop's own card; short of
+// Grain the card's button buys the shortfall with Crowns or Knowledge, asks
+// "Are you sure?", then the research starts. Grain is drawn down first by
+// starting and stopping research (a stop refunds half).
+test "Style B research: a Grain shortfall is paid with Crowns after Are you sure, then research starts"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,26,24,0,0,0,0#3,2,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###2,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "world" drag 2 0 from 440 200
+  clock +300
+  expect state hud.selected.name == "Scholar's Hall"
+  tap "research"
+  clock +300
+  expect tree has "research-window"
+  expect text "research-window-title" == "Research"
+  expect text "research-window-sub" == "Scholar's Hall · Level 3"
+  expect text "research-level-fighter" == "Level 2 → 3"
+  expect text "research-why-archer" == "Ready to research"
+  tap "research-start-fighter"
+  clock +300
+  tap "research-cancel"
+  tap "research-cancel-confirm"
+  clock +300
+  tap "research-start-fighter"
+  clock +300
+  tap "research-cancel"
+  tap "research-cancel-confirm"
+  clock +300
+  tap "research-start-fighter"
+  clock +300
+  tap "research-cancel"
+  tap "research-cancel-confirm"
+  clock +300
+  expect state hud.researching == ""
+  expect state hud.research.0.short >= 1
+  expect state hud.research.0.short_gems >= 1
+  expect layout "research-list" bottom <= 390
+  tap "research-start-fighter"
+  clock +200
+  expect tree has "get-window"
+  tap "get-gems"
+  expect tree has "sure-window"
+  expect text "sure-title" == "Are you sure?"
+  tap "sure-no"
+  clock +200
+  expect tree missing "sure-window"
+  expect state hud.researching == ""
+  tap "get-gems"
+  tap "sure-yes"
+  clock +300
+  expect tree missing "get-window"
+  expect state hud.researching == "Spearman"
+  expect state hud.gems <= 499
+  expect tree has "research-running"
+  expect text "research-why-fighter" == "Researching now"
+  tap "research-finish"
+  expect tree has "research-finish-window"
+  tap "research-finish-no"
+  clock +200
+  expect tree missing "research-finish-window"
+  tap "research-close"
+  expect tree missing "research-window"
+
 // Training costs rise with troop level (classic Clash; 2026-12-03). The
 // save is logic/tests/training.rs LEVELLED_TRAINER: Keep 4, Barracks 6, a
 // Scholar's Hall 2, Spearman, Lancer and Balloonist at level 2.
@@ -1616,12 +1743,17 @@ test "Train panel: each troop's price is its level's, the Balloonist 2 min"
   tap "play"
   clock +700
   tap "army-open"
-  expect text "train-why-fighter" == "30 grain · 20s · 1 space"
-  expect text "train-why-archer" == "30 grain · 24s · 1 space"
-  expect text "train-why-brute" == "300 grain · 2m · 5 spaces"
-  expect text "train-why-looter" == "15 grain · 30s · 1 space"
-  expect text "train-why-sapper" == "360 grain · 1m · 2 spaces"
-  expect text "train-why-balloon" == "1 350 grain · 2m · 5 spaces"
+  // Style B cards: the level badge, and the price at that level.
+  expect text "train-level-fighter" == "Lv 2"
+  expect text "train-cost-fighter" == "30"
+  expect text "train-cost-archer" == "30"
+  expect text "train-level-brute" == "Lv 2"
+  expect text "train-cost-brute" == "300"
+  expect text "train-cost-looter" == "15"
+  expect text "train-cost-sapper" == "360"
+  expect text "train-level-balloon" == "Lv 2"
+  expect text "train-cost-balloon" == "1 350"
+  expect tree missing "train-why-fighter"
   // The Keep's trickle filled the Granary while away (8,000 saved, 56,000
   // now); a level 2 Balloonist takes 1,350 of it.
   expect state hud.elixir == 56000
@@ -2109,7 +2241,7 @@ test "Backlog: the training header counts troops, not spaces"
   tap "train-wizard"
   clock +300
   expect state hud.army_training == 2
-  expect text "army-training" == "(2 training)"
+  expect text "army-training" == "+ 2 training"
   clock +300
   screenshot "artifacts/camp-walls/training-count-844.png"
 
@@ -2122,7 +2254,7 @@ test "Backlog: a Lancer an old save holds at Barracks 2 shows greyed with its co
   clock +700
   tap "army-open"
   expect text "locked-brute" == "Barracks level 3"
-  expect text "train-name-brute" == "Lancer ×1"
+  expect text "train-count-brute" == "×1"
   expect disabled "train-brute"
   clock +300
   screenshot "artifacts/camp-walls/locked-lancer-count-844.png"
@@ -2218,7 +2350,8 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   expect tree has "heroes-panel"
   expect text "hero-name-dragonknight" == "Dragon Knight"
   expect text "hero-level-dragonknight" == "Not recruited"
-  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 10"
+  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 60"
+  expect text "hero-look-dragonknight" == "🎨 Look 1 of 6 · a new look every 10 levels"
   expect tree missing "hero-plaguedoctor"
   expect tree missing "hero-huntress"
   expect tree missing "hero-gargoyle"
@@ -2239,6 +2372,58 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   expect text "hero-level-dragonknight" == "Level 2 of 5"
   expect text "heroes-lore" == "📜 450 Lore"
   screenshot "artifacts/lore/heroes-844.png"
+
+test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next Lore cost and his look"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  tap "dev-th"
+  clock +300
+  expect state hud.town_hall == 8
+  tap "heroes-open"
+  clock +300
+  expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 60"
+  tap "hero-up-dragonknight"
+  clock +300
+  expect text "hero-level-dragonknight" == "Level 1 of 60"
+  expect text "hero-cost-dragonknight" == "Level up · 50 📜"
+  expect text "hero-look-dragonknight" == "🎨 Look 1 of 6 · a new look every 10 levels"
+  tap "heroes-close"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  tap "dev-lore"
+  clock +200
+  tap "heroes-open"
+  clock +300
+  expect text "heroes-lore" == "📜 3 000 Lore"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  tap "hero-up-dragonknight"
+  clock +300
+  expect text "hero-level-dragonknight" == "Level 11 of 60"
+  expect text "heroes-lore" == "📜 405 Lore"
+  expect text "hero-cost-dragonknight" == "Level up · 510 📜"
+  expect text "hero-reason-dragonknight" == "Need 105 more Lore"
+  expect text "hero-look-dragonknight" == "🎨 Look 2 of 6 · a new look every 10 levels"
+  screenshot "artifacts/lore/heroes-60-844.png"
 
 test "The Dragon Knight joins a raid once and breathes Dragonfire"
   stored guideSeen true
@@ -2774,12 +2959,15 @@ test "Feedback: choose, write, send, thanks; the report goes up and the game pla
   expect disabled "feedback-send"
   type "feedback-text" "More wall shapes please"
   tap "feedback-send"
+  // No thanks until the server has taken it.
+  expect tree missing "feedback-thanks"
+  expect text "feedback-title" == "Sending…"
+  clock +500
+  clock data
+  clock +500
+  clock data
   expect tree has "feedback-thanks"
   expect text "feedback-title" == "Thanks, we got it"
-  clock +500
-  clock data
-  clock +500
-  clock data
   expect state hud.feedback_sent == 1
   expect state hud.feedback_waiting == 0
   expect tree missing "feedback-waiting"
@@ -2811,13 +2999,14 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   tap "feedback-kind-broken"
   type "feedback-text" "The shop froze"
   tap "feedback-send"
-  expect tree has "feedback-thanks"
   clock +500
   clock data
   clock +500
   clock data
   expect state hud.feedback_waiting == 1
   expect text "feedback-waiting" == "No connection right now: it will send by itself when you're back online."
+  expect text "feedback-title" == "Saved for later"
+  expect tree missing "feedback-thanks"
   expect state hud.feedback_sent == 0
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" with 200 {"ok":true,"id":42}
   clock +16000
@@ -2831,6 +3020,7 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   expect state hud.feedback_sent == 1
   expect state hud.feedback_waiting == 0
   expect tree missing "feedback-waiting"
+  expect text "feedback-title" == "Thanks, we got it"
 
 test "Feedback: a refusal from the server (daily limit) is said in a toast"
   stored guideSeen true
@@ -2857,6 +3047,19 @@ test "Feedback: a refusal from the server (daily limit) is said in a toast"
   clock data
   expect text "toast" == "Couldn't send your feedback: That's 10 reports today. Thank you! Send more tomorrow."
   expect state hud.feedback_waiting == 0
+  // The panel says so too, never "Thanks", and the words and kind are kept to send tomorrow.
+  expect tree missing "feedback-thanks"
+  expect text "feedback-title" == "Tell us"
+  expect text "feedback-refused" == "Couldn't send it: That's 10 reports today. Thank you! Send more tomorrow. Your words are kept below."
+  expect state fbDraft == "Bigger buttons"
+  expect state fbKind == "better"
+  expect layout "feedback-refused" bottom <= 390
+  expect layout "feedback-send" bottom <= 390
+  // Closing keeps them too.
+  tap "feedback-close"
+  tap "feedback-open"
+  expect state fbDraft == "Bigger buttons"
+  expect tree missing "feedback-refused"
 
 test "Feedback: Settings has a Send feedback button that opens the same panel"
   stored guideSeen true
@@ -2943,3 +3146,74 @@ test "Feedback: over the first-run guide, the guide steps aside and a dim layer 
   tap "feedback-close"
   expect tree missing "feedback-scrim"
   expect tree has "guide"
+
+test "Settings, style B: a wood title bar, two cards side by side, all on screen on a landscape phone and a desktop"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "cloud"
+  expect text "account-title" == "Settings"
+  expect layout "account" top >= 0
+  expect layout "account" bottom <= 390
+  expect layout "account" left >= 0
+  expect layout "account" right <= 844
+  expect layout "make-code" bottom <= 390
+  expect layout "bug-send" bottom <= 390
+  expect layout "claim" bottom <= 390
+  expect layout "make-code" right <= layout "claim-input" left
+  expect disabled "claim"
+  type "claim-input" "ABCD2345"
+  clock settle
+  expect enabled "claim"
+  resize 1440x900
+  expect layout "account" bottom <= 900
+  expect layout "bug-send" bottom <= 900
+  expect layout "make-code" right <= layout "claim-input" left
+  tap "account-close"
+  expect tree missing "account"
+
+test "Feedback: offline from the start (never signed in), the panel says it's saved for later, not Sending forever"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  tap "feedback-open"
+  tap "feedback-kind-broken"
+  type "feedback-text" "Offline from the start"
+  tap "feedback-send"
+  clock +500
+  clock data
+  clock +20000
+  clock data
+  clock +500
+  clock data
+  expect text "feedback-title" == "Saved for later"
+  expect tree missing "feedback-thanks"
+  expect state hud.feedback_waiting == 1
+
+test "Army, phone: four queued runs fit in the queue panel"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,26,24,0,0,0,0#3,2,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###2,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "army-open"
+  clock +400
+  tap "train-fighter"
+  tap "train-fighter"
+  tap "train-archer"
+  tap "train-brute"
+  tap "train-fighter"
+  clock +500
+  expect tree has "queue-4"
+  expect layout "queue-4" bottom <= layout "train-left" top
+  expect tree missing "queue-more"
+  tap "brew-thunderbolt"
+  clock +500
+  expect tree has "queue-more"

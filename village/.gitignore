@@ -9,5 +9,6 @@
 /assets/*
 !/assets/fonts/
 !/assets/icons/
+!/assets/portraits/
 /.baked-assets.json
 .env*

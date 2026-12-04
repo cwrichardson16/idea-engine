@@ -104,8 +104,13 @@ const HOUR_MS: u64 = 3_600_000;
 /// v20 = training prices rise with troop level (TROOP-STATS-AUDIT-2026-12-03):
 /// a `#paid,...` section, the Grain paid for each queued troop, refunded on a
 /// cancel. An older village's queued troops were paid the old flat prices
-/// (`LEGACY_TRAIN_COST`), so they refund exactly those.
-pub const SAVE_CONTRACT: u32 = 20;
+/// (`LEGACY_TRAIN_COST`), so they refund exactly those;
+/// v21 = the Dragon Knight goes to level 60 (village/DK60.md): the hero caps
+/// per Keep rose (`heroes::Hero::cap`). The format is v20's; the bump only
+/// stops an older build from reading a village whose hero is past its old
+/// cap of 10 (it would clamp him down and could upload that). Every v20
+/// village reads unchanged: no cap went down.
+pub const SAVE_CONTRACT: u32 = 21;
 
 /// The per-raid guard keeps at least this many applied (raid id, kind)
 /// pairs once the server has confirmed the save holding them (MULTIPLAYER-SPEC 4).
@@ -1705,7 +1710,8 @@ impl Town {
                 Res::Elixir => "grain",
                 Res::Gems => "Crowns",
             };
-            return Err(format!("Need {n} {what}"));
+            // The HUD's number format ("Need 1 050 grain", owner 2026-12-03 #14).
+            return Err(format!("Need {} {what}", crate::screens::num(u64::from(n))));
         }
         Ok(())
     }
@@ -2631,6 +2637,8 @@ impl Town {
             // nobody gains or loses at the change.
             self.queue_paid = self.queue.iter().map(|t| LEGACY_TRAIN_COST[t.index()]).collect();
         }
+        // v20 → v21: nothing to change. The hero caps only rose, so every
+        // v20 hero level is still allowed and stays as it was.
     }
 
     /// v10 → v11 (step 5.6): masons live in Mason's Lodges. Through v10 the

@@ -116,7 +116,7 @@ fn research_runs_one_at_a_time_on_its_own_timer() {
     assert_eq!(town_at(2, 0).can_research(Troop::Fighter), Err("Build a Scholar's Hall first".into()));
     let mut poor = town_at(3, 1);
     poor.elixir = 9_999;
-    assert_eq!(poor.can_research(Troop::Fighter), Err("Need 10000 grain".into()));
+    assert_eq!(poor.can_research(Troop::Fighter), Err("Need 10 000 grain".into()));
     // A troop the Barracks hasn't unlocked can't be researched.
     let mut b1 = town_at(4, 2);
     b1.buildings.iter_mut().find(|b| b.kind == Kind::Barracks).unwrap().level = 2;
