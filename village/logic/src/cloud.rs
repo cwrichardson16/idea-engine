@@ -464,6 +464,11 @@ pub fn queue_feedback(w: &mut World, kind: &str, text: &str, meta: String) -> bo
     c.feedback_queued += 1;
     let id = c.feedback_queued;
     c.feedback.push(Feedback { kind: kind.to_string(), text, meta, tries: 0, id });
+    // Not signed in (offline from the start, or still joining): it waits for the
+    // sign-in, so the panel says it's kept instead of "Sending..." forever.
+    if c.token.is_empty() {
+        c.feedback_note = FEEDBACK_WAITING.into();
+    }
     true
 }
 

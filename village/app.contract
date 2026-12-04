@@ -1545,6 +1545,8 @@ component Village
                         QueueItem(q=q, active=(q.last + 1 == q.count), big=big, tid=`brew-queue-${q.last}`, cancel=send(`unbrew ${q.last}`))
                     if hud.queue.length == 0 and hud.spell_queue.length == 0
                       text (hud.army_short ? "Your army has room. Tap a troop to add it to the queue." : "Your army is full and ready to raid.") testId="queue-empty" font-size=(big ? 15 : 10) color="#8a6a4a" text-align="center" margin-top=(big ? 30 : 10)
+                  if not big and hud.queue_rows.length + (hud.brew_rows.length > 0 ? hud.brew_rows.length + 1 : 0) > 4
+                    text "Scroll for more ↓" testId="queue-more" font-size=10 color="#8a6a4a" text-align="center" flex-shrink=0
                   if hud.last_army
                     BButton(tid="train-last", kind=(hud.last_army_reason == "" ? "amber" : "off"), h=(big ? 44 : 26), big=big, label=(hud.last_army_reason == "" ? `Train last army: ${fmt(hud.last_army_cost)} grain` : `Train last army: ${hud.last_army_reason}`), press=send("trainlast"))
                       text "Train last army" font-size=(big ? 17 : 12)
@@ -2537,6 +2539,11 @@ component BMark
         path d="M 19.5 2.5 L 21.5 4.5 L 10 16 L 8 14 Z" fill="#dfe6ee" stroke="#56606c" stroke-width=1.4 stroke-linejoin="round"
         path d="M 5.5 13.5 L 10.5 18.5" fill="none" stroke="#a8550a" stroke-width=3 stroke-linecap="round"
         path d="M 3 21 L 7.5 16.5" fill="none" stroke="#6e3c18" stroke-width=3.2 stroke-linecap="round"
+      if name == "bolt"
+        path d="M 14 2 L 5 13.5 L 11 13.5 L 9 22 L 19 9.5 L 13 9.5 Z" fill="#ffd34d" stroke="#a8650a" stroke-width=1.5 stroke-linejoin="round"
+      if name == "burst"
+        path d="M 12 2 L 14.2 8.2 L 20.7 7 L 16.4 12 L 20.7 17 L 14.2 15.8 L 12 22 L 9.8 15.8 L 3.3 17 L 7.6 12 L 3.3 7 L 9.8 8.2 Z" fill="#ff9f43" stroke="#a8400a" stroke-width=1.4 stroke-linejoin="round"
+        circle cx=12 cy=12 r=3 fill="#fff1b8"
       if name == "tent"
         path d="M 12 3 L 22 20 L 2 20 Z" fill="#c0392b" stroke="#6e1f14" stroke-width=1.6 stroke-linejoin="round"
         path d="M 12 9 L 15.5 20 L 8.5 20 Z" fill="#4a1a12"
@@ -2632,14 +2639,15 @@ component QueueItem
     tid: string
     cancel: action
   view
-    row testId=tid flex-shrink=0 gap=(big ? 10 : 6) align-items="center" padding=(big ? "8px 10px" : "3px 6px") border-radius=(big ? 16 : 11) background-color="#fffaf0" box-shadow=(active ? "0 0 0 2.5px #f7a42c, 0 3px 0 #d9740f" : "0 3px 0 #d6c3a0")
-      image portrait(q.key) width=(big ? 40 : 26) height=(big ? 50 : 32) object-fit="contain" flex-shrink=0 aria-hidden=true
+    row testId=tid flex-shrink=0 gap=(big ? 10 : 5) align-items="center" padding=(big ? "8px 10px" : "2px 5px") border-radius=(big ? 16 : 11) background-color="#fffaf0" box-shadow=(active ? "0 0 0 2.5px #f7a42c, 0 3px 0 #d9740f" : "0 3px 0 #d6c3a0")
+      image portrait(q.key) width=(big ? 40 : 20) height=(big ? 50 : 24) object-fit="contain" flex-shrink=0 aria-hidden=true
       column flex=1 min-width=0 gap=(big ? 4 : 1)
         row gap=4 align-items="baseline"
           text q.name font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
           text `×${q.count}` testId=`${tid}-count` font-size=(big ? 16 : 11) color="#d9740f"
           text q.left testId=`${tid}-left` margin-left="auto" font-size=(big ? 14 : 10) color="#8a6a4a" font-variant-numeric="tabular-nums"
-        box height=(big ? 10 : 6) border-radius=5 background-color="#e6dac2" overflow="hidden"
+        // On a phone only the run in training shows its bar (four runs fit).
+        box display=((big or active) ? "block" : "none") height=(big ? 10 : 5) border-radius=5 background-color="#e6dac2" overflow="hidden"
           box height="100%" width=`${active ? q.pct : 0}%` border-radius=5 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f2931f 100%)"
       button class=Press press=cancel testId=`${tid}-x` aria-label=`Cancel one ${q.name}` width=(big ? 30 : 24) height=(big ? 30 : 24) flex-shrink=0 padding=0 border-radius=9 background-color="#efe2c7" display="flex" align-items="center" justify-content="center"
         svg width=(big ? 13 : 10) height=(big ? 13 : 10) viewBox="0 0 20 20" aria-hidden=true
@@ -2652,7 +2660,7 @@ component StatChip
     big: bool
   view
     row gap=(big ? 5 : 3) align-items="center" padding=(big ? "5px 8px 5px 6px" : "2px 5px 2px 3px") border-radius=(big ? 12 : 8) background-color="#f3e6cb" white-space="nowrap"
-      BMark(name=(st.label == "Hit points" ? "heart" : "sword"), size=(big ? 20 : 13))
+      BMark(name=(st.label == "Hit points" ? "heart" : (st.label == "Damage per bolt" ? "bolt" : (st.label == "Damage per spell" ? "burst" : "sword"))), size=(big ? 20 : 13))
       text st.now font-size=(big ? 16 : 11)
       if st.next != ""
         text `→ ${st.next}` font-size=(big ? 16 : 11) color="#3f8f2a"
