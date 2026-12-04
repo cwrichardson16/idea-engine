@@ -375,6 +375,16 @@ pub fn phone_frame(view: Vec2) -> f32 {
     let wide = (FRAME_ASPECT / (view.x / view.y)).min(1.0);
     (1.0 - 0.5 * (1.0 - wide)) * PHONE_CLOSER
 }
+/// The camera's target zoom: a raid frames its camp (`raid_fit`, from
+/// `zoom_to_fit`) exactly as on every screen, so its edge buildings stay
+/// clear of the troop tray and the info panel; only home (`home`, from
+/// `zoom_for`) sits closer on a landscape phone (`phone_frame`).
+pub fn frame_target(raid_fit: Option<f32>, home: f32, view: Vec2) -> f32 {
+    match raid_fit {
+        Some(fit) => fit * 0.92,
+        None => (home * phone_frame(view)).max(ZOOM_MIN),
+    }
+}
 /// Screens shorter than this (CSS px) are landscape phones.
 pub const PHONE_HEIGHT: f32 = 500.0;
 /// How much closer a landscape phone's home view sits.
@@ -2222,11 +2232,8 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     // A raid starts close, framed on the camp (Clash: it fills the screen);
     // home is the village's own framing.
     let raid = fight::active(w);
-    let target = match &w.resource::<fight::Fight>().battle {
-        Some(b) => zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))) * 0.92,
-        None => zoom_for(&w.resource::<Town>()),
-    };
-    let target = (target * phone_frame(view)).max(ZOOM_MIN);
+    let raid_fit = w.resource::<fight::Fight>().battle.as_ref().map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
+    let target = frame_target(raid_fit, zoom_for(&w.resource::<Town>()), view);
     let pressed = input.pointers().iter().any(|p| p.down);
     let fingers: Vec<PointerContact> = if carrying {
         Vec::new()

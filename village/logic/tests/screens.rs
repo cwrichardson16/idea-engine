@@ -62,3 +62,19 @@ fn screen_at_inverts_ground_at() {
     assert!(back.distance(p) < 0.5, "{back:?} vs {p:?}");
 }
 
+/// A raid frames its camp exactly as main did, phones too (fit x 0.92, no
+/// phone closeness): at 844x390 and 667x375 the edge defences stay clear of
+/// the troop tray and the info panel. Only home sits closer on a phone.
+#[test]
+fn raid_framing_is_unchanged_on_phones() {
+    for fit in [0.3_f32, 0.6, 1.0, 1.4, 2.2] {
+        for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
+            assert_eq!(frame_target(Some(fit), 1.0, view), fit * 0.92, "raid at {view:?}");
+        }
+    }
+    let home = 1.2;
+    assert!(frame_target(None, home, Vec2::new(844.0, 390.0)) < home, "home is closer on a phone");
+    assert!(frame_target(None, home, Vec2::new(667.0, 375.0)) < home, "home is closer on a phone");
+    assert_eq!(frame_target(None, home, Vec2::new(1440.0, 900.0)), home, "home unchanged at 1440");
+}
+
