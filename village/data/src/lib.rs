@@ -4,7 +4,8 @@
 //! its live `net` argument. The world never sees HTTP or JSON.
 //!
 //! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save, bug,
-//!        mkcode, claim, ankicode, anki, ankiqr, match, begin, finish)
+//!        mkcode, claim, ankicode, anki, ankiqr, match, begin, finish,
+//!        fboard, fadd, faccept, fremove)
 //! Reply: `id \t ok \t fields…` | `id \t conflict \t version \t text` |
 //!        `id \t auth` (sign in again) | `id \t offline` | `id \t error \t why`
 //!
@@ -135,6 +136,11 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
             "/functions/v1/raid-check".to_string(),
             json!({ "raid": args.first()?, "result": serde_json::from_str::<Json>(args.get(1)?).ok()? }),
         ),
+        // Friends (migration 019): the board, add by code, accept, remove (also declines).
+        "fboard" => ("/rest/v1/rpc/friends_board".to_string(), json!({})),
+        "fadd" => ("/rest/v1/rpc/friend_add".to_string(), json!({ "p_code": args.first()? })),
+        "faccept" => ("/rest/v1/rpc/friend_accept".to_string(), json!({ "p_from": friend_id(args.first()?)? })),
+        "fremove" => ("/rest/v1/rpc/friend_remove".to_string(), json!({ "p_other": friend_id(args.first()?)? })),
         _ => return None,
     };
     Some((id, path, token, body))
@@ -224,6 +230,46 @@ fn uuid(v: &Json) -> String {
     } else {
         String::new()
     }
+}
+
+/// A friend's id as an ask carries it: a uuid, else no request.
+fn friend_id(s: &str) -> Option<String> {
+    let id = uuid(&Json::from(s));
+    (!id.is_empty()).then_some(id)
+}
+
+/// A name on the friends board: no field or row separators.
+fn friend_name(v: &Json) -> String {
+    let n: String = clean(v.as_str().unwrap_or("")).replace([',', ';'], " ").trim().chars().take(40).collect();
+    if n.is_empty() { "Villager".into() } else { n }
+}
+
+/// `friends_board` as `id ok code me rows incoming outgoing`: rows
+/// `id,keep,trophies,study,name;…` (me and my friends), requests `id,name;…`.
+fn board_line(id: u64, j: &Json) -> String {
+    let num = |v: &Json| v.as_i64().unwrap_or(0).max(0);
+    let list = |k: &str, full: bool| -> String {
+        j[k].as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|r| {
+                        let rid = uuid(&r["id"]);
+                        if rid.is_empty() {
+                            return None;
+                        }
+                        Some(if full {
+                            format!("{rid},{},{},{},{}", num(&r["keep"]).max(1), num(&r["trophies"]), num(&r["study"]), friend_name(&r["name"]))
+                        } else {
+                            format!("{rid},{}", friend_name(&r["name"]))
+                        })
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";")
+            })
+            .unwrap_or_default()
+    };
+    let code: String = j["code"].as_str().unwrap_or("").chars().filter(char::is_ascii_alphanumeric).take(12).collect();
+    format!("{id}\tok\t{code}\t{}\t{}\t{}\t{}", uuid(&j["me"]), list("rows", true), list("incoming", false), list("outgoing", false))
 }
 
 /// `find_match`'s plan as `kind.level.x.z.gold.grain.id,…` (id 0: none).
@@ -360,6 +406,16 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
     match kind {
         "anki" => anki_line(id, &j),
         "ankiqr" => format!("{id}\tok"),
+        "fboard" => board_line(id, &j),
+        // `id ok 1 state name` (asked | friends) or `id ok 0 reason`.
+        "fadd" | "faccept" => {
+            if j["ok"] == true {
+                format!("{id}\tok\t1\t{}\t{}", clean(j["state"].as_str().unwrap_or("asked")), friend_name(&j["name"]))
+            } else {
+                format!("{id}\tok\t0\t{}", clean(j["reason"].as_str().unwrap_or("refused")))
+            }
+        }
+        "fremove" => format!("{id}\tok"),
         "feedback" => match j["id"].as_i64() {
             Some(n) => format!("{id}\tok\t{n}"),
             None => format!("{id}\terror\tHTTP {status}: no id"),
@@ -643,6 +699,36 @@ mod tests {
     }
 
     const RAID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+    #[test]
+    fn friends_asks_and_replies() {
+        let (_, path, token, body) = request("4\tfboard\ttok").unwrap();
+        assert_eq!((path.as_str(), token.as_str(), body), ("/rest/v1/rpc/friends_board", "tok", json!({})));
+        let (_, path, _, body) = request("4\tfadd\ttok\tabc-234").unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/friend_add", json!({"p_code": "abc-234"})));
+        let (_, path, _, body) = request(&format!("4\tfaccept\ttok\t{RAID}")).unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/friend_accept", json!({"p_from": RAID})));
+        let (_, path, _, body) = request(&format!("4\tfremove\ttok\t{RAID}")).unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/friend_remove", json!({"p_other": RAID})));
+        // An id that isn't one makes no request.
+        assert!(request("4\tfremove\ttok\tx'); drop").is_none());
+        assert!(request("4\tfadd\ttok").is_none());
+
+        let b = format!(
+            r#"{{"code":"ABC234","me":"{RAID}","rows":[{{"id":"{RAID}","name":"Ada;\tL,","keep":3,"trophies":120,"study":40}},{{"id":"bbbbbbbb-0000-4000-8000-000000000002","name":"","keep":null,"trophies":5,"study":0}},{{"id":"no","name":"x"}}],"incoming":[{{"id":"cccccccc-0000-4000-8000-000000000003","name":"Cal"}}],"outgoing":[]}}"#
+        );
+        assert_eq!(
+            normalize(4, "fboard", 200, b.as_bytes()),
+            format!("4\tok\tABC234\t{RAID}\t{RAID},3,120,40,Ada  L;bbbbbbbb-0000-4000-8000-000000000002,1,5,0,Villager\tcccccccc-0000-4000-8000-000000000003,Cal\t")
+        );
+        assert_eq!(normalize(4, "fadd", 200, br#"{"ok":true,"name":"Bea","state":"asked"}"#), "4\tok\t1\tasked\tBea");
+        assert_eq!(normalize(4, "fadd", 200, br#"{"ok":false,"reason":"slow"}"#), "4\tok\t0\tslow");
+        assert_eq!(normalize(4, "faccept", 200, br#"{"ok":true,"state":"friends"}"#), "4\tok\t1\tfriends\tVillager");
+        assert_eq!(normalize(4, "fremove", 200, br#"{"ok":true,"removed":1}"#), "4\tok");
+        // A server without 019: PostgREST's 404 is an error the board explains.
+        assert_eq!(normalize(4, "fboard", 404, br#"{"message":"Could not find the function"}"#), "4\terror\tHTTP 404: Could not find the function");
+        assert_eq!(normalize(4, "fboard", 401, b""), "4\tauth");
+    }
 
     #[test]
     fn pvp_asks_and_replies() {
