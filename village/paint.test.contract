@@ -80,8 +80,8 @@ test "Painted village: placing green and red, and an upgrade in progress"
   clock +800
   screenshot "artifacts/art-b/upgrade-1440.png"
 
-// A raid on camp 14 (Keep 5): Spearmen walk in from the edge, round and
-// behind the buildings; damaged ones show their health bars, destroyed ones
+// A raid on camp 14: Spearmen dropped beside the Keep (Dev drop: the free tile nearest the middle) walk round and
+// behind it; damaged buildings show their health bars, destroyed ones
 // their rubble.
 test "Painted village: a raid with health bars, rubble and troops behind the Keep"
   stored guideSeen true
@@ -101,12 +101,12 @@ test "Painted village: a raid with health bars, rubble and troops behind the Kee
   expect state hud.raid_level == 13
   screenshot "artifacts/art-b/raid-start-844.png"
   tap "troop-0"
-  tap "dev-drop-edge"
-  tap "dev-drop-edge"
-  tap "dev-drop-edge"
-  tap "dev-drop-edge"
-  tap "dev-drop-edge"
-  tap "dev-drop-edge"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
   clock +8000
   screenshot "artifacts/art-b/raid-8s-844.png"
   resize 1440x900
@@ -119,9 +119,13 @@ test "Painted village: a raid with health bars, rubble and troops behind the Kee
   clock +100
   screenshot "artifacts/art-b/raid-20s-1440.png"
   resize 844x390
-  clock +20000
+  tap "world" wheel 0 -1500
+  clock +1500
+  screenshot "artifacts/art-b/raid-close-1440.png"
+  resize 844x390
+  clock +60000
   expect state hud.raid_percent >= 1
-  screenshot "artifacts/art-b/raid-40s-844.png"
+  screenshot "artifacts/art-b/raid-80s-844.png"
   resize 1440x900
   clock +100
-  screenshot "artifacts/art-b/raid-40s-1440.png"
+  screenshot "artifacts/art-b/raid-80s-1440.png"

@@ -78,17 +78,24 @@ fn painting_bytes(art: &std::collections::BTreeMap<String, Vec<u8>>, c: &Card) -
 fn paintings_stay_in_budget() {
     let art = exact_game_bake::game_art(env!("CARGO_MANIFEST_DIR")).unwrap();
     let mut grown = 0;
+    let mut over = Vec::new();
     let mut report = Vec::new();
     for c in CARDS {
         let (n, rgba) = painting_bytes(&art, c);
         report.push(format!("{}_{}: {n} (RGBA8 fallback {rgba})", c.pic, c.level));
-        assert!(n <= 120_000, "paint_{}_{} is {n} B gzip", c.pic, c.level);
+        if n > 120_000 {
+            over.push(format!("paint_{}_{}: {n} B gzip", c.pic, c.level));
+        }
         let kind = PAINTED.into_iter().find(|k| paint::card(*k, 1).unwrap().pic == c.pic).unwrap();
         if c.level + 1 >= kind.max_level() {
             grown += n;
         }
     }
-    println!("grown village paintings: {grown} B gzip\n{}", report.join("\n"));
+    let text = format!("grown village paintings: {grown} B gzip\n{}\n", report.join("\n"));
+    println!("{text}");
+    // Kept for a look (target/ is not committed).
+    let _ = std::fs::write(village().join("target/paint-budget.txt"), &text);
+    assert!(over.is_empty(), "over 120 KB gzip: {over:?}");
     assert!(grown <= 2_500_000, "a grown village's paintings are {grown} B gzip");
 }
 

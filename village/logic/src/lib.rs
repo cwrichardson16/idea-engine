@@ -972,6 +972,21 @@ impl Game for Village {
         for c in cards {
             let _ = p.cosmetic_model(&paint::name(c), || paint::model(c));
         }
+        // A painting being placed or carried where it doesn't fit goes red
+        // (its own pad hides most of the red footprint under it).
+        let blocked: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {
+            if !s.pad_sig.ends_with("false") {
+                return Vec::new();
+            }
+            let lifted = s.buildings.iter().filter(|d| !s.faded.contains(&d.id)).flat_map(|d| d.parts.iter().copied());
+            s.ghost.parts.iter().copied().chain(lifted).collect()
+        });
+        for e in blocked {
+            if p.get::<Mesh>(e).is_some_and(|m| matches!(&*m, Mesh::Asset(n) if n.starts_with("paint_"))) {
+                let lift = 1.0 / paint::EXPOSURE;
+                p.insert(e, MaterialOverrides(vec![MaterialOverride { material: 0, color: Some([lift, 0.55, 0.5, 1.0]), ..Default::default() }]));
+            }
+        }
         // The Dragon Knight in his own colours, at home and in a raid.
         let mut heroes: Vec<Entity> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| fight::hero_entities(&f));
         heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
