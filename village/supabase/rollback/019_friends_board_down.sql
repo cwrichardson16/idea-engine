@@ -7,6 +7,7 @@ drop function if exists public.friend_add(text);
 drop function if exists public.friend_accept(uuid);
 drop function if exists public.friend_week_minutes(uuid);
 drop function if exists public.friend_today(uuid);
+drop function if exists public.friend_lock_pair(uuid, uuid);
 drop function if exists public.friend_code_of(uuid);
 drop function if exists public.friend_limits();
 drop table if exists public.friend_tries;

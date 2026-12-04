@@ -95,6 +95,20 @@ begin
 end;
 $$;
 
+-- Locks two players' friend lists for this transaction, lower id first (no deadlock).
+-- Internal: friend_add and friend_accept take it before reading links or counting caps.
+create function public.friend_lock_pair(p_a uuid, p_b uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtext('friend_cap:' || least(p_a, p_b)::text));
+  perform pg_advisory_xact_lock(hashtext('friend_cap:' || greatest(p_a, p_b)::text));
+end;
+$$;
+
 -- A player's Anki day now (their link's offset and rollover; else UTC with a 4 am rollover).
 create function public.friend_today(p_player uuid)
 returns int
@@ -157,6 +171,8 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'self');
   end if;
   select p.display_name into them_name from public.players p where p.id = them;
+  -- Both players' lists, in a fixed order (no deadlock): the link check and the caps can't be raced.
+  perform public.friend_lock_pair(me, them);
   select * into link from public.friends f
     where (f.asker = me and f.asked = them) or (f.asker = them and f.asked = me);
   if link.asker is not null then
@@ -194,12 +210,20 @@ begin
   if me is null then
     raise exception 'not signed in';
   end if;
+  if p_from is null then
+    return jsonb_build_object('ok', false, 'reason', 'none');
+  end if;
+  perform public.friend_lock_pair(me, p_from);
   if not exists (select 1 from public.friends f where f.asker = p_from and f.asked = me and f.accepted_at is null) then
     return jsonb_build_object('ok', false, 'reason', 'none');
   end if;
   if (select count(*) from public.friends f where (f.asker = me or f.asked = me) and f.accepted_at is not null)
        >= (public.friend_limits() ->> 'friends')::int then
     return jsonb_build_object('ok', false, 'reason', 'full');
+  end if;
+  if (select count(*) from public.friends f where (f.asker = p_from or f.asked = p_from) and f.accepted_at is not null)
+       >= (public.friend_limits() ->> 'friends')::int then
+    return jsonb_build_object('ok', false, 'reason', 'their_full');
   end if;
   update public.friends set accepted_at = now() where asker = p_from and asked = me and accepted_at is null;
   return jsonb_build_object('ok', true, 'state', 'friends');
@@ -264,6 +288,7 @@ $$;
 revoke all on function public.friend_limits() from public, anon;
 revoke all on function public.friend_code_of(uuid) from public, anon, authenticated;
 revoke all on function public.friend_today(uuid) from public, anon, authenticated;
+revoke all on function public.friend_lock_pair(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.friend_week_minutes(uuid) from public, anon, authenticated;
 revoke all on function public.friend_add(text) from public, anon;
 revoke all on function public.friend_accept(uuid) from public, anon;

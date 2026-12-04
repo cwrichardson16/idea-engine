@@ -72,7 +72,7 @@ for f in "friends_board()" "friend_add('AAAAAA')" "friend_accept('$A')" "friend_
   got=$(anon "select public.$f")
   case "$got" in *"permission denied"*) ok "anon can't call $f" ;; *) fail "anon $f: [$got]" ;; esac
 done
-for f in "friend_code_of('$B')" "friend_week_minutes('$B')" "friend_today('$B')"; do
+for f in "friend_code_of('$B')" "friend_week_minutes('$B')" "friend_today('$B')" "friend_lock_pair('$A', '$B')"; do
   got=$(as "$A" "select public.$f")
   case "$got" in *"permission denied"*) ok "a player can't call $f" ;; *) fail "$f: [$got]" ;; esac
 done
@@ -133,6 +133,23 @@ board "$B" | python3 -c '
 import json,sys; j=json.load(sys.stdin)
 assert sorted(r["name"] for r in j["rows"]) == ["Ada Lovelace", "Bea Barton"], j' || fail "friend of a friend"
 ok "a friend's friend isn't on your board"
+# Two players adding each other's codes at the same moment: one link, and they end up friends.
+newu "Eve Same"; E=$U
+newu "Fay Time"; F=$U
+CE=$(board "$E" | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')
+CF=$(board "$F" | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')
+# Hold the pair's lock from a session, so both adds queue behind it, then let them go together.
+HOLD=$(mktemp); ( qp -c "select pg_advisory_lock(hashtext('friend_cap:' || least('$E'::uuid, '$F'::uuid)::text)); select pg_sleep(2)" >/dev/null ) &
+sleep 0.5
+as "$E" "select public.friend_add('$CF')" > "$HOLD.e" &
+as "$F" "select public.friend_add('$CE')" > "$HOLD.f" &
+wait
+eq "simultaneous adds: one link" "select count(*) from public.friends where '$E' in (asker, asked)" "1"
+eq "simultaneous adds: friends" "select count(*) from public.friends where '$E' in (asker, asked) and accepted_at is not null" "1"
+states=$(cat "$HOLD.e" "$HOLD.f" | python3 -c 'import json,sys; print(",".join(sorted(json.loads(l)["state"] for l in sys.stdin if l.strip())))')
+[ "$states" = "asked,friends" ] || fail "simultaneous add replies: [$states]"
+ok "simultaneous adds: one is told asked, the other friends (never two asks)"
+rm -f "$HOLD" "$HOLD.e" "$HOLD.f"
 
 echo "== 4. study minutes: the last 7 Anki days"
 T=$(qp -c "select floor((extract(epoch from now()) - 4 * 3600) / 86400)::int")

@@ -224,14 +224,22 @@ pub fn answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) -> bool {
             }
             return true;
         }
+        // An add, accept or remove that failed isn't sent again by itself (an add may
+        // already count against the hourly tries): the panel says to try again.
         "offline" => {
-            w.resource_mut::<Friends>().note = "Offline: friends need a connection".into();
+            w.resource_mut::<Friends>().note = if sent.is_some() {
+                "Offline: that didn't go through. Try again when connected".into()
+            } else {
+                "Offline: friends need a connection".into()
+            };
             return false;
         }
         "error" => {
             let why = rest.first().copied().unwrap_or("");
             w.resource_mut::<Friends>().note = if why.starts_with("HTTP 404") {
                 "Friends aren't open yet: coming soon".into()
+            } else if sent.is_some() {
+                "That didn't go through: try again".into()
             } else {
                 "Couldn't reach the board: trying again".into()
             };
