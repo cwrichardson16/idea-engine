@@ -3950,16 +3950,19 @@ fn place_labels(w: &mut World) {
                 let Some((p, wpx)) = px(above, placed.width) else { break };
                 let hpx = wpx * tall;
                 let flip = p.y - hpx < hud_band(view, p.x);
-                let hang = flip && px(under, placed.width).is_some_and(|(u, _)| u.y + hpx < view.y - BOTTOM_BAND);
-                // No room under it either: as high over the building as the
-                // HUD allows (its top just under the band), so it covers the
-                // painting's roof at most, never its middle.
+                // As high over the building as the HUD allows (its top just
+                // under the band), so it covers the painting's roof at most,
+                // never its middle.
                 let squeeze = || -> Option<Vec3> {
                     let (c, _) = px(centre, placed.width)?;
                     let per = (c.y - p.y) / label_height(kind, level).max(0.1);
                     let h = (c.y - (hud_band(view, p.x) + 2.0 + hpx)) / per.max(1e-3);
                     Some(centre + Vec3::Y * h.max(0.6))
                 };
+                // Pressed that high it barely dips onto the painting (its
+                // last line over the roof's tip): it stays over the building.
+                let barely = flip && hud_band(view, p.x) + 2.0 + hpx - p.y < 0.3 * hpx;
+                let hang = flip && !barely && px(under, placed.width).is_some_and(|(u, _)| u.y + hpx < view.y - BOTTOM_BAND);
                 (at, anchor) = if hang {
                     (under - Vec3::Y * lift, [0.5, 1.0])
                 } else if flip {
