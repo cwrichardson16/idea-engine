@@ -82,10 +82,10 @@ LEGIT=$(case_file "legit v22 village"); cp "$LEGIT" "$TMP/legit.txt"; LEGIT=$TMP
 FRESH=$(case_file "legit fresh village"); cp "$FRESH" "$TMP/fresh.txt"; FRESH=$TMP/fresh.txt
 GOLD=$(case_file "gold far over every cap"); cp "$GOLD" "$TMP/gold.txt"; GOLD=$TMP/gold.txt
 HERO=$(case_file "Dragon Knight 60 at Keep 5"); cp "$HERO" "$TMP/hero.txt"; HERO=$TMP/hero.txt
-python3 -c "import sys; open(sys.argv[1],'w').write('v2|1|' + '1,'*60000 + '1@1')" "$TMP/big.txt"
+python3 -c "import sys; open(sys.argv[1],'w').write('v2|1|' + '1,'*16500 + '1@1')" "$TMP/big.txt"
 newu
 [ "$(put "$U" "$TMP/big.txt" 22 0)" = '{"ok": false, "message": "save refused: size", "refused": "size"}' ] || fail "size"
-ok "size: a 120 KB upload is refused"
+ok "size: a 33 KB upload is refused"
 [ "$(put "$U" "$LEGIT" 23 0)" = '{"ok": false, "message": "save refused: contract_newer", "refused": "contract_newer"}' ] || fail "p_contract 23"
 ok "contract_newer: p_contract above the server's"
 [ "$(put "$U" "$LEGIT" 22 0)" = '{"ok": true, "base": null, "version": 1}' ] || fail "legit after refusals"

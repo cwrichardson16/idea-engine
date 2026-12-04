@@ -2,7 +2,7 @@
 -- Saves stay client-authoritative; put_save now looks at each upload first:
 --  * Refused (not stored; HTTP 422, the game keeps its local village and retries
 --    later): only what the game itself can't read or must never take:
---      size           over 100 KB (real saves are under 3 KB);
+--      size           over 32 KB (the largest real one, Keep 8 with 225 walls, is ~7.6 KB);
 --      shape          not a kept village (`read_kept` / `Town::decode` would fail:
 --                     header, section count, building and wall fields, unknown kind);
 --      keep_count     not exactly one Keep (`valid()` fails after any clamp);
@@ -364,7 +364,7 @@ declare
   e text;
   num constant text := '^\+?[0-9]+$';
 begin
-  if p_text is null or length(p_text) > 100000 then
+  if p_text is null or length(p_text) > 32768 then
     return jsonb_build_object('refuse', 'size');
   end if;
   -- `v1|<village ms>|<town>@<wall ms>`: the town is everything up to the last '@'.

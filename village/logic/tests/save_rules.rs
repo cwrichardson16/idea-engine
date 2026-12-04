@@ -113,6 +113,34 @@ fn cases() -> Vec<(String, String, String)> {
     add("legit v22 village", "pass", kept(&base.encode()));
     add("legit fresh village", "pass", kept(&Town::new().encode()));
 
+    // The biggest save a real village writes: Keep 8 with every wall it allows, every
+    // building id and coordinate as long as it gets. It must pass well under the 32 KB cap.
+    let mut t = base.clone();
+    t.buildings[0].level = MAX_LEVEL;
+    let walls = Kind::Wall.max_count(MAX_LEVEL);
+    t.next_id = 100_000;
+    'fill: for x in (0..GRID).rev() {
+        for z in (0..GRID).rev() {
+            if t.count(Kind::Wall) >= walls {
+                break 'fill;
+            }
+            let free = t.buildings.iter().all(|b| {
+                let s = b.kind.size();
+                !(x >= b.x && x < b.x + s && z >= b.z && z < b.z + s)
+            });
+            if free {
+                t.buildings.push(Building { id: t.next_id, kind: Kind::Wall, level: 1, x, z, ..Building::default() });
+                t.next_id += 1;
+            }
+        }
+    }
+    assert_eq!(t.count(Kind::Wall), walls);
+    // And the longest per-raid guard the game keeps.
+    t.raid_seen = (0..RAID_SEEN_KEEP).map(|i| format!("aaaaaaaa-0000-4000-8000-{i:012}:lost_grain")).collect();
+    let biggest = kept(&t.encode());
+    assert!(biggest.len() > 4_000 && biggest.len() < 32_768, "{}", biggest.len());
+    add(&format!("legit Keep 8 village with {walls} walls ({} bytes)", biggest.len()), "pass", biggest);
+
     let mut t = base.clone();
     t.gold = 999_999_999;
     add("gold far over every cap", "flag:gold_over_cap", kept(&t.encode()));

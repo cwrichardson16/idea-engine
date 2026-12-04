@@ -108,8 +108,8 @@ on a local stack at 001-014.
 `put_save` looks at every upload before storing it (`supabase/migrations/017_save_sanity.sql`).
 
 - **Refused** (not stored; the game gets HTTP 422, keeps playing on its own copy and retries
-  every 15 s): only text the game itself can't read or must never take. `size` (over 100 KB;
-  real saves are under 3 KB), `shape` (not a kept village), `keep_count` (not one Keep),
+  every 15 s): only text the game itself can't read or must never take. `size` (over 32 KB;
+  the largest possible real save, Keep 8 with 225 walls, is ~7.6 KB), `shape` (not a kept village), `keep_count` (not one Keep),
   `contract_newer` (save contract above production's `save_contract_max()`), `older_client`
   (an older game build over a newer save).
 - **Flagged** (stored as always): `gold_over_cap`, `grain_over_cap`, `level_over_max`,
