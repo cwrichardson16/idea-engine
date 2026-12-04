@@ -17,8 +17,9 @@ from migration `supabase/migrations/016_backups.sql`.
 - Only the database owner can see it: the `backup` schema isn't exposed by the API and anon,
   authenticated and service_role have no access (tested).
 
-Every command below runs as-is from `village/` (it is read-only unless it says restore).
-`Q` is short for `supabase db query --linked --project-ref lqcecndhhmbifrxbexne`.
+Every command below runs as-is from `village/` (read-only unless it says restore or take).
+`supabase db query --linked` runs as the `postgres` role, which owns the backup schema
+(checked read-only on production: `select current_user` returns `postgres`).
 
 ## Is it working?
 
@@ -26,15 +27,15 @@ Every command below runs as-is from `village/` (it is read-only unless it says r
 
 `ok: true` means the newest daily snapshot is under 26 hours old. List them:
 
-    Q "select id, kind, taken_at, counts, bytes from backup.snapshots order by taken_at desc"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select id, kind, taken_at, counts, bytes from backup.snapshots order by taken_at desc"
 
 Did the jobs run?
 
-    Q "select j.jobname, d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid) where j.jobname like 'backup-%' order by d.start_time desc limit 6"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select j.jobname, d.status, d.start_time, d.return_message from cron.job_run_details d join cron.job j using (jobid) where j.jobname like 'backup-%' order by d.start_time desc limit 6"
 
 ## Before a risky release
 
-    Q "select backup.take('manual')"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.take('manual')"
 
 A manual snapshot is what restores use by default until the next daily one.
 
@@ -42,27 +43,30 @@ A manual snapshot is what restores use by default until the next daily one.
 
 Find the player id (by name, or by the sign-in email):
 
-    Q "select id, display_name, trophies from public.players where display_name ilike '%name%'"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select id, display_name, trophies from public.players where display_name ilike '%name%'"
 
 See what the backup holds for them first (optional):
 
-    Q "select s.id, s.taken_at, r.tbl, r.row from backup.rows r join backup.snapshots s on s.id = r.snap_id where r.player_id = '<id>' and r.tbl in ('saves', 'players') order by s.taken_at desc"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select s.id, s.taken_at, r.tbl, r.row from backup.rows r join backup.snapshots s on s.id = r.snap_id where r.player_id = '<id>' and r.tbl in ('saves', 'players') order by s.taken_at desc"
 
 Restore from the newest daily/manual snapshot (one command, one transaction):
 
-    Q "select backup.restore_player('<id>')"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.restore_player('<id>')"
 
 or from a named snapshot: `select backup.restore_player('<id>', <snapshot id>)`.
 
 What it does: the save (version bumped, so an open game gets a conflict and loads the restored
-save), the PvP base, name/level/trophies/keep/pvp_on, and every reward event applied since the
-snapshot is marked pending again so the player gets it back. Their Anki link is put back only if
+save), the PvP base, and name/level/trophies/keep/pvp_on. Reward events (the ledger) follow
+one rule: an event the snapshot has gets the snapshot's applied flag back (matched by id),
+because the restored save holds exactly those rewards; an event made after the snapshot is not
+in the restored save, so it is set pending and the game grants it once. No reward is lost or
+granted twice, and an undo puts the flags back exactly. Their Anki link is put back only if
 it is missing; add `, null, true` to overwrite it too (`restore_player('<id>', null, true)`).
 Nothing is deleted: a save made after the snapshot by a player who had none then is kept.
 
 ## Restore everyone
 
-    Q "select backup.restore_all()"
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.restore_all()"
 
 restore_all overwrites every player's progress made since the snapshot; the undo snapshot (below) can reverse it.
 
@@ -73,16 +77,18 @@ how many players and saves were restored and how many accounts were deleted sinc
 
 Every restore first takes a `pre-restore` snapshot and returns its id as `undo_snapshot`:
 
-    Q "select backup.restore_player('<id>', <undo_snapshot>)"     -- or restore_all(<undo_snapshot>)
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.restore_player('<id>', <undo_snapshot>)"
 
-## Copy a snapshot off the database
+or, after a restore_all:
 
-The backups live in the same database: if the project itself is lost, so are they. To keep one
-elsewhere (e.g. before a big migration):
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.restore_all(<undo_snapshot>)"
 
-    supabase db query --linked --project-ref lqcecndhhmbifrxbexne -o json "select tbl, player_id, row from backup.rows where snap_id = <id>" > snapshot-<id>.json
+The undo snapshot is deleted with the others after 14 days.
 
-Keep that file out of git (it holds player data).
+## Limits
+
+The backups live in the same database: if the project itself is lost, so are they. There is
+no off-database copy or import path yet.
 
 ## Applying 016 to production (needs Conner's OK)
 
@@ -90,8 +96,8 @@ Apply the file as one migration named `016_backups` (Supabase MCP `apply_migrati
 editor wrapped in `begin; … commit;` plus the `supabase_migrations.schema_migrations` row). It
 only adds the `backup` schema and two cron jobs; no player table changes. Then:
 
-    Q "select backup.daily()"     -- the first snapshot now, not tomorrow
-    Q "select backup.health()"    -- ok: true
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.daily()"     -- the first snapshot now, not tomorrow
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.health()"    -- ok: true
 
 Rollback: `supabase/rollback/016_backups_down.sql` (removes the jobs and the schema, with every
 snapshot). Local check: `bash supabase/tests/016_backups_check.sh supabase_db_<local project> [api_url anon_key]`

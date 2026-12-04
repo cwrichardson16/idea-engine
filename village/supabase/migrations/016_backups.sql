@@ -164,8 +164,10 @@ end $$;
 --    open game gets a conflict and loads the restored save (logic/src/cloud.rs);
 --  * base (PvP copy of the save): the snapshot's;
 --  * players: display_name, level, trophies, keep, pvp_on from the snapshot;
---  * events applied since the snapshot are marked unapplied, so the restored save
---    gets those grants (reviews, raid losses) again, as the ledger says it should;
+--  * events (the reward ledger): each event the snapshot has gets the snapshot's applied
+--    flag back, matched by id, because the restored save holds exactly those; an event
+--    made after the snapshot is not in that save, so it is set pending and the game
+--    grants it once. No reward is lost or granted twice (an undo puts the flags back too);
 --  * anki link: put back only if it is gone now, or when p_links is true.
 -- Nothing is ever deleted: a save or base the snapshot doesn't have is left as is.
 create function backup.restore_player(p_player uuid, p_snap bigint default null,
@@ -181,6 +183,8 @@ declare
   s public.saves;
   cur int;
   n_ev int := 0;
+  n_re int := 0;
+  n_new int := 0;
   did text[] := '{}';
 begin
   if not exists (select 1 from backup.rows where snap_id = sid and tbl = 'players' and player_id = p_player) then
@@ -222,12 +226,23 @@ begin
     did := did || 'bases'::text;
   end if;
 
+  -- Events in the snapshot: its applied flag, by id.
+  with f as (
+    update public.events e set applied = (b.row ->> 'applied')::boolean
+      from backup.rows b
+      where b.snap_id = sid and b.tbl = 'events' and b.player_id = p_player
+        and e.player_id = p_player and e.id = (b.row ->> 'id')::bigint
+        and e.applied is distinct from (b.row ->> 'applied')::boolean
+      returning e.applied)
+  select count(*) filter (where not f.applied), count(*) filter (where f.applied) into n_ev, n_re from f;
+  -- Events made after the snapshot: not in the restored save, so pending.
   update public.events e set applied = false
     where e.player_id = p_player and e.applied
       and not exists (select 1 from backup.rows b
                       where b.snap_id = sid and b.tbl = 'events' and b.player_id = p_player
-                        and (b.row ->> 'id')::bigint = e.id and (b.row ->> 'applied')::boolean);
-  get diagnostics n_ev = row_count;
+                        and (b.row ->> 'id')::bigint = e.id);
+  get diagnostics n_new = row_count;
+  n_ev := n_ev + n_new;
 
   select row into r from backup.rows where snap_id = sid and tbl = 'anki_links' and player_id = p_player;
   if r is not null and (p_links or not exists (select 1 from public.anki_links where player_id = p_player)) then
@@ -237,7 +252,7 @@ begin
   end if;
 
   return jsonb_build_object('player', p_player, 'from_snapshot', sid, 'undo_snapshot', pre,
-                            'restored', to_jsonb(did), 'events_unapplied', n_ev);
+                            'restored', to_jsonb(did), 'events_unapplied', n_ev, 'events_reapplied', n_re);
 end $$;
 
 -- Every player in the snapshot who still has an account. One transaction: all or nothing.
@@ -253,6 +268,7 @@ declare
   n int := 0;
   n_saves int := 0;
   n_ev int := 0;
+  n_re int := 0;
   res jsonb;
 begin
   for pid in
@@ -263,9 +279,10 @@ begin
     n := n + 1;
     n_saves := n_saves + (case when res -> 'restored' ? 'saves' then 1 else 0 end);
     n_ev := n_ev + (res ->> 'events_unapplied')::int;
+    n_re := n_re + (res ->> 'events_reapplied')::int;
   end loop;
   return jsonb_build_object('from_snapshot', sid, 'undo_snapshot', pre, 'players', n, 'saves', n_saves,
-    'events_unapplied', n_ev,
+    'events_unapplied', n_ev, 'events_reapplied', n_re,
     'skipped_deleted_accounts', (select count(*) from backup.rows b where b.snap_id = sid and b.tbl = 'players'
                                  and not exists (select 1 from public.players p where p.id = b.player_id)));
 end $$;

@@ -102,7 +102,7 @@ as $B "select public.put_save('v2|B later save', 7, 1)" >/dev/null
 qp -c "delete from auth.users where id = '$G'" >/dev/null
 eq "A is corrupt before the restore" "select text || ' v' || version from public.saves where player_id = '$A'" "v2|CORRUPT v3"
 eq "restore_player(A)" "select backup.restore_player('$A') - 'undo_snapshot' - 'player'" \
-  '{"restored": ["players", "saves", "bases", "anki_links"], "from_snapshot": 1, "events_unapplied": 1}'
+  '{"restored": ["players", "saves", "bases", "anki_links"], "from_snapshot": 1, "events_reapplied": 0, "events_unapplied": 1}'
 eq "A's save is back, version bumped past the live one" "select text || ' v' || version from public.saves where player_id = '$A'" "v2|A good save 2 v4"
 eq "A's trophies, base and link are back" "select (select trophies from public.players where id = '$A') || ' ' || (select gold from public.bases where player_id = '$A') || ' ' || (select baseline::text from public.anki_links where player_id = '$A')" '120 500 {"reviews": 11}'
 eq "the review applied into the bad save is pending again" "select string_agg(n || ':' || applied, ',' order by id) from public.events where player_id = '$A'" "5:true,2:false"
@@ -111,16 +111,28 @@ eq "an open game's next save (base 3) gets a conflict with the restored save" \
   "begin; set local \"request.jwt.claims\" = '{\"sub\":\"$A\",\"role\":\"authenticated\"}'; set local role authenticated; select public.put_save('v2|stale tab', 7, 3) ->> 'text'; commit;" "v2|A good save 2"
 eq "a pre-restore snapshot holds the corrupt save" "select row ->> 'text' from backup.rows r join backup.snapshots s on s.id = r.snap_id where s.kind = 'pre-restore' and r.tbl = 'saves' and r.player_id = '$A'" "v2|CORRUPT"
 U1=$(qp -c "select id from backup.snapshots where kind = 'pre-restore'")
-eq "undo: restore_player(A, pre-restore snapshot) brings the corrupt save back" "select backup.restore_player('$A', $U1) ->> 'from_snapshot'; select text from public.saves where player_id = '$A'" "$U1
+eq "undo: restore_player(A, pre-restore snapshot) brings the corrupt save back" "select backup.restore_player('$A', $U1) ->> 'events_reapplied'; select text from public.saves where player_id = '$A'" "1
 v2|CORRUPT"
+eq "undo: the review the corrupt save already holds is applied again (not granted twice)" "select string_agg(n || ':' || applied, ',' order by id) from public.events where player_id = '$A'" "5:true,2:true"
 got=$(qp -c "select backup.restore_player('bcbcbc09-0000-4000-8000-000000000009')" 2>&1 | head -1) || true
 [ "$got" = "ERROR:  player bcbcbc09-0000-4000-8000-000000000009 is not in backup 1" ] || fail "missing player: $got"
 echo "ok - a player missing from the backup is refused"; pass=$((pass + 1))
 eq "the latest daily/manual snapshot is the default (pre-restore ones are not)" "select backup.pick(null)" "1"
 
 echo "== restore all"
+# An event made after the snapshot, applied into the live save: after a restore it is pending.
+as $B "select public.put_save('v2|B later save 2', 7, 2)" >/dev/null
+qp -c "insert into public.events (player_id, kind, n, applied) values ('$B', 'review', 4, true)" >/dev/null
+EV() { qp -c "select string_agg(player_id::text || n || ':' || applied, ',' order by id) from public.events where player_id in ('$A', '$B')"; }
+BEFORE=$(EV)
 eq "restore_all()" "select backup.restore_all() - 'undo_snapshot'" \
-  '{"saves": 2, "players": 2, "from_snapshot": 1, "events_unapplied": 0, "skipped_deleted_accounts": 1}'
+  '{"saves": 2, "players": 2, "from_snapshot": 1, "events_reapplied": 0, "events_unapplied": 2, "skipped_deleted_accounts": 1}'
+eq "after restore_all: A's review and B's newer review are pending, the rest as in the backup" "select string_agg(n || ':' || applied, ',' order by id) from public.events where player_id in ('$A', '$B')" "5:true,2:false,9:true,4:false"
+UA=$(qp -c "select id from backup.snapshots where kind = 'pre-restore' order by id desc limit 1")
+eq "undo restore_all re-applies the 2 events the undo snapshot had applied" "select backup.restore_all($UA) ->> 'events_reapplied'" "2"
+eq "undo round trip: every event's applied flag is exactly as before restore_all" "select '$(EV)' = '$BEFORE'" "t"
+eq "undo round trip: saves as before restore_all" "select string_agg(text, ',' order by text) from public.saves where player_id in ('$A', '$B')" "v2|B later save 2,v2|CORRUPT"
+qp -c "select backup.restore_all()" >/dev/null
 eq "A and B both back to the backup" "select string_agg(text, ',' order by text) from public.saves where player_id in ('$A', '$B')" "v2|A good save 2,v2|B save"
 
 echo "== a NOT NULL DEFAULT column added after the snapshot"
