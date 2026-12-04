@@ -909,6 +909,25 @@ fn hud_after(sim: &Sim<Village>) -> Hud {
     hud(sim.world(), now_ms(sim.world()), String::new())
 }
 
+/// A release (production-trust) build never turns dev shortcuts on, whatever
+/// the page sends: `devHarness` in a player's storage only posts `devmode on`.
+/// This (development) build honours it; the gate itself is checked for both
+/// trusts. tools/check-release-dev.sh drives the real release build.
+#[test]
+fn devmode_is_ignored_in_a_release_build() {
+    assert!(release_trust(Some("production")));
+    for t in [None, Some("development"), Some("prod"), Some("productionx"), Some("")] {
+        assert!(!release_trust(t), "{t:?} is not a release build");
+    }
+    assert!(!dev_allowed(true, true), "a release build ignores devmode on");
+    assert!(dev_allowed(false, true) && !dev_allowed(false, false));
+    assert!(!RELEASE, "tests build with development trust");
+    let mut sim = new_sim();
+    sim.post("devmode on");
+    sim.run(100.0);
+    assert_eq!(hud_after(&sim).dev, dev_allowed(RELEASE, true));
+}
+
 #[test]
 fn surrender_ends_the_raid_with_what_was_won() {
     let mut sim = raid_world();
