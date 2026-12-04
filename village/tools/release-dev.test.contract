@@ -1,0 +1,31 @@
+// Run only against a release build, by tools/check-release-dev.sh (it lives in
+// tools/ so `test web` never runs it on a development build, where dev mode works).
+// A player's stored devHarness, and a posted `devmode on`, change nothing there.
+// Production is never reached: every fetch to it fails.
+
+test "A release build ignores devHarness: no dev buttons, no dev commands"
+  fail fetch "https://lqcecndhhmbifrxbexne.supabase.co"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  clock +200
+  expect state devHarness == true
+  expect state hud.dev == false
+  expect tree has "hud-level"
+  expect tree missing "dev-rich"
+  expect tree missing "dev-army"
+  expect tree missing "dev-th"
+  expect tree missing "dev-spring"
+  expect tree missing "dev-lore"
+  expect tree missing "review"
+  type world message devmode on
+  clock +200
+  type world message dev th
+  type world message review
+  clock +300
+  expect state hud.dev == false
+  expect tree missing "dev-th"
+  expect text "hud-level" == "1"
+  expect state hud.knowledge == 0

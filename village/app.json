@@ -24,6 +24,10 @@
       "bash",
       "tools/release-build.sh"
     ],
+    "release-dev-check": [
+      "bash",
+      "tools/check-release-dev.sh"
+    ],
     "referee-wasm": [
       "bash",
       "tools/build-referee-wasm.sh"
