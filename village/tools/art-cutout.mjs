@@ -1,0 +1,423 @@
+#!/usr/bin/env node
+// Cuts the approved painted art (village/artifacts/level-art/round2, kept out of git:
+// ~150 MB of 1024px PNGs) into the menu pictures the game ships:
+//   assets/icons/b-<pic>-<level>.webp    every building kind × level (256×256)
+//   assets/portraits/<troop>-<level>.webp  every troop × level (240×300, the card slot)
+//   assets/portraits/<hero>-<look>.webp   the Dragon Knight's six looks (300×300)
+//
+// Per picture: the flat cream background goes (flood fill from the border at 8%
+// fuzz, the art's own background colour); the tile's thick side and the shadow
+// under it go (a cut along the tile's top face, found from its dark green side
+// band); buildings keep the top face as a pad, troops and heroes lose it too
+// (a second fill from the face's front edge) so the figure fills its card; a
+// 1px erode + blur feathers the edge so no cream fringe is left; then trim and fit.
+// Only ImageMagick (`magick`) and Node/Bun; the same input always writes the same
+// files. Run from anywhere:
+//   node village/tools/art-cutout.mjs --src <round2 dir> [--only keep,bowman] [--sheet out.png]
+// The pixel work is plain JS on raw RGB so every step is visible and deterministic.
+// CUT_DEBUG=1 prints each tile fit; CUT_SAVE=<dir> keeps each full-size cut-out to look at.
+
+import { execFileSync } from "node:child_process";
+import { mkdirSync, existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const village = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const opt = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const src = resolve(opt("src", join(village, "artifacts/level-art/round2")));
+const only = opt("only", "") ? opt("only", "").split(",") : null;
+const sheet = opt("sheet", "");
+
+// The game's names (screens::pic, Troop::key, Hero::key) → the art folders.
+export const BUILDINGS = {
+  keep: ["keep", 8], mint: ["mint", 12], farm: ["farm", 12], treasury: ["treasury", 11],
+  granary: ["granary", 11], lodge: ["masons-lodge", 1], barracks: ["barracks", 10],
+  muster: ["muster-ground", 6], ballista: ["ballista", 10], watchtower: ["watchtower", 10],
+  wall: ["wall", 8], trebuchet: ["trebuchet", 6], powderkeg: ["powder-keg", 5],
+  snare: ["snare", 3], greatkeg: ["great-keg", 3], scholarshall: ["scholars-hall", 6],
+  skyguard: ["skyguard", 6], magetower: ["mage-tower", 6], chapel: ["chapel", 3], skykeg: ["sky-keg", 3],
+};
+export const TROOPS = {
+  fighter: "spearman", archer: "bowman", brute: "lancer", looter: "cutpurse",
+  sapper: "sapper", balloon: "balloonist", wizard: "wizard",
+};
+export const TROOP_LEVELS = 5;
+export const HERO_LOOKS = 6;
+
+// Per-picture fixes found by looking at every output (the default fuzz is 8%).
+const FUZZ = {
+  // Look 5 and 6 have soft wing shadows on the cream beside the tile.
+  "dragon-knight/look5": 0.15,
+  "dragon-knight/look6": 0.15,
+  // Skyguard 5 and 6: a light shadow beside the plinth.
+  "skyguard/L5": 0.12,
+  "skyguard/L6": 0.12,
+};
+// Pictures with a lighter-than-cream patch shut in by shadow (look 5 and 6's
+// pasted backdrop): light, grey pockets of 200+ pixels go too.
+const LIGHT_POCKETS = new Set(["dragon-knight/look5", "dragon-knight/look6", "skyguard/L5", "skyguard/L6"]);
+
+const S = 1024;
+
+function readRgb(file) {
+  const buf = execFileSync("magick", [file, "-resize", `${S}x${S}!`, "-depth", "8", "-alpha", "off", "-colorspace", "sRGB", "rgb:-"], { maxBuffer: 64 << 20 });
+  if (buf.length !== S * S * 3) throw new Error(`${file}: unexpected size ${buf.length}`);
+  return buf;
+}
+
+// Hue in degrees (0 red, 120 green, 240 blue).
+function hue(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d === 0) return 0;
+  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+const lum = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+const dist = (px, i, c) => Math.hypot(px[i] - c[0], px[i + 1] - c[1], px[i + 2] - c[2]) / (255 * Math.sqrt(3));
+
+// Flood `alpha` to 0 from `seeds` over pixels within `fuzz` of `ref` (ImageMagick's
+// floodfill rule: each pixel against the target colour, 4-connected).
+function flood(px, alpha, seeds, ref, fuzz, allowed = () => true) {
+  const seen = new Uint8Array(S * S);
+  const stack = [];
+  for (const s of seeds) if (!seen[s] && alpha[s] && dist(px, s * 3, ref) <= fuzz && allowed(s)) { seen[s] = 1; stack.push(s); }
+  while (stack.length) {
+    const p = stack.pop();
+    alpha[p] = 0;
+    const x = p % S, y = (p / S) | 0;
+    const ns = [x > 0 ? p - 1 : -1, x < S - 1 ? p + 1 : -1, y > 0 ? p - S : -1, y < S - 1 ? p + S : -1];
+    for (const n of ns) {
+      if (n < 0 || seen[n] || !alpha[n]) continue;
+      seen[n] = 1;
+      if (dist(px, n * 3, ref) <= fuzz && allowed(n)) stack.push(n);
+    }
+  }
+}
+
+function median(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[s.length >> 1] : 0;
+}
+
+// Tile green: mint on top, a darker green or teal side (green over red, blue at most a little over green).
+const isTile = (px, i) => px[i + 1] > px[i] + 8 && px[i + 1] > px[i + 2] - 12 && px[i + 1] > 80;
+
+function cutout(file, key, mode) {
+  const px = readRgb(file);
+  const alpha = new Uint8Array(S * S).fill(255);
+  // 1. The cream: its colour is the border's median; fill in from every border pixel.
+  const border = [];
+  for (let k = 0; k < S; k++) border.push(k, (S - 1) * S + k, k * S, k * S + S - 1);
+  const ref = [0, 1, 2].map((c) => median(border.map((p) => px[p * 3 + c])));
+  flood(px, alpha, border, ref, FUZZ[key] ?? 0.08);
+  // Cream shut in by the figure (between a wing and a body): pockets of at
+  // least 200 pixels within 4% of the cream go too.
+  {
+    const light = LIGHT_POCKETS.has(key);
+    const pocket = (p) => {
+      if (dist(px, p * 3, ref) <= 0.04) return true;
+      if (!light) return false;
+      const r = px[p * 3], g = px[p * 3 + 1], b = px[p * 3 + 2];
+      return lum(r, g, b) > 185 && Math.max(r, g, b) - Math.min(r, g, b) < 40;
+    };
+    const seen = new Uint8Array(S * S);
+    for (let p = 0; p < S * S; p++) {
+      if (seen[p] || !alpha[p] || !pocket(p)) continue;
+      const region = [p], stack = [p];
+      seen[p] = 1;
+      while (stack.length) {
+        const q = stack.pop();
+        const x = q % S, y = (q / S) | 0;
+        for (const m of [x > 0 ? q - 1 : -1, x < S - 1 ? q + 1 : -1, y > 0 ? q - S : -1, y < S - 1 ? q + S : -1]) {
+          if (m >= 0 && !seen[m] && alpha[m] && pocket(m)) { seen[m] = 1; stack.push(m); region.push(m); }
+        }
+      }
+      if (region.length >= 200) for (const q of region) alpha[q] = 0;
+    }
+  }
+
+  // 2. The tile: per column, the lowest opaque pixel is the bottom of its side
+  // band when it is tile green. The band's height (dark green above that
+  // bottom) is the same everywhere; the top face ends where the band starts.
+  // A few late levels pave the tile in stone: then the tile is whatever is
+  // well away from the cream (the soft shadow under it is close to cream).
+  const findBottom = (isPart) => {
+    const bottom = new Int32Array(S).fill(-1);
+    for (let x = 0; x < S; x++) {
+      for (let y = S - 1; y >= 0; y--) {
+        const p = y * S + x;
+        // The lowest run of 8 tile pixels (a soft shadow under the tile
+        // can sit below it, not quite cream).
+        if (!alpha[p] || !isPart(p)) continue;
+        let run = 1;
+        while (run < 8 && y - run >= 0 && isPart(p - run * S)) run++;
+        if (run < 8) continue;
+        bottom[x] = y;
+        break;
+      }
+    }
+    return bottom;
+  };
+  // The tile's outline at the bottom is a V: two straight edges meeting at its
+  // front corner, the tile's lowest point. Each edge is fitted (median slope
+  // over point pairs, then again without the points that hang below it: a wall
+  // or banner pole in front of the side band), so nothing standing over the
+  // edge bends the cut. The tile is symmetric about that corner, so its right
+  // end mirrors its left (a shadow running off the picture can't stretch it).
+  const fit = (bottom, lo, hi) => {
+    let pts = [];
+    for (let x = Math.round(lo); x <= hi; x++) if (bottom[x] >= 0) pts.push([x, bottom[x]]);
+    let line = [0, 0];
+    for (let pass = 0; pass < 3 && pts.length >= 8; pass++) {
+      const slopes = [];
+      const step = Math.max(1, Math.floor(pts.length / 60));
+      for (let i = 0; i < pts.length; i += step)
+        for (let j = i + step; j < pts.length; j += step)
+          if (pts[j][0] - pts[i][0] >= 30) slopes.push((pts[j][1] - pts[i][1]) / (pts[j][0] - pts[i][0]));
+      const k = median(slopes);
+      line = [k, median(pts.map(([x, y]) => y - k * x))];
+      pts = pts.filter(([x, y]) => y - (line[0] * x + line[1]) <= 3);
+    }
+    return line;
+  };
+  const plausible = (k, sign) => sign * k >= 0.48 && sign * k <= 0.95;
+  const geometry = (isPart) => {
+    const bottom = findBottom(isPart);
+    const cols = [...bottom.keys()].filter((x) => bottom[x] >= 0);
+    if (cols.length < 100) return null;
+    // The front corner: the lowest point of the bottom smoothed over 31 columns.
+    let cx = -1, best = -1;
+    for (const x of cols) {
+      const ys = [];
+      for (let d = -15; d <= 15; d++) if (bottom[x + d] >= 0) ys.push(bottom[x + d]);
+      const m = median(ys);
+      if (ys.length > 20 && m > best) { best = m; cx = x; }
+    }
+    const x0 = cols[0];
+    // Its right end: where the tile really ends, but never past 5% beyond the mirror of its left.
+    const half = cx - x0, x1 = Math.min(S - 1, cols[cols.length - 1], Math.round(cx + 1.05 * half));
+    if (half < 150) return null;
+    const left = fit(bottom, x0 + 0.08 * 2 * half, cx - 0.08 * 2 * half);
+    const right = fit(bottom, cx + 0.08 * 2 * half, x1 - 0.08 * 2 * half);
+    return { bottom, x0, x1, cx, left, right };
+  };
+  const green = geometry((p) => isTile(px, p * 3));
+  const paved = () => geometry((p) => alpha[p] && dist(px, p * 3, ref) > 0.14);
+  const ok = (g) => g && plausible(g.left[0], 1) && plausible(g.right[0], -1);
+  let g = ok(green) ? green : null;
+  if (!g) {
+    const alt = paved();
+    g = ok(alt) ? alt : green || alt;
+  }
+  if (!g) throw new Error(`${key}: no tile found`);
+  // One edge still off (hidden behind things): mirror the other about the corner.
+  if (!plausible(g.left[0], 1) && plausible(g.right[0], -1)) {
+    const yv = g.right[0] * g.cx + g.right[1];
+    g.left = [-g.right[0], yv + g.right[0] * g.cx];
+  } else if (!plausible(g.right[0], -1) && plausible(g.left[0], 1)) {
+    const yv = g.left[0] * g.cx + g.left[1];
+    g.right = [-g.left[0], yv + g.left[0] * g.cx];
+  }
+  const { bottom, x0, x1, left, right } = g;
+  const w = x1 - x0;
+  const isGreen = g === green;
+  const edge = (x) => {
+    const c = Math.min(x1, Math.max(x0, x));
+    return Math.min(left[0] * c + left[1], right[0] * c + right[1]);
+  };
+  // The band's height: walking up from the edge, where the light face starts
+  // (half way from the band's colour to the face's), over the middle columns
+  // whose bottom is on the fitted edge.
+  const bands = [];
+  for (let x = x0 + (w >> 2); x <= x1 - (w >> 2); x += 2) {
+    const yb = Math.round(edge(x));
+    if (bottom[x] < 0 || Math.abs(bottom[x] - yb) > 3) continue;
+    const L = (y) => lum(px[(y * S + x) * 3], px[(y * S + x) * 3 + 1], px[(y * S + x) * 3 + 2]);
+    const side = median([4, 6, 8, 10, 12].map((d) => L(yb - d)));
+    const face = median([70, 80, 90].map((d) => L(Math.max(0, yb - d))));
+    if (face - side < 20) continue;
+    let y = yb - 4;
+    while (y > yb - 120 && L(y) < side + (face - side) * 0.5) y--;
+    bands.push(yb - y);
+  }
+  const band = bands.length >= 6 ? median(bands) : isGreen ? Math.round(0.062 * w) : 0;
+  if (process.env.CUT_DEBUG) console.error(key, JSON.stringify({ isGreen, x0, x1, left, right, band, n: bands.length }));
+  // The cut: the V raised by the band, level past the tile's ends.
+  const cut = new Int32Array(S);
+  // Troops and heroes lose the face anyway: their cut sits 8px higher, above the front rim's highlight.
+  const lift = mode === "building" ? 0 : 8;
+  for (let x = 0; x < S; x++) cut[x] = Math.round(edge(x)) - band - lift;
+  for (let x = 0; x < S; x++) for (let y = Math.max(0, cut[x]); y < S; y++) alpha[y * S + x] = 0;
+
+  // Past the tile's ends only shadows on the cream are grey: light, low-colour
+  // pixels there go (a banner or a wing tip is coloured and stays).
+  for (let p = 0; p < S * S; p++) {
+    const x = p % S;
+    if (!alpha[p] || (x >= x0 - 2 && x <= x1 + 2)) continue;
+    const r = px[p * 3], g = px[p * 3 + 1], b = px[p * 3 + 2];
+    if (Math.max(r, g, b) - Math.min(r, g, b) < 30 && lum(r, g, b) > 120) alpha[p] = 0;
+  }
+
+  // 3. Troops and heroes: the face goes too. It is filled from just above its
+  // front edges, against the face's own colour there, staying in the tile's
+  // diamond (above its back edges: the left and right corners at the tile's ends).
+  if (mode !== "building") {
+    const seeds = [];
+    for (let x = x0 + 6; x <= x1 - 6; x += 3) {
+      const p = (cut[x] - 4) * S + x;
+      if (alpha[p] && isTile(px, p * 3)) seeds.push(p);
+    }
+    const face = [0, 1, 2].map((c) => median(seeds.map((p) => px[p * 3 + c])));
+    // The face is a parallelogram: its back edges run parallel to the front
+    // ones, from the left and right corners (give or take 26px: the lens).
+    const ly = left[0] * x0 + left[1] - band, ry = right[0] * x1 + right[1] - band;
+    const back = (x) => Math.max(ly + right[0] * (x - x0), ry + left[0] * (x - x1));
+    const inDiamond = (p) => {
+      const x = p % S, y = (p / S) | 0;
+      // The lens bends the back edges up to ~50px above the parallel guess; the fill is held by colour, this only keeps it off the figure's upper half.
+      return y >= back(x) - 60;
+    };
+    // The lower part of the face, for the passes that no fill holds back.
+    const inLower = (p) => ((p / S) | 0) >= back(p % S) - 6;
+    // The figure's shadow on the face is a dull dark teal: hue 95-196, blue near red or over it
+    // (a blue-grey tunic is 200+, a green hood has blue well under red), green well over red,
+    // not saturated (a green cape is), darker than the face.
+    const faceLum = lum(face[0], face[1], face[2]);
+    const shade = (p) => {
+      const r = px[p * 3], g = px[p * 3 + 1], b = px[p * 3 + 2];
+      const h = hue(r, g, b);
+      const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(1, Math.max(r, g, b));
+      return h >= 95 && h <= 196 && g - r >= 12 && b - r >= -5 && sat < 0.62 && lum(r, g, b) < faceLum;
+    };
+    // Above the lower part (where the lens may have put the back edges) only
+    // pixels very close to the face's colour count, so a green tunic stays.
+    const faceOrShade = (p) =>
+      inLower(p) ? (isTile(px, p * 3) && dist(px, p * 3, face) <= 0.13) || shade(p) : inDiamond(p) && ((isTile(px, p * 3) && dist(px, p * 3, face) <= 0.06) || shade(p));
+    flood(px, alpha, seeds, face, Infinity, faceOrShade);
+    // What is left of the face: green pixels inside the diamond that are
+    // face-coloured (behind the figure's legs, the back rim's highlight).
+    for (let p = 0; p < S * S; p++) {
+      if (alpha[p] && inLower(p) && isTile(px, p * 3) && dist(px, p * 3, face) <= 0.13) alpha[p] = 0;
+    }
+    // Whatever rim is left is a green line a few pixels wide: an opening (7px)
+    // finds thin pieces, and the green ones (green over red) go. A spear, a
+    // bowstring or a sword is thin too, but brown or grey, so it stays.
+    const box = (src, r, take) => {
+      const tmp = new Uint8Array(S * S), out = new Uint8Array(S * S);
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          let v = take === "min" ? 1 : 0;
+          for (let d = -r; d <= r; d++) {
+            const q = Math.min(S - 1, Math.max(0, x + d));
+            v = take === "min" ? Math.min(v, src[y * S + q]) : Math.max(v, src[y * S + q]);
+          }
+          tmp[y * S + x] = v;
+        }
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          let v = take === "min" ? 1 : 0;
+          for (let d = -r; d <= r; d++) {
+            const q = Math.min(S - 1, Math.max(0, y + d));
+            v = take === "min" ? Math.min(v, tmp[q * S + x]) : Math.max(v, tmp[q * S + x]);
+          }
+          out[y * S + x] = v;
+        }
+      return out;
+    };
+    const solid = alpha.map((a) => (a ? 1 : 0));
+    const opened = box(box(solid, 3, "min"), 3, "max");
+    for (let p = 0; p < S * S; p++) {
+      if (alpha[p] && !opened[p] && inDiamond(p) && px[p * 3 + 1] > px[p * 3] + 8) alpha[p] = 0;
+    }
+  }
+
+  // 4. Islands: specks the fills left (a bevel highlight, a stray shadow) go;
+  // anything with at least 1/40 of the biggest piece's pixels stays.
+  const label = new Int32Array(S * S).fill(-1);
+  const sizes = [];
+  for (let p = 0; p < S * S; p++) {
+    if (!alpha[p] || label[p] >= 0) continue;
+    const id = sizes.length, stack = [p];
+    label[p] = id;
+    let n = 0;
+    while (stack.length) {
+      const q = stack.pop();
+      n++;
+      const x = q % S, y = (q / S) | 0;
+      for (const m of [x > 0 ? q - 1 : -1, x < S - 1 ? q + 1 : -1, y > 0 ? q - S : -1, y < S - 1 ? q + S : -1]) {
+        if (m >= 0 && alpha[m] && label[m] < 0) { label[m] = id; stack.push(m); }
+      }
+    }
+    sizes.push(n);
+  }
+  // A smaller piece that is mostly shadow teal (troops: the end of a shadow) goes too.
+  const biggest = Math.max(...sizes);
+  const teal = new Int32Array(sizes.length);
+  for (let p = 0; p < S * S; p++) {
+    if (!alpha[p]) continue;
+    const h = hue(px[p * 3], px[p * 3 + 1], px[p * 3 + 2]);
+    if (h >= 95 && h <= 220) teal[label[p]]++;
+  }
+  const drop = sizes.map((n, id) => n * 40 < biggest || (mode !== "building" && n * 5 < biggest && teal[id] * 2 > n));
+  for (let p = 0; p < S * S; p++) if (alpha[p] && drop[label[p]]) alpha[p] = 0;
+
+  const rgba = Buffer.alloc(S * S * 4);
+  for (let p = 0; p < S * S; p++) {
+    rgba[p * 4] = px[p * 3];
+    rgba[p * 4 + 1] = px[p * 3 + 1];
+    rgba[p * 4 + 2] = px[p * 3 + 2];
+    rgba[p * 4 + 3] = alpha[p];
+  }
+  if (process.env.CUT_SAVE) execFileSync("magick", ["-size", `${S}x${S}`, "-depth", "8", "rgba:-", join(process.env.CUT_SAVE, key.replace("/", "-") + ".png")], { input: rgba });
+  return rgba;
+}
+
+// 5. Feather, trim, fit and encode. Buildings sit at the bottom of a square;
+// troops stand at the bottom of the 4:5 card slot with a little room round them.
+function finish(rgba, out, w, h, pad) {
+  mkdirSync(dirname(out), { recursive: true });
+  execFileSync("magick", [
+    "-size", `${S}x${S}`, "-depth", "8", "rgba:-",
+    "-channel", "A", "-morphology", "Erode", "Disk:1", "-blur", "0x1", "+channel",
+    "-trim", "+repage",
+    "-filter", "Lanczos", "-resize", `${w - 2 * pad}x${h - pad}>`,
+    "-background", "none", "-gravity", "south", "-extent", `${w - 2 * pad}x${h - pad}`,
+    "-gravity", "center", "-extent", `${w}x${h}`,
+    "-strip", "-define", "webp:method=6", "-define", "webp:alpha-quality=95", "-quality", "86",
+    out,
+  ], { input: rgba });
+}
+
+const jobs = [];
+for (const [pic, [dir, levels]] of Object.entries(BUILDINGS))
+  for (let l = 1; l <= levels; l++) jobs.push({ key: `${dir}/L${l}`, mode: "building", out: `assets/icons/b-${pic}-${l}.webp`, w: 256, h: 256, pad: 2 });
+for (const [troop, dir] of Object.entries(TROOPS))
+  for (let l = 1; l <= TROOP_LEVELS; l++) jobs.push({ key: `${dir}/L${l}`, mode: "troop", out: `assets/portraits/${troop}-${l}.webp`, w: 240, h: 300, pad: 10 });
+for (let l = 1; l <= HERO_LOOKS; l++) jobs.push({ key: `dragon-knight/look${l}`, mode: "hero", out: `assets/portraits/dragonknight-${l}.webp`, w: 300, h: 300, pad: 8 });
+
+const done = [];
+for (const j of jobs) {
+  if (only && !only.some((o) => j.key.startsWith(o + "/") || j.out.includes(o))) continue;
+  const file = join(src, `${j.key}.png`);
+  if (!existsSync(file)) throw new Error(`missing source ${file}`);
+  finish(cutout(file, j.key, j.mode), join(village, j.out), j.w, j.h, j.pad);
+  done.push(j.out);
+  process.stdout.write(`${j.out}\n`);
+}
+
+// A contact sheet to look at every cut-out on cream and on dark (halos show on both).
+if (sheet && done.length) {
+  for (const [bg, suffix] of [["#f3e6cb", ""], ["#2b2b33", "-dark"]]) {
+    const cmd = [];
+    for (let r = 0; r < done.length; r += 8) {
+      cmd.push("(");
+      for (const o of done.slice(r, r + 8)) cmd.push("(", join(village, o), "-resize", "160x160", "-background", bg, "-gravity", "center", "-extent", "172x172", ")");
+      cmd.push("+append", ")");
+    }
+    execFileSync("magick", [...cmd, "-background", bg, "-gravity", "west", "-append", resolve(sheet).replace(/\.png$/, `${suffix}.png`)]);
+  }
+}
