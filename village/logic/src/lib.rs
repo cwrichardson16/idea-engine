@@ -13,6 +13,8 @@ pub mod cloud;
 pub mod pvp;
 pub mod roost;
 pub mod look;
+pub mod paint;
+mod paint_cards;
 pub mod screens;
 
 /// Dev shortcuts (`dev …`, the test `review`) only work after a `devmode on`
@@ -956,6 +958,20 @@ impl Game for Village {
 
     fn present(p: &mut Present<'_>, _: &Options) {
         look::present(p);
+        // The painted buildings' hinged cards (paint.rs), built when first shown.
+        let mut cards: Vec<&'static paint::Card> = Vec::new();
+        p.for_each::<Mesh>(|_, m| {
+            if let Mesh::Asset(name) = m {
+                if let Some(c) = paint::by_name(name) {
+                    if !cards.contains(&c) {
+                        cards.push(c);
+                    }
+                }
+            }
+        });
+        for c in cards {
+            let _ = p.cosmetic_model(&paint::name(c), || paint::model(c));
+        }
         // The Dragon Knight in his own colours, at home and in a raid.
         let mut heroes: Vec<Entity> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| fight::hero_entities(&f));
         heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
@@ -3156,6 +3172,22 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if busy && level == 0 && kind != Kind::Wall {
         return new_site(w, cx, cz, s);
     }
+    // Painted kinds (paint.rs): the painting's hinged card on its own pad. A
+    // ghost is the real thing too (the green or red footprint under it says
+    // whether it fits).
+    if let Some(card) = paint::model_name(kind, level.max(1)) {
+        let mut parts = vec![w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset(card)))];
+        if busy {
+            // The next level's painting, hidden: its texture loads while the
+            // masons work, so the upgraded building never draws blank.
+            if let Some(next) = paint::model_name(kind, level + 1).filter(|n| paint::model_name(kind, level).as_ref() != Some(n)) {
+                parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset(next), Visible(false))));
+            }
+            site(w, &mut parts, cx, cz, s);
+        }
+        let _ = (ready, ghost, enemy);
+        return parts;
+    }
     if kind == Kind::Mortar {
         return spawn_trebuchet(w, cx, cz, busy);
     }
@@ -3706,7 +3738,7 @@ fn place_labels(w: &mut World) {
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
     for d in &shown {
-        let Some(kind) = w.resource::<Town>().get(d.id).map(|b| b.kind) else { continue };
+        let Some((kind, level)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.level)) else { continue };
         let s = kind.size() as f32;
         let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
         for &e in &d.parts {
@@ -3723,7 +3755,7 @@ fn place_labels(w: &mut World) {
                 continue;
             }
             if name.starts_with("z-") {
-                let at = centre + Vec3::new(0.6, label_height(kind) - 0.4, -0.6);
+                let at = centre + Vec3::new(0.6, label_height(kind, level) - 0.4, -0.6);
                 if let Some((p, wpx)) = px(at, placed.width) {
                     zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2, p.x + wpx / 2.0, p.y]));
                 }
@@ -3744,7 +3776,7 @@ fn place_labels(w: &mut World) {
             let (mut at, mut anchor, mut rect) = (below, [0.5, 1.0], [0.0; 4]);
             let mut found = false;
             while lift < 4.0 {
-                let above = centre + Vec3::new(0.0, label_height(kind) + lift, 0.0);
+                let above = centre + Vec3::new(0.0, label_height(kind, level) + lift, 0.0);
                 let Some((p, wpx)) = px(above, placed.width) else { break };
                 let hpx = wpx * tall;
                 let flip = p.y - hpx < hud_band(view, p.x);
@@ -3790,10 +3822,10 @@ fn place_labels(w: &mut World) {
     };
     let spot = if let Some(kind) = placing {
         let g = &w.resource::<Shown>().ghost;
-        Some(Vec3::new(g.home.x, label_height(kind) * 0.8, g.home.y) + g.shift)
+        Some(Vec3::new(g.home.x, label_height(kind, 1) * 0.8, g.home.y) + g.shift)
     } else if moving != 0 {
-        let kind = w.resource::<Town>().get(moving).map(|b| b.kind);
-        shown.iter().find(|d| d.id == moving).zip(kind).map(|(d, k)| Vec3::new(d.home.x, label_height(k) * 0.8, d.home.y) + d.shift)
+        let kind = w.resource::<Town>().get(moving).map(|b| (b.kind, b.level));
+        shown.iter().find(|d| d.id == moving).zip(kind).map(|(d, (k, l))| Vec3::new(d.home.x, label_height(k, l) * 0.8, d.home.y) + d.shift)
     } else {
         None
     };
@@ -3806,8 +3838,8 @@ fn place_labels(w: &mut World) {
                 .iter()
                 .filter(|d| row.contains(&d.id))
                 .filter_map(|d| {
-                    let k = w.resource::<Town>().get(d.id).map(|b| b.kind)?;
-                    screen_at(view, Vec3::new(d.home.x, label_height(k) * 0.8, d.home.y) + d.shift, &v)
+                    let (k, l) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.level))?;
+                    screen_at(view, Vec3::new(d.home.x, label_height(k, l) * 0.8, d.home.y) + d.shift, &v)
                 })
                 .collect();
             if pts.is_empty() {
@@ -3829,17 +3861,24 @@ fn place_labels(w: &mut World) {
     w.resource_mut::<Shown>().buildings = shown;
 }
 
-/// How high a building's roof is (its model's top), for the collect bubble.
-fn roof(kind: Kind) -> f32 {
+/// How high a building's roof is (its model's or painting's top), for the collect bubble.
+fn roof(kind: Kind, level: u8) -> f32 {
+    if let Some(top) = paint::top(kind, level) {
+        return top;
+    }
     match kind {
         Kind::GoldMine => 1.15,
         Kind::ElixirCollector => 0.8,
-        _ => label_height(kind) - 0.8,
+        _ => label_height(kind, level) - 0.8,
     }
 }
 
-/// How high above the ground a building's floating label sits.
-fn label_height(kind: Kind) -> f32 {
+/// How high above the ground a building's floating label sits: just over a
+/// painting's top, or over the model's.
+fn label_height(kind: Kind, level: u8) -> f32 {
+    if let Some(top) = paint::top(kind, level) {
+        return top + 0.3;
+    }
     match kind {
         Kind::TownHall => 3.4,
         Kind::BuilderHut => 1.9,
@@ -4045,11 +4084,13 @@ fn draw(w: &mut World) {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
         if (id == selected || row.contains(&id)) && !is_lifted(id) {
-            // Selected: a soft light footprint under it.
+            // Selected: a soft light footprint under it (under a painting's
+            // pad, a little wider, so its rim glows round the pad).
             let (cx, cz) = centre(x, z, kind.size());
-            let s = kind.size() as f32;
+            let painted = paint::card(kind, level).is_some();
+            let s = kind.size() as f32 + if painted { 0.3 } else { 0.0 };
             parts.push(w.spawn((
-                Transform::at(cx, 0.03, cz),
+                Transform::at(cx, if painted { 0.01 } else { 0.03 }, cz),
                 Mesh::plane(s, s),
                 Material::hex("#f5fff5").emissive(0.35, 0.4, 0.35),
             )));
@@ -4059,7 +4100,7 @@ fn draw(w: &mut World) {
             // building site's name, level and timer; the selected one's name
             // and level; a "Z" over a sleeping mason's home.
             let (cx, cz) = centre(x, z, kind.size());
-            let up = label_height(kind);
+            let up = label_height(kind, level);
             if busy {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
             } else if id == selected && id != moving {
@@ -4068,7 +4109,7 @@ fn draw(w: &mut World) {
             // A producer with plenty to collect: a coin or grain bubble just
             // over its roof (Clash), not while its name tag shows.
             if ready && !busy && id != selected && kind.production(level.max(1)).is_some() {
-                parts.push(w.spawn((Transform::at(cx, roof(kind) + 0.12, cz), Placed::child(format!("bubble-{id}")).width(1.5))));
+                parts.push(w.spawn((Transform::at(cx, roof(kind, level) + 0.12, cz), Placed::child(format!("bubble-{id}")).width(1.5))));
             }
             if !busy && id != selected && idle.contains(&id) {
                 parts.push(w.spawn((Transform::at(cx + 0.6, up - 0.4, cz - 0.6), Placed::child(format!("z-{id}")).width(1.6))));

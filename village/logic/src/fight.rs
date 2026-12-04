@@ -709,7 +709,8 @@ pub fn wanted_bars(b: &Battle) -> Vec<(bool, u32, Vec3, f32, f32, f32)> {
             let (cx, cz) = t.centre();
             let (x, z) = world_xz(cx, cz);
             let s = t.kind.size() as f32;
-            let top = 1.2 + s * 0.6;
+            // Just over a painting's top (paint.rs), or over the model.
+            let top = crate::paint::top(t.kind, t.level).map_or(1.2 + s * 0.6, |y| y + 0.15);
             out.push((false, i as u32, Vec3::new(x, top, z), s * 0.75, BAR_H_BUILDING, t.hp as f32 / t.max_hp as f32));
         }
     }
