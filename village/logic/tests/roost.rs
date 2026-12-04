@@ -112,7 +112,7 @@ fn the_pvp_base_leaves_the_roost_out() {
 
 #[test]
 fn a_keep_4_village_gets_a_free_roost_and_a_packed_one_a_free_price() {
-    let v21 = |t: &Town| t.encode().replacen(&format!("#{SAVE_CONTRACT},"), "#21,", 1);
+    let v21 = |t: &Town| t.encode().rsplit_once('#').unwrap().0.replacen(&format!("#{SAVE_CONTRACT},"), "#21,", 1);
     // Keep 3, no knight: nothing owed.
     let t = town_at(3);
     assert_eq!(Town::decode(&v21(&t)).unwrap().count(Kind::Roost), 0);

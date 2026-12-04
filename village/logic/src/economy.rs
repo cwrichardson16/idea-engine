@@ -5,6 +5,7 @@
 
 use exact_game::*;
 use crate::heroes::{player_level, Hero, CARD_CHEST_NAMES, CARD_LORE, HEROES};
+use crate::layout::{decode_slots, encode_slots, Layout, LAYOUT_SLOTS};
 
 /// The village is GRID × GRID tiles (Clash's 44, owner 2026-12-01).
 pub const GRID: i32 = 44;
@@ -115,7 +116,10 @@ const HOUR_MS: u64 = 3_600_000;
 /// Dragon Knight's home: he is recruited only with one. An older village at
 /// Keep 4 or more (or with him recruited) gets one free on a free tile; with
 /// no gap his level stays and the Roost costs 0 while he is recruited.
-pub const SAVE_CONTRACT: u32 = 22;
+/// v23 = base edit mode and saved layouts (village/BASE-EDIT-PLAN.md): a new
+/// last `#` section, `LAYOUT_SLOTS` layout slots `name:id.x.z,...` with `;`
+/// between. An older village has three empty slots; nothing else changes.
+pub const SAVE_CONTRACT: u32 = 23;
 
 /// The per-raid guard keeps at least this many applied (raid id, kind)
 /// pairs once the server has confirmed the save holding them (MULTIPLAYER-SPEC 4).
@@ -1031,6 +1035,8 @@ pub struct Town {
     /// those kinds yet moves `last_event` past them on a later Knowledge
     /// event, so a shared cursor would drop them as "already applied".
     pub card_event: u64,
+    /// v23: the saved layout slots (empty ones have no spots).
+    pub layouts: [Layout; LAYOUT_SLOTS],
 }
 
 /// How many single-player levels there are (battle::CAMPAIGN; 4 camps until v11).
@@ -1092,6 +1098,7 @@ impl Town {
             xp: 0,
             hero_levels: vec![0; HEROES.len()],
             card_event: 0,
+            layouts: Default::default(),
         }
     }
 
@@ -2248,6 +2255,8 @@ impl Town {
         // troop, in queue order (refunded on a cancel).
         let paid: Vec<String> = self.queue_paid.iter().map(|n| n.to_string()).collect();
         out += &format!("#{}", paid.join(","));
+        // Since SAVE_CONTRACT 23: "#name:id.x.z,...;...;..." the layout slots.
+        out += &format!("#{}", encode_slots(&self.layouts));
         out
     }
 
@@ -2264,8 +2273,8 @@ impl Town {
         let sections: Vec<&str> = text.split('#').collect();
         // 8 = + walls (v8 on); 9 = + sprung traps (v9 on); 10 = + research (v10 on).
         // 11 = + spells (v17 on); 12 = + the per-raid guard (v18 on); 13 = + Lore, XP, heroes (v19 on);
-        // 14 = + the Grain paid per queued troop (v20 on).
-        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14) {
+        // 14 = + the Grain paid per queued troop (v20 on); 15 = + layout slots (v23 on).
+        if !matches!(sections.len(), 1 | 3 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15) {
             return None;
         }
         let nums = |s: &str| -> Option<Vec<u64>> { s.split(',').map(|n| n.parse().ok()).collect() };
@@ -2525,6 +2534,14 @@ impl Town {
             Some(sec) if sec.is_empty() => Vec::new(),
             Some(sec) => sec.split(',').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<u32>>>()?,
         };
+        // Layout slots: only in their own section, and only from contract 23.
+        // Read leniently (`Layout::decode`; `clamp` drops spots play can't make).
+        let layouts = match sections.get(14).copied() {
+            Some(_) if version < 23 => return None,
+            None if version >= 23 => return None,
+            None => Default::default(),
+            Some(sec) => decode_slots(sec),
+        };
         // A spell's research and a troop's never run together: that save
         // isn't one play could make.
         if research.is_some() && research_spell.is_some() {
@@ -2565,6 +2582,7 @@ impl Town {
             hero_levels,
             card_event,
             queue_paid,
+            layouts,
         };
         town.migrate(version);
         town.clamp();
@@ -2675,6 +2693,11 @@ impl Town {
         // v20 hero level is still allowed and stays as it was.
         if from < 22 {
             self.migrate_v22();
+        }
+        if from < 23 {
+            // v22 → v23: layout slots arrived. None saved yet: three empty
+            // slots. Every building stays where it was.
+            self.layouts = Default::default();
         }
     }
 
@@ -2821,6 +2844,16 @@ impl Town {
     /// Clamps every number the rules limit, and pads or truncates per-troop and
     /// per-camp lists, so an old save always fits today's rules.
     pub fn clamp(&mut self) {
+        self.clamp_buildings();
+        // Layout slots keep only spots play can make (after any building above went).
+        let mut layouts = std::mem::take(&mut self.layouts);
+        for l in &mut layouts {
+            l.clean(self);
+        }
+        self.layouts = layouts;
+    }
+
+    fn clamp_buildings(&mut self) {
         for b in &mut self.buildings {
             let max = b.kind.max_level();
             b.level = b.level.min(max);

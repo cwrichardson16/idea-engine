@@ -363,7 +363,7 @@ pub const KEEP5_BARRACKS7: &str = "3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7
 /// A v16 save as today's format writes it: contract 17's spells section
 /// (none, level 1) and contract 18's per-raid guard (empty).
 fn v17(save: &str) -> String {
-    format!("{}#0;0;;1##0,0;#", save.replacen("#16,0#", &format!("#{SAVE_CONTRACT},0#"), 1))
+    format!("{}#0;0;;1##0,0;##;;", save.replacen("#16,0#", &format!("#{SAVE_CONTRACT},0#"), 1))
 }
 
 /// A Keep 5 save read today: migration v22 adds its free Dragon Roost (the

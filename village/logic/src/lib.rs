@@ -12,6 +12,8 @@ pub mod referee;
 pub mod cloud;
 pub mod pvp;
 pub mod roost;
+pub mod layout;
+pub mod edit;
 pub mod look;
 pub mod paint;
 mod paint_cards;
@@ -925,6 +927,23 @@ pub struct Hud {
     pub raided: bool,
     pub raided_gold: u32,
     pub raided_grain: u32,
+    /// Edit mode (BASE-EDIT-PLAN.md): on, its title, the layout slot edited
+    /// (0: the home base), the tray's cards, how many pieces wait in storage
+    /// and stand placed, whether Undo has a step, why Save is greyed ("" when
+    /// it can save), the selected piece's name, and how many walls "place a
+    /// row" would lay from it (0: none).
+    pub editing: bool,
+    pub edit_title: String,
+    pub edit_slot: u32,
+    pub edit_tray: Vec<edit::TrayRow>,
+    pub edit_stored: u32,
+    pub edit_placed: u32,
+    pub edit_undo: bool,
+    pub edit_reason: String,
+    pub edit_selected: String,
+    pub edit_row: u32,
+    /// The layout slots' cards (always three).
+    pub layouts: Vec<edit::LayoutRow>,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -1092,6 +1111,7 @@ impl Game for Village {
         w.insert_resource(start);
         w.insert_resource(Shown::default());
         w.insert_resource(Lift::default());
+        w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
         w.insert_resource(Tz::default());
@@ -1292,8 +1312,10 @@ pub fn load(w: &mut World, text: &str) -> bool {
     ui.placing.clear();
     drop(ui);
     // A village that arrives mid-carry (the cloud's copy adopted) drops
-    // nothing: what was carried may not exist in it.
+    // nothing: what was carried may not exist in it. An edit in hand ends
+    // unsaved for the same reason (its plan is of the old village).
     *w.resource_mut::<Lift>() = Lift::default();
+    edit::end(w);
     true
 }
 
@@ -1451,6 +1473,7 @@ pub fn raid_started(w: &mut World) {
         ui.stars_seen = 0;
     }
     clear_hands(w);
+    edit::end(w);
 }
 
 fn clear_hands(w: &mut World) {
@@ -1498,6 +1521,9 @@ pub fn command(w: &mut World, cmd: &str) {
         return cloud::watch_anki(w, cmd == "study open");
     }
     if pvp::command(w, cmd) {
+        return;
+    }
+    if edit::command(w, cmd) {
         return;
     }
     let now = now_ms(w);
@@ -2446,6 +2472,30 @@ fn carry(w: &mut World, input: &Input) -> (Vec<u64>, Vec<u64>) {
                 }
                 owned.push(e.id);
                 let moved = w.resource::<Lift>().lifted || origin_of(e.id, e.position).distance(e.position) > TAP;
+                // Edit mode: let go, it lands on the tile under it if it fits
+                // there, goes to storage over the tray, else goes back.
+                if edit::editing(w) {
+                    if moved && e.phase == PointerPhase::Up {
+                        follow(w, view, e.position);
+                        let l = std::mem::take(&mut *w.resource_mut::<Lift>());
+                        let mut ed = w.resource_mut::<edit::Edit>();
+                        if let Some(plan) = ed.plan.as_mut() {
+                            if over_tray(view, e.position) {
+                                let _ = plan.store(l.id);
+                            } else if l.fits {
+                                let _ = plan.put(l.id, l.tile.0, l.tile.1);
+                                plan.selected = l.id;
+                            }
+                        }
+                        dropped.push(e.id);
+                    } else {
+                        if moved {
+                            dropped.push(e.id);
+                        }
+                        *w.resource_mut::<Lift>() = Lift::default();
+                    }
+                    continue;
+                }
                 // Letting go never drops it: it floats where it was let go
                 // until ✓ or ✗.
                 if moved && e.phase == PointerPhase::Up {
@@ -2491,6 +2541,23 @@ fn press(w: &mut World, view: Vec2, pointer: u64, at: Vec2) {
             _ => return,
         }
     };
+    // Edit mode: any placed piece can be pressed and carried.
+    if let Some(plan) = edit::plan(w) {
+        let Some(p) = plan.at(tile.0, tile.1) else { return };
+        let (id, (x, z)) = (p.id, p.at.unwrap_or_default());
+        let half = GRID as f32 / 2.0;
+        *w.resource_mut::<Lift>() = Lift {
+            pointer: Some(pointer),
+            id,
+            grip: Vec2::new(ground.x + half - x as f32, ground.z + half - z as f32),
+            lifted: false,
+            at: Vec2::new(x as f32, z as f32),
+            tile: (x, z),
+            fits: true,
+            from: (x, z),
+        };
+        return;
+    }
     let held = {
         let ui = w.resource::<Ui>();
         match Kind::from_key(&ui.placing) {
@@ -2546,6 +2613,19 @@ fn cancel_carry(w: &mut World) {
     }
 }
 
+/// The edit tray's band along the bottom of the screen (CSS pixels): it is
+/// `EDIT_TRAY` tall (a third more on a big screen, as the page draws it).
+pub const EDIT_TRAY: f32 = 84.0;
+pub fn tray_top(view: Vec2) -> f32 {
+    let big = view.x >= 1100.0 && view.y >= 700.0;
+    view.y - if big { EDIT_TRAY * 1.55 } else { EDIT_TRAY }
+}
+
+/// Whether screen point `at` is over the edit tray.
+pub fn over_tray(view: Vec2, at: Vec2) -> bool {
+    at.y >= tray_top(view)
+}
+
 /// Moves the carried building under the pointer at `at`: smoothly between
 /// tiles, kept over the plot, with the tile it would land on and whether it fits.
 fn follow(w: &mut World, view: Vec2, at: Vec2) {
@@ -2564,7 +2644,10 @@ fn follow(w: &mut World, view: Vec2, at: Vec2) {
     let edge = (GRID - kind.size()) as f32;
     let spot = Vec2::new(g.x + half - grip.x, g.z + half - grip.y).clamp(Vec2::ZERO, Vec2::splat(edge));
     let tile = (spot.x.round() as i32, spot.y.round() as i32);
-    let fits = {
+    let plan = edit::plan(w);
+    let fits = if let Some(plan) = plan {
+        plan.fits(id, tile.0, tile.1).is_ok() && !over_tray(view, at)
+    } else {
         let town = w.resource::<Town>();
         let ui = w.resource::<Ui>();
         if id == 0 {
@@ -2611,6 +2694,15 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             .find(|p| p.id == e.id)
             .map_or(e.position, |p| p.press_origin);
         if origin.distance(e.position) > TAP {
+            continue;
+        }
+        // Edit mode: a tap selects the piece there (empty ground: none).
+        if edit::editing(w) {
+            let hit = tile_at(view, e.position, &w.resource::<CamView>());
+            let mut ed = w.resource_mut::<edit::Edit>();
+            if let Some(plan) = ed.plan.as_mut() {
+                plan.selected = hit.and_then(|(x, z)| plan.at(x, z)).map_or(0, |p| p.id);
+            }
             continue;
         }
         // A collect bubble floats over its roof, away from the tiles under
@@ -4162,6 +4254,12 @@ fn draw(w: &mut World) {
         (ui.moving, ui.move_x, ui.move_z, ui.move_turn)
     };
     let move_row = w.resource::<Ui>().move_row.clone();
+    // Edit mode (BASE-EDIT-PLAN.md): the village is drawn as planned (what
+    // is in storage isn't drawn), with the plan's own selection.
+    let editing = edit::plan(w);
+    let selected = editing.as_ref().map_or(selected, |p| p.selected);
+    let editing = editing.is_some();
+    let village = edit::drawn_buildings(w);
     let move_reason = if moving == 0 {
         String::new()
     } else if move_row.is_empty() {
@@ -4187,7 +4285,7 @@ fn draw(w: &mut World) {
         (if l.pointer.is_some() && l.lifted { Some(l.id) } else { None }, l.at, l.tile, l.fits)
     };
     // Visibility is saved state: write it only when placing or carrying starts or stops.
-    let lines = !placing.is_empty() || carried.is_some() || moving != 0;
+    let lines = !placing.is_empty() || carried.is_some() || moving != 0 || editing;
     if w.resource::<Shown>().grid_lines != lines {
         w.resource_mut::<Shown>().grid_lines = lines;
         *w.require_mut::<Visible>("grid") = Visible(lines);
@@ -4204,7 +4302,7 @@ fn draw(w: &mut World) {
     // one being moved), so each piece joins its neighbours.
     let wall_tiles: Vec<(i32, i32)> = match &raid {
         Some(targets) => targets.iter().filter(|t| t.0 == Kind::Wall && t.4).map(|t| (t.2, t.3)).collect(),
-        None => w.resource::<Town>().buildings.iter().filter(|b| b.kind == Kind::Wall && !is_lifted(b.id)).map(|b| (b.x, b.z)).collect(),
+        None => village.iter().filter(|b| b.kind == Kind::Wall && !is_lifted(b.id) && carried != Some(b.id)).map(|b| (b.x, b.z)).collect(),
     };
     let row = w.resource::<Ui>().row.clone();
     let wanted: Vec<(u32, String, Kind, i32, i32, u8, bool, bool)> = match &raid {
@@ -4216,18 +4314,17 @@ fn draw(w: &mut World) {
                 (1000 + i as u32, format!("raid{kind:?}{level}{x},{z}{alive}{j}"), kind, x, z, level, false, alive)
             })
             .collect(),
-        None => w
-            .resource::<Town>()
-            .buildings
+        None => village
             .iter()
             .map(|b| {
-                let z = idle.contains(&b.id);
-                let ready = b
+                let z = idle.contains(&b.id) && !editing;
+                let ready = !editing
+                    && b
                     .kind
                     .production(b.level)
                     .is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, w.resource::<Town>().power())), holds));
                 let mark = if is_lifted(b.id) { 2 } else if row.contains(&b.id) { 3 } else { u8::from(b.id == selected) };
-                let j = if b.kind == Kind::Wall && !is_lifted(b.id) { joins(&wall_tiles, b.x, b.z) } else { 0 };
+                let j = if b.kind == Kind::Wall && !is_lifted(b.id) && carried != Some(b.id) { joins(&wall_tiles, b.x, b.z) } else { 0 };
                 // A sprung trap draws differently (`ready` carries "sprung" for traps).
                 let ready = ready || (b.kind.is_trap() && w.resource::<Town>().sprung.contains(&b.id));
                 let sig = format!("{:?}{}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z, j);
@@ -4344,7 +4441,7 @@ fn draw(w: &mut World) {
             let up = label_height(kind, level);
             if busy {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
-            } else if id == selected && id != moving {
+            } else if id == selected && id != moving && !editing {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child("sel-tag").width(7.0))));
             }
             // A producer with plenty to collect: a coin or grain bubble just
@@ -4384,7 +4481,7 @@ fn draw(w: &mut World) {
     if raid.is_none() {
         let half = GRID as f32 / 2.0;
         for d in shown.iter_mut() {
-            let Some((kind, bx, bz)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.x, b.z)) else { continue };
+            let Some((kind, bx, bz)) = village.iter().find(|b| b.id == d.id).map(|b| (b.kind, b.x, b.z)) else { continue };
             let s = kind.size() as f32;
             let home = Vec3::new(d.home.x, 0.0, d.home.y);
             // A lifted row's wall keeps its place beside the one carried.
@@ -4561,8 +4658,8 @@ fn draw(w: &mut World) {
     if raid.is_none() {
         place_labels(w);
     }
-    draw_masons(w, now, raid.is_some());
-    draw_home_hero(w, now, raid.is_some());
+    draw_masons(w, now, raid.is_some() || editing);
+    draw_home_hero(w, now, raid.is_some() || editing);
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
@@ -4657,6 +4754,7 @@ fn res_name(r: Res) -> String {
 
 /// The HUD as the player sees it now.
 pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
+    let eh = edit::hud(w);
     let town = w.resource::<Town>();
     let today = economy::review_day(wall_ms(w), w.resource::<Tz>().0);
     let anki = w.resource::<cloud::Cloud>().anki.clone();
@@ -5039,6 +5137,17 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         raided: w.resource::<pvp::Pvp>().on && (town.raided_gold > 0 || town.raided_grain > 0),
         raided_gold: town.raided_gold,
         raided_grain: town.raided_grain,
+        editing: eh.editing,
+        edit_title: eh.title,
+        edit_slot: eh.slot,
+        edit_tray: eh.tray,
+        edit_stored: eh.stored,
+        edit_placed: eh.placed,
+        edit_undo: eh.undo,
+        edit_reason: eh.reason,
+        edit_selected: eh.selected,
+        edit_row: eh.row,
+        layouts: eh.layouts,
         ..raid_hud(w)
     }
 }
