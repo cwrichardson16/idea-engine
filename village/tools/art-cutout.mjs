@@ -544,7 +544,7 @@ function finish(rgba, out, w, h, pad) {
 
 // 6. The village's painted buildings (ART-IN-GAME-PLAN.md phase B, `--paint`):
 // each (kind, level) as art/textures/paint_<pic>_<level>.png, the whole
-// picture on its pad (the tile's side and shadow cut away), 64 px for each
+// picture on its pad (the tile's side and shadow cut away), 80 px for each
 // tile of the footprint's width (its left-to-right corners), sides a
 // multiple of 4 with at least a 4 px clear border; the colour runs on under
 // the clear pixels so filtering never pulls in a dark fringe. Its pad's
@@ -554,7 +554,9 @@ export const PAINTED = {
   keep: 4, mint: 3, farm: 3, treasury: 3, granary: 3, lodge: 2, barracks: 3,
   muster: 4, scholarshall: 3, chapel: 3, trebuchet: 3, magetower: 3,
 };
-const PX_PER_TILE = 64;
+// 80, not the plan's 64: measured at 64 the biggest painting was 59 KB gzip (budget 120)
+// and the closest desktop zoom looked soft, so the headroom buys sharpness.
+const PX_PER_TILE = 80;
 // The village's square of a sparse pad: the things' span plus 6% of the pad
 // each side, at least 60% of it.
 const VILLAGE_ZOOM = { margin: 0.06, least: 0.6, fade: 0.04 };
