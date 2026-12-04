@@ -928,6 +928,12 @@ impl Game for Village {
 
     fn present(p: &mut Present<'_>, _: &Options) {
         look::present(p);
+        // The Dragon Knight in his own colours, at home and in a raid.
+        let mut heroes: Vec<Entity> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| fight::hero_entities(&f));
+        heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
+        for e in heroes {
+            p.insert(e, fight::hero_skin());
+        }
         // Placing or moving (owner 2026-12-03 #10): everything else goes
         // see-through, so the piece in hand can go exactly where it is wanted.
         let faded: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {

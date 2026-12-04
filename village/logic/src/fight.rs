@@ -219,8 +219,30 @@ pub const BALLOONIST_MODEL: &str = CUTPURSE_MODEL;
 /// hat and a staff with a gold orb, tools/import_kaykit.py --props) until
 /// its Gemini sheet.
 pub const WIZARD_MODEL: &str = "wizard.model";
-/// A hero is drawn as its troop model this much bigger (placeholder look).
-pub const HERO_SCALE: f32 = 1.6;
+/// A hero is drawn as its troop model this much bigger: a head taller than
+/// the troops round him, still well under a 3x3 building (owner review
+/// 2026-12-03: 1.6 read as a blob the size of the Roost).
+pub const HERO_SCALE: f32 = 1.4;
+/// The hero's colours: the Knight's own atlas recoloured (dark steel plate,
+/// a crimson cape and tabard, gold trim; art/textures/knight_dk_texture.png,
+/// made from knight_texture.png swatch by swatch). The model has one
+/// material, so the look is a texture swap on it, not a tint per part.
+pub const HERO_TEXTURE: &str = "knight_dk_texture.tex";
+
+/// The hero's look on one model instance (`Game::present`).
+pub fn hero_skin() -> MaterialOverrides {
+    MaterialOverrides(vec![MaterialOverride {
+        material: 0,
+        textures: TextureSlots { base_color: Some(HERO_TEXTURE.into()), ..Default::default() },
+        ..Default::default()
+    }])
+}
+
+/// The drawn battle units that are heroes, for `Game::present`.
+pub fn hero_entities(f: &Fight) -> Vec<Entity> {
+    let Some(b) = &f.battle else { return Vec::new() };
+    f.units.iter().zip(&b.units).filter(|(_, u)| u.hero > 0).map(|(e, _)| *e).collect()
+}
 /// Where a Mage Tower's orb glows (its bolts leave from there).
 pub const MAGE_ORB_Y: f32 = 3.55;
 /// How high a flying troop is drawn (world units; drawing only: the
