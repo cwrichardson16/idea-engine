@@ -141,6 +141,24 @@ begin
   return sid;
 end $$;
 
+-- Insert a snapshot row into a public table, naming only the columns the snapshot has,
+-- so a column added since (even NOT NULL DEFAULT) takes its default.
+create function backup.put_row(p_table text, p_row jsonb)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  cols text;
+begin
+  select string_agg(format('%I', a.attname), ', ' order by a.attnum) into cols
+    from pg_attribute a
+    where a.attrelid = format('public.%I', p_table)::regclass and a.attnum > 0 and not a.attisdropped
+      and a.attgenerated = '' and p_row ? a.attname;
+  execute format('insert into public.%1$I (%2$s) select %2$s from jsonb_populate_record(null::public.%1$I, $1)', p_table, cols)
+    using p_row;
+end $$;
+
 -- One player back to a snapshot:
 --  * save: the snapshot's text and contract, version = max(live, snapshot) + 1, so an
 --    open game gets a conflict and loads the restored save (logic/src/cloud.rs);
@@ -200,7 +218,7 @@ begin
   select row into r from backup.rows where snap_id = sid and tbl = 'bases' and player_id = p_player;
   if r is not null then
     delete from public.bases where player_id = p_player;
-    insert into public.bases select * from jsonb_populate_record(null::public.bases, r);
+    perform backup.put_row('bases', r);
     did := did || 'bases'::text;
   end if;
 
@@ -214,7 +232,7 @@ begin
   select row into r from backup.rows where snap_id = sid and tbl = 'anki_links' and player_id = p_player;
   if r is not null and (p_links or not exists (select 1 from public.anki_links where player_id = p_player)) then
     delete from public.anki_links where player_id = p_player;
-    insert into public.anki_links select * from jsonb_populate_record(null::public.anki_links, r);
+    perform backup.put_row('anki_links', r);
     did := did || 'anki_links'::text;
   end if;
 

@@ -64,6 +64,8 @@ Nothing is deleted: a save made after the snapshot by a player who had none then
 
     Q "select backup.restore_all()"
 
+restore_all overwrites every player's progress made since the snapshot; the undo snapshot (below) can reverse it.
+
 or `select backup.restore_all(<snapshot id>)`. One transaction: all players or none. It reports
 how many players and saves were restored and how many accounts were deleted since (skipped).
 

@@ -123,6 +123,14 @@ eq "restore_all()" "select backup.restore_all() - 'undo_snapshot'" \
   '{"saves": 2, "players": 2, "from_snapshot": 1, "events_unapplied": 0, "skipped_deleted_accounts": 1}'
 eq "A and B both back to the backup" "select string_agg(text, ',' order by text) from public.saves where player_id in ('$A', '$B')" "v2|A good save 2,v2|B save"
 
+echo "== a NOT NULL DEFAULT column added after the snapshot"
+qp -c "alter table public.bases add column flair text not null default 'plain'; alter table public.anki_links add column tier int not null default 1; alter table public.saves add column note text not null default '';" >/dev/null
+qp -c "delete from public.bases where player_id = '$A'; delete from public.anki_links where player_id = '$A';" >/dev/null
+eq "restore_player still restores base and link (new columns take defaults)" "select backup.restore_player('$A', 1) -> 'restored'; select flair || ' ' || (select tier from public.anki_links where player_id = '$A') from public.bases where player_id = '$A'" '["players", "saves", "bases", "anki_links"]
+plain 1'
+eq "restore_all still succeeds" "select backup.restore_all(1, true) ->> 'players'" "2"
+qp -c "alter table public.bases drop column flair; alter table public.anki_links drop column tier; alter table public.saves drop column note;" >/dev/null
+
 echo "== retention: 14 days"
 qp >/dev/null <<SQL
 insert into backup.snapshots (kind, taken_at) values ('daily', now() - interval '15 days'), ('daily', now() - interval '13 days');
