@@ -2367,6 +2367,8 @@ test "Heroes: none before Keep 4 and a Dragon Roost; then recruit the Dragon Kni
   tap "shop-open"
   expect text "buy-cost-dragonroost" == "10 000"
   expect text "buy-status-dragonroost" == "0/1 built"
+  tap "buy-dragonroost" hover
+  clock +300
   tap "buy-dragonroost"
   clock +200
   expect tree has "placing"
@@ -2419,6 +2421,8 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   expect state hud.town_hall == 8
   tap "dev-rich"
   tap "shop-open"
+  tap "buy-dragonroost" hover
+  clock +300
   tap "buy-dragonroost"
   clock +200
   tap "place"
@@ -2470,6 +2474,14 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   tap "dev-th"
   tap "dev-th"
   tap "dev-army"
+  tap "dev-rich"
+  clock +300
+  tap "shop-open"
+  tap "buy-dragonroost" hover
+  clock +300
+  tap "buy-dragonroost"
+  clock +200
+  tap "place"
   clock +300
   tap "heroes-open"
   clock +300
