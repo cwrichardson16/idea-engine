@@ -170,11 +170,120 @@ fn labels_sit_over_each_painting() {
 #[test]
 fn the_keep_draws_its_card() {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    sim.run(1.0);
+    // Past its stand-in's first frames (`Shown::swaps`).
+    sim.run(300.0);
     let names: Vec<String> = sim.world().query::<&Mesh>().iter().filter_map(|(_, m)| if let Mesh::Asset(n) = m { Some(n.clone()) } else { None }).collect();
     let keep = paint::model_name(Kind::TownHall, 1).unwrap();
     assert!(names.contains(&keep), "the Keep draws {keep}: {names:?}");
     assert!(!names.iter().any(|n| n.starts_with("keep_")), "no 3D keep left: {names:?}");
     let built: Vec<&str> = sim.presentation_models().map(|(n, _)| n).collect();
     assert!(built.contains(&keep.as_str()), "present built {keep}: {built:?}");
+}
+
+/// Every painting has its tap silhouette, the size of its texture in cells,
+/// and solid over its pad's middle.
+#[test]
+fn every_painting_has_its_tap_silhouette() {
+    for c in CARDS {
+        let m = paint::mask(c).unwrap_or_else(|| panic!("paint_{}_{}: no silhouette (node tools/paint-masks.mjs)", c.pic, c.level));
+        let (cw, ch) = (c.w.div_ceil(paint::CELL), c.h.div_ceil(paint::CELL));
+        assert_eq!(m.rows.len(), usize::from(ch), "paint_{}_{}: rows", c.pic, c.level);
+        assert!(m.rows.iter().all(|r| r >> cw == 0), "paint_{}_{}: a cell past the right edge", c.pic, c.level);
+        let mid = [(c.f[0] + c.l[0] + c.r[0]) / 3.0, (c.f[1] + c.l[1] + c.r[1]) / 3.0];
+        assert!(paint::opaque(c, mid[0], mid[1]), "paint_{}_{}: the pad's middle is clear", c.pic, c.level);
+        assert!(!paint::opaque(c, -1.0, mid[1]) && !paint::opaque(c, mid[0], f32::from(c.h)), "paint_{}_{}: hit outside", c.pic, c.level);
+    }
+    // The plain stand-in draws at once: no texture to wait for.
+    let m = paint::stand_in(3);
+    assert!(m.textures.is_empty() && !m.meshes[0].indices.is_empty());
+}
+
+const VIEW: Vec2 = Vec2::new(844.0, 390.0);
+
+/// The bare village (Keep only) on a phone-sized canvas, settled.
+fn bare() -> Sim<Village> {
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    sim.viewport(VIEW.x, VIEW.y);
+    sim.run(1.0);
+    sim.world_mut().insert_resource(economy::Town::bare());
+    sim.run(3000.0);
+    sim
+}
+
+fn press(sim: &mut Sim<Village>, phase: PointerPhase, at: Vec2) {
+    let at_ms = sim.world().tick() as f64 * 1000.0 / f64::from(HZ);
+    sim.input(InputEvent::Pointer { id: 1, phase, x: at.x, y: at.y, dx: 0.0, dy: 0.0, buttons: u32::from(phase != PointerPhase::Up), at_ms, player: 0 });
+}
+
+fn tap(sim: &mut Sim<Village>, at: Vec2) {
+    press(sim, PointerPhase::Down, at);
+    sim.run(34.0);
+    press(sim, PointerPhase::Up, at);
+    sim.run(100.0);
+}
+
+/// Where a point over the Keep's footprint centre, `y` high, shows.
+fn over_keep(sim: &Sim<Village>, y: f32) -> (Vec2, u32, (i32, i32, i32)) {
+    let k = sim.world().resource::<economy::Town>().buildings[0].clone();
+    assert_eq!(k.kind, Kind::TownHall);
+    let half = GRID as f32 / 2.0;
+    let s = k.kind.size();
+    let c = Vec3::new(k.x as f32 + s as f32 / 2.0 - half, y, k.z as f32 + s as f32 / 2.0 - half);
+    let v = sim.world().resource::<CamView>();
+    (screen_at(VIEW, c, &v).expect("on screen"), k.id, (k.x, k.z, s))
+}
+
+/// A tap on the top of the Keep's painting, high above its tiles, selects
+/// the Keep; a tap on the clear sky over it does not.
+#[test]
+fn a_tap_on_the_top_of_the_keeps_painting_selects_the_keep() {
+    let mut sim = bare();
+    let top = paint::top(Kind::TownHall, 1).unwrap();
+    // Above the back corner of its tiles (which shows 1.82 up the screen, a
+    // height of 2.37), below the roof's top.
+    let (at, id, (x, z, s)) = over_keep(&sim, top - 0.7);
+    {
+        let v = sim.world().resource::<CamView>();
+        let tile = tile_at(VIEW, at, &v);
+        assert!(tile.is_none_or(|(tx, tz)| !(x..x + s).contains(&tx) || !(z..z + s).contains(&tz)), "the point is over the Keep's own tiles: {tile:?}");
+    }
+    assert_eq!(card_at(sim.world(), at).map(|h| h.0), Some(id), "the painting is under {at}");
+    tap(&mut sim, at);
+    assert_eq!(sim.world().resource::<Ui>().selected, id, "the Keep is selected");
+    let (sky, ..) = over_keep(&sim, top + 1.2);
+    assert_eq!(card_at(sim.world(), sky), None, "the sky over the Keep at {sky}");
+    tap(&mut sim, sky);
+    assert_ne!(sim.world().resource::<Ui>().selected, id, "a tap on the sky closes it");
+}
+
+/// The Keep's card entity draws its 3D model first (the renderer keeps that
+/// until the painting can draw), names its painting a moment later, and
+/// keeps its entity, naming the painting at once, when redrawn (selected).
+#[test]
+fn a_painting_stands_in_with_its_model_and_keeps_its_entity_when_redrawn() {
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    sim.viewport(VIEW.x, VIEW.y);
+    let card = paint::model_name(Kind::TownHall, 1).unwrap();
+    let keep_entity = |sim: &Sim<Village>| {
+        let w = sim.world();
+        let d = w.resource::<Shown>().buildings.iter().find(|d| w.resource::<economy::Town>().get(d.id).is_some_and(|b| b.kind == Kind::TownHall)).map(|d| d.parts[0]);
+        d.map(|e| (e, w.get::<Mesh>(e).map(|m| if let Mesh::Asset(n) = &*m { n.clone() } else { String::new() }).unwrap_or_default()))
+    };
+    let mut seen = Vec::new();
+    for _ in 0..12 {
+        sim.run(34.0);
+        if let Some(k) = keep_entity(&sim) {
+            seen.push(k);
+        }
+    }
+    let first = seen.first().expect("the Keep drawn").clone();
+    assert!(first.1.starts_with("keep_"), "first its 3D model: {seen:?}");
+    let last = seen.last().unwrap().clone();
+    assert_eq!((last.0, last.1.as_str()), (first.0, card.as_str()), "then its painting, same entity: {seen:?}");
+    // Selected: redrawn (a new signature), the same entity, its painting at once.
+    let (at, id, _) = over_keep(&sim, 0.5);
+    tap(&mut sim, at);
+    assert_eq!(sim.world().resource::<Ui>().selected, id);
+    let now = keep_entity(&sim).unwrap();
+    assert_eq!((now.0, now.1.as_str()), (first.0, card.as_str()), "kept across the redraw");
 }

@@ -131,3 +131,16 @@ test "Painted village: a raid with health bars, rubble and troops behind the Kee
   resize 1440x900
   clock +100
   screenshot "artifacts/art-b/raid-80s-1440.png"
+
+// A tap high on the Keep's painting, above its tiles (its roof), selects the
+// Keep; its name tag sits above the painting.
+test "Painted village: a tap on the top of the Keep's painting selects it"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +1000
+  screenshot "artifacts/art-b/tap-top-before-844.png"
+  tap "world" drag 2 0 from 426 140
+  clock +300
+  expect state hud.selected.name == "Keep"
+  screenshot "artifacts/art-b/tap-top-844.png"

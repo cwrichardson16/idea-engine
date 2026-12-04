@@ -746,6 +746,8 @@ if (args.includes("--paint")) {
       "];",
       "",
     ].join("\n"));
+    // Their silhouettes, for taps (logic/src/paint_masks.rs).
+    execFileSync("node", [join(village, "tools/paint-masks.mjs")], { stdio: "inherit" });
   }
   process.exit(0);
 }
