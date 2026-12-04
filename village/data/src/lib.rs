@@ -560,6 +560,12 @@ mod tests {
     fn replies_become_one_line() {
         assert_eq!(normalize(2, "save", 200, br#"{"ok":true,"version":5}"#), "2\tok\t5");
         assert_eq!(normalize(2, "save", 200, br#"{"ok":false,"conflict":true,"version":6,"text":"v2|9"}"#), "2\tconflict\t6\tv2|9");
+        // A save the server refused (017_save_sanity.sql, HTTP 422) is an error the game
+        // retries, keeping its own village; never a conflict (that would load the cloud copy).
+        assert_eq!(
+            normalize(2, "save", 422, br#"{"ok":false,"refused":"older_client","message":"save refused: older_client"}"#),
+            "2\terror\tHTTP 422: save refused: older_client"
+        );
         assert_eq!(normalize(3, "state", 200, br#"{"save":null,"events":[]}"#), "3\tok\t0\t\t\t");
         assert_eq!(
             normalize(3, "state", 200, br#"{"save":{"version":2,"text":"v2|1|x","contract":4},"events":[{"id":8,"kind":"review","n":40,"day":20000},{"id":9,"kind":"knowledge","n":30,"day":20000},{"id":10,"kind":"chest","n":5,"day":20000}]}"#),
