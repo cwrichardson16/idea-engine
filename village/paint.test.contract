@@ -80,7 +80,7 @@ test "Painted village: placing green and red, and an upgrade in progress"
   clock +800
   screenshot "artifacts/art-b/upgrade-1440.png"
 
-// A raid on camp 14: Spearmen dropped beside the Keep (Dev drop: the free tile nearest the middle) walk round and
+// A raid on camp 4 (camp 14's walled Keep held off six Spearmen): Spearmen dropped beside the Keep (Dev drop: the free tile nearest the middle) walk round and
 // behind it; damaged buildings show their health bars, destroyed ones
 // their rubble.
 test "Painted village: a raid with health bars, rubble and troops behind the Keep"
@@ -96,9 +96,11 @@ test "Painted village: a raid with health bars, rubble and troops behind the Kee
   clock +300
   tap "attack-campaign"
   clock +800
+  tap "camp-node-3"
+  clock +200
   tap "camp-attack"
   clock +1500
-  expect state hud.raid_level == 13
+  expect state hud.raid_level == 3
   screenshot "artifacts/art-b/raid-start-844.png"
   tap "troop-0"
   tap "dev-drop"
