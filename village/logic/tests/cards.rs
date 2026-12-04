@@ -287,3 +287,20 @@ fn a_painting_stands_in_with_its_model_and_keeps_its_entity_when_redrawn() {
     let now = keep_entity(&sim).unwrap();
     assert_eq!((now.0, now.1.as_str()), (first.0, card.as_str()), "kept across the redraw");
 }
+
+/// A ghost's card goes with it: placing a Treasury, then stopping, leaves
+/// no Treasury drawn.
+#[test]
+fn a_cancelled_ghost_leaves_no_painting_behind() {
+    let mut sim = bare();
+    let treasuries = |sim: &Sim<Village>| {
+        let card = paint::model_name(Kind::GoldStorage, 1).unwrap();
+        sim.world().query::<&Mesh>().iter().filter(|(_, m)| matches!(m, Mesh::Asset(n) if *n == card || n == "treasury.model")).count()
+    };
+    sim.world_mut().resource_mut::<Ui>().placing = Kind::GoldStorage.key().to_string();
+    sim.run(500.0);
+    assert_eq!(treasuries(&sim), 1, "the ghost draws one");
+    sim.world_mut().resource_mut::<Ui>().placing = String::new();
+    sim.run(500.0);
+    assert_eq!(treasuries(&sim), 0, "none left");
+}

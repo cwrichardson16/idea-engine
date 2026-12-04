@@ -4370,7 +4370,12 @@ fn draw(w: &mut World) {
     if w.resource::<Shown>().ghost_sig != ghost_sig {
         let at = Vec3::new(ghost.home.x, 0.0, ghost.home.y) + ghost.shift;
         let had = !ghost.parts.is_empty();
-        let spare = take_card(w, &mut ghost.parts);
+        // Only the same kind's ghost (gone green or red) keeps its card.
+        let same = {
+            let old = &w.resource::<Shown>().ghost_sig;
+            !placing.is_empty() && (old == &format!("{placing}true") || old == &format!("{placing}false"))
+        };
+        let mut spare = if same { take_card(w, &mut ghost.parts) } else { None };
         for e in std::mem::take(&mut ghost.parts) {
             w.despawn(e);
         }
@@ -4382,7 +4387,7 @@ fn draw(w: &mut World) {
             } else {
                 spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false)
             };
-            if let Some(card) = spare {
+            if let Some(card) = spare.take() {
                 adopt_card(w, &mut ghost.parts, card);
             }
             // A defence shows how far it reaches while it is placed (the
@@ -4404,6 +4409,9 @@ fn draw(w: &mut World) {
             if had {
                 shift_to(w, &mut ghost, at - Vec3::new(hx, 0.0, hz));
             }
+        }
+        if let Some(e) = spare {
+            w.despawn(e);
         }
         w.resource_mut::<Shown>().ghost_sig = ghost_sig;
     }
