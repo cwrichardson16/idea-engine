@@ -462,6 +462,40 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 11, 30),
         ],
     ),
+    (
+        "v23: saved layouts: a last #name:id.x.z,...;...;... section, three layout slots (a space in a name is _)",
+        "1900,1500,40,52,22;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,\
+         40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0;21,20,1,36,36,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,\
+         0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.\
+         0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,\
+         0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#23,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,\
+         1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-800\
+         0-000000000001:trap;300.100#350,1234;dragonknight.10#15,30#War_base:1.21.20,2.7.7,3.12.7,4.16.16,5.25.16,11.30\
+         .20,12.8.30,13.9.32,14.30.10,15.34.30,16.20.34,17.25.34,18.2.2,19.5.40,20.7.40,21.36.36,9.10.30,10.11.30;;Farm\
+         :1.0.0",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Chapel, 2, 2),
+            (Kind::AirBomb, 5, 40),
+            (Kind::AirBomb, 7, 40),
+            (Kind::Roost, 36, 36),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
+    ),
 ];
 
 /// The frozen strings written before contract 22: migration v22 gives a
@@ -523,6 +557,11 @@ fn old_saves_decode() {
     // The newest frozen string is today's format.
     let newest = FROZEN.last().unwrap().1;
     assert_eq!(Town::decode(newest).unwrap().encode(), newest, "add a frozen string for SAVE_CONTRACT {SAVE_CONTRACT}");
+    // Contract 23's layout slots: a v22 village has three empty ones; v23's keep theirs.
+    let n = FROZEN.len();
+    assert!(Town::decode(FROZEN[n - 2].1).unwrap().layouts.iter().all(|l| l.is_empty()));
+    let v23 = Town::decode(FROZEN[n - 1].1).unwrap();
+    assert_eq!((v23.layouts[0].name.as_str(), v23.layouts[0].spots.len(), v23.layouts[1].is_empty(), v23.layouts[2].name.as_str()), ("War base", 18, true, "Farm"));
     // Old details survive: the army-era queue, campaign stars, study counts.
     let army = Town::decode(FROZEN[1].1).unwrap();
     assert_eq!((army.army.clone(), army.queue.clone()), (vec![3, 2, 0, 0, 0, 0, 0], vec![Troop::Fighter, Troop::Archer]));
@@ -691,7 +730,7 @@ fn old_saves_decode() {
     assert_eq!(v19.card_event, 0, "no card cursor written until a card event is applied");
     let mut cursor = v19.clone();
     cursor.card_event = 77;
-    assert!(cursor.encode().ends_with("#350,1234,77;dragonknight.3#15,15"), "{}", cursor.encode());
+    assert!(cursor.encode().ends_with("#350,1234,77;dragonknight.3#15,15#;;"), "{}", cursor.encode());
     assert_eq!(Town::decode(&cursor.encode()).unwrap(), cursor);
     let mut same = v19.clone();
     same.lore = 0;
