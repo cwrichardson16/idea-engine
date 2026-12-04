@@ -34,7 +34,9 @@ fn asset_budget() {
     let models: std::collections::BTreeMap<&str, &asset::Model> = sim.presentation_models().collect();
     let mut total = 0;
     let mut report = Vec::new();
-    for &name in Village::ASSETS {
+    // What a release (a player) waits for: `ANIMATED`. A dev build also declares the
+    // KayKit trial's characters (`DEV_ANIMATED`, KAYKIT-PLAN.md), which no player fetches.
+    for &name in ANIMATED {
         let bytes = art.get(name).unwrap_or_else(|| panic!("{name} is in ASSETS but the bake made no such file"));
         let mut files = vec![(name.to_string(), gzip_len(bytes))];
         let model = models.get(name).unwrap_or_else(|| panic!("{name} did not load"));
