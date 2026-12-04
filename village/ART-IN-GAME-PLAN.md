@@ -8,3 +8,6 @@ Plan agent findings (read-only, file:line evidence in session):
 - Phase B: buildings as sprites in spawn_building (lib.rs:2479); ~140 images ~23 MB if all streamed → check lazy texture fetch first; byte-budget test.
 - Phase C: walls (posts cut out / flip), small 3D aiming heads on defences, real Dragon Knight model.
 - Visual only: saves/server unaffected, but any logic/src edit changes referee SOURCE_HASH → rebuild wasm + raid-check (redeploy optional).
+
+## Moving characters (owner: free tools only, 2026-12-03 ~19:15)
+Research: TRELLIS.2 (Microsoft, MIT, HF Space microsoft/TRELLIS.2, free ZeroGPU ~2 min/day anon, 5 min free acct; GLB ~1M faces textured) → Blender 5.3 (installed /opt/homebrew/bin/blender) decimate to ~5k tris + 1024 tex → Mixamo (free Adobe acct; humanoid T-pose only) for Idle/Walk/Attack/Death → Blender rename clips, export GLB. Hunyuan3D 2.1 license bans EU/UK/KR; SF3D free <$1M rev; TripoSR rough. Gemini: no game-usable 3D; can make front/side/back turnaround sheets. Dragon: rider via Mixamo, dragon hand-rigged in Blender; Balloon: rigid parts. Current troops ~5-6k tris, rigid-part anims, no skin; engine has a skinned example (unproven here). ~1.5-3 h/character. Uploads art to Google (Gemini), Microsoft HF, Adobe. Risks: mushy detail, free quota/space down, skinned models on phones unproven → trial ONE character first.
