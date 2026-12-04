@@ -102,3 +102,55 @@ only adds the `backup` schema and two cron jobs; no player table changes. Then:
 Rollback: `supabase/rollback/016_backups_down.sql` (removes the jobs and the schema, with every
 snapshot). Local check: `bash supabase/tests/016_backups_check.sh supabase_db_<local project> [api_url anon_key]`
 on a local stack at 001-014.
+
+## Save checks (migration 017)
+
+`put_save` looks at every upload before storing it (`supabase/migrations/017_save_sanity.sql`).
+
+- **Refused** (not stored; the game gets HTTP 422, keeps playing on its own copy and retries
+  every 15 s): only text the game itself can't read or must never take. `size` (over 100 KB;
+  real saves are under 3 KB), `shape` (not a kept village), `keep_count` (not one Keep),
+  `contract_newer` (save contract above production's `save_contract_max()`), `older_client`
+  (an older game build over a newer save).
+- **Flagged** (stored as always): `gold_over_cap`, `grain_over_cap`, `level_over_max`,
+  `count_over_keep`, `hero_over_cap` (what the game's own clamp would cut back on load),
+  `crowns_high` (over 100,000), `shrink` (buildings down 80% or more from 10+), `keep_down`.
+- **Last good save**: on `shrink`, `keep_down`, or the first flagged save after a clean one, the
+  save being replaced goes into `save_history` (newest 5 per player).
+- **Telegram**: one digest a day at 15:10 UTC (notify-feedback, mode `saves`), only when there
+  are new flags.
+
+What was flagged lately:
+
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select f.day, f.reason, f.refused, f.n, p.display_name, f.player_id, f.detail from public.save_flags f join public.players p on p.id = f.player_id order by f.last_at desc limit 50"
+
+A player's set-aside saves (newest first):
+
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select id, version, contract, why, saved_at, kept_at, length(text) from public.save_history where player_id = '<id>' order by id desc"
+
+Put one back (the current save is set aside first, so the same command with the returned
+`undo` id reverses it; the version is bumped, so an open game loads it):
+
+    supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select public.save_history_restore('<id>', <history id>)"
+
+Older than the ring: use the daily backup (Restore one player, above).
+
+**SAVE_CONTRACT bumps.** Production refuses saves above `save_contract_max()`. A game build
+with a higher SAVE_CONTRACT needs a migration with the regenerated rules on production first
+(`SAVE_RULES_WRITE=1` on `logic/tests/save_rules.rs` rewrites 017's block; once 017 is live,
+copy the new block into the next migration). `tools/release-build.sh` runs
+`tools/check-save-contract.sh` (read-only), which fails the release when production's number is lower.
+
+### Applying 017 to production (needs Conner's OK)
+
+Apply the file as one migration named `017_save_sanity` (Supabase MCP `apply_migration`). It adds
+six tables, five functions and two cron jobs, and replaces `put_save` (same signature, same
+answers for every save the game can read). No player rows change. Then deploy notify-feedback
+for the Telegram digest (until then the daily call gets "unknown mode" and nothing else changes):
+
+    supabase functions deploy notify-feedback --no-verify-jwt --project-ref lqcecndhhmbifrxbexne
+
+Check it (read-only): `select public.save_contract_max()` answers 22. Rollback:
+`supabase/rollback/017_save_sanity_down.sql` (put_save back to 010's; drops the flags and the
+history with their rows). Local check: `bash supabase/tests/017_save_sanity_check.sh
+supabase_db_<local project> <api_url> <anon_key> <service_role_key>` on a local stack at 001-016.

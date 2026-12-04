@@ -26,3 +26,5 @@ done
 tools/check-build-url.sh "$OUT"
 # Dev shortcuts: production-trust logic ignores a stored devHarness / `devmode on` (a Rust test, no page, no network).
 tools/check-release-dev.sh
+# Production accepts this build's save contract (017 save checks refuse a newer one; read-only).
+tools/check-save-contract.sh
