@@ -10,6 +10,7 @@ pub mod heroes;
 pub mod fight;
 pub mod referee;
 pub mod cloud;
+pub mod friends;
 pub mod pvp;
 pub mod roost;
 pub mod layout;
@@ -944,6 +945,18 @@ pub struct Hud {
     pub edit_row: u32,
     /// The layout slots' cards (always three).
     pub layouts: Vec<edit::LayoutRow>,
+    /// The friends board (friends.rs): read once, my friend code, me and my
+    /// friends ranked by trophies and by this week's study minutes, requests
+    /// waiting on me and mine waiting on them (names only), what the panel
+    /// says about the last action, and whether an action is still going.
+    pub friends_fetched: bool,
+    pub friend_code: String,
+    pub friends: Vec<friends::FriendRow>,
+    pub friends_study: Vec<friends::FriendRow>,
+    pub friend_in: Vec<friends::FriendReq>,
+    pub friend_out: Vec<friends::FriendReq>,
+    pub friend_note: String,
+    pub friend_busy: bool,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -1116,6 +1129,7 @@ impl Game for Village {
         w.insert_resource(DevMode::default());
         w.insert_resource(Tz::default());
         w.insert_resource(cloud::Cloud::default());
+        w.insert_resource(friends::Friends::default());
         w.insert_resource(pvp::Pvp::default());
         draw(w);
     }
@@ -1516,6 +1530,9 @@ pub fn command(w: &mut World, cmd: &str) {
     }
     if let Some(token) = cmd.strip_prefix("anki claim ") {
         return cloud::claim_anki(w, token);
+    }
+    if friends::command(w, cmd) {
+        return;
     }
     if cmd == "study open" || cmd == "study close" {
         return cloud::watch_anki(w, cmd == "study open");
@@ -4755,6 +4772,7 @@ fn res_name(r: Res) -> String {
 /// The HUD as the player sees it now.
 pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
     let eh = edit::hud(w);
+    let fh = friends::hud(w);
     // Edit mode moves pieces around: no collect bubbles or sleeping Zs over them.
     let editing_now = eh.editing;
     let town = w.resource::<Town>();
@@ -5150,6 +5168,14 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         edit_selected: eh.selected,
         edit_row: eh.row,
         layouts: eh.layouts,
+        friends_fetched: fh.fetched,
+        friend_code: fh.code,
+        friends: fh.by_trophies,
+        friends_study: fh.by_study,
+        friend_in: fh.incoming,
+        friend_out: fh.outgoing,
+        friend_note: fh.note,
+        friend_busy: fh.busy,
         ..raid_hud(w)
     }
 }

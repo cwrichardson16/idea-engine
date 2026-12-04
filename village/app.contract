@@ -230,6 +230,22 @@ shape LayoutRow
   spots: number
   missing: number
 
+// The friends board (friends.rs): a ranked row (me or a friend) and a request (name only).
+shape FriendRow
+  rank: number
+  id: string
+  name: string
+  keep: number
+  trophies: number
+  study: number
+  me: bool
+  tid: string
+
+shape FriendReq
+  id: string
+  name: string
+  tid: string
+
 shape Hud
   gold: number
   gold_shown: number
@@ -417,6 +433,14 @@ shape Hud
   edit_selected: string
   edit_row: number
   layouts: LayoutRow[]
+  friends_fetched: bool
+  friend_code: string
+  friends: FriendRow[]
+  friends_study: FriendRow[]
+  friend_in: FriendReq[]
+  friend_out: FriendReq[]
+  friend_note: string
+  friend_busy: bool
 
 shape Time
   epochAtZero: number
@@ -615,6 +639,12 @@ component Village
   // The single-player map's tapped level (-1: the next one to play).
   state campSel = -1
   state accountOpen = false
+  // The friends board (FRIENDS-BOARD.md): open, its tab ("trophies" or "study"), the code
+  // being typed, and the friend whose Remove was tapped once (a second tap removes).
+  state friendsOpen = false
+  state friendsTab = "trophies"
+  state friendDraft = ""
+  state friendSure = ""
   state studyOpen = false
   state heroesOpen = false
   state claimDraft = ""
@@ -746,6 +776,32 @@ component Village
       resFinishOpen = false
       resCancelOpen = false
       sureCmd = ""
+
+  action toggleFriends
+    note = ""
+    let open = not friendsOpen
+    friendsOpen = open
+    friendSure = ""
+    postMessage(open ? "friends open" : "friends close", "world")
+
+  action friendsTabTo(t: string)
+    friendsTab = t
+    friendSure = ""
+
+  action editFriend(v: string)
+    friendDraft = v.toUpperCase().split("").filter(c => "ABCDEFGHJKMNPQRSTUVWXYZ23456789".includes(c)).join("").slice(0, 6)
+
+  action addFriend
+    if friendDraft.length == 6
+      postMessage(`friend add ${friendDraft}`, "world")
+      friendDraft = ""
+
+  action friendRemove(id: string)
+    if friendSure == id
+      postMessage(`friend remove ${id}`, "world")
+      friendSure = ""
+    else
+      friendSure = id
 
   action toggleAccount
     note = ""
@@ -1229,6 +1285,10 @@ component Village
                   Icon(name="trophy", size=32)
                 box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                   text `${hud.trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1.5px 0.5px #0b1220"
+                // The friends leaderboard (FRIENDS-BOARD.md).
+                button class=Press press=toggleFriends testId="friends-open" aria-label="Friends leaderboard" aria-expanded=friendsOpen margin-left=8 height=36 box-sizing="border-box" padding="0 10px 0 5px" border-radius=10 background-color="#3a9be0" background-image="linear-gradient(180deg, #7cc4f4 0%, #3a9be0 55%, #2a7bc0 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #1f5f9866, 0 0 0 1px #1b3f6666, 0 3px 6px #1b243388" display="flex" align-items="center" gap=3
+                  FriendsMark(size=26)
+                  text "Friends" font-size=15 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-centre: masons free, and the raid shield (PvP, step 6).
           if not hud.raiding and not hud.editing
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
@@ -1447,6 +1507,67 @@ component Village
                     button class=Press press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
                       Icon(name="bulb", size=(big ? 26 : 20))
                       text "Send feedback"
+          // The friends leaderboard (FRIENDS-BOARD.md): style B, a cream window in a stone
+          // frame with a wood title bar. Left: the board (Friends by trophies, Study this
+          // week by counted minutes); right: my code, add by code, and the requests.
+          if friendsOpen and not hud.raiding
+            box testId="friends-shade" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a8c" z-index=6
+            column testId="friends" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? "min(1000px, calc(100% - 72px))" : "min(48rem, calc(100% - 28px))") height=(big ? "min(720px, calc(100% - 64px))" : "calc(100% - 18px)") box-sizing="border-box" border-radius=(big ? 30 : 18) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow=(big ? "0 0 0 8px #e9dcc2, 0 0 0 11px #a8977a, 0 0 0 13px #e9dcc2, 0 0 0 15px #7b6a52, 0 30px 60px #1e0f0080" : "0 0 0 3px #e9dcc2, 0 0 0 5px #a8977a, 0 0 0 6px #e9dcc2, 0 0 0 7px #7b6a52, 0 12px 26px #1e0f0080") color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 overflow="hidden" z-index=7
+              row testId="friends-bar" flex-shrink=0 align-items="center" gap=8 padding=(big ? "12px 16px 12px 28px" : "5px 8px 5px 16px") background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a40"
+                FriendsMark(size=(big ? 44 : 30))
+                column flex=1 min-width=0 gap=0
+                  text "Friends" testId="friends-title" font-family=bTitle() font-weight=800 font-size=(big ? 36 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c"
+                  text "Race your friends up the board" testId="friends-sub" font-size=(big ? 14 : 11) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                button class=Press press=toggleFriends testId="friends-close" aria-label="Close" width=(big ? 48 : 34) height=(big ? 48 : 34) flex-shrink=0 padding=0 border-radius=(big ? 14 : 10) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" display="flex" align-items="center" justify-content="center"
+                  svg width=(big ? 20 : 15) height=(big ? 20 : 15) viewBox="0 0 20 20" aria-hidden=true
+                    path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
+              row flex=1 min-height=0 gap=(big ? 18 : 8) padding=(big ? "18px 20px 20px" : "8px 10px 10px") align-items="stretch"
+                column testId="friends-board" flex=3 min-width=0 gap=(big ? 10 : 5) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                  row flex-shrink=0 gap=(big ? 8 : 5)
+                    FriendsTab(tid="friends-tab-trophies", label="Friends", on=(friendsTab != "study"), big=big, press=friendsTabTo("trophies"))
+                    FriendsTab(tid="friends-tab-study", label="Study this week", on=(friendsTab == "study"), big=big, press=friendsTabTo("study"))
+                  column testId="friends-list" flex=1 min-height=0 overflow-y="auto" gap=(big ? 8 : 5) padding="3px 3px 4px"
+                    if not hud.friends_fetched
+                      text (hud.friend_note != "" ? hud.friend_note : "Loading the board…") testId="friends-loading" padding=10 text-align="center" font-size=(big ? 16 : 12) color="#8a6a4a"
+                    else
+                      for r in (friendsTab == "study" ? hud.friends_study : hud.friends) key=r.tid
+                        FriendLine(r=r, study=(friendsTab == "study"), big=big, sure=(friendSure == r.id), remove=friendRemove(r.id))
+                      if hud.friends.length <= 1
+                        text "No friends on your board yet. Add one with their code." testId="friends-empty" padding="6px 4px" text-align="center" font-size=(big ? 15 : 11) color="#8a6a4a"
+                  if friendsTab == "study"
+                    text "Counted Anki minutes over the last 7 days" testId="friends-study-note" flex-shrink=0 font-size=(big ? 13 : 10) color="#8a6a4a" text-align="center"
+                column testId="friends-side" flex=2 min-width=0 gap=(big ? 10 : 6) overflow-y="auto" padding=3
+                  column flex-shrink=0 gap=(big ? 6 : 2) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard() align-items="center"
+                    text "Your friend code" font-family=bTitle() font-size=(big ? 19 : 13) line-height=1.1 color="#3d220c"
+                    text (hud.friend_code == "" ? "······" : hud.friend_code) testId="friend-code" font-family=bTitle() font-size=(big ? 34 : 22) letter-spacing=4 line-height=1.15 text-align="center" color="#3d220c" padding="0 10px" border-radius=12 background-color="#f3e6cb"
+                    text "Send it to a friend to type in" font-size=(big ? 13 : 10) color="#8a6a4a" text-align="center"
+                  column flex-shrink=0 gap=(big ? 8 : 4) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    text "Add a friend" font-family=bTitle() font-size=(big ? 19 : 13) line-height=1.1 color="#3d220c"
+                    row gap=6 align-items="center"
+                      input value=friendDraft input=editFriend submit=addFriend aria-label="Friend code" testId="friend-input" maxlength=6 placeholder="CODE" flex=1 min-width=0 height=(big ? 50 : 32) box-sizing="border-box" padding="0 8px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 15) letter-spacing=2 text-shadow="none"
+                      box width=(big ? 110 : 62) flex-shrink=0
+                        BButton(tid="friend-add", kind=(friendDraft.length == 6 ? "amber" : "off"), h=(big ? 50 : 32), big=big, label="Add", press=addFriend)
+                          text "Add"
+                    if hud.friend_note != "" and hud.friends_fetched
+                      text hud.friend_note testId="friend-note" font-size=(big ? 14 : 10) line-height=1.25 color="#a8550a"
+                  if hud.friend_in.length > 0
+                    column testId="friend-requests" flex-shrink=0 gap=(big ? 8 : 4) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fff1cf" box-shadow=bCardOn()
+                      text "Wants to be friends" font-family=bTitle() font-size=(big ? 19 : 13) line-height=1.1 color="#3d220c"
+                      for q in hud.friend_in key=q.tid
+                        row testId=q.tid gap=5 align-items="center"
+                          text q.name testId=`${q.tid}-name` flex=1 min-width=0 font-size=(big ? 16 : 12) white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                          button class=Press press=send(`friend accept ${q.id}`) testId=`${q.tid}-accept` aria-label=`Accept ${q.name}` flex-shrink=0 height=(big ? 40 : 28) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 12)
+                            text "Accept"
+                          button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-decline` aria-label=`Decline ${q.name}` flex-shrink=0 width=(big ? 40 : 28) height=(big ? 40 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#7b5a3a" font-size=(big ? 17 : 12)
+                            text "✕"
+                  if hud.friend_out.length > 0
+                    column testId="friend-asked" flex-shrink=0 gap=(big ? 8 : 4) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                      text "Waiting for them to accept" font-family=bTitle() font-size=(big ? 17 : 12) line-height=1.1 color="#3d220c"
+                      for q in hud.friend_out key=q.tid
+                        row testId=q.tid gap=5 align-items="center"
+                          text q.name testId=`${q.tid}-name` flex=1 min-width=0 font-size=(big ? 15 : 11) color="#6b4a2e" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                          button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-cancel` aria-label=`Take back the ask to ${q.name}` flex-shrink=0 height=(big ? 36 : 26) padding="0 8px" border-radius=(big ? 11 : 8) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#6b430b" font-family=bTitle() font-size=(big ? 15 : 11)
+                            text "Cancel"
           if studyOpen and not hud.raiding
             column testId="study-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text "Study with Anki" font-size=18
@@ -2705,6 +2826,57 @@ component BWin
           svg width=(big ? 22 : 15) height=(big ? 22 : 15) viewBox="0 0 20 20" aria-hidden=true
             path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
       children
+
+// The friends mark: two villagers side by side (the board's button and title).
+component FriendsMark
+  props
+    size: number
+  view
+    svg width=size height=size viewBox="0 0 40 40" flex-shrink=0 aria-hidden=true
+      circle cx=26 cy=13 r=6.5 fill="#f6c343" stroke="#2a1c12" stroke-width=2.2
+      path d="M 15.5 33 C 15.5 25 20 21.5 26 21.5 C 32 21.5 36.5 25 36.5 33 Z" fill="#f6c343" stroke="#2a1c12" stroke-width=2.2 stroke-linejoin="round"
+      circle cx=14 cy=15 r=7 fill="#fff4dc" stroke="#2a1c12" stroke-width=2.2
+      path d="M 2.5 36 C 2.5 27.5 7.5 24 14 24 C 20.5 24 25.5 27.5 25.5 36 Z" fill="#e8894a" stroke="#2a1c12" stroke-width=2.2 stroke-linejoin="round"
+
+// A tab on the friends board: amber when on, stone when off.
+component FriendsTab
+  props
+    tid: string
+    label: string
+    on: bool
+    big: bool
+    press: action
+  view
+    button class=Press press=press testId=tid aria-label=label aria-pressed=on flex=1 min-width=0 height=(big ? 44 : 28) box-sizing="border-box" padding="0 8px" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 18 : 13) white-space="nowrap"
+      text label
+
+// One row of the friends board: rank, a tiny Keep, name and Keep level, trophies
+// (and this week's study minutes on that tab); my own row is amber-ringed. A
+// friend's row has Remove (tap once more to remove).
+component FriendLine
+  props
+    r: FriendRow
+    study: bool
+    big: bool
+    sure: bool
+    remove: action
+  view
+    row testId=r.tid flex-shrink=0 align-items="center" gap=(big ? 10 : 5) min-height=(big ? 58 : 38) box-sizing="border-box" padding=(big ? "5px 12px 5px 8px" : "2px 7px 2px 5px") border-radius=(big ? 14 : 10) background-color=(r.me ? "#fff1cf" : "#fdf6e7") box-shadow=(r.me ? "0 0 0 2.5px #f7a42c, 0 3px 0 #d9740f" : "0 0 0 1.5px #e2d2b4, 0 2px 0 #d6c3a0")
+      text `${r.rank}` testId=`${r.tid}-rank` flex-shrink=0 width=(big ? 34 : 24) height=(big ? 34 : 24) line-height=(big ? "34px" : "24px") text-align="center" border-radius=99 background-color=(r.rank == 1 ? "#f6c343" : (r.rank == 2 ? "#d5dce3" : (r.rank == 3 ? "#e3a978" : "#ece1cb"))) box-shadow="inset 0 -2px 0 #00000022" color="#4a2e17" font-family=bTitle() font-size=(big ? 19 : 14)
+      BPic(pic="keep", level=r.keep, size=(big ? 46 : 32), tid=`${r.tid}-keep`)
+      column flex=1 min-width=0 gap=0
+        text (r.me ? `${r.name} (you)` : r.name) testId=`${r.tid}-name` font-family=bTitle() font-size=(big ? 19 : 14) line-height=1.15 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+        text `Keep ${r.keep}` testId=`${r.tid}-level` font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a"
+      row flex-shrink=0 gap=2 align-items="center"
+        Icon(name="trophy", size=(big ? 28 : 19))
+        text fmt(r.trophies) testId=`${r.tid}-trophies` font-family=bTitle() font-size=(big ? 19 : 14) color="#3d220c" font-variant-numeric="tabular-nums"
+      if study
+        row flex-shrink=0 gap=3 align-items="center" padding=(big ? "2px 10px 2px 4px" : "1px 7px 1px 3px") border-radius=9 background-color="#e3eef8" box-shadow="inset 0 0 0 1.5px #b9d2ea"
+          Icon(name="book", size=(big ? 26 : 17))
+          text `${fmt(r.study)} min` testId=`${r.tid}-study` font-family=bTitle() font-size=(big ? 18 : 13) color="#24466b" font-variant-numeric="tabular-nums" white-space="nowrap"
+      if not study and not r.me
+        button class=Press press=remove testId=`${r.tid}-remove` aria-label=(sure ? `Remove ${r.name}: tap again to remove` : `Remove ${r.name}`) flex-shrink=0 height=(big ? 36 : 26) min-width=(big ? 36 : 26) box-sizing="border-box" padding=(sure ? "0 7px" : "0") border-radius=(big ? 11 : 8) border-width=0 background-color=(sure ? "#d84a3a" : "#ece1cb") box-shadow=(sure ? "0 0 0 2px #7e2018, 0 2px 0 #5a160f" : "0 0 0 1.5px #c9b48e") color=(sure ? "#ffffff" : "#8a6a4a") font-family=bTitle() font-size=(big ? 15 : 11) white-space="nowrap"
+          text (sure ? "Remove?" : "✕")
 
 // A number in the title bar (Grain, Crowns).
 component BPill

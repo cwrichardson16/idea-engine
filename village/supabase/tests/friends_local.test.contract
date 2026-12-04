@@ -1,0 +1,106 @@
+// The friends board, the real web build against a LOCAL Supabase stack with 019
+// (never production). Run only by supabase/tests/friends_local.sh, which makes the
+// two players (Ada: code ADAAA2, 120 trophies; Bea: code BEAAA3, 340
+// trophies, 45 counted minutes this week; a first save sets Keep 1) and checks the database after.
+// The tests run in order: Ada asks Bea, Bea accepts, Ada sees the ranking and removes Bea.
+
+test "Local stack: Ada adds Bea by her code"
+  stored guideSeen true
+  stored cred "friends-ada@local.test friends-local-pw-ada"
+  size 844x390
+  tap "play"
+  clock +500 real
+  clock data
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  tap "friends-open"
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  expect text "friend-code" == "ADAAA2"
+  expect text "ft-1-name" == "Ada Local (you)"
+  expect tree has "friends-empty"
+  type "friend-input" "beaaa3"
+  tap "friend-add"
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  expect text "friend-note" == "Asked Bea Local: you'll be friends once they accept"
+  expect text "fout-1-name" == "Bea Local"
+  screenshot "artifacts/friends/local-ada-asked-844.png"
+
+test "Local stack: Bea accepts Ada"
+  stored guideSeen true
+  stored cred "friends-bea@local.test friends-local-pw-bea"
+  size 844x390
+  tap "play"
+  clock +500 real
+  clock data
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  tap "friends-open"
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  expect text "fin-1-name" == "Ada Local"
+  expect text "ft-1-name" == "Bea Local (you)"
+  screenshot "artifacts/friends/local-bea-request-844.png"
+  tap "fin-1-accept"
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  expect tree missing "friend-requests"
+  expect text "ft-1-name" == "Bea Local (you)"
+  expect text "ft-2-name" == "Ada Local"
+
+test "Local stack: Ada sees the ranking, then removes Bea"
+  stored guideSeen true
+  stored cred "friends-ada@local.test friends-local-pw-ada"
+  size 844x390
+  tap "play"
+  clock +500 real
+  clock data
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  tap "friends-open"
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  expect text "ft-1-name" == "Bea Local"
+  expect text "ft-1-rank" == "1"
+  expect text "ft-1-trophies" == "340"
+  expect text "ft-2-name" == "Ada Local (you)"
+  expect text "ft-2-trophies" == "120"
+  screenshot "artifacts/friends/local-ada-board-844.png"
+  tap "friends-tab-study"
+  clock +300
+  expect text "fs-1-name" == "Bea Local"
+  expect text "fs-1-study" == "45 min"
+  expect text "fs-2-study" == "0 min"
+  screenshot "artifacts/friends/local-ada-study-844.png"
+  tap "friends-tab-trophies"
+  clock +300
+  tap "ft-1-remove"
+  tap "ft-1-remove"
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  clock +1500 real
+  clock data
+  expect tree missing "ft-2"
+  expect text "ft-1-name" == "Ada Local (you)"
+  expect tree has "friends-empty"

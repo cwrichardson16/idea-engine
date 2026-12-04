@@ -266,6 +266,18 @@ pub fn step(w: &mut World, net: &str) {
         c.send(kind, &t, &args);
         return;
     }
+    // Friends (friends.rs): an add/accept/remove, or the open board's read. Signed in, not mid-raid.
+    if c.step == Step::Ready && !c.token.is_empty() && !raid {
+        drop(c);
+        let ask = friends::next_ask(w, now);
+        c = w.resource_mut::<Cloud>();
+        if let Some((kind, args)) = ask {
+            let t = c.token.clone();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            c.send(&kind, &t, &args);
+            return;
+        }
+    }
     if c.anki_watch && c.step == Step::Ready && now >= c.anki_next {
         c.anki_next = now + POLL_MS;
         let t = c.token.clone();
@@ -346,6 +358,14 @@ fn answer(w: &mut World, line: &str, now: u64) {
     }
     if kind == "mkcode" || kind == "claim" {
         return restore_answer(w, &kind, what, &rest);
+    }
+    if matches!(kind.as_str(), "fboard" | "fadd" | "faccept" | "fremove") {
+        if friends::answer(w, &kind, what, &rest) {
+            let mut c = w.resource_mut::<Cloud>();
+            c.token.clear();
+            c.step = Step::SignIn;
+        }
+        return;
     }
     if kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
         return anki_answer(w, &kind, what, &rest, now);
