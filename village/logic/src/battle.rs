@@ -626,6 +626,8 @@ pub fn building_hp(kind: Kind, level: u8) -> i32 {
         Kind::Chapel => at_level(&[425, 470, 520], level),
         // Clash's Laboratory: 500 to 750.
         Kind::Lab => at_level(&[500, 550, 600, 650, 700, 750], level),
+        // Dark stone round the perch (like Clash's hero altars, sturdier).
+        Kind::Roost => 900,
     }
 }
 

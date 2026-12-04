@@ -59,7 +59,8 @@ fn generated() -> String {
     }
     out += &rows("spell_stats", "spell, level, damage_tenths, radius_milli, housing, keep_unlock", r);
     let mut r = Vec::new();
-    for k in KINDS {
+    // Only the kinds a PvP base holds (not yet the Dragon Roost: `Kind::in_pvp`).
+    for k in KINDS.into_iter().filter(|k| k.in_pvp()) {
         for level in 1..=k.max_level() {
             let (g, e) = k.holds(level);
             let holds = k.production(level).map_or(u64::from(g.max(e)), |(_, _, h)| h);
@@ -70,11 +71,12 @@ fn generated() -> String {
     let r = KINDS
         .iter()
         .enumerate()
+        .filter(|(_, k)| k.in_pvp())
         .map(|(i, k)| format!("('{}', {i}, {}, {}, {})", k.key(), k.size(), k.scores(), k.is_trap()))
         .collect();
     out += &rows("pvp_kinds", "kind, idx, size, scores, trap", r);
     let mut r = Vec::new();
-    for k in KINDS {
+    for k in KINDS.into_iter().filter(|k| k.in_pvp()) {
         for keep in 1..=MAX_LEVEL {
             r.push(format!("('{}', {keep}, {}, {})", k.key(), k.max_count(keep), k.max_level_at(keep)));
         }

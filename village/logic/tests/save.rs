@@ -430,8 +430,49 @@ const FROZEN: &[(&str, &str, &[(Kind, i32, i32)])] = &[
             (Kind::Wall, 10, 30),
             (Kind::Wall, 11, 30),
         ],
+    ),    (
+        "v22: the Dragon Roost (kind 20, Keep 4+, Gold, instant), the Dragon Knight's home",
+        "1900,1500,40,52,22;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,900\
+         00;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2\
+         ,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,4\
+         0000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0;21,20,1,36,36,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0\
+         ,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.\
+         0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.\
+         0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#22,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1\
+         ;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000\
+         000001:trap;300.100#350,1234;dragonknight.10#15,30",
+        &[
+            (Kind::TownHall, 20, 20),
+            (Kind::Barracks, 7, 7),
+            (Kind::ArmyCamp, 12, 7),
+            (Kind::GoldMine, 16, 16),
+            (Kind::GoldStorage, 25, 16),
+            (Kind::Mortar, 30, 20),
+            (Kind::Bomb, 8, 30),
+            (Kind::SpringTrap, 9, 32),
+            (Kind::Lab, 30, 10),
+            (Kind::BuilderHut, 34, 30),
+            (Kind::AirDefense, 20, 34),
+            (Kind::MageTower, 25, 34),
+            (Kind::Chapel, 2, 2),
+            (Kind::AirBomb, 5, 40),
+            (Kind::AirBomb, 7, 40),
+            (Kind::Roost, 36, 36),
+            (Kind::Wall, 10, 30),
+            (Kind::Wall, 11, 30),
+        ],
     ),
 ];
+
+/// The frozen strings written before contract 22: migration v22 gives a
+/// village at Keep 4 or more (or with the Dragon Knight) a free Dragon Roost,
+/// after its own buildings (before the walls).
+const BEFORE_V22: usize = 22;
+
+/// Whether migration v22 owes this decoded village a Roost.
+fn owed_roost(t: &Town) -> bool {
+    t.town_hall_level() >= 4 || t.hero_level(Hero::DragonKnight) > 0
+}
 
 /// The frozen strings written before contract 11: migration v11 adds one
 /// Mason's Lodge (the Keep's old mason) after their own buildings.
@@ -448,6 +489,17 @@ fn old_saves_decode() {
         let mut got: Vec<(Kind, i32, i32)> = town.buildings.iter().map(|b| (b.kind, b.x, b.z)).collect();
         let shift = if i < BEFORE_V7 { V7_SHIFT } else { 0 };
         let want: Vec<(Kind, i32, i32)> = want.iter().map(|&(k, x, z)| (k, x + shift, z + shift)).collect();
+        if i < BEFORE_V22 {
+            // A free Roost for a Keep 4+ village, placed before its walls.
+            let roosts = got.iter().filter(|g| g.0 == Kind::Roost).count();
+            assert_eq!(roosts, usize::from(owed_roost(&town)), "{name}");
+            if let Some(at) = got.iter().position(|g| g.0 == Kind::Roost) {
+                assert!(got[at + 1..].iter().all(|g| g.0 == Kind::Wall), "{name}: the Roost goes before the walls");
+                let b = town.buildings.iter().find(|b| b.kind == Kind::Roost).unwrap();
+                assert_eq!((b.level, b.busy()), (1, false), "{name}: placed at once");
+                got.remove(at);
+            }
+        }
         if i < BEFORE_V11 {
             // One Lodge more, after the buildings it had (walls come last):
             // its one mason (the Keep's) is kept.
@@ -675,8 +727,23 @@ fn old_saves_decode() {
     let mut same = v21.clone();
     same.hero_levels[Hero::DragonKnight.index()] = 3;
     assert_eq!(same, v20, "v21 changes only the caps");
-    // A v20 save re-encodes as v21, with nothing else different.
-    assert_eq!(v20.encode(), v20_text.replacen("#20,20001#", "#21,20001#", 1));
+    // A v20 save re-encodes in today's format; with its Roost (v22) and the
+    // hero at 3 it is the v21 village.
+    let mut as_v21 = v21.clone();
+    as_v21.hero_levels[Hero::DragonKnight.index()] = 3;
+    assert_eq!(v20.encode(), as_v21.encode());
+    // v21 → v22: the Keep 5 village with its knight gets the Dragon Roost free,
+    // on a free tile, standing at once; nothing else changes.
+    let v22 = Town::decode(FROZEN[22].1).unwrap();
+    assert_eq!(v21.count(Kind::Roost), 1);
+    assert_eq!(v22.count(Kind::Roost), 1);
+    let mut v21_moved = v21.clone();
+    let r = v21_moved.buildings.iter_mut().find(|b| b.kind == Kind::Roost).unwrap();
+    (r.x, r.z) = (36, 36);
+    assert_eq!(v21_moved, v22, "v22 adds only the Roost");
+    // A Roost in a save before v22 isn't a village.
+    let v21_text = FROZEN[21].1;
+    assert!(Town::decode(&v21_text.replacen("20,19,2,7,40,0,0,0,0", "20,19,2,7,40,0,0,0,0;21,20,1,36,36,0,0,0,0", 1).replacen("52,21;", "52,22;", 1)).is_none());
     // And through the page's load path, every one loads into the world.
     for (i, (name, text, want)) in FROZEN.iter().enumerate() {
         let mut sim = new_sim();
@@ -684,7 +751,8 @@ fn old_saves_decode() {
         sim.run(100.0);
         let w = sim.world();
         assert!(!w.resource::<Ui>().load_failed, "{name}");
-        let added = usize::from(i < BEFORE_V11);
+        let roost = i < BEFORE_V22 && owed_roost(&Town::decode(text).unwrap());
+        let added = usize::from(i < BEFORE_V11) + usize::from(roost);
         assert_eq!(w.resource::<Town>().buildings.len(), want.len() + added, "{name}");
     }
 }

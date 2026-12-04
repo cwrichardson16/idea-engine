@@ -50,7 +50,7 @@ fn the_chapel_is_clashs_spell_factory_from_keep_5() {
     assert_eq!(Kind::Chapel.size(), 3);
     assert_eq!((Kind::Chapel.key(), Kind::Chapel.name()), ("chapel", "Chapel"));
     assert!(Kind::Chapel.scores() && !Kind::Chapel.is_defense() && !Kind::Chapel.is_trap());
-    assert_eq!(KINDS.len(), 20, "new kinds only ever go at the end");
+    assert_eq!(KINDS.len(), 21, "new kinds only ever go at the end");
     assert_eq!(KINDS[18], Kind::Chapel);
     assert_eq!(KINDS[19], Kind::AirBomb);
 }

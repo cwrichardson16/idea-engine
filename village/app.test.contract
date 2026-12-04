@@ -2332,7 +2332,7 @@ test "The study panel shows level, XP, Lore and today's card chests"
   expect tree has "card-chest-4"
   screenshot "artifacts/lore/study-panel-844.png"
 
-test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him with Lore"
+test "Heroes: none before Keep 4 and a Dragon Roost; then recruit the Dragon Knight and level him with Lore"
   stored guideSeen true
   stored devHarness true
   size 844x390
@@ -2344,6 +2344,18 @@ test "Heroes: none before Keep 4; then recruit the Dragon Knight and level him w
   tap "dev-th"
   clock +300
   expect state hud.town_hall == 4
+  // His home first: the Dragon Roost, from the Build list for 10 000 gold.
+  expect tree missing "heroes-open"
+  tap "dev-rich"
+  tap "shop-open"
+  expect text "buy-cost-dragonroost" == "10 000"
+  expect text "buy-status-dragonroost" == "0/1 built"
+  tap "buy-dragonroost"
+  clock +200
+  expect tree has "placing"
+  tap "place"
+  clock +300
+  expect state hud.lore == 0
   expect tree has "heroes-open"
   tap "heroes-open"
   clock +300
@@ -2388,6 +2400,12 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   tap "dev-th"
   clock +300
   expect state hud.town_hall == 8
+  tap "dev-rich"
+  tap "shop-open"
+  tap "buy-dragonroost"
+  clock +200
+  tap "place"
+  clock +300
   tap "heroes-open"
   clock +300
   expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 60"

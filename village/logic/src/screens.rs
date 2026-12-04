@@ -120,11 +120,13 @@ pub fn pic(kind: Kind) -> &'static str {
         Kind::MageTower => "magetower",
         Kind::Chapel => "chapel",
         Kind::AirBomb => "skykeg",
+        Kind::Roost => "dragonroost",
     }
 }
 
 /// The building's own button on its card: "collect", "train", "army",
-/// "brew" (the Chapel: the army window's spells) or "".
+/// "brew" (the Chapel: the army window's spells), "hero" (the Dragon Roost:
+/// the Heroes panel) or "".
 pub fn action(kind: Kind) -> &'static str {
     match kind {
         Kind::GoldMine | Kind::ElixirCollector => "collect",
@@ -134,6 +136,7 @@ pub fn action(kind: Kind) -> &'static str {
         Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::AirBomb => "trap",
         Kind::Chapel => "brew",
         Kind::Lab => "research",
+        Kind::Roost => "hero",
         _ => "",
     }
 }
@@ -161,6 +164,7 @@ pub fn blurb(kind: Kind) -> &'static str {
         Kind::MageTower => "A mage's tower: its bolts burst on every raider near the one it aims at, on the ground or in the air.",
         Kind::Chapel => "Priests brew spells for your raids: Thunderbolts strike buildings from the sky. Higher levels hold more spells.",
         Kind::AirBomb => "A hidden keg on a kite string: it bursts among flying raiders who come near. Troops on the ground never set it off. Re-arm it after a raid (free).",
+        Kind::Roost => "Home of the Dragon Knight and his dragon. Build it to recruit him; he wanders round it between raids. Tap it, then Heroes, to level him with Lore.",
     }
 }
 
