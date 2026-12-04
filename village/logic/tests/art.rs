@@ -22,14 +22,22 @@ fn contract_builds_these_paths() {
     ] {
         assert!(contract.contains(line), "app.contract lost: {line}");
     }
-    // bTop clamps each building to its top level, which must be the game's.
+    // bTop clamps each building to its top level, which must be the game's
+    // (the Ballista's menu picture stops at its last crossbow, `menu_top`).
     let top = contract.lines().find(|l| l.starts_with("fn bTop(pic: string): number = ")).expect("app.contract lost fn bTop");
     for kind in KINDS {
-        let want = format!("pic == \"{}\" ? {} ", pic(kind), kind.max_level());
-        let want_last = format!("pic == \"{}\" ? {}", pic(kind), kind.max_level());
+        let want = format!("pic == \"{}\" ? {} ", pic(kind), menu_top(kind));
+        let want_last = format!("pic == \"{}\" ? {}", pic(kind), menu_top(kind));
         assert!(top.contains(&want) || top.ends_with(&want_last), "bTop has the wrong top level for {}: want {}", pic(kind), kind.max_level());
     }
     assert_eq!(TROOP_TOP, 5, "troopPic clamps to 5 looks: cut art for the new levels and change it");
+}
+
+/// The highest level with its own menu picture: the game's top level, except
+/// the Ballista, whose painted levels 6-10 show a stone tower while the game's
+/// model stays a crossbow (owner 2026-12-04): its menus stop at level 5's art.
+fn menu_top(kind: village_logic::economy::Kind) -> u8 {
+    if kind == village_logic::economy::Kind::Cannon { 5 } else { kind.max_level() }
 }
 
 #[test]
@@ -42,7 +50,7 @@ fn every_picture_the_menus_show_exists() {
         _ => missing.push(rel),
     };
     for kind in KINDS {
-        for level in 1..=kind.max_level() {
+        for level in 1..=menu_top(kind) {
             check(format!("assets/icons/b-{}-{level}.webp", pic(kind)));
         }
     }

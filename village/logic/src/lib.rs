@@ -13,6 +13,9 @@ pub mod cloud;
 pub mod pvp;
 pub mod roost;
 pub mod look;
+pub mod paint;
+mod paint_cards;
+mod paint_masks;
 pub mod screens;
 
 /// Dev shortcuts (`dev …`, the test `review`) only work after a `devmode on`
@@ -416,7 +419,18 @@ pub struct Shown {
     /// whether he was drawn walking (his clip changes with it).
     pub hero: Option<Entity>,
     pub hero_walking: bool,
+    /// Painted buildings drawing their stand-in (the old 3D model) for a
+    /// moment before they name their painting: the entity, its painting's
+    /// model and the tick it swaps at. The renderer keeps drawing the
+    /// stand-in until the painting can draw (its texture arrived), and for
+    /// good if it never can, so a building never shows blank.
+    pub swaps: Vec<(Entity, String, u64)>,
 }
+
+/// Ticks a new painted building shows its stand-in before naming its
+/// painting: long enough for a frame to draw the stand-in, so the renderer
+/// has it to fall back on.
+const SWAP_TICKS: u64 = 2;
 
 /// The save format's version; a save of another version is ignored.
 pub const SAVE_PREFIX: &str = "v2";
@@ -956,6 +970,50 @@ impl Game for Village {
 
     fn present(p: &mut Present<'_>, _: &Options) {
         look::present(p);
+        // The painted buildings' hinged cards (paint.rs), built when first shown.
+        let mut cards: Vec<&'static paint::Card> = Vec::new();
+        p.for_each::<Mesh>(|_, m| {
+            if let Mesh::Asset(name) = m {
+                if let Some(c) = paint::by_name(name) {
+                    if !cards.contains(&c) {
+                        cards.push(c);
+                    }
+                }
+            }
+        });
+        for c in cards {
+            let _ = p.cosmetic_model(&paint::name(c), || paint::model(c));
+        }
+        // The plain stand-ins (`spawn_building`), and those the renderer still
+        // draws in place of a painting not yet arrived, are kept by it.
+        let mut stands: Vec<(String, u8)> = Vec::new();
+        p.for_each::<Mesh>(|_, m| {
+            if let Mesh::Asset(name) = m {
+                if let Some(size) = paint::stand_in_size(name) {
+                    if !stands.iter().any(|s| s.0 == *name) {
+                        stands.push((name.clone(), size));
+                    }
+                }
+            }
+        });
+        for (name, size) in stands {
+            let _ = p.cosmetic_model(&name, || paint::stand_in(size));
+        }
+        // A painting being placed or carried where it doesn't fit goes red
+        // (its own pad hides most of the red footprint under it).
+        let blocked: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {
+            if !s.pad_sig.ends_with("false") {
+                return Vec::new();
+            }
+            let lifted = s.buildings.iter().filter(|d| !s.faded.contains(&d.id)).flat_map(|d| d.parts.iter().copied());
+            s.ghost.parts.iter().copied().chain(lifted).collect()
+        });
+        for e in blocked {
+            if p.get::<Mesh>(e).is_some_and(|m| matches!(&*m, Mesh::Asset(n) if n.starts_with("paint_"))) {
+                let lift = 1.0 / paint::EXPOSURE;
+                p.insert(e, MaterialOverrides(vec![MaterialOverride { material: 0, color: Some([lift, 0.55, 0.5, 1.0]), ..Default::default() }]));
+            }
+        }
         // The Dragon Knight in his own colours, at home and in a raid.
         let mut heroes: Vec<Entity> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| fight::hero_entities(&f));
         heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
@@ -2573,6 +2631,20 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
                 tap_building(w, id);
                 continue;
             }
+            // A painting stands well above its tiles: a tap on what it draws
+            // is a tap on it (the front-most), unless the tapped tile's own
+            // building stands nearer the camera.
+            if let Some((id, depth)) = card_at(w, e.position) {
+                let tile = tile_at(view, e.position, &w.resource::<CamView>());
+                let nearer = tile.and_then(|(x, z)| w.resource::<Town>().at(x, z).map(|b| (b.id, b.kind, b.x, b.z))).filter(|&(other, kind, x, z)| {
+                    let (cx, cz) = centre(x, z, kind.size());
+                    other != id && Vec3::new(cx, 0.0, cz).dot(Vec3::from(paint::BACK)) > depth
+                });
+                if nearer.is_none() {
+                    tap_building(w, id);
+                    continue;
+                }
+            }
         }
         let hit = tile_at(view, e.position, &w.resource::<CamView>());
         if let Some((x, z)) = hit {
@@ -2601,6 +2673,54 @@ pub fn tap_building(w: &mut World, id: u32) {
     if let Some((x, z)) = spot {
         tap_tile(w, x, z);
     }
+}
+
+/// The front-most painted building whose painting draws something at screen
+/// point `p` (CSS pixels), and how near the camera its footprint's centre is
+/// (along `paint::BACK`). Its silhouette, to a cell (`paint::opaque`), not
+/// its tiles: a painting stands well above them.
+pub fn card_at(w: &World, p: Vec2) -> Option<(u32, f32)> {
+    let v = w.resource::<CamView>();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    let back = Vec3::from(paint::BACK);
+    let town = w.resource::<Town>();
+    let mut best: Option<(u32, f32)> = None;
+    for d in &w.resource::<Shown>().buildings {
+        let Some(b) = town.get(d.id) else { continue };
+        if b.level == 0 {
+            continue;
+        }
+        let Some(c) = paint::card(b.kind, b.level) else { continue };
+        let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
+        let depth = centre.dot(back);
+        if best.is_some_and(|(_, near)| near >= depth) {
+            continue;
+        }
+        let corners = paint::corners(c);
+        let Some(at): Option<Vec<Vec2>> = corners.iter().map(|(q, _)| screen_at(view, centre + Vec3::from(*q), &v)).collect() else { continue };
+        let hit = paint::TRIANGLES.iter().any(|t| {
+            let (a, b2, c2) = (at[t[0]], at[t[1]], at[t[2]]);
+            let den = (b2.y - c2.y) * (a.x - c2.x) + (c2.x - b2.x) * (a.y - c2.y);
+            if den.abs() < 1e-6 {
+                return false;
+            }
+            let l0 = ((b2.y - c2.y) * (p.x - c2.x) + (c2.x - b2.x) * (p.y - c2.y)) / den;
+            let l1 = ((c2.y - a.y) * (p.x - c2.x) + (a.x - c2.x) * (p.y - c2.y)) / den;
+            let l2 = 1.0 - l0 - l1;
+            if l0 < 0.0 || l1 < 0.0 || l2 < 0.0 {
+                return false;
+            }
+            let (u0, u1, u2) = (corners[t[0]].1, corners[t[1]].1, corners[t[2]].1);
+            paint::opaque(c, l0 * u0[0] + l1 * u1[0] + l2 * u2[0], l0 * u0[1] + l1 * u1[1] + l2 * u2[1])
+        });
+        if hit {
+            best = Some((d.id, depth));
+        }
+    }
+    best
 }
 
 /// The building whose collect bubble is under screen point `p` (CSS
@@ -3156,6 +3276,28 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if busy && level == 0 && kind != Kind::Wall {
         return new_site(w, cx, cz, s);
     }
+    // Painted kinds (paint.rs): the painting's hinged card on its own pad. A
+    // ghost is the real thing too (the green or red footprint under it says
+    // whether it fits).
+    if let Some(c) = paint::card(kind, level.max(1)) {
+        // First its stand-in (`Shown::swaps`): the kind's 3D model, or a
+        // plain block for the kinds without one.
+        let stand = pieces(kind, level.max(1), enemy).first().map_or_else(|| paint::stand_in_name(c), |p| p.0.to_string());
+        let e = w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset(stand)));
+        let due = w.tick() + SWAP_TICKS;
+        w.resource_mut::<Shown>().swaps.push((e, paint::name(c), due));
+        let mut parts = vec![e];
+        if busy {
+            // The next level's painting, hidden: its texture loads while the
+            // masons work, so the upgraded building never draws blank.
+            if let Some(next) = paint::model_name(kind, level + 1).filter(|n| paint::model_name(kind, level).as_ref() != Some(n)) {
+                parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset(next), Visible(false))));
+            }
+            site(w, &mut parts, cx, cz, s);
+        }
+        let _ = (ready, ghost, enemy);
+        return parts;
+    }
     if kind == Kind::Mortar {
         return spawn_trebuchet(w, cx, cz, busy);
     }
@@ -3675,7 +3817,8 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
     } else if x > view.x - 200.0 * k {
         160.0 * k
     } else {
-        64.0 * k
+        // Under the trophy shield, which ends about 48 px down.
+        54.0 * k
     }
 }
 
@@ -3706,7 +3849,7 @@ fn place_labels(w: &mut World) {
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
     for d in &shown {
-        let Some(kind) = w.resource::<Town>().get(d.id).map(|b| b.kind) else { continue };
+        let Some((kind, level)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.level)) else { continue };
         let s = kind.size() as f32;
         let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
         for &e in &d.parts {
@@ -3723,7 +3866,7 @@ fn place_labels(w: &mut World) {
                 continue;
             }
             if name.starts_with("z-") {
-                let at = centre + Vec3::new(0.6, label_height(kind) - 0.4, -0.6);
+                let at = centre + Vec3::new(0.6, label_height(kind, level) - 0.4, -0.6);
                 if let Some((p, wpx)) = px(at, placed.width) {
                     zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2, p.x + wpx / 2.0, p.y]));
                 }
@@ -3734,7 +3877,8 @@ fn place_labels(w: &mut World) {
             let tall = if name.starts_with("site-") {
                 if d.id == selected { 0.62 } else { 0.28 }
             } else {
-                0.34
+                // The name tag: two lines, about a quarter as tall as wide.
+                0.27
             };
             // Too near the top HUD: the stack sits on the building itself.
             let below = centre + Vec3::new(0.0, 0.6, 0.0);
@@ -3744,7 +3888,7 @@ fn place_labels(w: &mut World) {
             let (mut at, mut anchor, mut rect) = (below, [0.5, 1.0], [0.0; 4]);
             let mut found = false;
             while lift < 4.0 {
-                let above = centre + Vec3::new(0.0, label_height(kind) + lift, 0.0);
+                let above = centre + Vec3::new(0.0, label_height(kind, level) + lift, 0.0);
                 let Some((p, wpx)) = px(above, placed.width) else { break };
                 let hpx = wpx * tall;
                 let flip = p.y - hpx < hud_band(view, p.x);
@@ -3790,10 +3934,10 @@ fn place_labels(w: &mut World) {
     };
     let spot = if let Some(kind) = placing {
         let g = &w.resource::<Shown>().ghost;
-        Some(Vec3::new(g.home.x, label_height(kind) * 0.8, g.home.y) + g.shift)
+        Some(Vec3::new(g.home.x, label_height(kind, 1) * 0.8, g.home.y) + g.shift)
     } else if moving != 0 {
-        let kind = w.resource::<Town>().get(moving).map(|b| b.kind);
-        shown.iter().find(|d| d.id == moving).zip(kind).map(|(d, k)| Vec3::new(d.home.x, label_height(k) * 0.8, d.home.y) + d.shift)
+        let kind = w.resource::<Town>().get(moving).map(|b| (b.kind, b.level));
+        shown.iter().find(|d| d.id == moving).zip(kind).map(|(d, (k, l))| Vec3::new(d.home.x, label_height(k, l) * 0.8, d.home.y) + d.shift)
     } else {
         None
     };
@@ -3806,8 +3950,8 @@ fn place_labels(w: &mut World) {
                 .iter()
                 .filter(|d| row.contains(&d.id))
                 .filter_map(|d| {
-                    let k = w.resource::<Town>().get(d.id).map(|b| b.kind)?;
-                    screen_at(view, Vec3::new(d.home.x, label_height(k) * 0.8, d.home.y) + d.shift, &v)
+                    let (k, l) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.level))?;
+                    screen_at(view, Vec3::new(d.home.x, label_height(k, l) * 0.8, d.home.y) + d.shift, &v)
                 })
                 .collect();
             if pts.is_empty() {
@@ -3829,17 +3973,24 @@ fn place_labels(w: &mut World) {
     w.resource_mut::<Shown>().buildings = shown;
 }
 
-/// How high a building's roof is (its model's top), for the collect bubble.
-fn roof(kind: Kind) -> f32 {
+/// How high a building's roof is (its model's or painting's top), for the collect bubble.
+fn roof(kind: Kind, level: u8) -> f32 {
+    if let Some(top) = paint::top(kind, level) {
+        return top;
+    }
     match kind {
         Kind::GoldMine => 1.15,
         Kind::ElixirCollector => 0.8,
-        _ => label_height(kind) - 0.8,
+        _ => label_height(kind, level) - 0.8,
     }
 }
 
-/// How high above the ground a building's floating label sits.
-fn label_height(kind: Kind) -> f32 {
+/// How high above the ground a building's floating label sits: just over a
+/// painting's top, or over the model's.
+fn label_height(kind: Kind, level: u8) -> f32 {
+    if let Some(top) = paint::top(kind, level) {
+        return top + 0.3;
+    }
     match kind {
         Kind::TownHall => 3.4,
         Kind::BuilderHut => 1.9,
@@ -3877,8 +4028,63 @@ fn shift_to(w: &mut World, d: &mut Drawn, want: Vec3) {
 }
 
 /// Redraws what changed and publishes the HUD when it changed.
+/// Each painted building whose stand-in has drawn names its painting now
+/// (`Shown::swaps`).
+fn swap_cards(w: &mut World) {
+    let tick = w.tick();
+    let swaps = std::mem::take(&mut w.resource_mut::<Shown>().swaps);
+    let mut left = Vec::new();
+    for (e, card, due) in swaps {
+        if !w.contains(e) {
+            continue;
+        }
+        if tick >= due {
+            w.insert(e, Mesh::asset(card));
+        } else {
+            left.push((e, card, due));
+        }
+    }
+    w.resource_mut::<Shown>().swaps = left;
+}
+
+/// Takes a redrawn building's card entity (its painting, or its stand-in
+/// still waiting to swap) out of its parts, to keep (`adopt_card`).
+fn take_card(w: &World, parts: &mut Vec<Entity>) -> Option<Entity> {
+    let swaps = &w.resource::<Shown>().swaps;
+    let i = parts.iter().position(|&e| {
+        let shown = w.get::<Visible>(e).map_or(true, |v| v.0);
+        let painted = w.get::<Mesh>(e).is_some_and(|m| matches!(&*m, Mesh::Asset(n) if paint::by_name(n).is_some()));
+        shown && (painted || swaps.iter().any(|s| s.0 == e))
+    })?;
+    Some(parts.remove(i))
+}
+
+/// The redrawn building keeps `card`, its old card entity, in place of the
+/// new one just spawned: it names the new painting at once, and the renderer
+/// draws its old look until that can draw (an upgrade's next level, or a
+/// selection redraw: no stand-in flash). With no new card, it goes.
+fn adopt_card(w: &mut World, parts: &mut [Entity], card: Entity) {
+    let found = {
+        let swaps = &w.resource::<Shown>().swaps;
+        parts.iter().enumerate().find_map(|(i, &e)| swaps.iter().find(|s| s.0 == e).map(|s| (i, e, s.1.clone())))
+    };
+    let Some((i, fresh, name)) = found else {
+        w.despawn(card);
+        return;
+    };
+    let at = w.get::<Transform>(fresh).map(|t| (*t).clone());
+    w.resource_mut::<Shown>().swaps.retain(|s| s.0 != fresh && s.0 != card);
+    w.despawn(fresh);
+    if let Some(at) = at {
+        w.insert(card, at);
+    }
+    w.insert(card, Mesh::asset(name));
+    parts[i] = card;
+}
+
 fn draw(w: &mut World) {
     let now = now_ms(w);
+    swap_cards(w);
     let (selected, placing, gx, gz) = {
         let ui = w.resource::<Ui>();
         (ui.selected, ui.placing.clone(), ui.ghost_x, ui.ghost_z)
@@ -3964,10 +4170,16 @@ fn draw(w: &mut World) {
     let mut shown = std::mem::take(&mut w.resource_mut::<Shown>().buildings);
     // Where each redrawn building was on screen, so its new parts start there.
     let mut was: Vec<(u32, Vec3)> = Vec::new();
-    shown.retain(|d| {
+    // A redrawn painted building keeps its card entity (`adopt_card`), so it
+    // goes on drawing what it drew until its new look can draw.
+    let mut spare: Vec<(u32, Entity)> = Vec::new();
+    shown.retain_mut(|d| {
         let keep = wanted.iter().any(|(id, sig, ..)| *id == d.id && *sig == d.sig);
         if !keep {
             was.push((d.id, Vec3::new(d.home.x, 0.0, d.home.y) + d.shift));
+            if let Some(card) = take_card(w, &mut d.parts) {
+                spare.push((d.id, card));
+            }
             for &e in &d.parts {
                 w.despawn(e);
             }
@@ -4044,12 +4256,18 @@ fn draw(w: &mut World) {
         } else {
             spawn_building(w, kind, x, z, level, busy, ready, None, false)
         };
+        if let Some(i) = spare.iter().position(|s| s.0 == id) {
+            let (_, card) = spare.swap_remove(i);
+            adopt_card(w, &mut parts, card);
+        }
         if (id == selected || row.contains(&id)) && !is_lifted(id) {
-            // Selected: a soft light footprint under it.
+            // Selected: a soft light footprint under it (under a painting's
+            // pad, a little wider, so its rim glows round the pad).
             let (cx, cz) = centre(x, z, kind.size());
-            let s = kind.size() as f32;
+            let painted = paint::card(kind, level).is_some();
+            let s = kind.size() as f32 + if painted { 0.3 } else { 0.0 };
             parts.push(w.spawn((
-                Transform::at(cx, 0.03, cz),
+                Transform::at(cx, if painted { 0.01 } else { 0.03 }, cz),
                 Mesh::plane(s, s),
                 Material::hex("#f5fff5").emissive(0.35, 0.4, 0.35),
             )));
@@ -4059,7 +4277,7 @@ fn draw(w: &mut World) {
             // building site's name, level and timer; the selected one's name
             // and level; a "Z" over a sleeping mason's home.
             let (cx, cz) = centre(x, z, kind.size());
-            let up = label_height(kind);
+            let up = label_height(kind, level);
             if busy {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
             } else if id == selected && id != moving {
@@ -4068,7 +4286,7 @@ fn draw(w: &mut World) {
             // A producer with plenty to collect: a coin or grain bubble just
             // over its roof (Clash), not while its name tag shows.
             if ready && !busy && id != selected && kind.production(level.max(1)).is_some() {
-                parts.push(w.spawn((Transform::at(cx, roof(kind) + 0.12, cz), Placed::child(format!("bubble-{id}")).width(1.5))));
+                parts.push(w.spawn((Transform::at(cx, roof(kind, level) + 0.12, cz), Placed::child(format!("bubble-{id}")).width(1.5))));
             }
             if !busy && id != selected && idle.contains(&id) {
                 parts.push(w.spawn((Transform::at(cx + 0.6, up - 0.4, cz - 0.6), Placed::child(format!("z-{id}")).width(1.6))));
@@ -4092,6 +4310,9 @@ fn draw(w: &mut World) {
             shift_to(w, &mut d, at - Vec3::new(hx, 0.0, hz));
         }
         shown.push(d);
+    }
+    for (_, e) in spare {
+        w.despawn(e);
     }
     // Each building slides to where it belongs: under the pointer while
     // carried (the renderer interpolates between ticks, so it glides), and
@@ -4149,6 +4370,12 @@ fn draw(w: &mut World) {
     if w.resource::<Shown>().ghost_sig != ghost_sig {
         let at = Vec3::new(ghost.home.x, 0.0, ghost.home.y) + ghost.shift;
         let had = !ghost.parts.is_empty();
+        // Only the same kind's ghost (gone green or red) keeps its card.
+        let same = {
+            let old = &w.resource::<Shown>().ghost_sig;
+            !placing.is_empty() && (old == &format!("{placing}true") || old == &format!("{placing}false"))
+        };
+        let mut spare = if same { take_card(w, &mut ghost.parts) } else { None };
         for e in std::mem::take(&mut ghost.parts) {
             w.despawn(e);
         }
@@ -4160,6 +4387,9 @@ fn draw(w: &mut World) {
             } else {
                 spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false)
             };
+            if let Some(card) = spare.take() {
+                adopt_card(w, &mut ghost.parts, card);
+            }
             // A defence shows how far it reaches while it is placed (the
             // Trebuchet also where it is blind), a trap where it fires.
             let rings = match (battle::defense(kind, 1), battle::trap(kind, 1)) {
@@ -4179,6 +4409,9 @@ fn draw(w: &mut World) {
             if had {
                 shift_to(w, &mut ghost, at - Vec3::new(hx, 0.0, hz));
             }
+        }
+        if let Some(e) = spare {
+            w.despawn(e);
         }
         w.resource_mut::<Shown>().ghost_sig = ghost_sig;
     }

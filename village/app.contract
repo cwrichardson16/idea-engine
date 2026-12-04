@@ -449,8 +449,9 @@ fn portrait(key: string): string = `assets/portraits/${key}.png`
 fn troopPic(key: string, level: number): string = key == "thunderbolt" ? portrait(key) : `assets/portraits/${key}-${min(5, max(1, level))}.webp`
 fn heroPic(key: string, look: number): string = `assets/portraits/${key}-${min(6, max(1, look))}.webp`
 // The levels with painted art per building (logic/tests/art.rs checks these against the game),
-// so a building saved above its top level still shows its top picture.
-fn bTop(pic: string): number = pic == "keep" ? 8 : pic == "mint" ? 12 : pic == "farm" ? 12 : pic == "treasury" ? 11 : pic == "granary" ? 11 : pic == "lodge" ? 1 : pic == "barracks" ? 10 : pic == "muster" ? 6 : pic == "ballista" ? 10 : pic == "watchtower" ? 10 : pic == "wall" ? 8 : pic == "trebuchet" ? 6 : pic == "powderkeg" ? 5 : pic == "snare" ? 3 : pic == "greatkeg" ? 3 : pic == "scholarshall" ? 6 : pic == "skyguard" ? 6 : pic == "magetower" ? 6 : pic == "chapel" ? 3 : pic == "skykeg" ? 3 : pic == "dragonroost" ? 1 : 1
+// so a building saved above its top level still shows its top picture. The Ballista stops at 5:
+// its painted 6-10 are a stone tower, but the game draws a crossbow.
+fn bTop(pic: string): number = pic == "keep" ? 8 : pic == "mint" ? 12 : pic == "farm" ? 12 : pic == "treasury" ? 11 : pic == "granary" ? 11 : pic == "lodge" ? 1 : pic == "barracks" ? 10 : pic == "muster" ? 6 : pic == "ballista" ? 5 : pic == "watchtower" ? 10 : pic == "wall" ? 8 : pic == "trebuchet" ? 6 : pic == "powderkeg" ? 5 : pic == "snare" ? 3 : pic == "greatkeg" ? 3 : pic == "scholarshall" ? 6 : pic == "skyguard" ? 6 : pic == "magetower" ? 6 : pic == "chapel" ? 3 : pic == "skykeg" ? 3 : pic == "dragonroost" ? 1 : 1
 fn bPic(pic: string, level: number): string = `assets/icons/b-${pic}-${min(bTop(pic), max(1, level))}.webp`
 
 // The single-player map's geometry: level `i`'s fort middle (px down the

@@ -35,7 +35,7 @@ BUILD=""
 if [ "${1:-}" = release-build ]; then
   BUILD="$(git -C "$SRC" rev-parse --short=10 HEAD)$(git -C "$SRC" diff --quiet HEAD -- village || echo -dirty)"
 fi
-"${SSH[@]}" "$MINI" "set -e; export CARGO_BUILD_JOBS=6; ${STONEHAVEN_PVP_TEST:+export STONEHAVEN_PVP_TEST=$STONEHAVEN_PVP_TEST;} ${BUILD:+export STONEHAVEN_BUILD=$BUILD;} export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
+"${SSH[@]}" "$MINI" "set -e; export CARGO_BUILD_JOBS=6; ${STONEHAVEN_PVP_TEST:+export STONEHAVEN_PVP_TEST=$STONEHAVEN_PVP_TEST;} ${SKIP_SAVE_CONTRACT_CHECK:+export SKIP_SAVE_CONTRACT_CHECK=$SKIP_SAVE_CONTRACT_CHECK;} ${BUILD:+export STONEHAVEN_BUILD=$BUILD;} export PATH=\"\$HOME/.cargo/bin:\$HOME/.bun/bin:/opt/homebrew/bin:\$PATH\";
   cd ~/Projects/runs/$NAME/village; mkdir -p .exact; ln -sfn ~/Projects/exact .exact/checkout;
   # Tests and agent drives must never reach production Supabase. The engine reuses target/web-dist
   # when sources match, whatever trust built it, so a release build left there is thrown away first.
