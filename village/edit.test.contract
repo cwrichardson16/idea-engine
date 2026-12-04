@@ -272,3 +272,111 @@ test "Edit on a phone (844x390): badges in the tray, no bubbles or Zs, slots fit
   expect layout "layout-3" right <= layout "layouts" right
   expect layout "layout-copy-3" right <= layout "layout-3" right
   expect layout "edit-bar" top >= 0
+
+// The widest bar: a wall selected with walls still in storage shows To storage and
+// Wall row next to Undo, Remove all, Layouts, Cancel and Save. At 667x375 Save sat
+// about 5px past the right edge; every button must sit inside the window.
+test "Edit on a small phone (667x375): a wall selected, the whole bar fits"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  expect state hud.placing == "Wall"
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +300
+  tap "edit-open"
+  clock +300
+  tap "edit-clear"
+  clock +300
+  tap "tray-wall-1"
+  clock +300
+  expect state hud.edit_selected == "Wall"
+  expect state hud.edit_row >= 1
+  expect tree has "edit-store"
+  expect tree has "edit-row"
+  expect layout "edit-bar" top >= 0
+  expect layout "edit-bar" right <= 667
+  expect layout "edit-title" right <= layout "edit-store" left
+  expect layout "edit-save" right <= 667
+  expect layout "edit-save" bottom <= layout "edit-bar" bottom
+  screenshot "artifacts/base-edit/wall-selected-667.png"
+
+test "Edit on a phone (844x390): a wall selected, the whole bar fits"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +300
+  tap "edit-open"
+  clock +300
+  tap "edit-clear"
+  clock +300
+  tap "tray-wall-1"
+  clock +300
+  expect state hud.edit_selected == "Wall"
+  expect tree has "edit-row"
+  expect layout "edit-bar" right <= 844
+  expect layout "edit-save" right <= 844
+  screenshot "artifacts/base-edit/wall-selected-844.png"
+
+test "Edit on a desktop (1440x900): a wall selected, the whole bar fits"
+  stored guideSeen true
+  stored devHarness true
+  size 1440x900
+  tap "play"
+  clock +700
+  tap "dev-th"
+  clock +200
+  tap "dev-rich"
+  clock +200
+  tap "shop-open"
+  tap "buy-wall"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "place"
+  clock +300
+  tap "cancel"
+  clock +300
+  tap "edit-open"
+  clock +300
+  tap "edit-clear"
+  clock +300
+  tap "tray-wall-1"
+  clock +300
+  expect state hud.edit_selected == "Wall"
+  expect tree has "edit-row"
+  expect layout "edit-bar" right <= 1440
+  expect layout "edit-save" right <= 1440
+  screenshot "artifacts/base-edit/wall-selected-1440.png"
