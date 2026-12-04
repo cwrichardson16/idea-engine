@@ -1001,21 +1001,6 @@ impl Game for Village {
         for c in cards {
             let _ = p.cosmetic_model(&paint::name(c), || paint::model(c));
         }
-        // The plain stand-ins (`spawn_building`), and those the renderer still
-        // draws in place of a painting not yet arrived, are kept by it.
-        let mut stands: Vec<(String, u8)> = Vec::new();
-        p.for_each::<Mesh>(|_, m| {
-            if let Mesh::Asset(name) = m {
-                if let Some(size) = paint::stand_in_size(name) {
-                    if !stands.iter().any(|s| s.0 == *name) {
-                        stands.push((name.clone(), size));
-                    }
-                }
-            }
-        });
-        for (name, size) in stands {
-            let _ = p.cosmetic_model(&name, || paint::stand_in(size));
-        }
         // A painting being placed or carried where it doesn't fit goes red
         // (its own pad hides most of the red footprint under it).
         let blocked: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {
@@ -1089,7 +1074,6 @@ impl Game for Village {
         // The look (look.rs): sky, sun, the floating island and its border.
         look::environment(w);
         look::island(w);
-        keep_stand_ins(w);
         w.spawn_named(
             "grid",
             (
@@ -2872,7 +2856,15 @@ pub const MODELS: &[&str] = &[
     "rock_1.model",
     "rock_2.model",
     "rock_3.model",
+    STAND_IN_BLOCK,
 ];
+
+/// The plain stand-in a painted kind with no 3D model of its own (Trebuchet,
+/// Scholar's Hall, Mage Tower, Chapel: all 3x3) draws until its painting
+/// arrives: art/custom/stand_in_block.glb (tools/stand_in_block.py), streamed
+/// like the set's models. Not a cosmetic model: one named the tick its
+/// building spawned was asked of the host before the present registered it.
+pub const STAND_IN_BLOCK: &str = "stand_in_block.model";
 
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
@@ -3306,7 +3298,7 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if let Some(c) = paint::card(kind, level.max(1)) {
         // First its stand-in (`Shown::swaps`): the kind's 3D model, or a
         // plain block for the kinds without one.
-        let stand = pieces(kind, level.max(1), enemy).first().map_or_else(|| paint::stand_in_name(c), |p| p.0.to_string());
+        let stand = pieces(kind, level.max(1), enemy).first().map_or_else(|| STAND_IN_BLOCK.to_string(), |p| p.0.to_string());
         let e = w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset(stand)));
         let due = w.tick() + SWAP_TICKS;
         w.resource_mut::<Shown>().swaps.push((e, paint::name(c), due));
@@ -3467,8 +3459,8 @@ fn joins(walls: &[(i32, i32)], x: i32, z: i32) -> u8 {
 /// same ruin always looks the same. `s` is the footprint's side in tiles.
 fn spawn_rubble(w: &mut World, cx: f32, cz: f32, s: f32, x: i32, z: i32) -> Vec<Entity> {
     let mut parts = vec![
-        w.spawn((Transform::at(cx, 0.008, cz), Mesh::cuboid(Vec3::new(s - 0.35, 0.016, s - 0.35)), Material::hex("#3b2f27").rough(1.0))),
-        w.spawn((Transform::at(cx, 0.018, cz), Mesh::cuboid(Vec3::new(s - 1.0, 0.016, s - 1.0)), Material::hex("#251d19").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.008, cz), Mesh::cuboid(Vec3::new(s - 0.35, 0.016, s - 0.35)), Material::hex("#54463a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.018, cz), Mesh::cuboid(Vec3::new(s - 1.0, 0.016, s - 1.0)), Material::hex("#3e322a").rough(1.0))),
     ];
     // A small fixed hash of the tile and the chunk: 0 to 1.
     let r = |k: u32| -> f32 {
@@ -3477,8 +3469,8 @@ fn spawn_rubble(w: &mut World, cx: f32, cz: f32, s: f32, x: i32, z: i32) -> Vec<
         (h.wrapping_mul(0x5bd1_e995) >> 8) as f32 / (1u32 << 24) as f32
     };
     const LOOKS: [&str; 6] = ["#b7a184", "#9c8a70", "#c9b494", "#857360", "#5a3d26", "#a2513a"];
-    let n = 3 + s as u32;
-    let reach = (s - 0.9) / 2.0;
+    let n = 4 + 2 * s as u32;
+    let reach = (s - 1.1) / 2.0;
     for k in 0..n {
         let (a, b, c, d) = (r(k * 4), r(k * 4 + 1), r(k * 4 + 2), r(k * 4 + 3));
         let (px, pz) = (cx + (a * 2.0 - 1.0) * reach, cz + (b * 2.0 - 1.0) * reach);
@@ -3487,7 +3479,7 @@ fn spawn_rubble(w: &mut World, cx: f32, cz: f32, s: f32, x: i32, z: i32) -> Vec<
         let size = if look == "#5a3d26" {
             Vec3::new(0.7 + 0.3 * c, 0.1, 0.12)
         } else {
-            let e = 0.22 + 0.26 * c;
+            let e = 0.3 + 0.34 * c;
             Vec3::new(e, e * (0.55 + 0.3 * d), e * (0.8 + 0.3 * d))
         };
         let mut t = Transform::at(px, size.y * 0.4, pz);
@@ -4164,30 +4156,8 @@ fn adopt_card(w: &mut World, parts: &mut [Entity], card: Entity) {
     parts[i] = card;
 }
 
-/// The plain stand-ins (`paint::stand_in`, for the painted kinds with no 3D
-/// model) are cosmetic models: `Game::present` builds them, and the page has
-/// no file for one. A stand-in named by a new building before any present had
-/// registered its name was asked of the host (four 404s a load). So each is
-/// named from setup on by a hidden keeper, registered by the present right
-/// after setup and never retired: no stand-in is ever fetched, and none is
-/// built again and again. Restored worlds without keepers get them here.
-fn keep_stand_ins(w: &mut World) {
-    for kind in paint::PAINTED {
-        if !pieces(kind, 1, false).is_empty() {
-            continue;
-        }
-        let Some(c) = paint::card(kind, 1) else { continue };
-        let name = paint::stand_in_name(c);
-        let keeper = format!("keeper-{name}");
-        if w.named(&keeper).is_none() {
-            w.spawn_named(keeper, (Transform::at(0.0, -50.0, 0.0), Mesh::asset(name), Visible(false)));
-        }
-    }
-}
-
 fn draw(w: &mut World) {
     let now = now_ms(w);
-    keep_stand_ins(w);
     swap_cards(w);
     let (selected, placing, gx, gz) = {
         let ui = w.resource::<Ui>();

@@ -417,10 +417,10 @@ pub const DEFENCES: &[(&str, &[(u32, &str)])] = &[
 /// place of the Blender set's bright sand and orange, so a 3D defence sits
 /// with the painted buildings round it.
 pub const PAINTED_PALETTE: &[(&str, &str)] = &[
-    ("stone", "#cfc3ae"),
-    ("stone_dark", "#a99d8b"),
+    ("stone", "#b9ae9b"),
+    ("stone_dark", "#958a7a"),
     ("mortar", "#8e8273"),
-    ("plaster", "#e2d6c0"),
+    ("plaster", "#cdc0a8"),
     ("wood", "#8a6a4e"),
     ("wood_dark", "#5e4636"),
     ("roof", "#7884a0"),
