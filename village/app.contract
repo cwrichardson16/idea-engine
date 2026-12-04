@@ -1349,33 +1349,48 @@ component Village
                 text hud.anki_error testId="anki-error" font-size=13 color="#ff8a80"
               button class=Press min-height=44 press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
                 text "Close"
+          // Heroes (style B, owner 2026-12-03 #14): wood title bar with the Lore, a cream
+          // card per hero side by side (landscape), its look (dk60: a new look every 10
+          // levels), stats now → next, ability and one amber Level up button.
           if heroesOpen and not hud.raiding
-            column testId="heroes-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(24rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=10 padding=14 border-radius=16 background-color="#2a2342f2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
-              row align-items="center" justify-content="space-between"
-                text "Heroes" font-size=20
-                text `📜 ${fmt(hud.lore)} Lore` testId="heroes-lore" font-size=16 color="#e1c6ff"
-              text "Lore comes from Anki's daily card chests. Levelling a hero is instant: no mason needed." font-size=12 color="#cfd8dc"
-              for h in hud.heroes key=h.key
-                column testId=`hero-${h.key}` gap=6 padding=10 border-radius=12 background-color="#1d1830" border-width=2 border-style="solid" border-color="#b48af0"
-                  row align-items="center" justify-content="space-between"
-                    text h.name testId=`hero-name-${h.key}` font-size=18
-                    text (h.level == 0 ? "Not recruited" : `Level ${h.level} of ${h.cap}`) testId=`hero-level-${h.key}` font-size=14 color="#ffe082"
-                  text `${h.role} · joins your campaign raids · top level ${h.max}` testId=`hero-role-${h.key}` font-size=12 color="#cfd8dc"
-                  text `🎨 Look ${h.look} of 6 · a new look every 10 levels` testId=`hero-look-${h.key}` font-size=12 color="#e1c6ff"
-                  // The baby dragon grows with his level (art comes later).
-                  row gap=12
-                    text (h.level == 0 ? `❤️ ${fmt(h.hp)}` : `❤️ ${fmt(h.hp)} → ${fmt(h.next_hp)}`) testId=`hero-hp-${h.key}` font-size=14 font-variant-numeric="tabular-nums"
-                    text (h.level == 0 ? `⚔️ ${h.dps}/s` : `⚔️ ${h.dps}/s → ${h.next_dps}/s`) testId=`hero-dps-${h.key}` font-size=14 font-variant-numeric="tabular-nums"
-                  text `🔥 ${h.ability}: ${h.ability_text}. ${fmt(h.ability_damage)} damage.` testId=`hero-ability-${h.key}` font-size=13 color="#ffcc80"
-                  if h.locked
-                    text `🔒 Unlocks at Keep ${h.unlock_keep}` testId=`hero-locked-${h.key}` font-size=14
-                  else
-                    button class=Press min-height=44 press=send(`heroup ${h.key}`) testId=`hero-up-${h.key}` disabled=(h.reason != "") padding=10 border-radius=10 background-color=(h.reason == "" ? "#7b4fd0" : "#4a4a5a")
-                      text (h.level == 0 ? "Recruit (free)" : `Level up · ${fmt(h.cost)} 📜`) testId=`hero-cost-${h.key}`
-                    if h.reason != ""
-                      text h.reason testId=`hero-reason-${h.key}` font-size=13 color="#ffcc80"
-              button class=Press min-height=44 press=toggleHeroes testId="heroes-close" padding=8 border-radius=10 background-color="#455a64"
-                text "Close"
+            box aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a8c" z-index=5
+          if heroesOpen and not hud.raiding
+            column testId="heroes-panel" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? "min(1180px, calc(100% - 72px))" : "calc(100% - 28px)") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 18px)") box-sizing="border-box" border-radius=(big ? 30 : 18) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow=(big ? "0 0 0 8px #e9dcc2, 0 0 0 11px #a8977a, 0 0 0 13px #e9dcc2, 0 0 0 15px #7b6a52, 0 30px 60px #1e0f0080" : "0 0 0 3px #e9dcc2, 0 0 0 5px #a8977a, 0 0 0 6px #e9dcc2, 0 0 0 7px #7b6a52, 0 12px 26px #1e0f0080") color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 overflow="hidden" z-index=6
+              row flex-shrink=0 align-items="center" gap=8 padding=(big ? "12px 16px 12px 28px" : "5px 8px 5px 16px") background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a40"
+                column flex=1 min-width=0 gap=0
+                  text "Heroes" testId="heroes-title" font-family=bTitle() font-weight=800 font-size=(big ? 36 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c"
+                  text "Lore comes from Anki's daily card chests. Levelling a hero is instant: no mason needed." font-size=(big ? 14 : 10) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                row flex-shrink=0 gap=(big ? 6 : 3) align-items="center" padding=(big ? "4px 16px 4px 10px" : "2px 10px 2px 8px") border-radius=(big ? 16 : 11) background-color="#32190873" box-shadow="inset 0 2px 4px #00000040"
+                  text `📜 ${fmt(hud.lore)} Lore` testId="heroes-lore" font-family=bTitle() font-size=(big ? 21 : 14) color="#ffffff" white-space="nowrap"
+                button class=Press press=toggleHeroes testId="heroes-close" aria-label="Close" width=(big ? 48 : 34) height=(big ? 48 : 34) flex-shrink=0 padding=0 border-radius=(big ? 14 : 10) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" display="flex" align-items="center" justify-content="center"
+                  svg width=(big ? 20 : 15) height=(big ? 20 : 15) viewBox="0 0 20 20" aria-hidden=true
+                    path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
+              row flex=1 min-height=0 overflow-x="auto" overflow-y="auto" gap=(big ? 16 : 9) padding=(big ? "20px 22px 22px" : "9px 10px 10px") align-items="stretch"
+                for h in hud.heroes key=h.key
+                  column testId=`hero-${h.key}` flex=(big ? "1 0 250px" : "0 0 236px") min-width=0 gap=(big ? 8 : 4) padding=(big ? 16 : 9) border-radius=(big ? 20 : 14) background-color=(h.locked ? "#f1e7d3" : "#fffaf0") box-shadow=(h.level > 0 ? bCardOn() : bCard()) opacity=(h.locked ? 0.8 : 1)
+                    row gap=(big ? 12 : 8) align-items="center"
+                      // The hero's picture goes here once its art is approved (a medallion until then).
+                      box width=(big ? 72 : 44) height=(big ? 72 : 44) flex-shrink=0 border-radius=999 background-color=(h.locked ? "#d8cbb2" : "#f7d58a") background-image=(h.locked ? "none" : "radial-gradient(circle at 35% 30%, #fff0c2 0%, #f7c948 60%, #d9740f 100%)") box-shadow="0 0 0 3px #fff3d6, 0 0 0 5px #b98a4a" display="flex" align-items="center" justify-content="center" filter=(h.locked ? "grayscale(0.9)" : "none")
+                        text (h.key == "dragonknight" ? "🐲" : (h.key == "huntress" ? "🏹" : (h.key == "gargoyle" ? "🗿" : "🧪"))) aria-hidden=true font-size=(big ? 38 : 24)
+                      column flex=1 min-width=0 gap=0
+                        text h.name testId=`hero-name-${h.key}` font-family=bTitle() font-size=(big ? 24 : 16) line-height=1.1 color="#3d220c" white-space="nowrap"
+                        text (h.level == 0 ? "Not recruited" : `Level ${h.level} of ${h.cap}`) testId=`hero-level-${h.key}` font-size=(big ? 14 : 11) color="#a8550a"
+                    text `${h.role} · joins your campaign raids · top level ${h.max}` testId=`hero-role-${h.key}` font-size=(big ? 13 : 10) color="#8a6a4a"
+                    text `🎨 Look ${h.look} of 6 · a new look every 10 levels` testId=`hero-look-${h.key}` align-self="flex-start" padding=(big ? "2px 10px" : "1px 7px") border-radius=10 background-color="#efe4fb" font-size=(big ? 13 : 10) color="#5a3d8a"
+                    row gap=(big ? 8 : 5) flex-wrap="wrap"
+                      text (h.level == 0 ? `❤️ ${fmt(h.hp)}` : `❤️ ${fmt(h.hp)} → ${fmt(h.next_hp)}`) testId=`hero-hp-${h.key}` padding=(big ? "3px 9px" : "1px 6px") border-radius=10 background-color="#f3e6cb" font-size=(big ? 15 : 11) font-variant-numeric="tabular-nums"
+                      text (h.level == 0 ? `⚔️ ${h.dps}/s` : `⚔️ ${h.dps}/s → ${h.next_dps}/s`) testId=`hero-dps-${h.key}` padding=(big ? "3px 9px" : "1px 6px") border-radius=10 background-color="#f3e6cb" font-size=(big ? 15 : 11) font-variant-numeric="tabular-nums"
+                    text `🔥 ${h.ability}: ${h.ability_text}. ${fmt(h.ability_damage)} damage.` testId=`hero-ability-${h.key}` font-size=(big ? 13 : 10) color="#8a4a12" line-height=1.25
+                    box flex=1
+                    if h.locked
+                      row gap=4 align-items="center" justify-content="center" padding=(big ? "8px 12px" : "4px 8px") border-radius=12 background-color="#e6dac2"
+                        BMark(name="lock", size=(big ? 18 : 12))
+                        text `🔒 Unlocks at Keep ${h.unlock_keep}` testId=`hero-locked-${h.key}` font-size=(big ? 14 : 11) color="#8a6a4a"
+                    else
+                      BButton(tid=`hero-up-${h.key}`, kind=(h.reason == "" ? "amber" : "off"), h=(big ? 50 : 32), big=big, label=(h.level == 0 ? `Recruit ${h.name} (free)` : `Level up ${h.name} for ${fmt(h.cost)} Lore`), press=send(`heroup ${h.key}`))
+                        text (h.level == 0 ? "Recruit (free)" : `Level up · ${fmt(h.cost)} 📜`) testId=`hero-cost-${h.key}` font-size=(big ? 18 : 13)
+                      if h.reason != ""
+                        text h.reason testId=`hero-reason-${h.key}` font-size=(big ? 13 : 10) color="#b3261e" text-align="center"
           // Opened from Anki's QR code: link only after the player says yes.
           if askLink
             column testId="link-ask" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" gap=10 padding=16 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=6
