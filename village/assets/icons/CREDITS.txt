@@ -16,3 +16,7 @@ b-snare, b-greatkeg, b-scholarshall; b-skyguard, piece 3, b-magetower,
 piece 4, and b-chapel and b-skykeg, piece 5, 2026-12-02):
 cropped from this game's own in-game render of its shape-built models
 (step 5.5); placeholders until the art pass paints them.
+
+Dragon Roost picture (b-dragonroost, 2026-12-03): cropped from this game's
+own in-game render of its shape-built model; a placeholder until the art
+pass paints it.
