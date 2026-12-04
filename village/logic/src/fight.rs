@@ -608,6 +608,9 @@ pub fn draw_units(w: &mut World) {
         let (px, pz) = (x as f32 / MILLI as f32 - half + ox, z as f32 / MILLI as f32 - half + oz);
         {
             let (model, scale, _) = troop_look(troop);
+            // The KayKit trial look (dev flag): its Knight as the Spearman (not
+            // the hero, whose skin is drawn on the old Knight's atlas).
+            let model = if hero { model } else { crate::kaykit::troop_model(w, troop, model) };
             // A hero: the troop model at hero size (generic look until its art comes).
             let scale = if hero { scale * HERO_SCALE } else { scale };
             let (act, was_x, was_z) = acts.get(i).copied().unwrap_or((Act::Idle, x, z));

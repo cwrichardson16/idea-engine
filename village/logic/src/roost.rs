@@ -37,8 +37,14 @@ pub struct Pose {
 /// front). The door first, the rest in row order. Empty without a standing
 /// Roost or with no free tile beside it.
 pub fn area(town: &Town) -> Vec<(i32, i32)> {
-    let Some(r) = town.buildings.iter().find(|b| b.kind == Kind::Roost && b.level >= 1) else { return Vec::new() };
-    let s = Kind::Roost.size();
+    area_near(town, Kind::Roost, REACH)
+}
+
+/// The same round the first standing building of `kind`, within `reach`
+/// tiles (the KayKit trial's villagers round the Keep, kaykit.rs).
+pub fn area_near(town: &Town, kind: Kind, reach: i32) -> Vec<(i32, i32)> {
+    let Some(r) = town.buildings.iter().find(|b| b.kind == kind && b.level >= 1) else { return Vec::new() };
+    let s = kind.size();
     let mut used = vec![false; (GRID * GRID) as usize];
     for b in &town.buildings {
         let bs = b.kind.size();
@@ -51,14 +57,14 @@ pub fn area(town: &Town) -> Vec<(i32, i32)> {
     let near = |x: i32, z: i32| {
         (0..GRID).contains(&x)
             && (0..GRID).contains(&z)
-            && (r.x - REACH..r.x + s + REACH).contains(&x)
-            && (r.z - REACH..r.z + s + REACH).contains(&z)
+            && (r.x - reach..r.x + s + reach).contains(&x)
+            && (r.z - reach..r.z + s + reach).contains(&z)
             && !used[(z * GRID + x) as usize]
     };
     // The door: the free tile nearest the middle of the Roost's front (+z).
     let (fx, fz) = (2 * r.x + s, 2 * (r.z + s) + 1);
-    let mut free: Vec<(i32, i32)> = (r.z - REACH..r.z + s + REACH)
-        .flat_map(|z| (r.x - REACH..r.x + s + REACH).map(move |x| (x, z)))
+    let mut free: Vec<(i32, i32)> = (r.z - reach..r.z + s + reach)
+        .flat_map(|z| (r.x - reach..r.x + s + reach).map(move |x| (x, z)))
         .filter(|&(x, z)| near(x, z))
         .collect();
     let Some(&door) = free.iter().min_by_key(|&&(x, z)| {
@@ -131,8 +137,14 @@ pub fn pose(town: &Town, now: u64) -> Option<Pose> {
         return None;
     }
     let tiles = area(town);
-    let &door = tiles.first()?;
     let seed = town.buildings.iter().find(|b| b.kind == Kind::Roost).map_or(0, |b| u64::from(b.id));
+    wander(&tiles, seed, now)
+}
+
+/// Where a wanderer over `tiles` (door first: `area` or `area_near`) is at
+/// village time `now`, for its seed; None with no tiles.
+pub fn wander(tiles: &[(i32, i32)], seed: u64, now: u64) -> Option<Pose> {
+    let &door = tiles.first()?;
     let k = now / SEGMENT_MS;
     let t = (now % SEGMENT_MS) as f32;
     let start = if k == 0 { door } else { target(&tiles, seed, k - 1) };

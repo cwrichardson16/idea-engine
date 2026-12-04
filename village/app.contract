@@ -565,6 +565,8 @@ component Village
   // (a leaked or stray QR never links silently), then forgets the token either way.
   state linkDone = false
   derive linkToken = searchParam(top(nav), "link")
+  // The KayKit trial look (KAYKIT-PLAN.md): `?art=kaykit` asks for it; a release build ignores it.
+  derive artParam = searchParam(top(nav), "art")
   derive askLink = playing and not linkDone and linkToken != "" and not hud.raiding
   // Dev shortcuts: no switch on the page. Only a page test's `stored devHarness true`
   // (or a local agent's `post world "devmode on"`) turns them on. A new name, so
@@ -719,6 +721,8 @@ component Village
       postMessage(`pvpkeep ${pvpKept}`, "world")
     postMessage(`tz ${time.utcOffset}`, "world")
     postMessage(`load ${time.epochAtZero + performanceNow()} ${village}`, "world")
+    if artParam == "kaykit"
+      postMessage("art kaykit", "world")
     if devHarness
       postMessage("devmode on", "world")
 

@@ -12,3 +12,4 @@
 !/assets/portraits/
 /.baked-assets.json
 .env*
+!/assets/kaykit/

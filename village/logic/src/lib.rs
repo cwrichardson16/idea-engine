@@ -14,6 +14,7 @@ pub mod pvp;
 pub mod roost;
 pub mod layout;
 pub mod edit;
+pub mod kaykit;
 pub mod look;
 pub mod paint;
 mod paint_cards;
@@ -994,8 +995,10 @@ pub struct Village;
 impl Game for Village {
     const ID: &'static str = "village";
     const HZ: u32 = HZ;
-    const STREAMED: &'static [&'static str] = MODELS;
-    const ASSETS: &'static [&'static str] = ANIMATED;
+    // The KayKit trial's models (kaykit.rs) only in dev builds: a release
+    // never fetches them.
+    const STREAMED: &'static [&'static str] = if RELEASE { MODELS } else { DEV_STREAMED };
+    const ASSETS: &'static [&'static str] = if RELEASE { ANIMATED } else { DEV_ANIMATED };
     type Args = Options;
 
     fn present(p: &mut Present<'_>, _: &Options) {
@@ -1114,6 +1117,7 @@ impl Game for Village {
         w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
+        w.insert_resource(kaykit::Art::default());
         w.insert_resource(Tz::default());
         w.insert_resource(cloud::Cloud::default());
         w.insert_resource(pvp::Pvp::default());
@@ -1170,7 +1174,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 7] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback"];
+const NOT_ACTIONS: [&str; 8] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "art"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1841,6 +1845,8 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "devmode" => w.resource_mut::<DevMode>().0 = dev_allowed(RELEASE, arg == "on"),
+        // `art kaykit` (the page's `?art=kaykit`, dev builds only): the KayKit trial look.
+        "art" => w.resource_mut::<kaykit::Art>().kaykit = dev_allowed(RELEASE, arg == "kaykit"),
         // Heroes: `heroup <key>` recruits a hero (free) or levels it with Lore (instant, no mason).
         "heroup" => {
             let Some(h) = heroes::Hero::from_key(arg) else { return };
@@ -2942,6 +2948,25 @@ pub const MODELS: &[&str] = &[
     STAND_IN_BLOCK,
 ];
 
+/// Two name lists as one, at compile time.
+const fn concat<const N: usize>(a: &[&'static str], b: &[&'static str]) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut i = 0;
+    while i < a.len() {
+        out[i] = a[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < b.len() {
+        out[i + j] = b[j];
+        j += 1;
+    }
+    out
+}
+/// A dev build's streamed and declared models: the KayKit trial's too.
+pub const DEV_STREAMED: &[&str] = &concat::<{ MODELS.len() + kaykit::MODELS.len() }>(MODELS, kaykit::MODELS);
+pub const DEV_ANIMATED: &[&str] = &concat::<{ ANIMATED.len() + kaykit::ANIMATED.len() }>(ANIMATED, kaykit::ANIMATED);
+
 /// The plain stand-in a painted kind with no 3D model of its own (Trebuchet,
 /// Scholar's Hall, Mage Tower, Chapel: all 3x3) draws until its painting
 /// arrives: art/custom/stand_in_block.glb (tools/stand_in_block.py), streamed
@@ -3375,6 +3400,27 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if busy && level == 0 && kind != Kind::Wall {
         return new_site(w, cx, cz, s);
     }
+    // The KayKit trial look (kaykit.rs, dev flag): the converted kinds draw
+    // their KayKit model on a thin dirt yard, filling the footprint.
+    if let Some((name, dx, dz, k)) = if kaykit::on(w) { kaykit::building(kind, level.max(1), enemy) } else { None } {
+        let mut parts = vec![w.spawn((
+            Transform::at(cx, 0.006, cz),
+            Mesh::cuboid(Vec3::new(s - 0.1, 0.012, s - 0.1)),
+            Material::hex("#d9b77a").rough(1.0),
+        ))];
+        parts.push(w.spawn((Transform::at(cx + dx, 0.012, cz + dz).with_scale(k), Mesh::asset(name))));
+        if kind == Kind::ArcherTower {
+            // The archer stands on the tower's open top (a raid turns him: his parts come last).
+            for (e, ..) in archer_at(w, cx, cz, ARCHER_REST, kaykit::WATCHTOWER_DECK) {
+                parts.push(e);
+            }
+        }
+        if busy {
+            site(w, &mut parts, cx, cz, s);
+        }
+        let _ = (ready, ghost);
+        return parts;
+    }
     // Painted kinds (paint.rs): the painting's hinged card on its own pad. A
     // ghost is the real thing too (the green or red footprint under it says
     // whether it fits).
@@ -3506,7 +3552,21 @@ const BALLISTA_AIM: f32 = -std::f32::consts::FRAC_PI_4;
 /// out in front. Each part with its offset and turn from the deck centre
 /// when facing +z (for `fight::add_turret`).
 fn archer(w: &mut World, cx: f32, cz: f32, yaw: f32) -> Vec<(Entity, Vec3, Quat)> {
-    let pivot = Vec3::new(cx, ARCHER_DECK, cz);
+    archer_at(w, cx, cz, yaw, ARCHER_DECK)
+}
+
+/// The Watchtower's deck height: the KayKit tower's open top under that look.
+fn archer_deck(w: &World) -> f32 {
+    if kaykit::on(w) {
+        kaykit::WATCHTOWER_DECK
+    } else {
+        ARCHER_DECK
+    }
+}
+
+/// The archer on a deck `deck` high.
+fn archer_at(w: &mut World, cx: f32, cz: f32, yaw: f32, deck: f32) -> Vec<(Entity, Vec3, Quat)> {
+    let pivot = Vec3::new(cx, deck, cz);
     let turn = Quat::from_rotation_y(yaw);
     let shapes: [(Vec3, Quat, Mesh, Material); 4] = [
         (Vec3::new(0.0, 0.24, 0.0), Quat::IDENTITY, Mesh::capsule(0.11, 0.36), Material::hex("#3f7a3a")),
@@ -3572,20 +3632,22 @@ fn spawn_rubble(w: &mut World, cx: f32, cz: f32, s: f32, x: i32, z: i32) -> Vec<
     parts
 }
 
-fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
+fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8, enemy: bool) -> Vec<Entity> {
     let (cx, cz) = centre(x, z, 1);
     let mut parts = Vec::new();
     let through = joins == 0b0011 || joins == 0b1100;
+    // The KayKit trial look: a little turret for the post, a crenellated run.
+    let (post, run) = if kaykit::on(w) { (kaykit::wall_post(enemy), kaykit::WALL_RUN) } else { ("wall_post.model", "wall_straight.model") };
     if !through {
-        parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset("wall_post.model"))));
+        parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset(post))));
     }
     if joins & 1 != 0 {
-        parts.push(w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset("wall_straight.model"))));
+        parts.push(w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset(run))));
     }
     if joins & 4 != 0 {
         let mut t = Transform::at(cx, 0.0, cz + 0.5);
         t.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
-        parts.push(w.spawn((t, Mesh::asset("wall_straight.model"))));
+        parts.push(w.spawn((t, Mesh::asset(run))));
     }
     parts
 }
@@ -4298,6 +4360,8 @@ fn draw(w: &mut World) {
         .as_ref()
         .map(|b| b.targets.iter().map(|t| (t.kind, t.level, t.x, t.z, t.alive())).collect());
     let idle = idle_lodges(w);
+    // The KayKit trial look redraws every building when it turns on or off.
+    let kk = if kaykit::on(w) { "kk" } else { "" };
     // Where the walls stand (a raid's standing ones; the village's, less the
     // one being moved), so each piece joins its neighbours.
     let wall_tiles: Vec<(i32, i32)> = match &raid {
@@ -4311,7 +4375,7 @@ fn draw(w: &mut World) {
             .enumerate()
             .map(|(i, &(kind, level, x, z, alive))| {
                 let j = if kind == Kind::Wall && alive { joins(&wall_tiles, x, z) } else { 0 };
-                (1000 + i as u32, format!("raid{kind:?}{level}{x},{z}{alive}{j}"), kind, x, z, level, false, alive)
+                (1000 + i as u32, format!("raid{kind:?}{level}{x},{z}{alive}{j}{kk}"), kind, x, z, level, false, alive)
             })
             .collect(),
         None => village
@@ -4327,7 +4391,7 @@ fn draw(w: &mut World) {
                 let j = if b.kind == Kind::Wall && !is_lifted(b.id) && carried != Some(b.id) { joins(&wall_tiles, b.x, b.z) } else { 0 };
                 // A sprung trap draws differently (`ready` carries "sprung" for traps).
                 let ready = ready || (b.kind.is_trap() && w.resource::<Town>().sprung.contains(&b.id));
-                let sig = format!("{:?}{}{}{}{}{}{}", b.kind, b.level, b.busy(), ready, mark, z, j);
+                let sig = format!("{:?}{}{}{}{}{}{}{kk}", b.kind, b.level, b.busy(), ready, mark, z, j);
                 (b.id, sig, b.kind, b.x, b.z, b.level, b.busy(), ready)
             })
             .collect(),
@@ -4363,7 +4427,7 @@ fn draw(w: &mut World) {
                 // Hidden from the attacker until it fires; then what is left.
                 if ready { Vec::new() } else { spawn_trap(w, kind, cx, cz, false, false) }
             } else if ready && kind == Kind::Wall {
-                spawn_wall(w, x, z, joins(&wall_tiles, x, z))
+                spawn_wall(w, x, z, joins(&wall_tiles, x, z), true)
             } else if ready && kind == Kind::Cannon {
                 // The Ballista turns to its target (the whole model: one mesh).
                 let parts = spawn_building(w, kind, x, z, level, false, false, None, true);
@@ -4378,9 +4442,10 @@ fn draw(w: &mut World) {
                 for e in parts.split_off(parts.len().saturating_sub(4)) {
                     w.despawn(e);
                 }
-                let bow = archer(w, cx, cz, ARCHER_REST);
+                let deck = archer_deck(w);
+                let bow = archer_at(w, cx, cz, ARCHER_REST, deck);
                 parts.extend(bow.iter().map(|p| p.0));
-                fight::add_turret(w, id - 1000, Vec3::new(cx, ARCHER_DECK, cz), 0.0, ARCHER_REST, bow, 0.25, 0.42);
+                fight::add_turret(w, id - 1000, Vec3::new(cx, deck, cz), 0.0, ARCHER_REST, bow, 0.25, 0.42);
                 parts
             } else if ready && kind == Kind::AirDefense {
                 // The Skyguard's crossbow turns to the flyer it aims at.
@@ -4409,7 +4474,7 @@ fn draw(w: &mut World) {
             parts
         } else if kind == Kind::Wall {
             let j = if is_lifted(id) { 0 } else { joins(&wall_tiles, x, z) };
-            spawn_wall(w, x, z, j)
+            spawn_wall(w, x, z, j, false)
         } else if kind.is_trap() {
             // `ready` carries "sprung" for a village trap.
             let (cx, cz) = centre(x, z, kind.size());
@@ -4425,7 +4490,7 @@ fn draw(w: &mut World) {
             // Selected: a soft light footprint under it (under a painting's
             // pad, a little wider, so its rim glows round the pad).
             let (cx, cz) = centre(x, z, kind.size());
-            let painted = paint::card(kind, level).is_some();
+            let painted = paint::card(kind, level).is_some() && !(kk == "kk" && kaykit::building(kind, level.max(1), false).is_some());
             let s = kind.size() as f32 + if painted { 0.3 } else { 0.0 };
             parts.push(w.spawn((
                 Transform::at(cx, if painted { 0.01 } else { 0.03 }, cz),
@@ -4544,7 +4609,7 @@ fn draw(w: &mut World) {
         if let Some(kind) = Kind::from_key(&placing) {
             let (hx, hz) = centre(gx, gz, kind.size());
             ghost.parts = if kind == Kind::Wall {
-                spawn_wall(w, gx, gz, 0)
+                spawn_wall(w, gx, gz, 0, false)
             } else {
                 spawn_building(w, kind, gx, gz, 1, false, false, Some(fits), false)
             };
@@ -4660,6 +4725,8 @@ fn draw(w: &mut World) {
     }
     draw_masons(w, now, raid.is_some() || editing);
     draw_home_hero(w, now, raid.is_some() || editing);
+    kaykit::swap_scenery(w);
+    kaykit::draw_folk(w, now, raid.is_some() || editing);
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
