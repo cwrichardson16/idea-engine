@@ -62,36 +62,33 @@ fn screen_at_inverts_ground_at() {
     assert!(back.distance(p) < 0.5, "{back:?} vs {p:?}");
 }
 
-/// A raid frames its camp exactly as main did, phones too (fit x 0.92, no
-/// phone closeness): at 844x390 and 667x375 the edge defences stay clear of
-/// the troop tray and the info panel. Only home sits closer on a phone.
+/// A raid frames its camp exactly as main did, phones too (fit x 0.92): at
+/// 844x390 and 667x375 the edge defences stay clear of the troop tray and the
+/// info panel.
 #[test]
 fn raid_framing_is_unchanged_on_phones() {
     for fit in [0.3_f32, 0.6, 1.0, 1.4, 2.2] {
         for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
-            assert_eq!(frame_target(Some(fit), 1.0, 0.8, view), fit * 0.92, "raid at {view:?}");
+            assert_eq!(frame_target(Some(fit), 1.0, view), fit * 0.92, "raid at {view:?}");
         }
     }
-    assert_eq!(frame_target(None, 1.2, 0.9, Vec2::new(844.0, 390.0)), 0.9, "home uses its phone framing on a phone");
-    assert_eq!(frame_target(None, 1.2, 0.9, Vec2::new(1440.0, 900.0)), 1.2, "home unchanged at 1440");
 }
 
-/// On the grown village at 844x390 and 667x375, home's framing keeps every
-/// building's footprint centre out from under the top and bottom HUD, and is
-/// no further out than main's (the village's own zoom); 1440 is main's.
+/// Home framing is main's at every size: the village's own zoom (`zoom_for`),
+/// the camera centred (no slide), on the grown village and a new one.
 #[test]
-fn the_grown_village_clears_the_hud_on_phones() {
+fn home_framing_equals_main() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures/grown-village.txt")).unwrap();
-    let (_, _, town) = read_kept(text.trim().split_once(' ').unwrap().1).expect("the grown village loads");
-    assert!(town.buildings.len() > 40);
-    for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0)] {
-        let (z, shift) = home_frame(&town, view);
-        assert!(z <= zoom_for(&town), "{view:?}: no further out than main");
-        let v = CamView { zoom: z, fit: fit_for(view), shift, ..CamView::home() };
-        let under = under_home_hud(&town, view, &v);
-        assert!(under.is_empty(), "{view:?} at zoom {z} shift {shift} (main {}): under the HUD {under:?}", zoom_for(&town));
-        println!("{view:?}: home zoom {z} shift {shift} (main {})", zoom_for(&town));
+    let (_, _, grown) = read_kept(text.trim().split_once(' ').unwrap().1).expect("the grown village loads");
+    for town in [grown, Town::new()] {
+        for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
+            assert_eq!(frame_target(None, zoom_for(&town), view), zoom_for(&town), "home at {view:?}");
+        }
     }
-    assert_eq!(home_frame(&town, Vec2::new(1440.0, 900.0)), (zoom_for(&town), 0.0));
+    // Main's camera at its default pose (pan 0, zoom 1, fit 1) looks where main's did.
+    let pose = camera_pose(&CamView::home());
+    let slide = (9.5f32 - 3.7).max(0.0);
+    let look = Vec3::new(LOOK.x + slide, 0.0, LOOK.z + slide);
+    let eye = look + (EYE - LOOK);
+    assert!(pose.position.distance(eye) < 1e-4, "{:?} vs {eye:?}", pose.position);
 }
-

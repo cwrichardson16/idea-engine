@@ -294,11 +294,6 @@ pub struct CamView {
     /// In a raid at the last tick: going in or coming home the view jumps
     /// (behind the clouds) to the new place's own framing.
     pub raid_was: bool,
-    /// Home's phone framing (`home_frame`: zoom, shift) for a village and screen, keyed.
-    pub home_cache: Option<(u64, f32, f32)>,
-    /// The look point slid along the screen's up-down (tiles, + toward the
-    /// camera): home's phone framing sets it to clear the HUD; 0 in a raid.
-    pub shift: f32,
 }
 
 impl CamView {
@@ -368,102 +363,16 @@ pub fn zoom_to_fit(parts: impl Iterator<Item = (i32, i32, i32)>) -> f32 {
     ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
 }
 
-/// A landscape phone's home framing, against the zoom's (1 elsewhere): a
-/// short, wide screen (844x390, 667x375) shows the village small and leaves
-/// grey ground round it, so the view comes in until the village fills it
-/// side to side (half way to framing by width, then a little closer). A
-/// desktop or tablet keeps its framing.
-pub fn phone_frame(view: Vec2) -> f32 {
-    if view.x <= 0.0 || view.y <= 0.0 || view.y >= PHONE_HEIGHT {
-        return 1.0;
-    }
-    let wide = (FRAME_ASPECT / (view.x / view.y)).min(1.0);
-    (1.0 - 0.5 * (1.0 - wide)) * PHONE_CLOSER
-}
 /// The camera's target zoom: a raid frames its camp (`raid_fit`, from
-/// `zoom_to_fit`) exactly as on every screen, so its edge buildings stay
-/// clear of the troop tray and the info panel; only home (`home`, from
-/// `zoom_for`) sits closer on a landscape phone (`phone_frame`).
-/// `home` is the village's own zoom (`zoom_for`), `phone` its phone framing
-/// (`home_frame`), used on a landscape phone only.
-pub fn frame_target(raid_fit: Option<f32>, home: f32, phone: f32, view: Vec2) -> f32 {
+/// `zoom_to_fit`) a little closer; home is the village's own zoom (`home`,
+/// from `zoom_for`). The same on every screen size (`view` is unused: phone
+/// framing was tried and deferred, ART-IN-GAME-PLAN.md).
+pub fn frame_target(raid_fit: Option<f32>, home: f32, _view: Vec2) -> f32 {
     match raid_fit {
         Some(fit) => fit * 0.92,
-        None if phone_frame(view) < 1.0 => phone,
         None => home,
     }
 }
-/// The HUD's top and bottom rectangles (left, top, right, bottom; CSS px) on
-/// a landscape phone's home screen: the level ring and trophies, the shield
-/// counter, the resource bars; the Attack and side buttons, Collect all, Build.
-pub fn home_hud_rects(view: Vec2) -> [[f32; 4]; 6] {
-    let (w, h, mid) = (view.x, view.y, view.x / 2.0);
-    [
-        [0.0, 0.0, 240.0, 100.0],
-        [mid - 95.0, 0.0, mid + 95.0, 60.0],
-        [w - 170.0, 0.0, w, 150.0],
-        [0.0, h - 100.0, 170.0, h],
-        [mid - 95.0, h - 80.0, mid + 95.0, h],
-        [w - 110.0, h - 100.0, w, h],
-    ]
-}
-
-/// The buildings whose footprint centre shows under the home HUD
-/// (`home_hud_rects`) at this camera: (id, screen point). Walls and traps
-/// don't count (the wall ring runs to the plot's edge; traps are hidden).
-pub fn under_home_hud(town: &Town, view: Vec2, v: &CamView) -> Vec<(u32, Vec2)> {
-    let rects = home_hud_rects(view);
-    town.buildings
-        .iter()
-        .filter(|b| b.kind.scores())
-        .filter_map(|b| {
-            let (cx, cz) = centre(b.x, b.z, b.kind.size());
-            let p = screen_at(view, Vec3::new(cx, 0.0, cz), v)?;
-            rects.iter().any(|r| p.x > r[0] && p.x < r[2] && p.y > r[1] && p.y < r[3]).then_some((b.id, p))
-        })
-        .collect()
-}
-
-/// The fit (`CamView::fit`) the game gives a screen's shape.
-pub fn fit_for(view: Vec2) -> f32 {
-    if view.x > 0.0 && view.y > 0.0 {
-        (FRAME_ASPECT / (view.x / view.y)).clamp(1.0, 2.6)
-    } else {
-        1.0
-    }
-}
-
-/// Home's framing (zoom, shift): the village's own zoom (`zoom_for`), and on
-/// a landscape phone as close as `phone_frame` brings it while no building
-/// sits under the top or bottom HUD: it slides the view up or down (`shift`,
-/// the least that works) and steps back toward the village's own zoom until
-/// they clear. Never further out than the village's own zoom; if nothing
-/// clears there, the shift that leaves the fewest under the HUD.
-pub fn home_frame(town: &Town, view: Vec2) -> (f32, f32) {
-    let base = zoom_for(town);
-    if phone_frame(view) >= 1.0 {
-        return (base, 0.0);
-    }
-    let fit = fit_for(view);
-    let shifts: Vec<f32> = std::iter::once(0.0).chain((1..=12).flat_map(|i| [i as f32 * 0.25, -(i as f32) * 0.25])).collect();
-    let under = |z: f32, shift: f32| under_home_hud(town, view, &CamView { zoom: z, fit, shift, ..CamView::home() }).len();
-    let mut z = (base * phone_frame(view)).max(ZOOM_MIN).min(base);
-    loop {
-        if let Some(&shift) = shifts.iter().find(|&&d| under(z, d) == 0) {
-            return (z, shift);
-        }
-        if z >= base {
-            let best = shifts.iter().copied().min_by_key(|&d| under(base, d)).unwrap_or(0.0);
-            return (base, best);
-        }
-        z = (z * 1.02).min(base);
-    }
-}
-
-/// Screens shorter than this (CSS px) are landscape phones.
-pub const PHONE_HEIGHT: f32 = 500.0;
-/// How much closer a landscape phone's home view sits.
-pub const PHONE_CLOSER: f32 = 0.92;
 
 pub const PAN_LIMIT: f32 = 12.0 * look::S;
 pub const ZOOM_MIN: f32 = 0.45;
@@ -476,7 +385,7 @@ pub fn camera_pose(v: &CamView) -> Transform {
     // the plot (walls, near corner and all) then sits mid-screen at any zoom
     // (measured: tests/sim.rs, the_whole_village_fits_the_screen_at_home_zoom).
     let slide = (9.5 * v.zoom - 3.7).max(0.0);
-    let look = Vec3::new(LOOK.x + slide + v.shift + v.pan_x, 0.0, LOOK.z + slide + v.shift + v.pan_z);
+    let look = Vec3::new(LOOK.x + slide + v.pan_x, 0.0, LOOK.z + slide + v.pan_z);
     let fit = if v.fit > 0.0 { v.fit } else { 1.0 };
     let eye = look + (EYE - LOOK) * v.zoom * fit;
     Transform::at(eye.x, eye.y, eye.z).looking_at(look, Vec3::Y)
@@ -2308,25 +2217,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     // home is the village's own framing.
     let raid = fight::active(w);
     let raid_fit = w.resource::<fight::Fight>().battle.as_ref().map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
-    // Home's phone framing, worked out again only when the village or the screen changes.
-    let (home, key) = {
-        let town = w.resource::<Town>();
-        let key = town.buildings.iter().fold(u64::from(view.x.to_bits()) ^ (u64::from(view.y.to_bits()) << 32), |h, b| {
-            (h ^ u64::from(b.id) ^ ((b.x as u64) << 20) ^ ((b.z as u64) << 40) ^ ((b.kind as u64) << 56)).wrapping_mul(0x100_0000_01b3)
-        });
-        (zoom_for(&town), key)
-    };
-    let cached = w.resource::<CamView>().home_cache.filter(|c| c.0 == key);
-    let (phone, phone_shift) = match cached {
-        Some((_, z, d)) => (z, d),
-        None => {
-            let (z, d) = home_frame(&w.resource::<Town>(), view);
-            w.resource_mut::<CamView>().home_cache = Some((key, z, d));
-            (z, d)
-        }
-    };
-    let target = frame_target(raid_fit, home, phone, view);
-    let shift_to = if raid_fit.is_some() { 0.0 } else { phone_shift };
+    let target = frame_target(raid_fit, zoom_for(&w.resource::<Town>()), view);
     let pressed = input.pointers().iter().any(|p| p.down);
     let fingers: Vec<PointerContact> = if carrying {
         Vec::new()
@@ -2335,7 +2226,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     };
     let pose = {
         let mut v = w.resource_mut::<CamView>();
-        let before = (v.pan_x, v.pan_z, v.zoom, v.fit, v.shift);
+        let before = (v.pan_x, v.pan_z, v.zoom, v.fit);
         v.follow = None;
         if !pressed && input.pointer_events().is_empty() {
             v.pinched = false;
@@ -2359,14 +2250,8 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
             v.pinch = None;
             v.trail.clear();
             v.zoom = target;
-            v.shift = shift_to;
         }
-        // Home's slide eases (about a second) to its framing as the village changes.
-        if v.shift != shift_to {
-            let d = shift_to - v.shift;
-            v.shift = if d.abs() < 0.01 { shift_to } else { v.shift + d * 0.08 };
-        }
-        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target) || v.shift != shift_to;
+        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target);
         // Two fingers: zoom by how far apart they are, about their midpoint.
         if fingers.len() >= 2 {
             let (a, b) = (fingers[0].position, fingers[1].position);
@@ -2493,7 +2378,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         }
         v.pan_x = cx;
         v.pan_z = cz;
-        if before == (v.pan_x, v.pan_z, v.zoom, v.fit, v.shift) {
+        if before == (v.pan_x, v.pan_z, v.zoom, v.fit) {
             return;
         }
         (camera_pose(&v), (before.3 != v.fit).then_some(v.fit))
