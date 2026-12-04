@@ -1,31 +1,19 @@
 #!/usr/bin/env bash
 # The release build never shows or honours the dev shortcuts (logic RELEASE gate).
-# Usage: tools/check-release-dev.sh [release dist]   (default: target/release-dist)
-#        tools/check-release-dev.sh --dev [dist]      (default: target/web-dist)
-# Serves the build on 127.0.0.1 and runs tools/release-dev.test.contract against
-# it with every production fetch failing, so no production account is ever made.
-# --dev proves the check can fail: on a development build (dev mode works) the
-# same test must FAIL, and this script then exits 0.
+# Usage: tools/check-release-dev.sh          (release-build.sh runs it; on the mini:
+#        tools/mini-test.sh . release-dev-check)
+# Builds the game logic with production trust, as tools/release-build.sh builds the
+# game, and runs sim.rs `devmode_is_ignored_in_a_release_build` with
+# STONEHAVEN_EXPECT_RELEASE=1: the logic must know it is a release, and `devmode on`
+# (what a stored devHarness makes the page send), `dev th` and `review` must do
+# nothing. A release page can't be driven in Chrome (production builds ignore the
+# agent), so this is the release check; it never loads a page or reaches a network.
+# Its own target folder, so the development test cache is never rebuilt for it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-MODE=release
-if [ "${1:-}" = "--dev" ]; then MODE=dev; shift; fi
-DEFAULT=target/release-dist
-[ $MODE = dev ] && DEFAULT=target/web-dist
-DIST=$(cd "${1:-$DEFAULT}" && pwd)
-[ -f "$DIST/index.html" ] || { echo "FAIL: no build at $DIST"; exit 1; }
-PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
-python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$DIST" >/dev/null 2>&1 &
-SERVER=$!
-trap 'kill $SERVER 2>/dev/null || true' EXIT
-for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.2; done
-set +e
-bun exact.mjs test web tools/release-dev.test.contract --url "http://127.0.0.1:$PORT/" --fail-fetch "https://lqcecndhhmbifrxbexne.supabase.co"
-code=$?
-set -e
-if [ $MODE = dev ]; then
-  if [ $code -ne 0 ]; then echo "ok: the check fails on a development build, as it must"; exit 0; fi
-  echo "FAIL: the check passed on a development build, so it proves nothing"; exit 1
-fi
-if [ $code -eq 0 ]; then echo "ok: the release build at $DIST ignores devHarness"; else echo "FAIL: the release build shows or honours dev mode"; fi
-exit $code
+[ -f .shells/Cargo.toml ] || bun exact.mjs shells >/dev/null
+# Production trust, but the data crate points at the never-resolving offline host.
+EXACT_UPDATE_TRUST=production STONEHAVEN_SUPA_URL=https://stonehaven.invalid STONEHAVEN_SUPA_KEY=offline \
+STONEHAVEN_EXPECT_RELEASE=1 CARGO_TARGET_DIR=target/release-trust-test \
+  cargo test --manifest-path .shells/Cargo.toml -p village-logic --test sim devmode_is_ignored_in_a_release_build -- --exact
+echo "ok: a production-trust build ignores devHarness / devmode on, dev th and review"

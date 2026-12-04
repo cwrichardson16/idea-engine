@@ -63,7 +63,7 @@ whether notes are sent and whether to keep a diary; under `never`, skip all of t
 
 ## Production Supabase: release builds only
 
-Only a production-trust build talks to production Supabase (`data/src/lib.rs` picks the URL at compile time). `test web`, `agent web`, `web` and local native builds talk to `https://stonehaven.invalid` (never resolves); page tests mock it with `answer fetch "https://stonehaven.invalid/…"`. A local stack: build with `STONEHAVEN_SUPA_URL`/`STONEHAVEN_SUPA_KEY`. Release (deploy) build: `tools/release-build.sh` (into `target/release-dist`, never `target/web-dist`, then the deploy gate). Gates: `tools/check-build-url.sh --dev target/web-dist` (no prod), `tools/check-build-url.sh <release dist>` (prod, no local URL), `tools/check-release-dev.sh <release dist>` (no dev shortcuts; `release-build.sh` runs both).
+Only a production-trust build talks to production Supabase (`data/src/lib.rs` picks the URL at compile time). `test web`, `agent web`, `web` and local native builds talk to `https://stonehaven.invalid` (never resolves); page tests mock it with `answer fetch "https://stonehaven.invalid/…"`. A local stack: build with `STONEHAVEN_SUPA_URL`/`STONEHAVEN_SUPA_KEY`. Release (deploy) build: `tools/release-build.sh` (into `target/release-dist`, never `target/web-dist`, then the deploy gate). Gates: `tools/check-build-url.sh --dev target/web-dist` (no prod), `tools/check-build-url.sh <release dist>` (prod, no local URL), `tools/check-release-dev.sh` (production-trust logic ignores dev mode; `release-build.sh` runs both).
 
 ## SAVE_CONTRACT (save safety, ROADMAP step 1)
 

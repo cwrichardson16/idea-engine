@@ -911,8 +911,10 @@ fn hud_after(sim: &Sim<Village>) -> Hud {
 
 /// A release (production-trust) build never turns dev shortcuts on, whatever
 /// the page sends: `devHarness` in a player's storage only posts `devmode on`.
-/// This (development) build honours it; the gate itself is checked for both
-/// trusts. tools/check-release-dev.sh drives the real release build.
+/// `test-rust` builds with development trust (dev mode works);
+/// tools/check-release-dev.sh builds this test with production trust, as the
+/// release build is made, and sets STONEHAVEN_EXPECT_RELEASE=1: then nothing
+/// the page sends turns dev mode on, and no dev command does anything.
 #[test]
 fn devmode_is_ignored_in_a_release_build() {
     assert!(release_trust(Some("production")));
@@ -921,11 +923,23 @@ fn devmode_is_ignored_in_a_release_build() {
     }
     assert!(!dev_allowed(true, true), "a release build ignores devmode on");
     assert!(dev_allowed(false, true) && !dev_allowed(false, false));
-    assert!(!RELEASE, "tests build with development trust");
+    let expect_release = std::env::var("STONEHAVEN_EXPECT_RELEASE").as_deref() == Ok("1");
+    assert_eq!(RELEASE, expect_release, "the build's trust is the one this run asked for");
     let mut sim = new_sim();
+    let th = sim.world().resource::<Town>().town_hall_level();
     sim.post("devmode on");
     sim.run(100.0);
-    assert_eq!(hud_after(&sim).dev, dev_allowed(RELEASE, true));
+    sim.post("dev th");
+    sim.post("review");
+    sim.run(100.0);
+    let h = hud_after(&sim);
+    assert_eq!(h.dev, !RELEASE);
+    if RELEASE {
+        assert_eq!(sim.world().resource::<Town>().town_hall_level(), th, "dev th does nothing");
+        assert_eq!(sim.world().resource::<Town>().knowledge, 0, "review does nothing");
+    } else {
+        assert_eq!(sim.world().resource::<Town>().knowledge, 1, "the dev review pays 1 Knowledge");
+    }
 }
 
 #[test]
