@@ -1308,7 +1308,7 @@ component Village
                   else
                     text "Opens soon" testId="attack-multiplayer-soon" font-size=14 color="#ffe29a"
           // Right side, above Shop: Edit (base edit mode), the Store, feedback and settings.
-          if hud.placing == "" and not hud.raiding and not hud.editing
+          if hud.placing == "" and hud.moving == "" and not hud.raiding and not hud.editing
             column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
               button class=Press press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="crown", size=36)

@@ -8,7 +8,7 @@ reference for behaviour and numbers; the names and art are ours.
 ### UI (style B: cream cards, stone frames, wood title bar, amber buttons; phones landscape)
 
 - **Home:** a new "Edit" button (`edit-open`) in the right-hand column above Store. Hidden in a
-  raid, while placing or moving, and before the village has loaded.
+  raid and while placing or moving (before the village loads it does nothing).
 - **Edit mode** (`edit-bar` along the top, `edit-tray` along the bottom; the rest of the HUD hides):
   - The grid lines show; nothing is see-through. Press and drag **any** building, wall or trap:
     it floats under the finger and lands on the tile under it if it fits, else it goes back.
