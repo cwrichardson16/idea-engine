@@ -442,6 +442,16 @@ fn bShadow(): string = "0 2px 0 #50230580, 0 2px 8px #280f004d"
 // A portrait slot per troop or spell (assets/portraits/<key>.png, 240×300):
 // swap the file for new art and every card follows.
 fn portrait(key: string): string = `assets/portraits/${key}.png`
+// The approved painted art (tools/art-cutout.mjs; logic/tests/art.rs checks that
+// every one the game can show exists): a troop's look for its level (1 to 5; the
+// Thunderbolt keeps its portrait), a hero's look (1 to 6), a building's picture
+// for its level.
+fn troopPic(key: string, level: number): string = key == "thunderbolt" ? portrait(key) : `assets/portraits/${key}-${min(5, max(1, level))}.webp`
+fn heroPic(key: string, look: number): string = `assets/portraits/${key}-${min(6, max(1, look))}.webp`
+// The levels with painted art per building (logic/tests/art.rs checks these against the game),
+// so a building saved above its top level still shows its top picture.
+fn bTop(pic: string): number = pic == "keep" ? 8 : pic == "mint" ? 12 : pic == "farm" ? 12 : pic == "treasury" ? 11 : pic == "granary" ? 11 : pic == "lodge" ? 1 : pic == "barracks" ? 10 : pic == "muster" ? 6 : pic == "ballista" ? 10 : pic == "watchtower" ? 10 : pic == "wall" ? 8 : pic == "trebuchet" ? 6 : pic == "powderkeg" ? 5 : pic == "snare" ? 3 : pic == "greatkeg" ? 3 : pic == "scholarshall" ? 6 : pic == "skyguard" ? 6 : pic == "magetower" ? 6 : pic == "chapel" ? 3 : pic == "skykeg" ? 3 : 1
+fn bPic(pic: string, level: number): string = `assets/icons/b-${pic}-${min(bTop(pic), max(1, level))}.webp`
 
 // The single-player map's geometry: level `i`'s fort middle (px down the
 // map, 60 px of sky over the last level), and the top of a region's land
@@ -635,6 +645,9 @@ component Village
   // What the masons-busy prompt would start, by name ("start the Treasury?").
   // The army window's next locked troop, and the troop or spell researching now (its portrait).
   derive lockedTroops = hud.army.filter(r => r.locked)
+  // Each troop's level by key, for the training queue's portraits.
+  derive armyKeys = hud.army.map(a => a.key)
+  derive armyLevels = hud.army.map(a => a.level)
   derive runKey = hud.research.filter(r => r.running).map(r => r.key).join("")
   derive busyName = busyWhat == "upgrade" ? `${hud.selected.name} upgrade` : (busyWhat == "" ? "next job" : hud.shop.filter(r => r.key == busyWhat).map(r => r.name).join(""))
   derive overStore = hud.selected.upgrade_cost > (hud.selected.upgrade_res == "gold" ? hud.gold_cap : hud.elixir_cap)
@@ -1369,9 +1382,12 @@ component Village
                 for h in hud.heroes key=h.key
                   column testId=`hero-${h.key}` flex=(big ? "0 1 380px" : "0 0 330px") min-width=0 gap=(big ? 8 : 4) padding=(big ? 16 : 9) border-radius=(big ? 20 : 14) background-color=(h.locked ? "#f1e7d3" : "#fffaf0") box-shadow=(h.level > 0 ? bCardOn() : bCard()) opacity=(h.locked ? 0.8 : 1)
                     row gap=(big ? 12 : 8) align-items="center"
-                      // The hero's picture goes here once its art is approved (a medallion until then).
-                      box width=(big ? 72 : 44) height=(big ? 72 : 44) flex-shrink=0 border-radius=999 background-color=(h.locked ? "#d8cbb2" : "#f7d58a") background-image=(h.locked ? "none" : "radial-gradient(circle at 35% 30%, #fff0c2 0%, #f7c948 60%, #d9740f 100%)") box-shadow="0 0 0 3px #fff3d6, 0 0 0 5px #b98a4a" display="flex" align-items="center" justify-content="center" filter=(h.locked ? "grayscale(0.9)" : "none")
-                        text (h.key == "dragonknight" ? "🐲" : (h.key == "huntress" ? "🏹" : (h.key == "gargoyle" ? "🗿" : "🧪"))) aria-hidden=true font-size=(big ? 38 : 24)
+                      // The Dragon Knight's painted look (dk60: Look 1-6); a medallion for heroes still without art.
+                      if h.key == "dragonknight"
+                        image heroPic(h.key, h.look) testId=`hero-pic-${h.key}` width=(big ? 150 : 84) height=(big ? 150 : 84) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(h.locked ? "grayscale(0.9)" : "none")
+                      else
+                        box width=(big ? 72 : 44) height=(big ? 72 : 44) flex-shrink=0 border-radius=999 background-color=(h.locked ? "#d8cbb2" : "#f7d58a") background-image=(h.locked ? "none" : "radial-gradient(circle at 35% 30%, #fff0c2 0%, #f7c948 60%, #d9740f 100%)") box-shadow="0 0 0 3px #fff3d6, 0 0 0 5px #b98a4a" display="flex" align-items="center" justify-content="center" filter=(h.locked ? "grayscale(0.9)" : "none")
+                          text (h.key == "dragonknight" ? "🐲" : (h.key == "huntress" ? "🏹" : (h.key == "gargoyle" ? "🗿" : "🧪"))) aria-hidden=true font-size=(big ? 38 : 24)
                       column flex=1 min-width=0 gap=0
                         text h.name testId=`hero-name-${h.key}` font-family=bTitle() font-size=(big ? 24 : 16) line-height=1.1 color="#3d220c" white-space="nowrap"
                         text (h.level == 0 ? "Not recruited" : `Level ${h.level} of ${h.cap}`) testId=`hero-level-${h.key}` font-size=(big ? 14 : 11) color="#a8550a"
@@ -1560,11 +1576,11 @@ component Village
                       text `${hud.queue.length} queued` testId="training" font-size=(big ? 14 : 10) color="#8a6a4a"
                   column flex=1 min-height=0 overflow-y="auto" gap=(big ? 10 : 5) padding=(big ? 3 : 2)
                     for q in hud.queue_rows key=q.last
-                      QueueItem(q=q, active=(q.last + 1 == q.count), big=big, tid=`queue-${q.last}`, cancel=send(`untrain ${q.last}`))
+                      QueueItem(q=q, level=(match armyLevels.at(armyKeys.indexOf(q.key)) { case some(v) => v, case none => 1 }), active=(q.last + 1 == q.count), big=big, tid=`queue-${q.last}`, cancel=send(`untrain ${q.last}`))
                     if hud.brew_rows.length > 0
                       text `Spells · ${hud.spell_queue.length} brewing · ${hud.brew_left}` testId="brewing" font-size=(big ? 14 : 10) color="#4a3a6e" margin-top=(big ? 4 : 2)
                       for q in hud.brew_rows key=q.last
-                        QueueItem(q=q, active=(q.last + 1 == q.count), big=big, tid=`brew-queue-${q.last}`, cancel=send(`unbrew ${q.last}`))
+                        QueueItem(q=q, level=1, active=(q.last + 1 == q.count), big=big, tid=`brew-queue-${q.last}`, cancel=send(`unbrew ${q.last}`))
                     if hud.queue.length == 0 and hud.spell_queue.length == 0
                       text (hud.army_short ? "Your army has room. Tap a troop to add it to the queue." : "Your army is full and ready to raid.") testId="queue-empty" font-size=(big ? 15 : 10) color="#8a6a4a" text-align="center" margin-top=(big ? 30 : 10)
                   if not big and hud.queue_rows.length + (hud.brew_rows.length > 0 ? hud.brew_rows.length + 1 : 0) > 4
@@ -1664,7 +1680,7 @@ component Village
                   for id in listJobs key=id
                     for j in hud.jobs.filter(x => x.id == id) key=j.id
                       row testId=`job-${j.id}` min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=10 background-color="#2f2216cc"
-                        image `assets/icons/b-${j.pic}.png` width=44 height=44 border-radius=8 flex-shrink=0 aria-hidden=true
+                        BPic(pic=j.pic, level=j.level, size=44, tid=`job-pic-${j.id}`)
                         column gap=3 flex=1
                           text `${j.name} → level ${j.level}` font-size=14
                           box height=12 border-radius=6 background-color="#1b2433" overflow="hidden" border-width=1.5 border-style="solid" border-color="#ffffffaa"
@@ -1740,7 +1756,12 @@ component Village
                 button class=Press press=closeUpgrade testId="up-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
                   text "✕" font-size=20
               row gap=12 align-items="flex-start"
-                image `assets/icons/b-${hud.selected.pic}.png` width=(big ? 150 : (low ? 72 : 104)) height=(big ? 150 : (low ? 72 : 104)) border-radius=14 flex-shrink=0 aria-hidden=true
+                // Its picture now → after the upgrade (the painted art per level).
+                row testId="up-pics" flex-shrink=0 gap=(big ? 4 : 2) align-items="center"
+                  BPic(pic=hud.selected.pic, level=hud.selected.level, size=(big ? 96 : (low ? 52 : 70)), tid="up-pic-now")
+                  svg width=(big ? 22 : 14) height=(big ? 22 : 14) viewBox="0 0 20 20" aria-hidden=true
+                    path d="M 4 10 L 15 10 M 10 4 L 16 10 L 10 16" fill="none" stroke="#6b4a2e" stroke-width=3.2 stroke-linecap="round" stroke-linejoin="round"
+                  BPic(pic=hud.selected.pic, level=min(hud.selected.level + 1, max(1, hud.selected.max_level)), size=(big ? 150 : (low ? 76 : 104)), tid="up-pic-next")
                 column gap=5 flex=1 min-width=0
                   for st in hud.selected.upgrade_rows key=st.label
                     StatLine(st=st)
@@ -1787,7 +1808,7 @@ component Village
                 button class=Press press=toggleInfo testId="info-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
                   text "✕" font-size=20
               row gap=12 align-items="flex-start"
-                image `assets/icons/b-${hud.selected.pic}.png` width=96 height=96 border-radius=14 flex-shrink=0 aria-hidden=true
+                BPic(pic=hud.selected.pic, level=hud.selected.level, size=(big ? 128 : 96), tid="info-pic")
                 column gap=5 flex=1 min-width=0
                   text hud.selected.blurb testId="info-blurb" font-size=14 color="#3a2a1a" text-shadow="none"
                   for st in hud.selected.info_rows key=st.label
@@ -1869,7 +1890,7 @@ component Village
                 text "Make a troop stronger for good. One study at a time." font-size=16 color="#8a6a4a" padding="14px 30px 0px" flex-shrink=0
               if hud.researching != ""
                 row testId="research-running" flex-shrink=0 gap=(big ? 14 : 8) align-items="center" margin=(big ? "14px 26px 2px" : "7px 12px 0px") padding=(big ? "8px 14px" : "3px 8px") border-radius=(big ? 18 : 12) background-color="#fff7e2" box-shadow=bCardOn()
-                  image portrait(runKey) width=(big ? 44 : 26) height=(big ? 55 : 32) object-fit="contain" flex-shrink=0 aria-hidden=true
+                  image troopPic(runKey, hud.research_level) width=(big ? 44 : 26) height=(big ? 55 : 32) object-fit="contain" flex-shrink=0 aria-hidden=true
                   column flex=1 min-width=0 gap=(big ? 4 : 1)
                     text `Researching ${hud.researching} → level ${hud.research_level}` testId="research-now" font-family=bTitle() font-size=(big ? 19 : 13) white-space="nowrap"
                     row gap=8 align-items="center"
@@ -1916,7 +1937,7 @@ component Village
               for j in hud.jobs key=j.id
                 row testId=`busy-job-${j.id}` gap=8 align-items="center" padding=6 border-radius=10 background-color="#6b4a2ecc"
                   Icon(name="mason", size=34)
-                  image `assets/icons/b-${j.pic}.png` width=40 height=40 border-radius=8 flex-shrink=0 aria-hidden=true
+                  BPic(pic=j.pic, level=j.level, size=40, tid=`busy-pic-${j.id}`)
                   text `${j.name} → level ${j.level}` flex=1 font-size=15
                   text j.left_time font-size=15 font-variant-numeric="tabular-nums"
               if hud.soonest.id > 0 and hud.builders_free == 0
@@ -2146,6 +2167,18 @@ component Village
             text "Play" font-size=22
 
 // HUD icons, drawn here (no image files): chunky, soft, one outline colour.
+// A building's painted picture on a soft parchment plate with a light drop
+// shadow, so a flat level-1 plot (Mint, Farm) still reads on a cream row.
+component BPic
+  props
+    pic: string
+    level: number
+    size: number
+    tid: string
+  view
+    row testId=tid width=size height=size flex-shrink=0 box-sizing="border-box" padding=(size > 80 ? 6 : 3) border-radius=(size > 80 ? 16 : 10) background-color="#e6d5b0" background-image="radial-gradient(ellipse 72% 58% at 50% 60%, #fff8e8 0%, #f1e2c2 58%, #d9c398 100%)" box-shadow="inset 0 0 0 1px #6b4a2e2e, inset 0 -2px 0 #00000014" align-items="center" justify-content="center" aria-hidden=true
+      image bPic(pic, level) width="100%" height="100%" object-fit="contain" aria-hidden=true filter="drop-shadow(0 2px 2px #00000050)"
+
 component Icon
   props
     name: string
@@ -2388,7 +2421,7 @@ component BuildRow
     press: action
   view
     button class=Press press=press testId=`buy-${r.key}` disabled=(r.group != "suggested") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}` : `${r.name}, ${r.reason}`) width="100%" min-height=60 box-sizing="border-box" padding=6 border-radius=12 background-color=(r.group == "suggested" ? "#f3e7cf" : "#b9ab90") border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #00000033" text-align="left" display="flex" align-items="center" gap=8 opacity=(r.group == "suggested" ? 1 : 0.8)
-      image `assets/icons/b-${r.pic}.png` width=48 height=48 border-radius=8 flex-shrink=0 aria-hidden=true
+      BPic(pic=r.pic, level=1, size=56, tid=`buy-pic-${r.key}`)
       column gap=1 flex=1 min-width=0
         text r.name font-size=16 color="#3a2a1a" text-shadow="none"
         text r.status testId=`buy-status-${r.key}` font-size=13 color=(r.group == "suggested" ? "#4c3a26" : "#7a1f14") text-shadow="none"
@@ -2412,7 +2445,7 @@ component UpgradeRow
     press: action
   view
     row testId=`upgrade-row-${u.key}-${u.level}` width="100%" min-height=60 box-sizing="border-box" padding=6 gap=8 align-items="center" border-radius=12 background-color="#e3f2d0" border-width=2 border-style="solid" border-color="#43a047"
-      image `assets/icons/b-${u.pic}.png` width=48 height=48 border-radius=8 flex-shrink=0 aria-hidden=true
+      BPic(pic=u.pic, level=u.level + 1, size=56, tid=`upgrade-pic-${u.key}-${u.level}`)
       column gap=1 flex=1 min-width=0
         text (u.count > 1 ? `${u.name} ×${u.count}` : u.name) font-size=16 color="#3a2a1a" text-shadow="none"
         text `Level ${u.level} → ${u.level + 1} · ${u.time}` font-size=13 color="#4c3a26" text-shadow="none"
@@ -2605,7 +2638,7 @@ component TroopCard
       text `Lv ${r.level}` testId=`train-level-${r.key}` position="absolute" top=(big ? 9 : 5) left=(big ? 10 : 6) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#8a6a4a" color="#ffffff" font-size=(big ? 13 : 10)
       if r.count > 0
         text `×${r.count}` testId=`train-count-${r.key}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12) text-shadow="0 1px 0 #78320073"
-      image portrait(r.key) width=(big ? 104 : 46) height=(big ? 130 : 58) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(r.locked ? "grayscale(0.85)" : "none") opacity=(r.locked ? 0.55 : 1)
+      image troopPic(r.key, r.level) width=(big ? 104 : 46) height=(big ? 130 : 58) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(r.locked ? "grayscale(0.85)" : "none") opacity=(r.locked ? 0.55 : 1)
       text r.name testId=`train-name-${r.key}` font-family=bTitle() font-size=(big ? 21 : 14) line-height=1.1 white-space="nowrap"
       if r.locked
         row gap=4 align-items="center" margin-top=(big ? 6 : 2) padding=(big ? "3px 12px" : "1px 7px") border-radius=12 background-color="#f3e6cb"
@@ -2656,13 +2689,14 @@ component SpellCard
 component QueueItem
   props
     q: QueueRow
+    level: number
     active: bool
     big: bool
     tid: string
     cancel: action
   view
     row testId=tid flex-shrink=0 gap=(big ? 10 : 5) align-items="center" padding=(big ? "8px 10px" : "2px 5px") border-radius=(big ? 16 : 11) background-color="#fffaf0" box-shadow=(active ? "0 0 0 2.5px #f7a42c, 0 3px 0 #d9740f" : "0 3px 0 #d6c3a0")
-      image portrait(q.key) width=(big ? 40 : 20) height=(big ? 50 : 24) object-fit="contain" flex-shrink=0 aria-hidden=true
+      image troopPic(q.key, level) width=(big ? 40 : 20) height=(big ? 50 : 24) object-fit="contain" flex-shrink=0 aria-hidden=true
       column flex=1 min-width=0 gap=(big ? 4 : 1)
         row gap=4 align-items="baseline"
           text q.name font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
@@ -2702,7 +2736,7 @@ component ResearchCard
     column testId=`research-${r.key}` box-sizing="border-box" gap=(big ? 7 : 3) align-items="stretch" padding=(big ? "12px 12px 14px" : "5px 6px 6px") border-radius=(big ? 22 : 14) background-color=((r.reason == "" or r.running) ? "#fff7e2" : ((r.next == 0 or not grainShort(r.reason)) ? "#f1e7d3" : "#fffaf0")) box-shadow=((r.reason == "" or r.running) ? bCardOn() : (grainShort(r.reason) ? "0 0 0 3px #f0c48a, 0 4px 0 #d9a464, 0 7px 12px #6e502826" : bCard()))
       // A phone: the portrait sits beside the name; a desktop: above it.
       box display="flex" flex-direction=(big ? "column" : "row") gap=(big ? 2 : 6) align-items="center"
-        image portrait(r.key) width=(big ? 74 : 34) height=(big ? 92 : 42) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(resLocked(r.reason) ? "grayscale(0.7)" : "none") opacity=(resLocked(r.reason) ? 0.7 : 1)
+        image troopPic(r.key, r.level) width=(big ? 74 : 34) height=(big ? 92 : 42) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(resLocked(r.reason) ? "grayscale(0.7)" : "none") opacity=(resLocked(r.reason) ? 0.7 : 1)
         column gap=0 min-width=0 align-items=(big ? "center" : "flex-start")
           text r.name font-family=bTitle() font-size=(big ? 23 : 14) line-height=1.05 white-space="nowrap"
           text (r.next > 0 ? `Level ${r.level} → ${r.next}` : `Level ${r.level} (max)`) testId=`research-level-${r.key}` font-size=(big ? 14 : 10) color="#8a6a4a" white-space="nowrap"
