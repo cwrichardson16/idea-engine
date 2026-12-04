@@ -1,0 +1,204 @@
+// Base edit mode and saved layouts (BASE-EDIT-PLAN.md) on a landscape phone (844x390)
+// and a desktop (1440x900). Screenshots under artifacts/base-edit/ to judge by eye.
+// In the new village the Keep is under (408, 206) at 844x390 (app.test.contract's
+// Move tests); 52 34 further is three tiles right.
+
+test "Edit: drag the Keep with no Move or check, Save keeps it there"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  expect state hud.editing == true
+  expect tree has "edit-bar"
+  expect tree has "edit-tray"
+  expect text "edit-title" == "Edit village"
+  expect tree missing "shop-open"
+  expect tree missing "raid-open"
+  expect tree missing "hud-right"
+  expect tree missing "study"
+  expect tree has "edit-tray-empty"
+  expect enabled "edit-save"
+  expect disabled "edit-undo"
+  expect layout "edit-bar" top >= 0
+  expect layout "edit-bar" right <= 844
+  expect layout "edit-save" right <= 844
+  expect layout "edit-tray" bottom <= 390
+  expect layout "edit-bar" bottom <= layout "edit-tray" top
+  screenshot "artifacts/base-edit/edit-844.png"
+  tap "world" drag 52 34 from 408 206 over 400
+  clock +800
+  expect enabled "edit-undo"
+  expect state hud.edit_stored == 0
+  tap "edit-save"
+  clock +800
+  expect state hud.editing == false
+  expect tree has "shop-open"
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.has_selected == false
+  tap "world" drag 2 0 from 462 220
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+test "Edit: drop the Keep on the tray, Save greys, take it back, Undo, Cancel"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "world" drag 0 160 from 408 206 over 400
+  clock +800
+  expect state hud.edit_stored == 1
+  expect tree has "tray-townhall-1"
+  expect text "tray-count-townhall-1" == "×1"
+  expect disabled "edit-save"
+  expect text "edit-sub" == "Place everything first: 1 in storage"
+  screenshot "artifacts/base-edit/tray-844.png"
+  tap "tray-townhall-1"
+  clock +300
+  expect state hud.edit_stored == 0
+  expect tree missing "tray-townhall-1"
+  expect enabled "edit-save"
+  expect state hud.edit_selected == "Keep"
+  tap "edit-undo"
+  clock +300
+  expect state hud.edit_stored == 1
+  tap "edit-cancel"
+  clock +500
+  expect state hud.editing == false
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+test "Edit: Remove all fills the tray; a tap takes each one out; Save works once it is empty"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-clear"
+  clock +300
+  expect state hud.edit_stored == 4
+  expect state hud.edit_placed == 0
+  expect disabled "edit-save"
+  expect disabled "edit-clear"
+  expect tree has "tray-townhall-1"
+  expect tree has "tray-goldmine-1"
+  screenshot "artifacts/base-edit/remove-all-844.png"
+  tap "tray-townhall-1"
+  tap "tray-goldmine-1"
+  tap "tray-collector-1"
+  tap "tray-builderhut-1"
+  clock +300
+  expect state hud.edit_stored == 0
+  expect tree has "edit-tray-empty"
+  expect enabled "edit-save"
+  tap "edit-save"
+  clock +500
+  expect state hud.editing == false
+
+test "Layouts on a phone: copy the village, rename, apply"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  expect tree has "layouts"
+  expect layout "layouts" bottom <= 390
+  expect text "layout-status-1" == "Empty: copy your village in, or edit it from scratch."
+  expect disabled "layout-apply-1"
+  tap "layout-copy-1"
+  clock +300
+  expect text "layout-status-1" == "4 placed · ready to apply"
+  expect enabled "layout-apply-1"
+  tap "layout-rename-open-1"
+  clock +200
+  type "layout-name-1" "War base"
+  tap "layout-rename-1"
+  clock +300
+  expect text "layout-title-1" == "War base"
+  screenshot "artifacts/base-edit/layouts-844.png"
+  tap "layout-apply-1"
+  clock +500
+  expect tree missing "layouts"
+  expect state hud.editing == true
+  expect state hud.edit_stored == 0
+
+test "Layouts on a desktop: edit a slot without touching the village, then apply it"
+  stored guideSeen true
+  size 1440x900
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  expect layout "edit-bar" right <= 1440
+  expect layout "edit-tray" bottom <= 900
+  expect layout "edit-save" right <= 1440
+  screenshot "artifacts/base-edit/edit-1440.png"
+  tap "edit-layouts"
+  clock +300
+  expect tree has "layouts"
+  expect layout "layouts" right <= 1440
+  expect layout "layouts" bottom <= 900
+  tap "layout-copy-2"
+  clock +300
+  screenshot "artifacts/base-edit/layouts-1440.png"
+  tap "layout-edit-2"
+  clock +300
+  expect text "edit-title" == "Edit layout: Layout 2"
+  expect tree missing "edit-layouts"
+  // In the slot: everything into storage and back out in a new order.
+  tap "edit-clear"
+  clock +200
+  expect state hud.edit_stored == 4
+  tap "tray-builderhut-1"
+  tap "tray-collector-1"
+  tap "tray-goldmine-1"
+  tap "tray-townhall-1"
+  clock +300
+  screenshot "artifacts/base-edit/slot-1440.png"
+  tap "edit-save"
+  clock +500
+  expect state hud.editing == false
+  // The village is as it was: the Keep still under its old spot (the slot moved it).
+  expect state hud.layouts.1.spots == 4
+  expect state hud.layouts.1.missing == 0
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layout-apply-2"
+  clock +500
+  expect state hud.editing == true
+  expect enabled "edit-save"
+  tap "edit-save"
+  clock +500
+  expect state hud.editing == false
+
+test "Edit mode is gone in a reload, and the saved layouts are not"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layout-copy-3"
+  clock +300
+  tap "layouts-close"
+  tap "edit-cancel"
+  clock +11000
+  reload
+  tap "play"
+  clock +800
+  expect state hud.editing == false
+  expect state hud.layouts.2.spots == 4
+  expect state hud.layouts.2.empty == false

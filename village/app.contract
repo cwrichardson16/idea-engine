@@ -214,6 +214,22 @@ shape SpellRow
   short: number
   short_gems: number
 
+// Edit mode's tray: one kind at one level and how many wait in storage (BASE-EDIT-PLAN.md).
+shape TrayRow
+  key: string
+  name: string
+  pic: string
+  level: number
+  count: number
+
+// A layout slot's card (slot 1 to 3).
+shape LayoutRow
+  slot: number
+  name: string
+  empty: bool
+  spots: number
+  missing: number
+
 shape Hud
   gold: number
   gold_shown: number
@@ -390,6 +406,17 @@ shape Hud
   raided: bool
   raided_gold: number
   raided_grain: number
+  editing: bool
+  edit_title: string
+  edit_slot: number
+  edit_tray: TrayRow[]
+  edit_stored: number
+  edit_placed: number
+  edit_undo: bool
+  edit_reason: string
+  edit_selected: string
+  edit_row: number
+  layouts: LayoutRow[]
 
 shape Time
   epochAtZero: number
@@ -616,6 +643,10 @@ component Village
   state guideSeen = false persist
   state guideOpen = false
   state guideStep = 0
+  // Edit mode (BASE-EDIT-PLAN.md): the Layouts window, and the slot being renamed with its draft name.
+  state layoutsOpen = false
+  state renameSlot = 0
+  state nameDraft = ""
   resource hud = exactSurface("world") as shape Hud
   // The cloud call the world asked for (village/data), answered into the world's `net`.
   resource reply = supa(hud.ask) as shape string
@@ -963,6 +994,42 @@ component Village
   action send(c: string)
     postMessage(c, "world")
 
+  // Edit mode: everything else closes; the world shows the grid and the tray.
+  action openEdit
+    note = ""
+    attackOpen = false
+    shopOpen = false
+    storeOpen = false
+    studyOpen = false
+    armyOpen = false
+    layoutsOpen = false
+    postMessage("edit", "world")
+
+  action leaveEdit(c: string)
+    layoutsOpen = false
+    renameSlot = 0
+    postMessage(c, "world")
+
+  action toggleLayouts
+    layoutsOpen = not layoutsOpen
+    renameSlot = 0
+
+  action layoutDo(c: string)
+    layoutsOpen = false
+    renameSlot = 0
+    postMessage(c, "world")
+
+  action startRename(n: number, name: string)
+    renameSlot = n
+    nameDraft = name
+
+  action editName(v: string)
+    nameDraft = v.split("").filter(c => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ".includes(c)).join("").slice(0, 16)
+
+  action saveName
+    postMessage(`layout name ${renameSlot} ${nameDraft}`, "world")
+    renameSlot = 0
+
   action buy(key: string)
     shopOpen = false
     postMessage(`buy ${key}`, "world")
@@ -1141,7 +1208,7 @@ component Village
           // Distance haze: the top quarter lifts a little toward the sky blue.
           column aria-hidden=true position="absolute" top=0 left=0 width="100%" height="25%" pointer-events="none" background-image="linear-gradient(180deg, #a7c9e366 0%, #a7c9e300 100%)"
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile.
-          if not hud.raiding
+          if not hud.raiding and not hud.editing
             column testId="hud-profile" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
               row gap=0 align-items="center"
                 button class=Press press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
@@ -1163,7 +1230,7 @@ component Village
                 box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                   text `${hud.trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-centre: masons free, and the raid shield (PvP, step 6).
-          if not hud.raiding
+          if not hud.raiding and not hud.editing
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               // (The masons' count is on the Build button, as in the target.)
               if not compact
@@ -1173,7 +1240,7 @@ component Village
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                     text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "0") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
-          column testId="hud-res" position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
+          column testId="hud-res" display=(hud.editing ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
             button class=Press press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-gold", label=fmt(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
             button class=Press press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"
@@ -1186,7 +1253,7 @@ component Village
             button class=Press press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-knowledge", label=fmt(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=120)
           // Left edge: the drawer tab opens the Study panel (Anki).
-          if not hud.raiding and hud.placing == ""
+          if not hud.raiding and hud.placing == "" and not hud.editing
             button class=Press press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? "calc(env(safe-area-inset-top) + 300px)" : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="book", size=22)
               Icon(name="chevron", size=20)
@@ -1197,7 +1264,7 @@ component Village
           // Left side, above Attack: battle log, troops and heroes. A short screen (a phone
           // in landscape) has no room for them in a column under the Study tab, so they
           // sit in a row along the top of Attack, and step aside while Study is open.
-          if not hud.raiding and hud.placing == "" and not (low and studyOpen)
+          if not hud.raiding and hud.placing == "" and not hud.editing and not (low and studyOpen)
             column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" flex-direction=(low ? "row" : "column") gap=6 scale=k transform-origin="bottom left"
               button class=Press press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="log", size=38)
@@ -1210,7 +1277,7 @@ component Village
                 button class=Press press=toggleHeroes testId="heroes-open" aria-label="Heroes" aria-expanded=heroesOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#8e5bd6" background-image="linear-gradient(180deg, #b48af0 0%, #8e5bd6 55%, #6e3fb8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #4a2a8a66, 0 0 0 1px #3d1f7066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   text "🛡️" font-size=26
           // Bottom-left: Attack (the rival strongholds list).
-          if hud.placing == "" and not hud.raiding
+          if hud.placing == "" and not hud.raiding and not hud.editing
             button class=Press press=toggleAttack testId="raid-open" aria-label="Attack" aria-expanded=attackOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="swords", size=56)
               text (attackOpen ? "Close" : "Attack!") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
@@ -1240,19 +1307,22 @@ component Village
                       text fmt(hud.pvp_cost) testId="attack-multiplayer-cost" font-size=14 font-variant-numeric="tabular-nums"
                   else
                     text "Opens soon" testId="attack-multiplayer-soon" font-size=14 color="#ffe29a"
-          // Right side, above Shop: move buildings (coming) and settings (account).
-          if hud.placing == "" and not hud.raiding
+          // Right side, above Shop: Edit (base edit mode), the Store, feedback and settings.
+          if hud.placing == "" and not hud.raiding and not hud.editing
             column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
               button class=Press press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="crown", size=36)
               // Feedback (the lightbulb) sits beside Settings.
               row gap=6 align-items="center"
+                // Edit mode (BASE-EDIT-PLAN.md): rearrange the village and its saved layouts.
+                button class=Press press=openEdit testId="edit-open" aria-label="Edit village layout" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #fffad2b3, inset 0 -4px 0 #b9650c, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                  Icon(name="move", size=34)
                 button class=Press press=openFeedback testId="feedback-open" aria-label="Send feedback: something broken, an idea, or something that could be better" aria-expanded=fbOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe48a 0%, #f7c948 55%, #e3a52a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   Icon(name="bulb", size=36)
                 button class=Press press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   Icon(name="gear", size=36)
           // Bottom-right: Build (the building list), with the masons' free/total tag.
-          if hud.placing == "" and not hud.raiding
+          if hud.placing == "" and not hud.raiding and not hud.editing
             button class=Press press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="mason", size=54)
               text (shopOpen ? "Close" : "Build") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
@@ -1278,6 +1348,63 @@ component Village
                 text "Dev Lore"
               button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=13 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
+          // Edit mode (BASE-EDIT-PLAN.md, style B): a wood bar along the top (title, Undo,
+          // Remove all, Layouts, Cancel, Save) and the storage tray along the bottom. Drag any
+          // piece; let go over the tray to store it; tap a tray card to take one out.
+          if hud.editing and not hud.raiding
+            row testId="edit-bar" position="absolute" top=0 left=0 right=0 box-sizing="border-box" min-height=(big ? 72 : 48) padding=(big ? "calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) 8px calc(env(safe-area-inset-left) + 22px)" : "calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 12px)") gap=(big ? 10 : 6) align-items="center" background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a66" font-family=bTitle() font-weight=800 z-index=3
+              column flex=1 min-width=0 gap=0
+                text hud.edit_title testId="edit-title" font-size=(big ? 28 : 17) line-height=1.05 color="#ffffff" text-shadow="0 2px 2px #5023058c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                text (hud.edit_reason != "" ? hud.edit_reason : (hud.edit_selected != "" ? `${hud.edit_selected}: drag it, or send it to storage` : "Drag anything. Drop it on the tray to store it.")) testId="edit-sub" font-family=bBody() font-size=(big ? 14 : 10) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+              if hud.edit_selected != ""
+                EditBtn(tid="edit-store", label="To storage", kind="stone", big=big, press=send("edit store"))
+              if hud.edit_row > 0
+                EditBtn(tid="edit-row", label=`Wall row ×${hud.edit_row}`, kind="stone", big=big, press=send("edit row"))
+              EditBtn(tid="edit-undo", label="Undo", kind=(hud.edit_undo ? "stone" : "off"), big=big, press=send("edit undo"))
+              EditBtn(tid="edit-clear", label="Remove all", kind=(hud.edit_placed > 0 ? "stone" : "off"), big=big, press=send("edit clear"))
+              if hud.edit_slot == 0
+                EditBtn(tid="edit-layouts", label="Layouts", kind="stone", big=big, press=toggleLayouts)
+              EditBtn(tid="edit-cancel", label="Cancel", kind="red", big=big, press=leaveEdit("edit cancel"))
+              EditBtn(tid="edit-save", label="Save", kind=(hud.edit_reason == "" ? "amber" : "off"), big=big, press=leaveEdit("edit save"))
+            column testId="edit-tray" position="absolute" left=0 right=0 bottom=0 height=(big ? 130 : 84) box-sizing="border-box" padding=(big ? "10px calc(env(safe-area-inset-right) + 18px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 18px)" : "5px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 5px) calc(env(safe-area-inset-left) + 10px)") gap=(big ? 4 : 2) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 -3px 0 #e9dcc2, 0 -5px 0 #a8977a, 0 -6px 0 #e9dcc2, 0 -7px 0 #7b6a52, 0 -10px 18px #1e0f0040" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=3
+              row gap=8 align-items="center"
+                text "Storage" font-family=bTitle() font-size=(big ? 18 : 12) color="#6b430b"
+                text `${hud.edit_stored} waiting · ${hud.edit_placed} placed` testId="edit-count" font-size=(big ? 13 : 10) color="#8a6a4a"
+              if hud.edit_tray.length == 0
+                row flex=1 align-items="center" justify-content="center" border-radius=12 border="2px dashed #d6c3a0"
+                  text "Storage is empty. Drag a piece here to store it." testId="edit-tray-empty" font-size=(big ? 15 : 11) color="#8a6a4a"
+              else
+                row flex=1 min-height=0 gap=(big ? 10 : 6) overflow-x="auto" align-items="center"
+                  for t in hud.edit_tray key=`${t.key}-${t.level}`
+                    button class=Press press=send(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
+                      BPic(pic=t.pic, level=t.level, size=(big ? 84 : 56), tid=`tray-pic-${t.key}-${t.level}`)
+                      text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=-4 bottom=-4 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
+          // The Layouts window (style B): three slots; copy the village in, edit a slot
+          // (the village stays as it is), apply one, rename it.
+          if hud.editing and layoutsOpen and not hud.raiding
+            BWin(tid="layouts", title="Layouts", sub="Save up to three layouts and switch between them", big=big, grain=hud.elixir, gems=hud.gems, closeTid="layouts-close", close=toggleLayouts)
+              row flex=1 min-height=0 overflow-x="auto" overflow-y="auto" gap=(big ? 18 : 9) padding=(big ? "20px 24px 22px" : "8px 10px 10px") align-items="stretch"
+                for l in hud.layouts key=l.slot
+                  column testId=`layout-${l.slot}` flex=(big ? "1 1 0" : "0 0 236px") min-width=0 gap=(big ? 10 : 5) padding=(big ? 18 : 9) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=(l.empty ? bCard() : bCardOn())
+                    if renameSlot == l.slot
+                      row gap=6 align-items="center"
+                        input value=nameDraft input=editName submit=saveName aria-label=`Name of layout ${l.slot}` testId=`layout-name-${l.slot}` maxlength=16 flex=1 min-width=0 height=(big ? 44 : 30) box-sizing="border-box" padding="0 8px" border-radius=(big ? 12 : 9) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 18 : 14) text-shadow="none"
+                        button class=Press press=saveName testId=`layout-rename-${l.slot}` aria-label="Save the name" height=(big ? 44 : 30) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) box-shadow=bAmberRing(true) border-width=0 color="#ffffff" font-family=bTitle() font-size=(big ? 18 : 13)
+                          text "OK"
+                    else
+                      row gap=6 align-items="center"
+                        text l.name testId=`layout-title-${l.slot}` flex=1 min-width=0 font-family=bTitle() font-size=(big ? 26 : 16) color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        button class=Press press=startRename(l.slot, l.name) testId=`layout-rename-open-${l.slot}` aria-label=`Rename ${l.name}` height=(big ? 36 : 26) padding="0 8px" border-radius=8 background-color="#efe4cf" border-width=0 box-shadow="0 0 0 2px #d6c3a0" color="#6b430b" font-family=bBody() font-weight=800 font-size=(big ? 13 : 10)
+                          text "Rename"
+                    text (l.empty ? "Empty: copy your village in, or edit it from scratch." : (l.missing > 0 ? `${l.spots} placed · ${l.missing} new to place` : `${l.spots} placed · ready to apply`)) testId=`layout-status-${l.slot}` font-size=(big ? 14 : 10) color=(l.missing > 0 ? "#b3261e" : "#8a6a4a")
+                    box flex=1
+                    BButton(tid=`layout-apply-${l.slot}`, kind=(l.empty ? "off" : "amber"), h=(big ? 50 : 30), big=big, label=`Apply ${l.name} to your village`, press=layoutDo(`layout apply ${l.slot}`))
+                      text "Apply"
+                    row gap=(big ? 8 : 5)
+                      button class=Press press=layoutDo(`layout edit ${l.slot}`) testId=`layout-edit-${l.slot}` aria-label=`Edit ${l.name}` flex=1 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12)
+                        text "Edit"
+                      button class=Press press=send(`layout copy ${l.slot}`) testId=`layout-copy-${l.slot}` aria-label=`Copy current base into ${l.name}` flex=2 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
+                        text "Copy current base"
           if hud.toast != ""
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=4 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
           // Settings (style B, owner 2026-12-03 #14): cream window in a stone frame, wood
@@ -1434,7 +1561,7 @@ component Village
           // It steps aside (and comes back after) while a building is being placed or
           // moved, the Attack panel is open, or an Are-you-sure is up, so it never
           // covers check/cross/Rotate or a spend confirm.
-          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen
+          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen and not hud.editing
             column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" max-height="calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? 12 : 16) border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
               row align-items="center" justify-content="space-between"
                 text `Step ${guideStep + 1} of 5` testId="guide-step" font-size=14 color="#c9d6e3"
@@ -1537,7 +1664,7 @@ component Village
                 Tile(tid="skip-gems", label="Crowns", icon="crown", line=`Finish ${hud.selected.skip_gems}`, red=(hud.gems < hud.selected.skip_gems), press=askFinish)
                 Tile(tid="skip-knowledge", label="Knowledge", icon="knowledge", line=`Finish ${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=askSure("skip knowledge", hud.selected.skip_knowledge, "knowledge", `Finish ${hud.selected.name} now (${hud.selected.left_time} left)`))
           // Several producers ready: one button collects them all.
-          if hud.ready >= 2 and hud.placing == "" and hud.moving == "" and not hud.has_selected and not hud.raiding and not shopOpen
+          if hud.ready >= 2 and hud.placing == "" and hud.moving == "" and not hud.has_selected and not hud.raiding and not shopOpen and not hud.editing
             button class=Press press=send("collectall") testId="collect-all" aria-label="Collect all" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 12px)" left="50%" translate="-50% 0px" scale=k transform-origin="bottom center" min-height=48 padding="6px 14px" border-radius=14 background-color="#43a047" background-image="linear-gradient(180deg, #7bd67f 0%, #43a047 60%, #2e7d32 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #1b5e20, 0 4px 7px #1b243388" display="flex" align-items="center" gap=6 animation="SlideUp 200ms ease-out"
               Icon(name="gold", size=28)
               Icon(name="grain", size=28)
@@ -2620,6 +2747,18 @@ component BMark
       if name == "glass"
         path d="M 6 3 L 18 3 M 6 21 L 18 21 M 7 3 C 7 9 12 10 12 12 C 12 14 7 15 7 21 M 17 3 C 17 9 12 10 12 12 C 12 14 17 15 17 21" fill="none" stroke="#8a6a4a" stroke-width=2 stroke-linecap="round"
         path d="M 9 19.5 C 10 17 14 17 15 19.5 Z" fill="#e3b866"
+
+// An edit-bar button (style B): amber (Save), stone, red (Cancel) or off (can't).
+component EditBtn
+  props
+    tid: string
+    label: string
+    kind: string
+    big: bool
+    press: action
+  view
+    button class=Press press=press testId=tid aria-label=label disabled=(kind == "off") flex-shrink=0 height=(big ? 52 : 36) min-width=(big ? 72 : 44) box-sizing="border-box" padding=(big ? "0 16px" : "0 9px") border-radius=(big ? 14 : 10) border-width=0 background-color=(kind == "amber" ? "#f7a42c" : (kind == "red" ? "#d84a3a" : (kind == "off" ? "#c9b896" : "#e9dcc2"))) background-image=(kind == "amber" ? bAmber(true) : (kind == "red" ? "linear-gradient(180deg, #f07a6a 0%, #d84a3a 60%, #b8382a 100%)" : (kind == "off" ? "none" : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)"))) box-shadow=(kind == "amber" ? bAmberRing(true) : (kind == "red" ? "inset 0 2px 0 #ffffff66, 0 0 0 2px #7e2018, 0 3px 0 #5a160f" : (kind == "off" ? "inset 0 0 0 2px #a8977a" : "0 0 0 2px #6e3c18, 0 3px 0 #4a2810"))) color=(kind == "stone" ? "#4a2e17" : (kind == "off" ? "#8a7a62" : "#ffffff")) text-shadow=(kind == "amber" or kind == "red" ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 13) white-space="nowrap"
+      text label
 
 // One style-B button: amber (the main action), crown-orange (spend Crowns
 // or Knowledge) or off (can't). Its caller puts the label inside.
