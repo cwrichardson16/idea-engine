@@ -1,5 +1,9 @@
 # KayKit: the whole game's look (plan and trial)
 
+**Status: paused 12-04: owner disliked the look.** WIP as left: models built, dev flag
+`?art=kaykit`; last test-rust failed only asset_budget (fixed after, not re-run); `test web`, the referee wasm
+rebuild and the screenshots were not run; no artifact published.
+
 Owner decision 2026-12-04: Stonehaven's look is **KayKit** by Kay Lousberg (CC0): real 3D
 buildings plus matching rigged characters, one artist, one gradient-atlas style. The painted
 cards (ART-IN-GAME-PLAN.md) and the C+D style guide are dropped.
@@ -102,10 +106,28 @@ Troops and heroes (all Rig_Medium, one clip set, 5 clips each):
 |---|---|---|
 | Ballista | Adventurers `crossbow_2handed` scaled x3 on a timber stand (`pallet`, `crate_long`, `weaponrack`) on a stone `tower_base` stub; turns whole as now | Adventurers EXTRA's Engineer **Turret**; Hexagon EXTRA "vehicles" (unverified contents) |
 | Skyguard crossbow | the same crossbow, tilted up | as above |
-| Dragon (Roost theme) | no KayKit dragon exists in any pack (checked every page 2026-12-04). Roost = perch + nest + glowing egg; the hero is a knight, not a dragon | none from KayKit; a CC0 non-KayKit dragon would break "one artist" |
+| Dragon (Roost theme) | no KayKit dragon exists in any pack (checked every page 2026-12-04). Roost = perch + nest + glowing egg; the hero is a knight, not a dragon | none from KayKit; the Quaternius CC0 dragon recoloured to the KayKit gradient (below) is the best outside match |
 | Dragon Knight | Knight 2.0 with a crimson/black atlas swap | **Series 5** "The Black Knight" |
 | Mage Tower glow, Sky Keg balloon, Snare | engine shapes + emissive material in atlas colours | |
 | More building variety (eras 3-4) | combinations above | **Hexagon EXTRA**: 150+ extra assets (new buildings, units, horses, vehicles) and 3 alternative atlases (a "royal"/season look for fancy levels) |
+
+**Outside candidates per gap (shortlist from the coordinator, 2026-12-04; nothing
+downloaded, plan only: download only with the owner's OK).** Sketchfab models are CC-BY
+unless noted, so each one used needs a credit line next to the KayKit credit
+(`assets/kaykit/LICENSE.md`). The step for any of them: **recolour to the KayKit gradient**:
+rebuild its UVs onto `hexagons_medieval.png` (each face takes the atlas swatch nearest its
+old colour: stone grey, wood brown, roof in the team colour), drop its own textures and
+materials, scale to the footprint rule, then run it through `tools/kaykit_compose.py` and
+`add_outline.py` like the pack pieces, so it shares the one material and the outline.
+
+| Gap | Candidate | Licence / size | Notes |
+|---|---|---|---|
+| Dragon | Quaternius Ultimate Monsters Pack dragon | CC0 (quaternius.com) | best style match (5/5); the Drive download hit a quota error before, try again |
+| Ballista | anton.engdahl "Medieval Ballista Low Poly" | CC-BY, 1.2k tris | or bukkbeek "Fantasy Archer Tower" (2.9k) |
+| Traps | allvis "Armadilha" spike plate (Snare); warcool "Free Low Poly Bomb" (Powder Keg) | CC-BY, 2k / 384 tris | |
+| Siege (Trebuchet) | baodai "Catapult Animation" | CC-BY, 554 tris, move/fire/idle clips | animated alternative to `tower_catapult` |
+| Mage Tower | VitSh "Tower for Tower of the Wizard" | CC-BY, 1.5k tris (4/5) | |
+| Skyguard (anti-air) | nunesands "Crossbow Tower" | CC-BY, 1.8k tris | **avoid** "Air difence TH4": a Clash copy |
 
 **Paid suggestion (owner buys, within $40):**
 
