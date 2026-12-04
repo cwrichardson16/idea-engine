@@ -1089,6 +1089,7 @@ impl Game for Village {
         // The look (look.rs): sky, sun, the floating island and its border.
         look::environment(w);
         look::island(w);
+        keep_stand_ins(w);
         w.spawn_named(
             "grid",
             (
@@ -4163,8 +4164,30 @@ fn adopt_card(w: &mut World, parts: &mut [Entity], card: Entity) {
     parts[i] = card;
 }
 
+/// The plain stand-ins (`paint::stand_in`, for the painted kinds with no 3D
+/// model) are cosmetic models: `Game::present` builds them, and the page has
+/// no file for one. A stand-in named by a new building before any present had
+/// registered its name was asked of the host (four 404s a load). So each is
+/// named from setup on by a hidden keeper, registered by the present right
+/// after setup and never retired: no stand-in is ever fetched, and none is
+/// built again and again. Restored worlds without keepers get them here.
+fn keep_stand_ins(w: &mut World) {
+    for kind in paint::PAINTED {
+        if !pieces(kind, 1, false).is_empty() {
+            continue;
+        }
+        let Some(c) = paint::card(kind, 1) else { continue };
+        let name = paint::stand_in_name(c);
+        let keeper = format!("keeper-{name}");
+        if w.named(&keeper).is_none() {
+            w.spawn_named(keeper, (Transform::at(0.0, -50.0, 0.0), Mesh::asset(name), Visible(false)));
+        }
+    }
+}
+
 fn draw(w: &mut World) {
     let now = now_ms(w);
+    keep_stand_ins(w);
     swap_cards(w);
     let (selected, placing, gx, gz) = {
         let ui = w.resource::<Ui>();

@@ -325,7 +325,7 @@ fn stand_ins_are_never_fetched() {
         asked.extend(sim.take_assets());
         stood |= sim.world().query::<&Mesh>().iter().any(|(_, m)| matches!(m, Mesh::Asset(n) if n.starts_with("stand_in_")));
     }
-    assert!(stood, "a stand-in drew");
+    assert!(stood, "the stand-ins are named (kept from setup)");
     let fetched: Vec<&String> = asked.iter().filter(|n| n.starts_with("stand_in_")).collect();
     assert!(fetched.is_empty(), "stand-ins asked of the host: {fetched:?}");
 }
