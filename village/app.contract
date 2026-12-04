@@ -1193,9 +1193,11 @@ component Village
                 text `${hud.streak}` testId="study-streak" position="absolute" right=-8 top=-8 font-size=13 padding=3 min-width=14 text-align="center" border-radius=9 background-color="#e8475f" border-width=1.5 border-style="solid" border-color="#1b2433" text-shadow="0 1.5px 0.5px #0b1220"
               if hud.power_secs > 0
                 text "⚡" testId="study-power" position="absolute" right=-8 bottom=-6 font-size=13
-          // Left side, above Attack: battle log and troops.
-          if not hud.raiding and hud.placing == ""
-            column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="bottom left"
+          // Left side, above Attack: battle log, troops and heroes. A short screen (a phone
+          // in landscape) has no room for them in a column under the Study tab, so they
+          // sit in a row along the top of Attack, and step aside while Study is open.
+          if not hud.raiding and hud.placing == "" and not (low and studyOpen)
+            column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" flex-direction=(low ? "row" : "column") gap=6 scale=k transform-origin="bottom left"
               button class=Press press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="log", size=38)
               button class=Press press=openTroops testId="army-open" position="relative" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"

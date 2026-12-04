@@ -21,6 +21,34 @@ pub mod screens;
 #[derive(Default, Resource)]
 pub struct DevMode(pub bool);
 
+/// A production-trust (release, deploy) build: `tools/release-build.sh` builds
+/// with `EXACT_UPDATE_TRUST=production`. There `devmode on` is ignored, so a
+/// player's stored `devHarness` (or anyone's posted message) never shows or
+/// honours the dev shortcuts.
+pub const RELEASE: bool = release_trust(option_env!("EXACT_UPDATE_TRUST"));
+
+/// True for exactly "production" (const, so the check is made at compile time).
+pub const fn release_trust(trust: Option<&str>) -> bool {
+    let Some(t) = trust else { return false };
+    let (a, b) = (t.as_bytes(), b"production");
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a `devmode <arg>` message turns dev shortcuts on in this build.
+pub const fn dev_allowed(release: bool, arg_on: bool) -> bool {
+    arg_on && !release
+}
+
 /// The player's offset from UTC in minutes (the page sends `tz <minutes>`), for the 4 am review day.
 #[derive(Default, Resource)]
 pub struct Tz(pub i64);
@@ -1732,7 +1760,7 @@ pub fn command(w: &mut World, cmd: &str) {
                 toast(w, why);
             }
         }
-        "devmode" => w.resource_mut::<DevMode>().0 = arg == "on",
+        "devmode" => w.resource_mut::<DevMode>().0 = dev_allowed(RELEASE, arg == "on"),
         // Heroes: `heroup <key>` recruits a hero (free) or levels it with Lore (instant, no mason).
         "heroup" => {
             let Some(h) = heroes::Hero::from_key(arg) else { return };

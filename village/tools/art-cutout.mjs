@@ -72,6 +72,16 @@ const PADS = {
 // Wall 6 to 8: the grass pad is mottled with light blotches; tile pixels are
 // evened out with a blur of the tile alone.
 const SMOOTH_GRASS = new Set(["wall/L6", "wall/L7", "wall/L8"]);
+// Level-1 Farm, Granary and Mint are a few small things on a big empty pad: the
+// picture zooms in on them. The box is what is not tile green (the scarecrow,
+// the sacks, the coins), grown by `margin` of its size, squared (the plate
+// is square) and at least `least` of the tile's width; the pad outside it fades out over `fade` of the box, so the
+// ground has soft edges instead of a hard cut.
+const ZOOM = {
+  "farm/L1": { margin: 0.15, least: 0.66, fade: 0.05 },
+  "granary/L1": { margin: 0.15, least: 0.66, fade: 0.05 },
+  "mint/L1": { margin: 0.15, least: 0.66, fade: 0.05 },
+};
 
 const S = 1024;
 
@@ -422,6 +432,71 @@ function cutout(file, key, mode) {
   }
   const drop = sizes.map((n, id) => n * 40 < biggest || (mode !== "building" && n * 5 < biggest && teal[id] * 2 > n));
   for (let p = 0; p < S * S; p++) if (alpha[p] && drop[label[p]]) alpha[p] = 0;
+
+  // 4b. Zoom (see ZOOM): only the box round the small things stays, its rim faded.
+  if (ZOOM[key]) {
+    const { margin, fade, least } = ZOOM[key];
+    // The things: not tile green, after an opening (radius 5) that drops the
+    // pad's thin light rim and grass tufts, in pieces of at least 600 pixels.
+    const R = 5;
+    const pass = (src, take, horiz) => {
+      const out = new Uint8Array(S * S);
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          let v = take === "min" ? 1 : 0;
+          for (let d = -R; d <= R; d++) {
+            const xx = horiz ? Math.min(S - 1, Math.max(0, x + d)) : x;
+            const yy = horiz ? y : Math.min(S - 1, Math.max(0, y + d));
+            const s = src[yy * S + xx];
+            v = take === "min" ? Math.min(v, s) : Math.max(v, s);
+          }
+          out[y * S + x] = v;
+        }
+      return out;
+    };
+    let thing = new Uint8Array(S * S);
+    for (let p = 0; p < S * S; p++) thing[p] = alpha[p] && !isTile(px, p * 3) ? 1 : 0;
+    thing = pass(pass(pass(pass(thing, "min", true), "min", false), "max", true), "max", false);
+    let bx0 = S, by0 = S, bx1 = -1, by1 = -1;
+    const seen = new Uint8Array(S * S);
+    for (let p = 0; p < S * S; p++) {
+      if (!thing[p] || seen[p]) continue;
+      const piece = [p], stack = [p];
+      seen[p] = 1;
+      while (stack.length) {
+        const q = stack.pop();
+        const x = q % S, y = (q / S) | 0;
+        for (const m of [x > 0 ? q - 1 : -1, x < S - 1 ? q + 1 : -1, y > 0 ? q - S : -1, y < S - 1 ? q + S : -1]) {
+          if (m >= 0 && thing[m] && !seen[m]) { seen[m] = 1; stack.push(m); piece.push(m); }
+        }
+      }
+      if (piece.length < 600) continue;
+      for (const q of piece) {
+        const x = q % S, y = (q / S) | 0;
+        bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y);
+      }
+    }
+    if (bx1 < 0) throw new Error(`${key}: nothing to zoom on`);
+    if (process.env.CUT_DEBUG) console.error(key, "zoom box", bx0, by0, bx1, by1);
+    // A smaller pad: a diamond the tile's shape (its edges' slope), round the
+    // things' feet, at least `least` of the tile's width; the ground fades out
+    // over its last `fade`. The things themselves (their box, grown by
+    // `margin`) always stay, a pole or a scarecrow's hat above the diamond too.
+    const slope = (Math.abs(left[0]) + Math.abs(right[0])) / 2;
+    const cw = (bx1 - bx0) / 2;
+    const hw = Math.max(least * w / 2, cw * (1 + 2 * margin));
+    const hh = hw * slope;
+    const cx = (bx0 + bx1) / 2, cy = by1 - hh * 0.55;
+    const mx = (bx1 - bx0) * margin, my = (by1 - by0) * margin;
+    for (let p = 0; p < S * S; p++) {
+      if (!alpha[p]) continue;
+      const x = p % S, y = (p / S) | 0;
+      if (!isTile(px, p * 3) && x >= bx0 - mx && x <= bx1 + mx && y >= by0 - my && y <= by1 + my) continue;
+      const d = 1 - (Math.abs(x - cx) / hw + Math.abs(y - cy) / hh);
+      if (d <= 0) alpha[p] = 0;
+      else if (d < fade) alpha[p] = Math.round((alpha[p] * d) / fade);
+    }
+  }
 
   const rgba = Buffer.alloc(S * S * 4);
   for (let p = 0; p < S * S; p++) {

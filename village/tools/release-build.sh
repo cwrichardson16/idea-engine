@@ -24,3 +24,5 @@ for f in stonehaven.ankiaddon stonehaven-addon.json install/index.html; do
   [ -s "$OUT/$f" ] || { echo "FAIL: $OUT/$f missing"; exit 1; }
 done
 tools/check-build-url.sh "$OUT"
+# Dev shortcuts: production-trust logic ignores a stored devHarness / `devmode on` (a Rust test, no page, no network).
+tools/check-release-dev.sh
