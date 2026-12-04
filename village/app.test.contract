@@ -935,7 +935,7 @@ test "Walls: check places one and offers the next, cross stops; Select row then 
   tap "shop-close"
   // The view eases out to fit the walls, then a tap on them selects one.
   clock +4000
-  tap "world" drag 2 0 from 556 236
+  tap "world" drag 2 0 from 600 278
   clock +300
   expect state hud.selected.name == "Wall"
   expect tree has "info"
@@ -982,7 +982,7 @@ test "Walls: Move after Select row lifts the whole row; cross puts it back, chec
   clock +300
   tap "cancel"
   clock +4000
-  tap "world" drag 2 0 from 556 236
+  tap "world" drag 2 0 from 600 278
   clock +300
   expect state hud.selected.name == "Wall"
   tap "select-row"
@@ -1026,7 +1026,7 @@ test "Walls: a row costing more than storage holds says so, not Max"
   clock +300
   tap "cancel"
   clock +4000
-  tap "world" drag 2 0 from 556 236
+  tap "world" drag 2 0 from 604 268
   clock +300
   expect state hud.selected.name == "Wall"
   tap "select-row"
@@ -1213,7 +1213,7 @@ test "Research: build the Scholar's Hall at Keep 3, open Research, start, see th
   tap "buy-scholarshall"
   clock +300
   expect state hud.placing == "Scholar's Hall"
-  tap "world" drag 2 0 from 300 280
+  tap "world" drag 2 0 from 560 160
   clock +300
   tap "place"
   clock +300
@@ -1224,7 +1224,7 @@ test "Research: build the Scholar's Hall at Keep 3, open Research, start, see th
   expect state hud.hall_level == 1
   tap "dev-rich"
   clock +200
-  tap "world" drag 2 0 from 322 240
+  tap "world" drag 2 0 from 565 140
   clock +300
   expect state hud.selected.name == "Scholar's Hall"
   expect tree has "research"
@@ -2753,7 +2753,7 @@ test "Quick wins: a moving wall row has Rotate; it turns the row and check place
   clock +300
   tap "cancel"
   clock +4000
-  tap "world" drag 2 0 from 556 236
+  tap "world" drag 2 0 from 604 268
   clock +300
   expect state hud.selected.name == "Wall"
   tap "select-row"
