@@ -222,7 +222,7 @@ pub const WIZARD_MODEL: &str = "wizard.model";
 /// A hero is drawn as its troop model this much bigger: a head taller than
 /// the troops round him, still well under a 3x3 building (owner review
 /// 2026-12-03: 1.6 read as a blob the size of the Roost).
-pub const HERO_SCALE: f32 = 1.4;
+pub const HERO_SCALE: f32 = 1.3;
 /// The hero's colours: the Knight's own atlas recoloured (dark steel plate,
 /// a crimson cape and tabard, gold trim; art/textures/knight_dk_texture.png,
 /// made from knight_texture.png swatch by swatch). The model has one
