@@ -28,7 +28,7 @@ pub fn on(w: &World) -> bool {
     w.try_resource::<Art>().is_some_and(|a| a.kaykit)
 }
 
-/// The KayKit building and scenery models (art/kaykit/, tools/kaykit_build.sh).
+/// The KayKit building and scenery models (art/kk_*.glb, tools/kaykit_build.sh).
 /// Streamed in dev builds only (`Village::STREAMED`): a release never fetches them.
 pub const MODELS: &[&str] = &[
     "kk_keep_1.model",

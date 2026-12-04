@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 HEX="$KAYKIT/kaykit-medieval-hexagon/x/KayKit_Medieval_Hexagon_Pack_1.0_FREE/Assets/gltf"
 ADV="$KAYKIT/kaykit-adventurers/x/KayKit_Adventurers_2.0_FREE"
 ANI="$KAYKIT/kaykit-character-animations/x/KayKit_Character_Animations_1.1/Animations/gltf/Rig_Medium"
-OUT=art/kaykit
+OUT=art
 mkdir -p "$OUT"
 cp "$KAYKIT/kaykit-medieval-hexagon/x/KayKit_Medieval_Hexagon_Pack_1.0_FREE/Textures/hexagons_medieval.png" art/textures/hexagons_medieval.png
 P="python3 -I -B tools/kaykit_compose.py"
@@ -58,5 +58,5 @@ $P character "$OUT/kk_barbarian.glb" "$ADV/Characters/gltf/Barbarian.glb" --text
   --hold "handslot.r=$ADV/Assets/gltf/axe_1handed.gltf"
 $P character "$OUT/kk_mage.glb" "$ADV/Characters/gltf/Mage.glb" --texture art/textures/kk_mage.png "${CLIPS[@]}" \
   --hold "handslot.r=$ADV/Assets/gltf/staff.gltf"
-python3 -I tools/add_outline.py "$OUT"/*.glb
-ls -la "$OUT"
+python3 -I tools/add_outline.py "$OUT"/kk_*.glb
+ls -la "$OUT"/kk_*.glb
