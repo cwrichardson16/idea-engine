@@ -416,7 +416,7 @@ fn the_page_tests_saves_load_as_written() {
     println!("{b}");
     for save in [keep5_chapel(), keep5_thunder(), keep5_all(), keep5_balloons()] {
         let t = Town::decode(&save).expect("a village");
-        assert_eq!(t.encode(), format!("{}##0,0;#", save.replacen("#17,0#", &format!("#{SAVE_CONTRACT},0#"), 1)), "today's format, nothing clamped");
+        assert_eq!(t.encode(), roost_added(&format!("{}##0,0;#", save.replacen("#17,0#", &format!("#{SAVE_CONTRACT},0#"), 1)), &t), "today's format, nothing clamped");
         assert_eq!((t.town_hall_level(), t.chapel_level(), t.spell_cap(), t.hall_level()), (5, 1, 2, 3));
         println!("{save}");
     }
