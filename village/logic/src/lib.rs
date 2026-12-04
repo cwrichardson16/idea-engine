@@ -4449,7 +4449,7 @@ fn draw(w: &mut World) {
             if ready && !busy && id != selected && kind.production(level.max(1)).is_some() {
                 parts.push(w.spawn((Transform::at(cx, roof(kind, level) + 0.12, cz), Placed::child(format!("bubble-{id}")).width(1.5))));
             }
-            if !busy && id != selected && idle.contains(&id) {
+            if !busy && id != selected && idle.contains(&id) && !editing {
                 parts.push(w.spawn((Transform::at(cx + 0.6, up - 0.4, cz - 0.6), Placed::child(format!("z-{id}")).width(1.6))));
             }
         }
