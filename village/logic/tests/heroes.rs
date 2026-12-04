@@ -9,12 +9,25 @@ use village_logic::economy::*;
 use village_logic::heroes::*;
 use village_logic::*;
 
+/// A Keep `th` village; from Keep 4 with its Dragon Roost (the Dragon
+/// Knight's home: no recruiting without one).
 fn town_at(th: u8) -> Town {
     let mut t = Town::bare();
     for _ in 1..th {
         t.dev_town_hall(0);
     }
+    if th >= 4 {
+        add_roost(&mut t);
+    }
     t
+}
+
+fn add_roost(t: &mut Town) {
+    let gold = t.gold;
+    t.gold = ROOST_COST;
+    let (x, z) = t.free_spot(Kind::Roost).unwrap();
+    t.place(Kind::Roost, x, z, 0).unwrap();
+    t.gold = gold;
 }
 
 fn plan(kind: Kind, x: i32, z: i32) -> Plan {
@@ -164,6 +177,8 @@ fn recruit_at_keep_4_then_level_with_lore_instantly_up_to_the_keeps_cap() {
     assert_eq!(t.can_level_hero(h), Err("Unlocks at Keep 4".into()));
     t.dev_town_hall(0);
     assert_eq!(t.town_hall_level(), 4);
+    assert_eq!(t.can_level_hero(h), Err("Build a Dragon Roost first".into()));
+    add_roost(&mut t);
     assert_eq!(t.level_hero(h), Ok(1), "recruiting is free");
     assert_eq!(t.lore, 0);
     assert_eq!(t.can_level_hero(h), Err("Need 50 more Lore".into()));
@@ -291,6 +306,11 @@ fn a_campaign_raid_brings_the_recruited_hero_and_the_hud_shows_it() {
     }
     sim.post("dev army");
     sim.post("dev lore");
+    sim.post("dev rich");
+    sim.run(100.0);
+    sim.post("buy dragonroost");
+    sim.run(100.0);
+    sim.post("place");
     sim.run(100.0);
     sim.post("heroup dragonknight");
     sim.run(100.0);

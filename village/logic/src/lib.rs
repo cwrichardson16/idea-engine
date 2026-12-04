@@ -11,6 +11,7 @@ pub mod fight;
 pub mod referee;
 pub mod cloud;
 pub mod pvp;
+pub mod roost;
 pub mod look;
 pub mod screens;
 
@@ -383,6 +384,10 @@ pub struct Shown {
     pub last_save_ms: u64,
     /// The masons out of their Lodges: at work, or walking (step 5.6).
     pub masons: Vec<Walker>,
+    /// The Dragon Knight wandering round his Roost (`draw_home_hero`), and
+    /// whether he was drawn walking (his clip changes with it).
+    pub hero: Option<Entity>,
+    pub hero_walking: bool,
 }
 
 /// The save format's version; a save of another version is ignored.
@@ -923,6 +928,12 @@ impl Game for Village {
 
     fn present(p: &mut Present<'_>, _: &Options) {
         look::present(p);
+        // The Dragon Knight in his own colours, at home and in a raid.
+        let mut heroes: Vec<Entity> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| fight::hero_entities(&f));
+        heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
+        for e in heroes {
+            p.insert(e, fight::hero_skin());
+        }
         // Placing or moving (owner 2026-12-03 #10): everything else goes
         // see-through, so the piece in hand can go exactly where it is wanted.
         let faded: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {
@@ -2740,7 +2751,7 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         // The Scholar's Hall too (`spawn_hall`), the Skyguard (`spawn_skyguard`)
         // and the Mage Tower (`spawn_mage_tower`).
         // The Chapel (`spawn_chapel`) and the Sky Keg (`spawn_trap`) too.
-        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb => return Vec::new(),
+        Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb | Kind::Roost => return Vec::new(),
     };
     vec![(name, 0.0, 0.0, k, 0.0)]
 }
@@ -2766,6 +2777,7 @@ fn colour(kind: Kind) -> &'static str {
         Kind::MageTower => "#6a3fa0",
         Kind::Chapel => "#3d7fc4",
         Kind::AirBomb => "#4fa3d9",
+        Kind::Roost => "#a3221a",
     }
 }
 
@@ -2878,6 +2890,74 @@ fn spawn_chapel(w: &mut World, cx: f32, cz: f32, level: u8, busy: bool) -> Vec<E
     if level >= 2 {
         parts.push(w.spawn((Transform::at(cx + 0.85, 4.05, cz - 0.6), Mesh::sphere(0.13), Material::hex("#f2c94c").rough(0.3))));
     }
+    if busy {
+        site(w, &mut parts, cx, cz, 3.0);
+    }
+    parts
+}
+
+/// The Dragon Roost (DRAGON-ROOST-PLAN.md) from shapes, in the low-poly
+/// style of the other shape-built buildings: a dark stone footing, two
+/// horned dark-stone pillars holding a timber perch, a small red dragon
+/// perched on it, a red banner with a gold diamond hanging from it, a straw
+/// nest with two glowing eggs in front, and a fire bowl.
+fn spawn_roost(w: &mut World, cx: f32, cz: f32, busy: bool) -> Vec<Entity> {
+    let stone = "#3d3944";
+    let red = colour(Kind::Roost);
+    let back = cz - 0.55;
+    let mut parts = vec![
+        w.spawn((Transform::at(cx, 0.006, cz), Mesh::cuboid(Vec3::new(2.9, 0.012, 2.9)), Material::hex("#d9b77a").rough(1.0))),
+        w.spawn((Transform::at(cx, 0.17, cz), Mesh::cylinder(1.38, 0.34), Material::hex("#57525e").rough(0.95))),
+        w.spawn((Transform::at(cx, 0.36, cz), Mesh::cylinder(1.18, 0.06), Material::hex("#6b6672").rough(0.95))),
+        // The perch: a dark timber beam across two pillars.
+        w.spawn((Transform::at(cx, 2.55, back), Mesh::cuboid(Vec3::new(2.3, 0.26, 0.34)), Material::hex("#4e3420").rough(0.9))),
+        // The banner under the beam: red cloth, gold hems.
+        w.spawn((Transform::at(cx, 1.78, back + 0.2), Mesh::cuboid(Vec3::new(0.86, 1.25, 0.05)), Material::hex(red).rough(0.8))),
+        w.spawn((Transform::at(cx, 1.2, back + 0.23), Mesh::cuboid(Vec3::new(0.86, 0.09, 0.05)), Material::hex("#e0b03a").rough(0.4))),
+        w.spawn((Transform::at(cx, 2.35, back + 0.23), Mesh::cuboid(Vec3::new(0.86, 0.09, 0.05)), Material::hex("#e0b03a").rough(0.4))),
+        // The nest in front: straw, and two eggs warm with dragonfire.
+        w.spawn((Transform::at(cx + 0.15, 0.47, cz + 0.6), Mesh::torus(0.5, 0.16), Material::hex("#a07a3a").rough(1.0))),
+        w.spawn((Transform::at(cx + 0.15, 0.42, cz + 0.6), Mesh::cylinder(0.42, 0.08), Material::hex("#7d5a26").rough(1.0))),
+        w.spawn((Transform::at(cx + 0.02, 0.6, cz + 0.55), Mesh::sphere(0.17), Material::hex("#e8742a").emissive(1.4, 0.45, 0.1))),
+        w.spawn((Transform::at(cx + 0.3, 0.58, cz + 0.68), Mesh::sphere(0.15), Material::hex("#4fb08a").emissive(0.2, 0.9, 0.5))),
+        // A fire bowl at the front corner.
+        w.spawn((Transform::at(cx + 1.0, 0.55, cz + 0.95), Mesh::cylinder(0.12, 0.4), Material::hex("#2e2b33").rough(0.7))),
+        w.spawn((Transform::at(cx + 1.0, 0.8, cz + 0.95), Mesh::cylinder(0.26, 0.14), Material::hex("#2e2b33").rough(0.7))),
+        w.spawn((Transform::at(cx + 1.0, 1.0, cz + 0.95), Mesh::cone(0.18, 0.36), Material::hex("#ff9a3c").emissive(2.2, 0.9, 0.2))),
+    ];
+    for dx in [-0.9f32, 0.9] {
+        // A dark stone pillar, its cap, and a pale horn curling outward.
+        parts.push(w.spawn((Transform::at(cx + dx, 1.4, back), Mesh::cuboid(Vec3::new(0.5, 2.3, 0.5)), Material::hex(stone).rough(0.9))));
+        parts.push(w.spawn((Transform::at(cx + dx, 2.62, back), Mesh::cuboid(Vec3::new(0.62, 0.16, 0.62)), Material::hex("#2e2b33").rough(0.9))));
+        let mut horn = Transform::at(cx + dx * 1.08, 3.0, back);
+        horn.rotation = Quat::from_rotation_z(-dx.signum() * 0.4);
+        parts.push(w.spawn((horn, Mesh::cone(0.16, 0.62), Material::hex("#e8dcc0").rough(0.6))));
+    }
+    // The banner's diamond (a square turned on its corner).
+    let mut gem = Transform::at(cx, 1.85, back + 0.24);
+    gem.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_4);
+    parts.push(w.spawn((gem, Mesh::cuboid(Vec3::new(0.32, 0.32, 0.04)), Material::hex("#f2c94c").rough(0.35))));
+    // The dragon on the perch, looking out toward the camera: body, neck and
+    // head, a horn each side, wings raised, a tail hanging behind the beam.
+    let (dx, top) = (0.35f32, 2.68f32);
+    parts.push(w.spawn((Transform::at(cx + dx, top + 0.2, back).with_scale(Vec3::new(0.32, 0.26, 0.4)), Mesh::sphere(1.0), Material::hex(red).rough(0.7))));
+    let mut neck = Transform::at(cx + dx, top + 0.42, back + 0.22);
+    neck.rotation = Quat::from_rotation_x(0.6);
+    parts.push(w.spawn((neck, Mesh::cuboid(Vec3::new(0.16, 0.34, 0.16)), Material::hex(red).rough(0.7))));
+    parts.push(w.spawn((Transform::at(cx + dx, top + 0.58, back + 0.36), Mesh::cuboid(Vec3::new(0.24, 0.2, 0.3)), Material::hex(red).rough(0.7))));
+    parts.push(w.spawn((Transform::at(cx + dx, top + 0.53, back + 0.54), Mesh::cuboid(Vec3::new(0.16, 0.12, 0.14)), Material::hex("#8a1c14").rough(0.7))));
+    for side in [-1.0f32, 1.0] {
+        let mut h = Transform::at(cx + dx + side * 0.08, top + 0.74, back + 0.3);
+        h.rotation = Quat::from_rotation_x(-0.5);
+        parts.push(w.spawn((h, Mesh::cone(0.04, 0.18), Material::hex("#e8dcc0"))));
+        let mut wing = Transform::at(cx + dx + side * 0.36, top + 0.45, back - 0.02);
+        wing.rotation = Quat::from_rotation_z(side * 0.75);
+        parts.push(w.spawn((wing, Mesh::cuboid(Vec3::new(0.5, 0.04, 0.42)), Material::hex("#6e1610").rough(0.8))));
+        parts.push(w.spawn((Transform::at(cx + dx + side * 0.1, top + 0.6, back + 0.5), Mesh::sphere(0.03), Material::hex("#ffd36b").emissive(1.6, 1.2, 0.3))));
+    }
+    let mut tail = Transform::at(cx + dx - 0.05, top - 0.05, back - 0.32);
+    tail.rotation = Quat::from_rotation_x(-0.7);
+    parts.push(w.spawn((tail, Mesh::cuboid(Vec3::new(0.1, 0.1, 0.5)), Material::hex(red).rough(0.7))));
     if busy {
         site(w, &mut parts, cx, cz, 3.0);
     }
@@ -3063,6 +3143,9 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     }
     if kind == Kind::Chapel {
         return spawn_chapel(w, cx, cz, level, busy);
+    }
+    if kind == Kind::Roost {
+        return spawn_roost(w, cx, cz, busy);
     }
     if kind.is_trap() {
         // The owner's village and ghosts show the trap armed (`spawn_trap`
@@ -3416,6 +3499,47 @@ fn draw_masons(w: &mut World, now: u64, raiding: bool) {
     w.resource_mut::<Shown>().masons = keep;
 }
 
+/// Each tick (drawing only): the Dragon Knight round his Roost, where
+/// `roost::pose` says (stateless: from the village and its clock), idling or
+/// walking with the knight model's own clips, at hero size. None in a raid,
+/// before he is recruited, or without a Roost. Taps go through him to the
+/// ground (taps pick tiles, never models).
+fn draw_home_hero(w: &mut World, now: u64, raiding: bool) {
+    let pose = if raiding { None } else { roost::pose(&w.resource::<Town>(), now) };
+    let (had, was_walking) = {
+        let sh = w.resource::<Shown>();
+        (sh.hero, sh.hero_walking)
+    };
+    let Some(p) = pose else {
+        if let Some(e) = had {
+            w.despawn(e);
+            w.resource_mut::<Shown>().hero = None;
+        }
+        return;
+    };
+    let (model, scale, [idle, walk, ..]) = fight::troop_look(Troop::Fighter);
+    let scale = scale * fight::HERO_SCALE;
+    let half = GRID as f32 / 2.0;
+    let mut t = Transform::at(p.x - half, 0.0, p.z - half).with_scale(scale);
+    t.rotation = Quat::from_rotation_y(p.yaw);
+    let clip = if p.walking { Animation::play(walk).speed(1.2) } else { Animation::play(idle) };
+    let e = match had {
+        Some(e) if w.get::<Transform>(e).is_some() => {
+            if let Some(mut tr) = w.get_mut::<Transform>(e) {
+                *tr = t;
+            }
+            if p.walking != was_walking {
+                w.insert(e, clip);
+            }
+            e
+        }
+        _ => w.spawn((t, Mesh::asset(model), clip)),
+    };
+    let mut sh = w.resource_mut::<Shown>();
+    sh.hero = Some(e);
+    sh.hero_walking = p.walking;
+}
+
 /// The Lodges with a mason home asleep ("Z"): idle ones, less any whose
 /// mason is still on his way home.
 pub fn idle_lodges(w: &World) -> Vec<u32> {
@@ -3699,6 +3823,7 @@ fn label_height(kind: Kind) -> f32 {
         Kind::Lab | Kind::AirDefense => 3.4,
         Kind::MageTower => 4.3,
         Kind::Chapel => 4.2,
+        Kind::Roost => 3.9,
         _ => 2.6,
     }
 }
@@ -4112,6 +4237,7 @@ fn draw(w: &mut World) {
         place_labels(w);
     }
     draw_masons(w, now, raid.is_some());
+    draw_home_hero(w, now, raid.is_some());
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
@@ -4378,7 +4504,10 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         level_xp: town.player_level().1 as u32,
         level_need: town.player_level().2 as u32,
         level_pct: (town.player_level().1 * 100 / town.player_level().2.max(1)) as u32,
-        heroes_open: heroes::HEROES.iter().any(|h| h.enabled() && th >= h.unlock_keep()),
+        // The Heroes screen opens with a Dragon Roost (his home), or for a
+        // knight recruited before Roosts whose village had no gap for one.
+        heroes_open: heroes::HEROES.iter().any(|h| h.enabled() && th >= h.unlock_keep())
+            && (town.count(Kind::Roost) > 0 || town.hero_level(heroes::Hero::DragonKnight) > 0),
         heroes: heroes::HEROES.iter().filter(|h| h.enabled()).map(|&h| hero_row(&town, h)).collect(),
         power_secs: (town.study.power_until.saturating_sub(now) / 1000).min(u64::from(u32::MAX)) as u32,
         builders_free: town.builders_free() as u32,

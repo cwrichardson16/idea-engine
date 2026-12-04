@@ -110,7 +110,12 @@ const HOUR_MS: u64 = 3_600_000;
 /// stops an older build from reading a village whose hero is past its old
 /// cap of 10 (it would clamp him down and could upload that). Every v20
 /// village reads unchanged: no cap went down.
-pub const SAVE_CONTRACT: u32 = 21;
+/// v22 = the Dragon Roost (village/DRAGON-ROOST-PLAN.md): a new building
+/// kind at the end of `KINDS` (one from Keep 4, Gold, placed at once), the
+/// Dragon Knight's home: he is recruited only with one. An older village at
+/// Keep 4 or more (or with him recruited) gets one free on a free tile; with
+/// no gap his level stays and the Roost costs 0 while he is recruited.
+pub const SAVE_CONTRACT: u32 = 22;
 
 /// The per-raid guard keeps at least this many applied (raid id, kind)
 /// pairs once the server has confirmed the save holding them (MULTIPLAYER-SPEC 4).
@@ -293,6 +298,11 @@ const CHAPEL_SPACE: [u32; 3] = [2, 4, 6];
 /// counts and top levels from the Town Hall page rev 2026-11-28): Gold, 2
 /// at Keep 5-7 and 4 at Keep 8; level 1 is placed at once.
 const AIRBOMB_COUNT: [usize; 8] = [0, 0, 0, 0, 2, 2, 2, 4];
+/// The Dragon Roost (village/DRAGON-ROOST-PLAN.md): the Dragon Knight's
+/// home, one per village from Keep 4 (his unlock Keep), bought with Gold
+/// (not Lore: Lore is his only levelling currency), placed at once, one level.
+const ROOST_COUNT: [usize; 8] = [0, 0, 0, 1, 1, 1, 1, 1];
+pub const ROOST_COST: u32 = 10_000;
 const AIRBOMB_COST: [u32; 3] = [4_000, 20_000, 75_000];
 const AIRBOMB_SECS: [u64; 3] = [0, 1_800, 3_600];
 const AIRBOMB_TOP: [u8; 8] = [0, 0, 0, 0, 2, 2, 3, 3];
@@ -373,6 +383,8 @@ pub enum Kind {
     // Sky Keg (Clash's Air Bomb).
     Chapel,
     AirBomb,
+    // Save contract 22: the Dragon Roost (the Dragon Knight's home).
+    Roost,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,7 +395,7 @@ pub enum Res {
     Gems,
 }
 
-pub const KINDS: [Kind; 20] = [
+pub const KINDS: [Kind; 21] = [
     Kind::TownHall,
     Kind::GoldMine,
     Kind::ElixirCollector,
@@ -404,6 +416,7 @@ pub const KINDS: [Kind; 20] = [
     Kind::MageTower,
     Kind::Chapel,
     Kind::AirBomb,
+    Kind::Roost,
 ];
 
 impl Kind {
@@ -429,6 +442,7 @@ impl Kind {
             Kind::MageTower => "magetower",
             Kind::Chapel => "chapel",
             Kind::AirBomb => "skykeg",
+            Kind::Roost => "dragonroost",
         }
     }
     pub fn from_key(key: &str) -> Option<Kind> {
@@ -456,6 +470,7 @@ impl Kind {
             Kind::MageTower => "Mage Tower",
             Kind::Chapel => "Chapel",
             Kind::AirBomb => "Sky Keg",
+            Kind::Roost => "Dragon Roost",
         }
     }
     /// Footprint, in tiles per side.
@@ -493,6 +508,7 @@ impl Kind {
             Kind::MageTower => lv(&MAGE_TOP, th),
             Kind::Chapel => lv(&CHAPEL_TOP, th),
             Kind::AirBomb => lv(&AIRBOMB_TOP, th),
+            Kind::Roost => u8::from(th >= 4),
         }
     }
     /// The Keep level that first allows `level`.
@@ -522,6 +538,7 @@ impl Kind {
             Kind::MageTower => (Res::Gold, lv(&MAGE_COST, level)),
             Kind::Chapel => (Res::Elixir, lv(&CHAPEL_COST, level)),
             Kind::AirBomb => (Res::Gold, lv(&AIRBOMB_COST, level)),
+            Kind::Roost => (Res::Gold, ROOST_COST),
         }
     }
     /// Seconds a builder spends reaching `level`. Zero is instant and needs no builder.
@@ -530,8 +547,9 @@ impl Kind {
             Kind::TownHall => lv(&KEEP_SECS, level),
             Kind::GoldMine | Kind::ElixirCollector => lv(&MINE_SECS, level),
             Kind::GoldStorage | Kind::ElixirStorage => lv(&STORE_SECS, level),
-            // Walls are placed and upgraded at once, with no mason (Clash).
-            Kind::BuilderHut | Kind::Wall => 0,
+            // Walls are placed and upgraded at once, with no mason (Clash);
+            // the Dragon Roost is placed at once too.
+            Kind::BuilderHut | Kind::Wall | Kind::Roost => 0,
             Kind::Barracks => lv(&BARRACKS_SECS, level),
             Kind::ArmyCamp => lv(&CAMP_SECS, level),
             Kind::Cannon => lv(&CANNON_SECS, level),
@@ -596,6 +614,7 @@ impl Kind {
             Kind::MageTower => MAGE_COUNT[i],
             Kind::Chapel => CHAPEL_COUNT[i],
             Kind::AirBomb => AIRBOMB_COUNT[i],
+            Kind::Roost => ROOST_COUNT[i],
         }
     }
     /// The Town Hall level that first allows one.
@@ -653,6 +672,12 @@ impl Kind {
     /// limit loses the newest extras, refunded; walls were free).
     pub fn keep_limited(self) -> bool {
         matches!(self, Kind::Wall | Kind::Mortar | Kind::AirDefense | Kind::MageTower) || self.is_trap()
+    }
+    /// Part of a PvP base (`pvp::snapshot`, the server's `pvp_kinds`). The
+    /// Dragon Roost isn't yet: the server refuses a kind it doesn't know, so
+    /// it joins only after a migration adds it there (DRAGON-ROOST-PLAN phase 2).
+    pub fn in_pvp(self) -> bool {
+        self != Kind::Roost
     }
 }
 
@@ -1096,6 +1121,11 @@ impl Town {
             return if n == 0 { (Res::Gold, 0) } else { (Res::Gems, n) };
         }
         let (r, n) = kind.cost(1);
+        // A village that recruited the Dragon Knight before Roosts (save
+        // contract 22) and had no gap for one gets it free (`migrate_v22`).
+        if kind == Kind::Roost && self.count(kind) == 0 && self.hero_level(Hero::DragonKnight) > 0 {
+            return (r, 0);
+        }
         let producer = matches!(kind, Kind::GoldMine | Kind::ElixirCollector);
         if producer && self.count(kind) == 0 { (r, 0) } else { (r, n) }
     }
@@ -2331,6 +2361,10 @@ impl Town {
             if kind == Kind::Lab && version < 10 {
                 return None;
             }
+            // The Dragon Roost exists from contract 22 only.
+            if kind == Kind::Roost && version < 22 {
+                return None;
+            }
             buildings.push(Building {
                 id: small(id)?,
                 kind,
@@ -2639,6 +2673,36 @@ impl Town {
         }
         // v20 → v21: nothing to change. The hero caps only rose, so every
         // v20 hero level is still allowed and stays as it was.
+        if from < 22 {
+            self.migrate_v22();
+        }
+    }
+
+    /// v21 → v22: the Dragon Roost, the Dragon Knight's home, bought in the
+    /// Build list from Keep 4. A village already at Keep 4 or more (or with
+    /// the knight recruited) gets one free, on a free tile near the middle,
+    /// placed at once. Packed solid (no 3×3 gap): his level stays and the
+    /// Roost's price is 0 while he is recruited (`Town::price`).
+    fn migrate_v22(&mut self) {
+        let kind = Kind::Roost;
+        if self.count(kind) > 0 || (self.town_hall_level() < 4 && self.hero_level(Hero::DragonKnight) == 0) {
+            return;
+        }
+        // A building off the map isn't a village (`valid` refuses it): no Roost to add.
+        if self.buildings.iter().any(|b| !(0..GRID).contains(&b.x) || !(0..GRID).contains(&b.z)) {
+            return;
+        }
+        let spot = self.free_spot(kind).or_else(|| {
+            let s = kind.size();
+            (0..=GRID - s).flat_map(|z| (0..=GRID - s).map(move |x| (x, z))).find(|&(x, z)| self.fits(kind, x, z, 0).is_ok())
+        });
+        let Some((x, z)) = spot else { return };
+        let Some(next) = self.next_id.checked_add(1) else { return };
+        let id = self.next_id;
+        self.next_id = next;
+        // Before the walls, the order a save keeps them in.
+        let at = self.buildings.iter().position(|b| b.kind == Kind::Wall).unwrap_or(self.buildings.len());
+        self.buildings.insert(at, Building { id, kind, level: 1, x, z, ..Building::default() });
     }
 
     /// v10 → v11 (step 5.6): masons live in Mason's Lodges. Through v10 the
@@ -3022,6 +3086,10 @@ impl Town {
             return Err(format!("Unlocks at Keep {}", h.unlock_keep()));
         }
         let level = self.hero_level(h);
+        // He lives in the Dragon Roost: no recruiting without one.
+        if level == 0 && h == Hero::DragonKnight && self.count(Kind::Roost) == 0 {
+            return Err("Build a Dragon Roost first".into());
+        }
         let Some(cost) = h.lore_cost(level) else { return Err("Top level".into()) };
         if level >= h.cap(th) {
             return Err(format!("Upgrade the Keep to level {} for more", th + 1));
@@ -3395,6 +3463,6 @@ fn v6_cost(kind: Kind, level: u8) -> (Res, u32) {
         Kind::ArmyCamp => (Res::Elixir, [220, 700, 1600, 3500, 8000, 17000, 34000, 70000][i]),
         Kind::Cannon => (Res::Gold, [300, 800, 1700, 4000, 9000, 20000, 45000, 90000][i]),
         Kind::ArcherTower => (Res::Gold, [900, 1800, 3200, 7000, 15000, 32000, 65000, 120000][i]),
-        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb => (Res::Gold, 0),
+        Kind::Wall | Kind::Mortar | Kind::Bomb | Kind::SpringTrap | Kind::GiantBomb | Kind::Lab | Kind::AirDefense | Kind::MageTower | Kind::Chapel | Kind::AirBomb | Kind::Roost => (Res::Gold, 0),
     }
 }

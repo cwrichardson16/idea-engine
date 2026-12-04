@@ -138,7 +138,8 @@ pub fn snapshot(town: &Town, now: u64) -> String {
     let mut plan = Vec::new();
     let mut walls = Vec::new();
     let mut traps = Vec::new();
-    for b in town.buildings.iter().filter(|b| b.level > 0) {
+    // Kinds the server doesn't know yet (the Dragon Roost) stay out of the base.
+    for b in town.buildings.iter().filter(|b| b.level > 0 && b.kind.in_pvp()) {
         if b.kind.scores() {
             let held = match b.kind.production(b.level) {
                 Some((_, _, holds)) => u64::from(b.waiting_in(now, power)).min(holds),

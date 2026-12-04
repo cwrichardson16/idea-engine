@@ -450,7 +450,7 @@ fn troopPic(key: string, level: number): string = key == "thunderbolt" ? portrai
 fn heroPic(key: string, look: number): string = `assets/portraits/${key}-${min(6, max(1, look))}.webp`
 // The levels with painted art per building (logic/tests/art.rs checks these against the game),
 // so a building saved above its top level still shows its top picture.
-fn bTop(pic: string): number = pic == "keep" ? 8 : pic == "mint" ? 12 : pic == "farm" ? 12 : pic == "treasury" ? 11 : pic == "granary" ? 11 : pic == "lodge" ? 1 : pic == "barracks" ? 10 : pic == "muster" ? 6 : pic == "ballista" ? 10 : pic == "watchtower" ? 10 : pic == "wall" ? 8 : pic == "trebuchet" ? 6 : pic == "powderkeg" ? 5 : pic == "snare" ? 3 : pic == "greatkeg" ? 3 : pic == "scholarshall" ? 6 : pic == "skyguard" ? 6 : pic == "magetower" ? 6 : pic == "chapel" ? 3 : pic == "skykeg" ? 3 : 1
+fn bTop(pic: string): number = pic == "keep" ? 8 : pic == "mint" ? 12 : pic == "farm" ? 12 : pic == "treasury" ? 11 : pic == "granary" ? 11 : pic == "lodge" ? 1 : pic == "barracks" ? 10 : pic == "muster" ? 6 : pic == "ballista" ? 10 : pic == "watchtower" ? 10 : pic == "wall" ? 8 : pic == "trebuchet" ? 6 : pic == "powderkeg" ? 5 : pic == "snare" ? 3 : pic == "greatkeg" ? 3 : pic == "scholarshall" ? 6 : pic == "skyguard" ? 6 : pic == "magetower" ? 6 : pic == "chapel" ? 3 : pic == "skykeg" ? 3 : pic == "dragonroost" ? 1 : 1
 fn bPic(pic: string, level: number): string = `assets/icons/b-${pic}-${min(bTop(pic), max(1, level))}.webp`
 
 // The single-player map's geometry: level `i`'s fort middle (px down the
@@ -1083,6 +1083,11 @@ component Village
     note = ""
     if a == "collect"
       postMessage("collect", "world")
+    else if a == "hero"
+      heroesOpen = true
+      shopOpen = false
+      armyOpen = false
+      campOpen = false
     else if a == "research"
       researchOpen = true
       shopOpen = false
@@ -1509,6 +1514,9 @@ component Village
               // The Chapel (Keep 2-5 pack piece 5): Brew opens the army window's Spells.
               if hud.selected.action == "brew" and hud.selected.level > 0
                 Tile(tid="brew", label="Brew", icon="book", line=(hud.spell_queue.length > 0 ? hud.brewing_time : `${hud.spells_ready}/${hud.spell_cap}`), red=false, press=own("brew"))
+              // The Dragon Roost: Heroes opens the Heroes panel (his home).
+              if hud.selected.action == "hero" and hud.selected.level > 0
+                Tile(tid="heroes", label="Heroes", icon="shield", line="", red=false, press=own("hero"))
               if hud.selected.action == "army" and hud.selected.level > 0
                 Tile(tid="army", label="Army", icon="troops", line=`${hud.army_ready}/${hud.housing_cap}${hud.army_short ? " !" : ""}`, red=hud.army_short, press=own("army"))
               // Walls (step 5.5): Select Row picks the straight run; then
