@@ -32,13 +32,21 @@ test("app.json carries tools/paint-fetch.js exactly (run bun tools/sync-device-c
   expect(/<!--|<\/script/i.test(source)).toBe(false);
 });
 
-test("a painting's request drops the host's abort signal and reads its whole body", async () => {
+test("a painting's request drops the host's abort signal (for its own try timer) and reads its whole body", async () => {
   const { g, calls } = page(() => ok("painted"));
   const signal = AbortSignal.abort();
   const res = await g.fetch(new URL("https://x.test/assets/paint_keep_3.tex"), { signal });
   expect(await res.text()).toBe("painted");
   expect(calls.length).toBe(1);
-  expect(calls[0].init.signal).toBeUndefined();
+  expect(calls[0].init.signal).not.toBe(signal);
+});
+
+test("a stalled painting (no answer) times out its try and is tried again", async () => {
+  const stall = (init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("stalled", "AbortError"))));
+  const { g, calls } = page((url, init, n) => n === 1 ? stall(init) : ok("arrived"));
+  const res = await g.fetch("https://x.test/assets/paint_lodge_1.bc.tex", {});
+  expect(await res.text()).toBe("arrived");
+  expect(calls.length).toBe(2);
 });
 
 test("a failed painting (network error, then a 503) is tried again until it arrives", async () => {
