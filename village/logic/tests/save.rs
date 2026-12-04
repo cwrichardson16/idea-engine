@@ -474,6 +474,14 @@ fn owed_roost(t: &Town) -> bool {
     t.town_hall_level() >= 4 || t.hero_level(Hero::DragonKnight) > 0
 }
 
+/// Two decoded villages compared across a bump each got their free Roost
+/// (migration v22) with the next id each had: line `same`'s up with `other`'s.
+fn match_roost(same: &mut Town, other: &Town) {
+    if let (Some(a), Some(b)) = (same.buildings.iter_mut().find(|b| b.kind == Kind::Roost), other.buildings.iter().find(|b| b.kind == Kind::Roost)) {
+        (a.id, a.x, a.z) = (b.id, b.x, b.z);
+    }
+}
+
 /// The frozen strings written before contract 11: migration v11 adds one
 /// Mason's Lodge (the Keep's old mason) after their own buildings.
 const BEFORE_V11: usize = 11;
@@ -566,6 +574,7 @@ fn old_saves_decode() {
     same.stars = v11.stars.clone();
     same.taken_gold = v11.taken_gold.clone();
     same.taken_grain = v11.taken_grain.clone();
+    match_roost(&mut same, &v11);
     assert_eq!(same, v11);
     // v12 → v13: the Cutpurse joined. The v12 army (4 Spearmen, 3 Bowmen,
     // 1 Lancer) and its research stay; the new 4th troop starts at 0 trained,
@@ -578,6 +587,7 @@ fn old_saves_decode() {
     let mut same = v13.clone();
     same.army[Troop::Looter.index()] = 0;
     same.buildings[1].level = 2;
+    match_roost(&mut same, &v12);
     assert_eq!(same, v12);
     // v13 → v14: the Sapper joined. The v13 army (4, 3, 1, 2) and its
     // research stay; the new 5th troop starts at 0 trained, level 1.
@@ -590,6 +600,7 @@ fn old_saves_decode() {
     let mut same = v14.clone();
     same.army[Troop::Sapper.index()] = 0;
     same.buildings[1].level = 4;
+    match_roost(&mut same, &v13);
     assert_eq!(same, v13);
     // v14 → v15: the Balloonist joined. The v14 army (4, 3, 1, 2, 3) and its
     // research stay; the new 6th troop starts at 0 trained, level 1, and
@@ -606,6 +617,7 @@ fn old_saves_decode() {
     same.buildings[1].level = 5;
     same.buildings.retain(|b| b.kind != Kind::AirDefense);
     same.next_id = v14.next_id;
+    match_roost(&mut same, &v14);
     assert_eq!(same, v14);
     // v15 → v16: the Wizard joined. The v15 army (4, 3, 1, 2, 3, 1) and its
     // research stay; the new 7th troop starts at 0 trained, level 1, and
@@ -623,6 +635,7 @@ fn old_saves_decode() {
     same.buildings[1].level = 6;
     same.buildings.retain(|b| b.kind != Kind::MageTower);
     same.next_id = v15.next_id;
+    match_roost(&mut same, &v15);
     assert_eq!(same, v15);
     // v16 → v17: spells arrived. The v16 village has no Chapel, no Sky Keg,
     // no spells brewed or brewing, every spell at level 1, no spell research;
@@ -644,6 +657,7 @@ fn old_saves_decode() {
     same.spell_paid.clear();
     same.spell_start = 0;
     same.sprung = vec![12];
+    match_roost(&mut same, &v16);
     assert_eq!(same, v16);
     // v17 → v18: the per-raid guard arrived, empty (no raid applied yet);
     // nothing else changed.
@@ -657,6 +671,7 @@ fn old_saves_decode() {
     same.raid_seen.clear();
     same.raided_gold = 0;
     same.raided_grain = 0;
+    match_roost(&mut same, &v17);
     assert_eq!(same, v17);
     // Closed (0 and 0): the tail isn't written at all.
     assert!(Town::decode(&same.encode()).is_some_and(|t| t.raided_gold == 0) && !same.encode().contains(";300.100"));
@@ -682,6 +697,7 @@ fn old_saves_decode() {
     same.lore = 0;
     same.xp = 0;
     same.hero_levels = vec![0; HEROES.len()];
+    match_roost(&mut same, &v18);
     assert_eq!(same, v18);
     let v19_text = FROZEN[19].1;
     // A hero section before v19 isn't a village; a hero kind this build doesn't know is dropped (a later roster).
@@ -699,6 +715,7 @@ fn old_saves_decode() {
     assert_eq!(v20.queue_paid, vec![15, 30]);
     let mut same = v20.clone();
     same.queue_paid = vec![15, 15];
+    match_roost(&mut same, &v19);
     assert_eq!(same, v19, "v20 adds only the prices");
     let mut c = v19.clone();
     let grain = c.elixir;
@@ -726,6 +743,7 @@ fn old_saves_decode() {
     assert_eq!(v21.hero_level(Hero::DragonKnight), 10, "Keep 5 allows 10 now (7 before)");
     let mut same = v21.clone();
     same.hero_levels[Hero::DragonKnight.index()] = 3;
+    match_roost(&mut same, &v20);
     assert_eq!(same, v20, "v21 changes only the caps");
     // A v20 save re-encodes in today's format; with its Roost (v22) and the
     // hero at 3 it is the v21 village.

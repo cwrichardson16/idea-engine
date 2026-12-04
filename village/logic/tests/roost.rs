@@ -43,7 +43,7 @@ fn buying_a_roost_needs_keep_4_and_gold_and_only_one_fits() {
     assert_eq!(t.can_buy(Kind::Roost), Err("Upgrade the Keep".into()));
     let mut t = town_at(4);
     t.gold = 9_999;
-    assert_eq!(t.can_buy(Kind::Roost), Err("Need 9 999 gold".into()));
+    assert_eq!(t.can_buy(Kind::Roost), Err("Need 10 000 gold".into()));
     t.gold = 25_000;
     let busy = t.builders_busy();
     let id = place_roost(&mut t);

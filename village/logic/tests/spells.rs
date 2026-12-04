@@ -388,12 +388,25 @@ fn hud_of(sim: &Sim<Village>) -> Hud {
     hud(w, now_ms(w), String::new())
 }
 
+/// A Keep 5 save read today: migration v22 adds its free Dragon Roost (the
+/// next id, where the decoded village put it), so the text gains that one building.
+fn roost_added(text: &str, t: &Town) -> String {
+    let r = t.buildings.iter().find(|b| b.kind == Kind::Roost).expect("a free Roost");
+    let (head, rest) = text.split_once('#').unwrap();
+    let (nums, buildings) = head.split_once(';').unwrap();
+    let mut f: Vec<String> = nums.split(',').map(str::to_string).collect();
+    let next: u32 = f[4].parse().unwrap();
+    assert_eq!(r.id, next);
+    f[4] = (next + 1).to_string();
+    format!("{};{buildings};{},20,1,{},{},0,0,0,0#{rest}", f.join(","), r.id, r.x, r.z)
+}
+
 #[test]
 fn the_page_tests_saves_load_as_written() {
     let b = keep5_build();
     let t = Town::decode(&b).expect("a village");
     // (Contract 18 adds the per-raid guard, empty; 19 Lore, XP and heroes, none; 20 the queue's prices, none.)
-    assert_eq!(t.encode(), format!("{}##0,0;#", b.replacen("#17,0#", &format!("#{SAVE_CONTRACT},0#"), 1)), "today's format, nothing clamped");
+    assert_eq!(t.encode(), roost_added(&format!("{}##0,0;#", b.replacen("#17,0#", &format!("#{SAVE_CONTRACT},0#"), 1)), &t), "today's format, nothing clamped");
     assert!(t.can_buy(Kind::Chapel).is_ok());
     // The page test places a Chapel, then a Sky Keg with the mason busy.
     let mut built = t.clone();

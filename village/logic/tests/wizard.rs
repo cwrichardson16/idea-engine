@@ -366,6 +366,19 @@ fn v17(save: &str) -> String {
     format!("{}#0;0;;1##0,0;#", save.replacen("#16,0#", &format!("#{SAVE_CONTRACT},0#"), 1))
 }
 
+/// A Keep 5 save read today: migration v22 adds its free Dragon Roost (the
+/// next id, where the decoded village put it), so the text gains that one building.
+fn roost_added(text: &str, t: &Town) -> String {
+    let r = t.buildings.iter().find(|b| b.kind == Kind::Roost).expect("a free Roost");
+    let (head, rest) = text.split_once('#').unwrap();
+    let (nums, buildings) = head.split_once(';').unwrap();
+    let mut f: Vec<String> = nums.split(',').map(str::to_string).collect();
+    let next: u32 = f[4].parse().unwrap();
+    assert_eq!(r.id, next);
+    f[4] = (next + 1).to_string();
+    format!("{};{buildings};{},20,1,{},{},0,0,0,0#{rest}", f.join(","), r.id, r.x, r.z)
+}
+
 fn loaded(save: &str) -> Sim<Village> {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
     sim.post(format!("load 9000 v2|5000|{save}@9000"));
@@ -377,7 +390,7 @@ fn loaded(save: &str) -> Sim<Village> {
 fn the_page_tests_village_is_keep_5_with_barracks_7() {
     let t = Town::decode(KEEP5_BARRACKS7).expect("a village");
     assert_eq!((t.town_hall_level(), t.barracks_level(), t.housing_cap()), (5, 7, 30));
-    assert_eq!(t.encode(), v17(KEEP5_BARRACKS7), "nothing clamped (contract 17 adds no spells)");
+    assert_eq!(t.encode(), roost_added(&v17(KEEP5_BARRACKS7), &t), "nothing clamped (contract 17 adds no spells; v22 adds the free Roost)");
     let mut sim = loaded(KEEP5_BARRACKS7);
     assert!(!sim.world().resource::<Ui>().load_failed);
     let h = { let w = sim.world(); hud(w, now_ms(w), String::new()) };
@@ -397,7 +410,7 @@ pub const KEEP5_WIZARDS: &str = "3000,8000,500,0,7;1,0,5,20,20,0,0,0,0;2,6,7,7,7
 #[test]
 fn a_raid_with_wizards_burns_through_warlords_citadel() {
     let t = Town::decode(KEEP5_WIZARDS).expect("a village");
-    assert_eq!(t.encode(), v17(KEEP5_WIZARDS), "nothing clamped (contract 17 adds no spells)");
+    assert_eq!(t.encode(), roost_added(&v17(KEEP5_WIZARDS), &t), "nothing clamped (contract 17 adds no spells; v22 adds the free Roost)");
     assert_eq!((t.army.clone(), t.next_level()), (vec![0, 0, 0, 0, 0, 0, 4], 3));
     // What the page test does: attack level 4, pick the Wizard (row 6)
     // and drop all four at the left edge (Dev edge, tile 0,10).
