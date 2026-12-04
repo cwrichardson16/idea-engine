@@ -1280,11 +1280,13 @@ component Village
                     box position="absolute" left=3 right=3 top=3 bottom=3 border-radius=6 background-color="#6cc0ee"
                     box position="absolute" left=3 right=3 top=3 height=9 border-radius=6 background-color="#ffffff40"
                     text "My village" testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
+              // The player's PvP trophies as the server holds them (players.trophies), the
+              // same number as their row on the friends board; campaign stars are on the Campaign card.
               row testId="hud-trophies" gap=0 align-items="center"
                 box width=42 height=42 box-sizing="border-box" border-radius=10 background-color="#f4a6a6" border-width=2.5 border-style="solid" border-color="#3a2230" box-shadow="inset 0 3px 0 #ffffff66, inset 0 -4px 0 #d77a82, 0 3px 0 #1b243355" display="flex" align-items="center" justify-content="center" z-index=1
                   Icon(name="trophy", size=32)
                 box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
-                  text `${hud.trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1.5px 0.5px #0b1220"
+                  text `${hud.pvp_trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1.5px 0.5px #0b1220"
                 // The friends leaderboard (FRIENDS-BOARD.md).
                 button class=Press press=toggleFriends testId="friends-open" aria-label="Friends leaderboard" aria-expanded=friendsOpen margin-left=8 height=36 box-sizing="border-box" padding="0 10px 0 5px" border-radius=10 background-color="#3a9be0" background-image="linear-gradient(180deg, #7cc4f4 0%, #3a9be0 55%, #2a7bc0 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #1f5f9866, 0 0 0 1px #1b3f6666, 0 3px 6px #1b243388" display="flex" align-items="center" gap=3
                   FriendsMark(size=26)
@@ -1362,7 +1364,7 @@ component Village
                   text "Raid another player's village" font-size=13 color="#fff3e0"
                   if hud.pvp_on
                     row gap=4 align-items="center"
-                      text `🏆 ${hud.trophies} · Find a Match` font-size=14
+                      text `🏆 ${hud.pvp_trophies} · Find a Match` font-size=14
                       Icon(name="gold", size=18)
                       text fmt(hud.pvp_cost) testId="attack-multiplayer-cost" font-size=14 font-variant-numeric="tabular-nums"
                   else
@@ -1412,7 +1414,7 @@ component Village
           // Remove all, Layouts, Cancel, Save) and the storage tray along the bottom. Drag any
           // piece; let go over the tray to store it; tap a tray card to take one out.
           if hud.editing and not hud.raiding
-            row testId="edit-bar" position="absolute" top=0 left=0 right=0 box-sizing="border-box" min-height=(big ? 72 : 48) padding=(big ? "calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) 8px calc(env(safe-area-inset-left) + 22px)" : "calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 12px)") gap=(big ? 10 : 6) align-items="center" background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a66" font-family=bTitle() font-weight=800 z-index=3
+            row testId="edit-bar" position="absolute" top=0 left=0 right=0 box-sizing="border-box" min-height=(big ? 72 : 48) padding=(big ? "calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) 8px calc(env(safe-area-inset-left) + 22px)" : "calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 12px)") gap=(big ? 10 : 4) align-items="center" background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a66" font-family=bTitle() font-weight=800 z-index=3
               column flex=1 min-width=(big ? 0 : 104) gap=0
                 text hud.edit_title testId="edit-title" font-size=(big ? 28 : (vp.width < 760 ? 14 : 17)) line-height=1.05 color="#ffffff" text-shadow="0 2px 2px #5023058c" overflow-wrap="anywhere"
                 text (hud.edit_reason != "" ? hud.edit_reason : (hud.edit_selected != "" ? `${hud.edit_selected}: drag it, or send it to storage` : "Drag anything. Drop it on the tray to store it.")) testId="edit-sub" font-family=bBody() font-size=(big ? 14 : 10) line-height=1.15 color="#ffe2b8" overflow-wrap="anywhere"
@@ -2930,7 +2932,7 @@ component EditBtn
     big: bool
     press: action
   view
-    button class=Press press=press testId=tid aria-label=label disabled=(kind == "off") flex-shrink=0 height=(big ? 52 : 36) min-width=(big ? 72 : 44) box-sizing="border-box" padding=(big ? "0 16px" : "0 9px") border-radius=(big ? 14 : 10) border-width=0 background-color=(kind == "amber" ? "#f7a42c" : (kind == "red" ? "#d84a3a" : (kind == "off" ? "#c9b896" : "#e9dcc2"))) background-image=(kind == "amber" ? bAmber(true) : (kind == "red" ? "linear-gradient(180deg, #f07a6a 0%, #d84a3a 60%, #b8382a 100%)" : (kind == "off" ? "none" : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)"))) box-shadow=(kind == "amber" ? bAmberRing(true) : (kind == "red" ? "inset 0 2px 0 #ffffff66, 0 0 0 2px #7e2018, 0 3px 0 #5a160f" : (kind == "off" ? "inset 0 0 0 2px #a8977a" : "0 0 0 2px #6e3c18, 0 3px 0 #4a2810"))) color=(kind == "stone" ? "#4a2e17" : (kind == "off" ? "#8a7a62" : "#ffffff")) text-shadow=(kind == "amber" or kind == "red" ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 13) white-space="nowrap"
+    button class=Press press=press testId=tid aria-label=label disabled=(kind == "off") flex-shrink=0 height=(big ? 52 : 36) min-width=(big ? 72 : 44) box-sizing="border-box" padding=(big ? "0 16px" : "0 7px") border-radius=(big ? 14 : 10) border-width=0 background-color=(kind == "amber" ? "#f7a42c" : (kind == "red" ? "#d84a3a" : (kind == "off" ? "#c9b896" : "#e9dcc2"))) background-image=(kind == "amber" ? bAmber(true) : (kind == "red" ? "linear-gradient(180deg, #f07a6a 0%, #d84a3a 60%, #b8382a 100%)" : (kind == "off" ? "none" : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)"))) box-shadow=(kind == "amber" ? bAmberRing(true) : (kind == "red" ? "inset 0 2px 0 #ffffff66, 0 0 0 2px #7e2018, 0 3px 0 #5a160f" : (kind == "off" ? "inset 0 0 0 2px #a8977a" : "0 0 0 2px #6e3c18, 0 3px 0 #4a2810"))) color=(kind == "stone" ? "#4a2e17" : (kind == "off" ? "#8a7a62" : "#ffffff")) text-shadow=(kind == "amber" or kind == "red" ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 13) white-space="nowrap"
       text label
 
 // One style-B button: amber (the main action), crown-orange (spend Crowns
