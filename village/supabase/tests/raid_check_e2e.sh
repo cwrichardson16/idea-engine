@@ -34,7 +34,9 @@ TOKEN=$(echo "${R#* }" | js 'd["access_token"]')
 ME=$(echo "${R#* }" | js 'd["user"]["id"]')
 echo "player $ME (shield after join: $(q "select coalesce(shield_until::text, 'none') from public.players where id = '$ME'"))"
 SNAP='{"v":1,"keep":3,"gold":5000,"grain":5000,"plan":[["townhall",3,20,20,0,0]],"walls":[],"traps":[],"levels":{"troops":{"fighter":2,"archer":2}}}'
-R=$(post /rest/v1/rpc/put_save "$TOKEN" "{\"p_text\":\"v\",\"p_contract\":18,\"p_base\":0,\"p_snapshot\":$SNAP}")
+# A real kept village (017's save checks refuse text the game can't read).
+TEXT=$(awk -F'\t' '$1 == "legit fresh village" { print $3 }' "$(dirname "$0")/../fixtures/save_sanity_cases.tsv")
+R=$(post /rest/v1/rpc/put_save "$TOKEN" "{\"p_text\":\"$TEXT\",\"p_contract\":18,\"p_base\":0,\"p_snapshot\":$SNAP}")
 [ "$(echo "${R#* }" | js 'd.get("base")')" = ok ] || fail "put_save: $R"
 
 echo "find a bot (Keep 3) and begin"

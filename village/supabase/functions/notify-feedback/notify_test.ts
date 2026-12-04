@@ -1,6 +1,6 @@
 // notify-feedback with Telegram and the database mocked: `deno test village/supabase/functions/notify-feedback`.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1";
-import { alertText, type Deps, digestTexts, excerpt, handle, MAX_MESSAGE, type Row } from "./notify.ts";
+import { alertText, type Deps, digestTexts, excerpt, type Flag, flagTexts, handle, MAX_MESSAGE, type Row } from "./notify.ts";
 
 const TOKEN = "123456:FAKE-token-for-tests";
 const SECRET = "shared-secret-for-tests";
@@ -164,4 +164,38 @@ Deno.test("excerpt keeps one line and cuts with an ellipsis", () => {
   assertEquals(excerpt("  a\n\tb  ", 10), "a b");
   assertEquals(excerpt("abcdefghij", 5), "abcd…");
   assertEquals(excerpt(null, 5), "");
+});
+
+// Save checks (017_save_sanity.sql): the daily "saves" digest.
+const flag = (id: number, reason: string, refused: boolean, n = 1, detail: unknown = {}): Flag =>
+  ({ id, player_id: `aaaa${id}bbbb-0000-4000-8000-000000000001`, day: "2026-12-04", reason, refused, detail, n });
+
+Deno.test("the saves digest sends every unsent flag, refusals first, then marks them", async () => {
+  const s = setup();
+  const flags = [flag(1, "gold_over_cap", false, 3, { gold: 999999999, cap: 1450000, keep: 5 }), flag(2, "older_client", true)];
+  const marked: number[] = [];
+  s.d.store.unsentFlags = () => Promise.resolve(flags.filter((f) => !marked.includes(f.id)));
+  s.d.store.markFlags = (ids) => {
+    marked.push(...ids);
+    return Promise.resolve();
+  };
+  const res = await call(s.d, { mode: "saves" });
+  assertEquals(await res.json(), { ok: true, sent: 2 });
+  assertEquals(s.sent.length, 1);
+  const text = s.sent[0].body.text;
+  assert(text.startsWith("🛡 Stonehaven save checks: 2 players, 1 refused, 1 flagged"), text);
+  assert(text.indexOf("⛔ refused: old game build over a newer save") < text.indexOf("🚩 Gold over every cap ×3"), text);
+  assertStringIncludes(text, '{"gold":999999999,"cap":1450000,"keep":5}');
+  assertEquals(marked.sort(), [1, 2]);
+  // Nothing new: nothing is sent.
+  assertEquals(await (await call(s.d, { mode: "saves" })).json(), { ok: true, sent: 0 });
+  assertEquals(s.sent.length, 1);
+});
+
+Deno.test("a long saves digest splits under Telegram's limit, each flag once", () => {
+  const rows = Array.from({ length: 80 }, (_, i) => flag(i + 1, "level_over_max", false, 1, { barracks: 40, keep: 5, pad: "x".repeat(100) }));
+  const msgs = flagTexts(rows);
+  assert(msgs.length > 1);
+  assert(msgs.every((m) => m.text.length <= MAX_MESSAGE));
+  assertEquals(msgs.flatMap((m) => m.ids).sort((a, b) => a - b), rows.map((r) => r.id));
 });

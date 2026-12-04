@@ -72,3 +72,4 @@ Any change to a number that `valid()` or `decode` reads (caps, holds, housing, m
 - `SAVE_CONTRACT` lives in `logic/src/economy.rs`; `Town::encode` writes it as the last `#` section, `Town::migrate` holds one step per bump, and the frozen strings are `FROZEN` in `logic/tests/save.rs` (never edit one; add the next).
 - `decode` clamps rule-limited numbers (gold over cap, banked over holds, levels over max, troop/camp list lengths, army over housing) instead of refusing; only text that isn't a village returns None.
 - A kept save that can't be read is never saved or uploaded over (`Ui::load_failed`, `Cloud::unreadable`); test `failed_load_never_uploads`.
+- Production refuses saves above its `save_contract_max()` (017, BACKUPS.md "Save checks"): a bump also needs `SAVE_RULES_WRITE=1` on `logic/tests/save_rules.rs` and that block in a new migration applied before the release (`tools/check-save-contract.sh` gates it).

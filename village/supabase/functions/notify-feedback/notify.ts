@@ -4,6 +4,8 @@
 //   {mode: "digest"}     the daily job: every report not yet sent from the last 7 days (ideas,
 //                        "could be better", and any alert that failed), in one or more messages
 //   {mode: "test"}       one test message (FEEDBACK-LAUNCH.md "Send one test alert")
+//   {mode: "saves"}      the daily save-check digest (017_save_sanity.sql): every save_flags
+//                        row not yet sent from the last 7 days, refused uploads first
 // Secrets: NOTIFY_FEEDBACK_SECRET (the header's value), TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
 // Missing any: nothing is sent and the reply says which is missing (by name, never a value).
 // Telegram gets plain text (no parse mode), so a player's words can't format or link anything.
@@ -17,7 +19,12 @@ export interface Store {
   /** Not yet sent, made after `sinceIso`, oldest first. */
   unsent(sinceIso: string): Promise<Row[]>;
   mark(ids: number[]): Promise<void>;
+  /** Save-check flags not yet sent, last seen after `sinceIso`, oldest first. */
+  unsentFlags?(sinceIso: string): Promise<Flag[]>;
+  markFlags?(ids: number[]): Promise<void>;
 }
+/** A save_flags row (017_save_sanity.sql). */
+export type Flag = { id: number; player_id: string; day: string; reason: string; refused: boolean; detail: Any; n: number };
 export interface Deps {
   env: (name: string) => string | undefined;
   fetch: typeof fetch;
@@ -124,6 +131,49 @@ export function digestTexts(rows: Row[]): { text: string; ids: number[] }[] {
   return out;
 }
 
+const REASON: Record<string, string> = {
+  size: "too big",
+  shape: "not a readable village",
+  keep_count: "not exactly one Keep",
+  contract_newer: "save contract newer than the server",
+  older_client: "old game build over a newer save",
+  gold_over_cap: "Gold over every cap",
+  grain_over_cap: "Grain over every cap",
+  crowns_high: "Crowns over 100,000",
+  level_over_max: "levels over the Keep's max",
+  count_over_keep: "more buildings than the Keep allows",
+  hero_over_cap: "hero over the Keep's cap",
+  shrink: "village shrank 80%+ (old save kept)",
+  keep_down: "Keep level went down (old save kept)",
+};
+
+/** The save-check digest as messages under Telegram's limit, and the ids each carries. */
+export function flagTexts(rows: Flag[]): { text: string; ids: number[] }[] {
+  if (rows.length === 0) return [];
+  const sorted = [...rows].sort((a, b) => Number(b.refused) - Number(a.refused) || a.id - b.id);
+  const players = new Set(rows.map((r) => r.player_id)).size;
+  const refused = rows.filter((r) => r.refused).length;
+  const head = `🛡 Stonehaven save checks: ${players} player${players === 1 ? "" : "s"}, ` +
+    `${refused} refused, ${rows.length - refused} flagged (BACKUPS.md "Save checks")`;
+  const out: { text: string; ids: number[] }[] = [];
+  let cur = { text: head, ids: [] as number[] };
+  for (const r of sorted) {
+    const what = REASON[r.reason] ?? r.reason;
+    const times = r.n > 1 ? ` ×${r.n}` : "";
+    const detail = r.detail && typeof r.detail === "object" ? excerpt(JSON.stringify(r.detail), 160) : "";
+    const line = `\n\n${r.refused ? "⛔ refused:" : "🚩"} ${what}${times} · player ${String(r.player_id).slice(0, 8)} · ${r.day}` +
+      (detail && detail !== "{}" ? `\n${detail}` : "");
+    if (cur.text.length + line.length > MAX_MESSAGE && cur.ids.length > 0) {
+      out.push(cur);
+      cur = { text: "🛡 Stonehaven save checks (continued)", ids: [] };
+    }
+    cur.text += line;
+    cur.ids.push(r.id);
+  }
+  out.push(cur);
+  return out;
+}
+
 /** Sends one message. Never lets the token reach a log or a reply. */
 async function send(d: Deps, token: string, chat: string, text: string): Promise<string | null> {
   const scrub = (s: string) => s.split(token).join("***");
@@ -200,6 +250,23 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
         return json({ error: err, sent }, 502);
       }
       await d.store.mark(m.ids);
+      sent += m.ids.length;
+    }
+    return json({ ok: true, sent });
+  }
+
+  if (body.mode === "saves") {
+    if (!d.store.unsentFlags || !d.store.markFlags) return json({ error: "no save flags store" }, 500);
+    const since = new Date(d.now() - DIGEST_DAYS * 86_400_000).toISOString();
+    const rows = await d.store.unsentFlags(since);
+    let sent = 0;
+    for (const m of flagTexts(rows)) {
+      const err = await send(d, token, chat, m.text);
+      if (err) {
+        d.log(`saves digest: ${err}`);
+        return json({ error: err, sent }, 502);
+      }
+      await d.store.markFlags(m.ids);
       sent += m.ids.length;
     }
     return json({ ok: true, sent });
