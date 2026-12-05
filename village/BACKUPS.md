@@ -68,7 +68,7 @@ Nothing is deleted: a save made after the snapshot by a player who had none then
 
     supabase db query --linked --project-ref lqcecndhhmbifrxbexne "select backup.restore_all()"
 
-restore_all overwrites every player's progress made since the snapshot; the undo snapshot (below) can reverse it.
+restore_all overwrites every player's progress made since the snapshot; the undo snapshot (below) can reverse it. If a player erases their data (020 erase_me) during a restore_all, Postgres may stop one of the two with "deadlock detected": nothing is half done; run it again.
 
 or `select backup.restore_all(<snapshot id>)`. One transaction: all players or none. It reports
 how many players and saves were restored and how many accounts were deleted since (skipped).

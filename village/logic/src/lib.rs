@@ -1531,7 +1531,9 @@ pub fn command(w: &mut World, cmd: &str) {
     }
     // The page kept an erase that went out before it was closed (`erasePending`).
     if cmd == "erase pending" {
-        w.resource_mut::<cloud::Cloud>().erase_sent = true;
+        let mut c = w.resource_mut::<cloud::Cloud>();
+        c.erase_sent = true;
+        c.erase_unsure = true;
         return;
     }
     if let Some(word) = cmd.strip_prefix("erase ") {

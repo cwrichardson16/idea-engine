@@ -104,6 +104,10 @@ pub struct Cloud {
     /// was out; the page keeps this as `erasePending`). If this account no longer signs
     /// in, the erase finished: start fresh instead of saying "moved".
     pub erase_sent: bool,
+    /// An earlier erase's answer was lost (offline, or the page was closed): it may have
+    /// finished. Only a successful sign-in (the account still exists) or a done answer
+    /// clears it; a refused erase later (e.g. a run-out token) does not.
+    pub erase_unsure: bool,
 }
 
 /// One feedback report: its kind (`broken`, `idea`, `better`), the player's
@@ -476,8 +480,9 @@ fn answer(w: &mut World, line: &str, now: u64) {
                 c.token = rest.first().unwrap_or(&"").to_string();
                 c.step = Step::Fetch;
                 // Still signs in: an erase that went out earlier never finished.
-                if c.erase_sent && !c.want_erase {
+                if (c.erase_sent || c.erase_unsure) && !c.want_erase {
                     c.erase_sent = false;
+                    c.erase_unsure = false;
                     if c.erase_note == ERASING || c.erase_note == ERASE_UNSURE {
                         c.erase_note = "Nothing was erased: try again.".into();
                     }
@@ -701,18 +706,24 @@ fn erase_answer(w: &mut World, what: &str, rest: &[&str]) {
             // sign-in after this is never taken as "it finished". Sign in again, then
             // erase (a moved village then says so: ERASE_MOVED).
             let mut c = w.resource_mut::<Cloud>();
-            c.erase_sent = false;
+            // An earlier lost answer still counts: then the erase may already be done.
+            c.erase_sent = c.erase_unsure;
+            let off = !c.erase_unsure;
             c.token.clear();
             c.step = Step::SignIn;
             c.want_erase = true;
             drop(c);
-            w.emit("erase off".to_string());
+            if off {
+                w.emit("erase off".to_string());
+            }
             return;
         }
         // It went out: it may have finished. `erase_sent` stays, so the next try (or the
         // next sign-in) settles it.
         ("offline", _) => {
-            w.resource_mut::<Cloud>().erase_note = ERASE_UNSURE.into();
+            let mut c = w.resource_mut::<Cloud>();
+            c.erase_note = ERASE_UNSURE.into();
+            c.erase_unsure = true;
             return;
         }
         ("error", Some(why)) if why.starts_with("HTTP 404") => "Erasing isn't switched on yet. Nothing was erased.".to_string(),
@@ -721,9 +732,13 @@ fn erase_answer(w: &mut World, what: &str, rest: &[&str]) {
     // The server answered and erased nothing (one transaction): not pending any more.
     let mut c = w.resource_mut::<Cloud>();
     c.erase_note = note;
-    c.erase_sent = false;
+    // Unless an earlier answer was lost (that one may have finished).
+    c.erase_sent = c.erase_unsure;
+    let off = !c.erase_unsure;
     drop(c);
-    w.emit("erase off".to_string());
+    if off {
+        w.emit("erase off".to_string());
+    }
 }
 
 /// After an erase: a brand-new village and no account on this device. The page is told

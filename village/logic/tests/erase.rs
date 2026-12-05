@@ -217,6 +217,29 @@ fn a_moved_village_refused_erase_wipes_nothing() {
     assert_eq!(sim.world().resource::<Town>().gold, 7);
 }
 
+/// The first erase finished but its answer was lost; the retry's token has run out (401,
+/// "auth") and signing in again is refused because the account is gone: still a fresh
+/// start, never "moved".
+#[test]
+fn a_retry_after_a_lost_answer_with_a_run_out_token_still_starts_fresh() {
+    let mut sim = signed_in();
+    change_village(&mut sim);
+    sim.post("erase ERASE");
+    let (id, _) = until(&mut sim, "erase");
+    net(&mut sim, &format!("{id}\toffline"));
+    sim.post("erase ERASE");
+    let (id, _) = until(&mut sim, "erase");
+    sim.take_messages();
+    net(&mut sim, &format!("{id}\tauth"));
+    assert!(!sim.take_messages().iter().any(|m| m == "erase off"), "still maybe done: the page keeps it");
+    let a = ask(&sim);
+    assert!(a.contains("\tsignin\t"), "{a:?}");
+    let id = a.split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tauth"));
+    assert!(sim.take_messages().iter().any(|m| m == "erased"), "a fresh start");
+    assert_ne!(sim.world().resource::<Cloud>().step, Step::Moved);
+}
+
 #[test]
 fn a_run_out_sign_in_signs_in_again_then_erases() {
     let mut sim = signed_in();
