@@ -96,6 +96,10 @@ pub struct Cloud {
     /// this account once the player said yes and the device is signed in.
     pub anki_claim: String,
     pub anki_claim_sent: String,
+    /// "Erase my data" (migration 020): asked for (sent once signed in), and what the
+    /// confirm window says ("" while nothing is wrong; ERASING while it is out).
+    pub want_erase: bool,
+    pub erase_note: String,
 }
 
 /// One feedback report: its kind (`broken`, `idea`, `better`), the player's
@@ -117,6 +121,12 @@ pub const FEEDBACK_QUEUE: usize = 5;
 /// A report the server keeps failing (HTTP 5xx) is dropped after this many tries (~10 minutes).
 const FEEDBACK_TRIES: u32 = 40;
 pub const FEEDBACK_WAITING: &str = "No connection right now: it will send by itself when you're back online.";
+/// What the erase window says while the erase is out.
+pub const ERASING: &str = "Erasing…";
+/// Said when this device's village moved away by a restore code: nothing was erased.
+pub const ERASE_MOVED: &str = "This village moved to another device: erase it from that one. Nothing was erased.";
+/// Said when the erase can't go now: nothing was erased.
+pub const ERASE_OFFLINE: &str = "No connection right now. Nothing was erased: try again when you're online.";
 
 /// The server's view of today's studying (the anki function's `state`).
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -224,6 +234,13 @@ pub fn step(w: &mut World, net: &str) {
     if !c.claim.is_empty() && !raid {
         let code = std::mem::take(&mut c.claim);
         c.send("claim", "", &[&code]);
+        return;
+    }
+    // "Erase my data" goes ahead of everything else once signed in (never mid-raid).
+    if c.want_erase && !c.token.is_empty() && !raid {
+        c.want_erase = false;
+        let t = c.token.clone();
+        c.send("erase", &t, &["ERASE"]);
         return;
     }
     // Feedback goes once signed in, one at a time; offline, it waits its own retry
@@ -359,6 +376,9 @@ fn answer(w: &mut World, line: &str, now: u64) {
     if kind == "mkcode" || kind == "claim" {
         return restore_answer(w, &kind, what, &rest);
     }
+    if kind == "erase" {
+        return erase_answer(w, what, &rest);
+    }
     if matches!(kind.as_str(), "fboard" | "fadd" | "faccept" | "fremove") {
         if friends::answer(w, &kind, what, &rest) {
             let mut c = w.resource_mut::<Cloud>();
@@ -402,6 +422,11 @@ fn answer(w: &mut World, line: &str, now: u64) {
         "offline" | "error" => {
             let mut c = w.resource_mut::<Cloud>();
             c.wait_until = now + RETRY_MS;
+            // An erase waiting for this sign-in never goes later by itself.
+            if c.want_erase {
+                c.want_erase = false;
+                c.erase_note = ERASE_OFFLINE.into();
+            }
             c.status = if what == "offline" { "📴 offline: saved on this device".into() } else { "☁️ retrying".into() };
         }
         "auth" => {
@@ -412,6 +437,10 @@ fn answer(w: &mut World, line: &str, now: u64) {
             if step == Step::SignIn {
                 c.step = Step::Moved;
                 c.status = "☁️ this village moved to another device".into();
+                if c.want_erase {
+                    c.want_erase = false;
+                    c.erase_note = ERASE_MOVED.into();
+                }
             } else {
                 c.step = Step::SignIn;
             }
@@ -603,6 +632,74 @@ fn restore_answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
             toast(w, format!("Restore: {why}"));
         }
     }
+}
+
+/// `erase ERASE` (Settings' "Erase my data", after the typed confirm): erase every row of
+/// this player on the server and the sign-in, then start fresh here. Nothing is erased
+/// locally until the server says it's done.
+pub fn ask_erase(w: &mut World, word: &str) {
+    if word != "ERASE" || fight::active(w) {
+        return;
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    if c.erase_note == ERASING {
+        return;
+    }
+    // No account was ever made for this device: nothing is on the server, so only the
+    // village here goes.
+    if c.email.is_empty() {
+        drop(c);
+        return fresh_start(w);
+    }
+    if c.step == Step::Moved {
+        c.erase_note = ERASE_MOVED.into();
+        return;
+    }
+    if c.token.is_empty() && c.step != Step::SignIn {
+        c.erase_note = ERASE_OFFLINE.into();
+        return;
+    }
+    c.want_erase = true;
+    c.erase_note = ERASING.into();
+}
+
+fn erase_answer(w: &mut World, what: &str, rest: &[&str]) {
+    let note = match (what, rest.first().copied()) {
+        ("ok", Some("1")) => return fresh_start(w),
+        ("auth", _) => {
+            // The sign-in ran out: sign in again, then erase.
+            let mut c = w.resource_mut::<Cloud>();
+            c.token.clear();
+            c.step = Step::SignIn;
+            c.want_erase = true;
+            return;
+        }
+        ("offline", _) => ERASE_OFFLINE.to_string(),
+        ("error", Some(why)) if why.starts_with("HTTP 404") => "Erasing isn't switched on yet. Nothing was erased.".to_string(),
+        _ => "Couldn't erase right now. Nothing was erased: try again.".to_string(),
+    };
+    w.resource_mut::<Cloud>().erase_note = note;
+}
+
+/// After an erase: a brand-new village and no account on this device. The page is told
+/// (`erased`) to forget its kept village, account and guide, and goes back to the title;
+/// Play then starts like a first visit (a new account, the first-run guide).
+pub fn fresh_start(w: &mut World) {
+    let now = now_ms(w);
+    let mut town = Town::new();
+    // The new village starts now: nothing banked from before.
+    for b in &mut town.buildings {
+        b.mark = now;
+    }
+    *w.resource_mut::<Lift>() = Lift::default();
+    edit::end(w);
+    w.insert_resource(town);
+    // `loaded` false: nothing is saved or sent until Play loads again.
+    w.insert_resource(Ui::default());
+    w.insert_resource(Cloud::default());
+    w.insert_resource(friends::Friends::default());
+    w.insert_resource(pvp::Pvp::default());
+    w.emit("erased".to_string());
 }
 
 /// The cloud save and the review events waiting for this player.

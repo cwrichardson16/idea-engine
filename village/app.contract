@@ -269,6 +269,7 @@ shape Hud
   feedback_refused: string
   cloud: string
   restore_code: string
+  erase_note: string
   streak: number
   power_secs: number
   anki_fetched: bool
@@ -648,6 +649,11 @@ component Village
   state studyOpen = false
   state heroesOpen = false
   state claimDraft = ""
+  // "Your study data" (ship-kit/PRIVACY.md): the note's window, and "Erase my data"'s
+  // confirm window with the word being typed (ERASE, exactly, sends it).
+  state privacyOpen = false
+  state eraseOpen = false
+  state eraseDraft = ""
   // The lightbulb's feedback panel (FEEDBACK-SPEC phase 1): open, the kind
   // picked ("broken", "idea", "better"; "" none yet), the words, the screen it
   // was opened from, and "Thanks, we got it" once sent.
@@ -761,6 +767,19 @@ component Village
       village = t.slice(5)
     if t.startsWith("pvpkeep ")
       pvpKept = t.slice(8)
+    // Everything of this player was erased on the server: forget the kept village, the
+    // account and the guide, and go back to the title; Play starts like a first visit.
+    if t == "erased"
+      village = ""
+      cred = ""
+      pvpKept = ""
+      guideSeen = false
+      eraseDraft = ""
+      eraseOpen = false
+      privacyOpen = false
+      accountOpen = false
+      friendsOpen = false
+      playing = false
     // Bought what was missing, but every mason is busy: the masons prompt.
     if t.startsWith("open busy ")
       busyWhat = t.slice(10)
@@ -776,6 +795,28 @@ component Village
       resFinishOpen = false
       resCancelOpen = false
       sureCmd = ""
+
+  action openPrivacy
+    privacyOpen = true
+
+  action closePrivacy
+    privacyOpen = false
+
+  action openErase
+    eraseDraft = ""
+    eraseOpen = true
+    postMessage("erase clear", "world")
+
+  action closeErase
+    eraseOpen = false
+    eraseDraft = ""
+
+  action editErase(v: string)
+    eraseDraft = v.toUpperCase().split("").filter(c => "ABCDEFGHIJKLMNOPQRSTUVWXYZ".includes(c)).join("").slice(0, 5)
+
+  action doErase
+    if eraseDraft == "ERASE" and hud.erase_note != "Erasing…"
+      postMessage("erase ERASE", "world")
 
   action toggleFriends
     note = ""
@@ -1483,7 +1524,7 @@ component Village
                 button class=Press press=toggleAccount testId="account-close" aria-label="Close" width=(big ? 48 : 34) height=(big ? 48 : 34) flex-shrink=0 padding=0 border-radius=(big ? 14 : 10) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" display="flex" align-items="center" justify-content="center"
                   svg width=(big ? 20 : 15) height=(big ? 20 : 15) viewBox="0 0 20 20" aria-hidden=true
                     path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
-              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : 10) padding=(big ? "20px 22px 22px" : "9px 10px 10px") align-items="stretch" flex-wrap=(portrait ? "wrap" : "nowrap")
+              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
                 column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
                   text "Your village is saved online" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
                   text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=(big ? 14 : 11) color="#8a6a4a"
@@ -1509,6 +1550,15 @@ component Village
                     button class=Press press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
                       Icon(name="bulb", size=(big ? 26 : 20))
                       text "Send feedback"
+                // Your study data (ship-kit/PRIVACY.md): what's kept, who sees it, and Erase.
+                row testId="data-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" padding=(big ? "12px 16px" : "6px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                  column flex=1 min-width=0 gap=0
+                    text "Your study data" font-family=bTitle() font-size=(big ? 19 : 14) line-height=1.1 color="#3d220c"
+                    text "Never your cards' words. Only friends see your study minutes." testId="data-line" font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a"
+                  button class=Press press=openPrivacy testId="privacy-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
+                    text "What we keep"
+                  button class=Press press=openErase testId="erase-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#fbe3dc" border-width=0 box-shadow="inset 0 0 0 2px #e0a597, 0 3px 0 #b8705f" color="#a3271b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
+                    text "Erase my data"
           // The friends leaderboard (FRIENDS-BOARD.md): style B, a cream window in a stone
           // frame with a wood title bar. Left: the board (Friends by trophies, Study this
           // week by counted minutes); right: my code, add by code, and the requests.
@@ -1570,6 +1620,11 @@ component Village
                           text q.name testId=`${q.tid}-name` flex=1 min-width=0 font-size=(big ? 15 : 11) color="#6b4a2e" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                           button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-cancel` aria-label=`Take back the ask to ${q.name}` flex-shrink=0 height=(big ? 36 : 26) padding="0 8px" border-radius=(big ? 11 : 8) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#6b430b" font-family=bTitle() font-size=(big ? 15 : 11)
                             text "Cancel"
+                  // What friends see (checked against 019's friends_board), with the full note.
+                  column testId="friends-privacy" flex-shrink=0 gap=(big ? 4 : 2) padding=(big ? "8px 10px" : "4px 6px") align-items="center"
+                    text "Friends you accept see your name, Keep level, trophies and study minutes this week." testId="friends-privacy-line" font-size=(big ? 13 : 10) line-height=1.25 color="#8a6a4a" text-align="center"
+                    button class=Press press=openPrivacy testId="friends-privacy-open" padding="2px 6px" border-width=0 background-color="transparent" color="#a8550a" font-family=bTitle() font-size=(big ? 14 : 11) text-decoration="underline"
+                      text "Your study data"
           if studyOpen and not hud.raiding
             column testId="study-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
               text "Study with Anki" font-size=18
@@ -2306,6 +2361,49 @@ component Village
                 box width=(big ? 150 : 112)
                   BButton(tid="sure-yes", kind="amber", h=(big ? 50 : 36), big=big, label=`Confirm: spend ${sureCost} ${sureCur == "knowledge" ? "Knowledge" : "Crowns"}`, press=sureYes)
                     text "Confirm"
+          // "Your study data" (ship-kit/PRIVACY.md), from Settings or the friends board.
+          if privacyOpen and not hud.raiding
+            box testId="privacy-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a80" z-index=9
+            column testId="privacy" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? "min(720px, calc(100% - 72px))" : "min(40rem, calc(100% - 24px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 16px)") box-sizing="border-box" border-radius=(big ? 24 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 4px #e9dcc2, 0 0 0 6px #7b6a52, 0 16px 34px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 overflow="hidden" z-index=10 animation="Pop 160ms ease-out"
+              row flex-shrink=0 align-items="center" gap=8 padding=(big ? "10px 14px 10px 24px" : "4px 8px 4px 14px") background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)"
+                text "Your study data" testId="privacy-title" flex=1 min-width=0 font-family=bTitle() font-size=(big ? 28 : 18) color="#ffffff" text-shadow="0 2px 1px #5023058c"
+                button class=Press press=closePrivacy testId="privacy-close" aria-label="Close" width=(big ? 44 : 32) height=(big ? 44 : 32) flex-shrink=0 padding=0 border-radius=(big ? 13 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" display="flex" align-items="center" justify-content="center"
+                  svg width=(big ? 18 : 14) height=(big ? 18 : 14) viewBox="0 0 20 20" aria-hidden=true
+                    path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
+              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 14 : 8) padding=(big ? "16px 18px 18px" : "7px 9px 9px") align-items="stretch" flex-wrap=(portrait ? "wrap" : "nowrap")
+                column testId="privacy-keep" flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 6 : 3) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
+                  text "What we keep" font-family=bTitle() font-size=(big ? 19 : 13) color="#3d220c"
+                  text "From Anki, once you link it: each review's time, how long it took, the answer button and the new interval; your cards' due dates; your last 30 days of review counts and minutes. Card IDs are scrambled on your computer first." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Never the words on your cards, your deck names or your notes." testId="privacy-never" font-size=(big ? 14 : 10) line-height=1.3 color="#3d220c"
+                  text "From the game: your village, raids, friends, feedback you send and the days you play." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                column testId="privacy-who" flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 6 : 3) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
+                  text "Who sees it" font-family=bTitle() font-size=(big ? 19 : 13) color="#3d220c"
+                  text "Friends you accept: your name, Keep level, trophies and study minutes this week." testId="privacy-friends" font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Players who find you in Multiplayer: your name, Keep level, trophies and your village, to attack it. Never your study numbers." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Conner, who makes the game, to run the test and fix bugs. Nobody else. It is never sold." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                column testId="privacy-erase" flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 6 : 3) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
+                  text "Removing it" font-family=bTitle() font-size=(big ? 19 : 13) color="#3d220c"
+                  text "Settings, Erase my data: deletes all of it, from backups too, and your account." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Raids you were in stay in the other player's history, without you in them. Feedback already e-mailed to Conner may stay in his inbox." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Removing the Anki add-on stops anything new being sent." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+          // "Erase my data": a clear warning, then type ERASE. Nothing goes before the word is right.
+          if eraseOpen and not hud.raiding
+            box testId="erase-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a80" z-index=9
+            column testId="erase-window" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 500 : "min(26rem, calc(100% - 24px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 16px)") overflow-y="auto" box-sizing="border-box" gap=(big ? 10 : 5) padding=(big ? "0px 0px 18px" : "0px 0px 8px") border-radius=(big ? 24 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 4px #e9dcc2, 0 0 0 6px #7b6a52, 0 16px 34px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 align-items="center" z-index=10 animation="Pop 160ms ease-out"
+              text "Erase my data?" testId="erase-title" flex-shrink=0 width="100%" box-sizing="border-box" padding=(big ? 12 : 5) text-align="center" font-family=bTitle() font-size=(big ? 26 : 17) color="#ffffff" text-shadow="0 2px 1px #5023058c" background-image="linear-gradient(180deg, #c0503a 0%, #a33a26 50%, #8a2c1b 100%)"
+              text "This deletes your village, your Anki link and study history, your friends, raids and feedback, from every device and from backups. It can't be undone." testId="erase-warning" font-size=(big ? 15 : 11) line-height=1.3 text-align="center" padding="0px 16px"
+              text "Type ERASE to confirm" font-size=(big ? 14 : 10) color="#8a6a4a"
+              row gap=8 align-items="center" padding="0px 16px" width="100%" box-sizing="border-box"
+                input value=eraseDraft input=editErase submit=doErase aria-label="Type ERASE to confirm" testId="erase-input" maxlength=5 placeholder="ERASE" flex=1 min-width=0 height=(big ? 48 : 32) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color=(eraseDraft == "ERASE" ? "#c0503a" : "#e2d2b4") color="#2d1b0a" font-size=(big ? 20 : 15) letter-spacing=3 text-align="center"
+              if hud.erase_note != ""
+                text hud.erase_note testId="erase-note" role="alert" font-size=(big ? 14 : 11) line-height=1.25 text-align="center" padding="0px 16px" color=(hud.erase_note == "Erasing…" ? "#8a6a4a" : "#b3261e")
+              row gap=10 flex-shrink=0
+                box width=(big ? 130 : 96)
+                  button class=Press press=closeErase testId="erase-cancel" width="100%" height=(big ? 48 : 34) border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 19 : 14)
+                    text "Cancel"
+                box width=(big ? 190 : 140)
+                  button class=Press press=doErase testId="erase-go" aria-label="Erase everything" disabled=(eraseDraft != "ERASE" or hud.erase_note == "Erasing…") width="100%" height=(big ? 48 : 34) border-radius=(big ? 16 : 11) background-color=(eraseDraft == "ERASE" ? "#c0503a" : "#e6dac2") box-shadow=(eraseDraft == "ERASE" ? "inset 0 2px 0 #ffffff55, 0 3px 0 #7a2416" : "inset 0 0 0 2px #d2c2a3") color=(eraseDraft == "ERASE" ? "#ffffff" : "#a8977a") font-family=bTitle() font-size=(big ? 19 : 14)
+                    text "Erase everything"
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
             column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16

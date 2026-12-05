@@ -1,0 +1,223 @@
+// "Your study data" and "Erase my data" (ROADMAP step 11, ship-kit/PRIVACY.md) against a
+// stubbed server: `bun exact.mjs test web privacy.test.contract`. The real server is
+// checked by supabase/tests/020_erase_check.sh, and the real build against a local stack
+// by supabase/tests/erase_local.sh. Phones are landscape only: 844x390 and 667x375;
+// desktop 1440x900. Screenshots under artifacts/privacy/ to judge by eye.
+
+test "Settings: the study-data card, the note, and the erase confirm up to the word (844x390)"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "cloud"
+  clock +300
+  expect tree has "account"
+  expect tree has "data-card"
+  expect text "data-line" == "Never your cards' words. Only friends see your study minutes."
+  expect layout "data-card" bottom <= layout "account" bottom
+  expect layout "erase-open" right <= layout "data-card" right
+  expect layout "account" bottom <= 390
+  screenshot "artifacts/privacy/settings-844.png"
+  // The note.
+  tap "privacy-open"
+  clock +300
+  expect tree has "privacy"
+  expect text "privacy-title" == "Your study data"
+  expect text "privacy-never" == "Never the words on your cards, your deck names or your notes."
+  expect text "privacy-friends" == "Friends you accept: your name, Keep level, trophies and study minutes this week."
+  expect layout "privacy" top >= 0
+  expect layout "privacy" bottom <= 390
+  expect layout "privacy" right <= 844
+  expect layout "privacy-erase" right <= layout "privacy" right
+  screenshot "artifacts/privacy/note-844.png"
+  tap "privacy-close"
+  clock +300
+  expect tree missing "privacy"
+  // Erase: a warning, then the word. Nothing goes until it is exactly ERASE.
+  tap "erase-open"
+  clock +300
+  expect tree has "erase-window"
+  expect text "erase-title" == "Erase my data?"
+  expect text "erase-warning" == "This deletes your village, your Anki link and study history, your friends, raids and feedback, from every device and from backups. It can't be undone."
+  expect disabled "erase-go"
+  type "erase-input" "eras"
+  expect text "erase-input" == "ERAS"
+  expect disabled "erase-go"
+  type "erase-input" "erase"
+  expect text "erase-input" == "ERASE"
+  expect enabled "erase-go"
+  expect state hud.erase_note == ""
+  expect layout "erase-window" top >= 0
+  expect layout "erase-window" bottom <= 390
+  expect layout "erase-go" bottom <= layout "erase-window" bottom
+  screenshot "artifacts/privacy/erase-844.png"
+  // Cancel: nothing was sent, and the word is forgotten.
+  tap "erase-cancel"
+  clock +300
+  expect tree missing "erase-window"
+  expect state hud.erase_note == ""
+  tap "erase-open"
+  clock +300
+  expect text "erase-input" == ""
+  expect disabled "erase-go"
+
+test "Erase with a stubbed server: done goes back to the title with nothing kept (844x390)"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/erase_me" with 404 {"message":"Could not find the function public.erase_me"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect state cred != ""
+  tap "cloud"
+  clock +300
+  tap "erase-open"
+  clock +300
+  type "erase-input" "ERASE"
+  tap "erase-go"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  // A server without 020: nothing was erased, and it says so.
+  expect text "erase-note" == "Erasing isn't switched on yet. Nothing was erased."
+  expect state cred != ""
+  expect tree has "erase-window"
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/erase_me" with 200 {"ok":true,"erased":{"players":1},"raids_kept":0,"auth_user":true}
+  tap "erase-go"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  expect tree missing "erase-window"
+  expect tree missing "account"
+  expect tree has "play"
+  expect state cred == ""
+  expect state village == ""
+  expect state guideSeen == false
+  // Play again: a first visit (the guide shows; a new account is made).
+  tap "play"
+  clock +300
+  expect state guideOpen == true
+
+test "Settings, the note, the erase confirm and the friends line fit a small phone (667x375)"
+  stored guideSeen true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/friends_board" with 200 {"code":"ABC234","me":"aaaaaaaa-0000-4000-8000-000000000001","rows":[{"id":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 4821","keep":3,"trophies":120,"study":95}],"incoming":[],"outgoing":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "cloud"
+  clock +300
+  expect layout "account" bottom <= 375
+  expect layout "erase-open" right <= layout "data-card" right
+  expect layout "privacy-open" right <= layout "erase-open" left
+  screenshot "artifacts/privacy/settings-667.png"
+  tap "privacy-open"
+  clock +300
+  expect layout "privacy" top >= 0
+  expect layout "privacy" bottom <= 375
+  expect layout "privacy" right <= 667
+  screenshot "artifacts/privacy/note-667.png"
+  tap "privacy-close"
+  clock +300
+  tap "erase-open"
+  clock +300
+  type "erase-input" "ERASE"
+  expect enabled "erase-go"
+  expect layout "erase-window" top >= 0
+  expect layout "erase-window" bottom <= 375
+  expect layout "erase-go" bottom <= layout "erase-window" bottom
+  screenshot "artifacts/privacy/erase-667.png"
+  tap "erase-cancel"
+  clock +300
+  tap "account-close"
+  clock +300
+  // The friends board says what friends see, and links to the note.
+  tap "friends-open"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  expect text "friends-privacy-line" == "Friends you accept see your name, Keep level, trophies and study minutes this week."
+  expect layout "friends-privacy-line" right <= layout "friends-side" right
+  screenshot "artifacts/privacy/friends-667.png"
+  tap "friends-privacy-open"
+  clock +300
+  expect tree has "privacy"
+  expect layout "privacy" bottom <= 375
+
+test "Settings, the note, the erase confirm and the friends line on desktop (1440x900)"
+  stored guideSeen true
+  size 1440x900
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/friends_board" with 200 {"code":"ABC234","me":"aaaaaaaa-0000-4000-8000-000000000001","rows":[{"id":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 4821","keep":3,"trophies":120,"study":95}],"incoming":[],"outgoing":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "cloud"
+  clock +300
+  expect layout "account" bottom <= 900
+  screenshot "artifacts/privacy/settings-1440.png"
+  tap "privacy-open"
+  clock +300
+  expect layout "privacy" bottom <= 900
+  screenshot "artifacts/privacy/note-1440.png"
+  tap "privacy-close"
+  clock +300
+  tap "erase-open"
+  clock +300
+  type "erase-input" "ERASE"
+  expect enabled "erase-go"
+  screenshot "artifacts/privacy/erase-1440.png"
+  tap "erase-cancel"
+  clock +300
+  tap "account-close"
+  clock +300
+  tap "friends-open"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  expect text "friends-privacy-line" == "Friends you accept see your name, Keep level, trophies and study minutes this week."
+  screenshot "artifacts/privacy/friends-1440.png"

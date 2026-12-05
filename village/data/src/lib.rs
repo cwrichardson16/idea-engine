@@ -5,7 +5,7 @@
 //!
 //! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save, bug,
 //!        mkcode, claim, ankicode, anki, ankiqr, match, begin, finish,
-//!        fboard, fadd, faccept, fremove)
+//!        fboard, fadd, faccept, fremove, erase)
 //! Reply: `id \t ok \t fields…` | `id \t conflict \t version \t text` |
 //!        `id \t auth` (sign in again) | `id \t offline` | `id \t error \t why`
 //!
@@ -141,6 +141,11 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
         "fadd" => ("/rest/v1/rpc/friend_add".to_string(), json!({ "p_code": args.first()? })),
         "faccept" => ("/rest/v1/rpc/friend_accept".to_string(), json!({ "p_from": friend_id(args.first()?)? })),
         "fremove" => ("/rest/v1/rpc/friend_remove".to_string(), json!({ "p_other": friend_id(args.first()?)? })),
+        // "Erase my data" (migration 020): only the exact confirm word goes.
+        "erase" => match args.first() {
+            Some(&"ERASE") => ("/rest/v1/rpc/erase_me".to_string(), json!({ "p_confirm": "ERASE" })),
+            _ => return None,
+        },
         _ => return None,
     };
     Some((id, path, token, body))
@@ -416,6 +421,14 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             }
         }
         "fremove" => format!("{id}\tok"),
+        // `id ok 1 <auth user gone 1|0>` or `id ok 0 reason`.
+        "erase" => {
+            if j["ok"] == true {
+                format!("{id}\tok\t1\t{}", u8::from(j["auth_user"] == true))
+            } else {
+                format!("{id}\tok\t0\t{}", clean(j["reason"].as_str().unwrap_or("refused")))
+            }
+        }
         "feedback" => match j["id"].as_i64() {
             Some(n) => format!("{id}\tok\t{n}"),
             None => format!("{id}\terror\tHTTP {status}: no id"),
@@ -725,6 +738,20 @@ mod tests {
         assert_eq!(normalize(4, "fadd", 200, br#"{"ok":false,"reason":"slow"}"#), "4\tok\t0\tslow");
         assert_eq!(normalize(4, "faccept", 200, br#"{"ok":true,"state":"friends"}"#), "4\tok\t1\tfriends\tVillager");
         assert_eq!(normalize(4, "fremove", 200, br#"{"ok":true,"removed":1}"#), "4\tok");
+    }
+
+    #[test]
+    fn erase_request_and_reply() {
+        let (_, path, tok, body) = request("9\terase\ttok\tERASE").unwrap();
+        assert_eq!((path.as_str(), tok.as_str(), body), ("/rest/v1/rpc/erase_me", "tok", json!({"p_confirm": "ERASE"})));
+        // Anything but the exact word never becomes a request.
+        assert!(request("9\terase\ttok\terase").is_none());
+        assert!(request("9\terase\ttok").is_none());
+        assert_eq!(normalize(9, "erase", 200, br#"{"ok":true,"erased":{"players":1},"raids_kept":0,"auth_user":true}"#), "9\tok\t1\t1");
+        assert_eq!(normalize(9, "erase", 200, br#"{"ok":true,"erased":{},"auth_user":false}"#), "9\tok\t1\t0");
+        assert_eq!(normalize(9, "erase", 200, br#"{"ok":false,"reason":"confirm"}"#), "9\tok\t0\tconfirm");
+        assert_eq!(normalize(9, "erase", 404, br#"{"message":"not found"}"#), "9\terror\tHTTP 404: not found");
+        assert_eq!(normalize(9, "erase", 401, b"{}"), "9\tauth");
         // A server without 019: PostgREST's 404 is an error the board explains.
         assert_eq!(normalize(4, "fboard", 404, br#"{"message":"Could not find the function"}"#), "4\terror\tHTTP 404: Could not find the function");
         assert_eq!(normalize(4, "fboard", 401, b""), "4\tauth");

@@ -683,6 +683,8 @@ pub struct Hud {
     pub cloud: String,
     /// This account's one-time restore code, once asked for.
     pub restore_code: String,
+    /// The erase window's line: "" (nothing yet), "Erasing…", or why nothing was erased.
+    pub erase_note: String,
     pub gold: u32,
     /// The rolling Gold and Grain the HUD's bars show (`Ui::shown_gold`).
     pub gold_shown: u32,
@@ -1518,6 +1520,17 @@ pub fn command(w: &mut World, cmd: &str) {
         let meta = feedback_meta(w, "settings", "", "");
         cloud::queue_feedback(w, "broken", text, meta);
         return;
+    }
+    // Settings' "Erase my data": the confirm window opening clears its old line.
+    if cmd == "erase clear" {
+        let mut c = w.resource_mut::<cloud::Cloud>();
+        if c.erase_note != cloud::ERASING {
+            c.erase_note.clear();
+        }
+        return;
+    }
+    if let Some(word) = cmd.strip_prefix("erase ") {
+        return cloud::ask_erase(w, word.trim());
     }
     if cmd == "restorecode" {
         return cloud::ask_code(w);
@@ -4910,6 +4923,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         feedback_refused: w.resource::<cloud::Cloud>().feedback_refused.clone(),
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
+        erase_note: w.resource::<cloud::Cloud>().erase_note.clone(),
         streak: town.study.streak_on(today),
         anki_fetched: anki.fetched,
         anki_linked: anki.linked,
