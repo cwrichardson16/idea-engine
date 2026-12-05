@@ -100,6 +100,10 @@ pub struct Cloud {
     /// confirm window says ("" while nothing is wrong; ERASING while it is out).
     pub want_erase: bool,
     pub erase_note: String,
+    /// An erase went out and its answer never came back (or the page was closed while it
+    /// was out; the page keeps this as `erasePending`). If this account no longer signs
+    /// in, the erase finished: start fresh instead of saying "moved".
+    pub erase_sent: bool,
 }
 
 /// One feedback report: its kind (`broken`, `idea`, `better`), the player's
@@ -125,6 +129,8 @@ pub const FEEDBACK_WAITING: &str = "No connection right now: it will send by its
 pub const ERASING: &str = "Erasing…";
 /// Said when this device's village moved away by a restore code: nothing was erased.
 pub const ERASE_MOVED: &str = "This village moved to another device: erase it from that one. Nothing was erased.";
+/// Said when the connection dropped after the erase went out: it may or may not have finished.
+pub const ERASE_UNSURE: &str = "The connection dropped before the answer came. Tap Erase everything again to finish.";
 /// Said when the erase can't go now: nothing was erased.
 pub const ERASE_OFFLINE: &str = "No connection right now. Nothing was erased: try again when you're online.";
 
@@ -239,8 +245,12 @@ pub fn step(w: &mut World, net: &str) {
     // "Erase my data" goes ahead of everything else once signed in (never mid-raid).
     if c.want_erase && !c.token.is_empty() && !raid {
         c.want_erase = false;
+        c.erase_sent = true;
         let t = c.token.clone();
         c.send("erase", &t, &["ERASE"]);
+        drop(c);
+        // The page keeps it, so a closed tab still finishes the fresh start next time.
+        w.emit("erase sent".to_string());
         return;
     }
     // Feedback goes once signed in, one at a time; offline, it waits its own retry
@@ -434,6 +444,11 @@ fn answer(w: &mut World, line: &str, now: u64) {
             c.token.clear();
             // The account's sign-in no longer works: the village moved to
             // another device. Never upload it into a new account (a copy).
+            // The account no longer signs in after an erase went out: the erase finished.
+            if step == Step::SignIn && c.erase_sent {
+                drop(c);
+                return fresh_start(w);
+            }
             if step == Step::SignIn {
                 c.step = Step::Moved;
                 c.status = "☁️ this village moved to another device".into();
@@ -460,6 +475,15 @@ fn answer(w: &mut World, line: &str, now: u64) {
                 let mut c = w.resource_mut::<Cloud>();
                 c.token = rest.first().unwrap_or(&"").to_string();
                 c.step = Step::Fetch;
+                // Still signs in: an erase that went out earlier never finished.
+                if c.erase_sent && !c.want_erase {
+                    c.erase_sent = false;
+                    if c.erase_note == ERASING || c.erase_note == ERASE_UNSURE {
+                        c.erase_note = "Nothing was erased: try again.".into();
+                    }
+                    drop(c);
+                    w.emit("erase off".to_string());
+                }
             }
             Step::Fetch => fetched(w, &rest),
             Step::Ready => {
@@ -652,6 +676,11 @@ pub fn ask_erase(w: &mut World, word: &str) {
         return fresh_start(w);
     }
     if c.step == Step::Moved {
+        // Moved because the erase already finished (its answer was lost): start fresh.
+        if c.erase_sent {
+            drop(c);
+            return fresh_start(w);
+        }
         c.erase_note = ERASE_MOVED.into();
         return;
     }
@@ -674,11 +703,21 @@ fn erase_answer(w: &mut World, what: &str, rest: &[&str]) {
             c.want_erase = true;
             return;
         }
-        ("offline", _) => ERASE_OFFLINE.to_string(),
+        // It went out: it may have finished. `erase_sent` stays, so the next try (or the
+        // next sign-in) settles it.
+        ("offline", _) => {
+            w.resource_mut::<Cloud>().erase_note = ERASE_UNSURE.into();
+            return;
+        }
         ("error", Some(why)) if why.starts_with("HTTP 404") => "Erasing isn't switched on yet. Nothing was erased.".to_string(),
         _ => "Couldn't erase right now. Nothing was erased: try again.".to_string(),
     };
-    w.resource_mut::<Cloud>().erase_note = note;
+    // The server answered and erased nothing (one transaction): not pending any more.
+    let mut c = w.resource_mut::<Cloud>();
+    c.erase_note = note;
+    c.erase_sent = false;
+    drop(c);
+    w.emit("erase off".to_string());
 }
 
 /// After an erase: a brand-new village and no account on this device. The page is told

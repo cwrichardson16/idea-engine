@@ -654,6 +654,9 @@ component Village
   state privacyOpen = false
   state eraseOpen = false
   state eraseDraft = ""
+  // An erase went out and its answer hasn't come (the world says "erase sent" / "erase off"):
+  // kept so a closed tab still finishes the fresh start on the next Play.
+  state erasePending = false persist
   // The lightbulb's feedback panel (FEEDBACK-SPEC phase 1): open, the kind
   // picked ("broken", "idea", "better"; "" none yet), the words, the screen it
   // was opened from, and "Thanks, we got it" once sent.
@@ -753,6 +756,8 @@ component Village
       postMessage(`cred ${cred}`, "world")
     if pvpKept != ""
       postMessage(`pvpkeep ${pvpKept}`, "world")
+    if erasePending
+      postMessage("erase pending", "world")
     postMessage(`tz ${time.utcOffset}`, "world")
     postMessage(`load ${time.epochAtZero + performanceNow()} ${village}`, "world")
     if devHarness
@@ -769,7 +774,12 @@ component Village
       pvpKept = t.slice(8)
     // Everything of this player was erased on the server: forget the kept village, the
     // account and the guide, and go back to the title; Play starts like a first visit.
+    if t == "erase sent"
+      erasePending = true
+    if t == "erase off"
+      erasePending = false
     if t == "erased"
+      erasePending = false
       village = ""
       cred = ""
       pvpKept = ""

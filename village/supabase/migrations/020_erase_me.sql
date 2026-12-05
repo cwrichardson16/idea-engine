@@ -9,7 +9,8 @@
 --    can't erase the village it no longer holds.
 --  * Raids (the one table shared between two players):
 --      - raids not finished (scouting, fighting, void) that involve the player: deleted;
---      - finished raids against a bot (no other player): deleted;
+--      - finished raids against a bot, or whose other player already erased (nobody
+--        left to keep them for): deleted;
 --      - finished raids with another player: KEPT for the other player, with the erased
 --        player's side blanked: attacker or defender set to null, and their part of the
 --        row emptied (as attacker: drops and army levels; as defender: the base plan).
@@ -59,15 +60,19 @@ begin
              and to_timestamp((auth.jwt() ->> 'iat')::double precision) < date_trunc('second', p.moved_at)) then
     raise exception 'village moved to another device' using errcode = '42501';
   end if;
-  -- One erase at a time per player; the player row's lock also waits out a raid being scored.
+  -- One erase at a time per player. Locks in the raids' order (010: the raid row, then
+  -- the players rows), so a raid being scored right now is waited out, never deadlocked.
   perform pg_advisory_xact_lock(hashtext('erase_me:' || me::text));
+  perform 1 from public.raids r where r.attacker = me or r.defender = me order by r.id for update;
   perform 1 from public.players where id = me for update;
 
-  -- Raids: unfinished or bot-only ones go; finished ones with another player keep their side.
+  -- Raids: unfinished or bot-only ones go, and so do finished ones whose other player
+  -- already erased (nobody left to keep them for); finished ones with another player
+  -- keep their side.
   delete from public.raids r where (r.attacker = me or r.defender = me) and r.status <> 'done';
   get diagnostics n = row_count;
   erased := jsonb_build_object('raids', n);
-  delete from public.raids r where r.attacker = me and r.defender is null;
+  delete from public.raids r where (r.attacker = me and r.defender is null) or (r.defender = me and r.attacker is null);
   get diagnostics n = row_count;
   erased := jsonb_build_object('raids', (erased ->> 'raids')::int + n);
   update public.raids r set attacker = null, drops = null, att_levels = '{}'::jsonb

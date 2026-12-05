@@ -130,7 +130,7 @@ fn a_server_without_020_or_offline_erases_nothing() {
     sim.post("erase ERASE");
     let (id, _) = until(&mut sim, "erase");
     net(&mut sim, &format!("{id}\toffline"));
-    assert_eq!(note(&sim), cloud::ERASE_OFFLINE);
+    assert_eq!(note(&sim), cloud::ERASE_UNSURE, "it went out: maybe done");
     sim.post("erase ERASE");
     let (id, _) = until(&mut sim, "erase");
     net(&mut sim, &format!("{id}\terror\tHTTP 500: boom"));
@@ -149,6 +149,49 @@ fn a_server_without_020_or_offline_erases_nothing() {
             }
         }
     }
+}
+
+/// The erase finished on the server but its answer was lost (the tab closed, the
+/// connection dropped): the next Play's sign-in is refused, which means it finished, so
+/// the device starts fresh instead of saying "moved".
+#[test]
+fn a_lost_answer_still_ends_in_a_fresh_start() {
+    let mut sim = signed_in();
+    change_village(&mut sim);
+    sim.take_messages();
+    sim.post("erase ERASE");
+    let (id, _) = until(&mut sim, "erase");
+    assert!(sim.take_messages().iter().any(|m| m == "erase sent"), "the page keeps that it went out");
+    net(&mut sim, &format!("{id}\toffline"));
+    assert_eq!(note(&sim), cloud::ERASE_UNSURE);
+    assert!(sim.world().resource::<Cloud>().erase_sent);
+
+    // Next visit: the page sends what it kept, then the sign-in is refused (account gone).
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("erase pending");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.take_messages();
+    assert!(ask(&sim).starts_with("1\tsignin"), "{:?}", ask(&sim));
+    net(&mut sim, "1\tauth");
+    assert!(sim.take_messages().iter().any(|m| m == "erased"), "a fresh start, not 'moved'");
+    assert_ne!(sim.world().resource::<Cloud>().step, Step::Moved);
+
+    // The same, but the account still signs in: the erase never happened; the page forgets it.
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("erase pending");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.take_messages();
+    net(&mut sim, "1\tok\tTOKEN");
+    let msgs = sim.take_messages();
+    assert!(msgs.iter().any(|m| m == "erase off"), "{msgs:?}");
+    assert!(!msgs.iter().any(|m| m == "erased"));
+    assert!(!sim.world().resource::<Cloud>().erase_sent);
 }
 
 #[test]

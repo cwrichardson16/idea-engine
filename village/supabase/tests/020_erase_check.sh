@@ -12,7 +12,9 @@
 #      at their raid;
 #   5. A can't erase B: there is no way to name another player (only auth.uid() counts), and
 #      a second call by A's old token changes nothing for B;
-#   6. a raid still in play keeps "a defender or a bot" (the check refuses neither);
+#   6. a raid still in play keeps "a defender or a bot" (the check refuses neither); when both
+#      players of a finished raid erase, the raid goes; an erase while that player's raid is
+#      being scored waits for it (no deadlock) and both finish;
 #   7. rollback/020_erase_me_down.sql: no erase_me, attacker NOT NULL again; 020 re-applies.
 # Usage: bash village/supabase/tests/020_erase_check.sh supabase_db_<project>
 set -euo pipefail
@@ -207,6 +209,29 @@ eq "A deleting B's rows directly removes nothing (refused or filtered by RLS)" \
 echo "== 6. live raids still need a defender or a bot"
 got=$(qp -c "insert into public.raids (attacker, status, plan, offer_win, offer_lose, att_keep, def_keep, lease_until) values ('$B', 'fighting', '[]', 1, 1, 1, 1, now())" 2>&1 || true)
 case "$got" in *"raids_defender_or_bot"*) ok "a live raid with neither defender nor bot is refused" ;; *) fail "check: [$got]" ;; esac
+
+echo "== 6b. both players of a raid erase; an erase during a raid being scored"
+newu "Dot Both"; D=$U
+newu "Eve Both"; E=$U
+R_ED=$(raid "$E" "$D" - done)
+r=$(as "$D" "select public.erase_me('ERASE')")
+case "$r" in *'"raids_kept": 1'*) ok "D erases: the raid is kept for E" ;; *) fail "D: [$r]" ;; esac
+r=$(as "$E" "select public.erase_me('ERASE')")
+case "$r" in *'"raids_kept": 0'*) ok "E erases too: nobody to keep it for" ;; *) fail "E: [$r]" ;; esac
+eq "the raid of two erased players is gone" "select count(*) from public.raids where id = '$R_ED'" "0"
+newu "Fay Fight"; F=$U
+newu "Gus Gone"; G=$U
+R_FG=$(raid "$F" "$G" - fighting)
+# Session 1 scores the raid the way pvp_score does: the raid row, a pause, then both players' rows.
+qp -c "begin; select 1 from public.raids where id = '$R_FG' for update; select pg_sleep(2);
+       select 1 from public.players where id in ('$F', '$G') order by id for update;
+       update public.raids set status = 'done', stars = 1, ended_at = now() where id = '$R_FG'; commit;" >/tmp/erase_check_s1 2>&1 &
+S1=$!
+sleep 0.5
+r=$(as "$G" "select public.erase_me('ERASE')")
+wait "$S1" || fail "the scoring session failed: $(cat /tmp/erase_check_s1)"
+case "$r" in *'"ok": true'*) ok "G's erase during the scoring waited and finished (no deadlock)" ;; *) fail "G: [$r]" ;; esac
+eq "the scored raid is kept for F, G blanked" "select status || ':' || (defender is null)::text || ':' || (attacker = '$F')::text from public.raids where id = '$R_FG'" "done:true:true"
 
 echo "== 7. rollback, re-apply"
 qp < "$HERE/rollback/020_erase_me_down.sql" >/dev/null
