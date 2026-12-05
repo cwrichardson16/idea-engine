@@ -1,4 +1,4 @@
--- "Erase my data" (ROADMAP step 11, village/ship-kit/ERASE.md). NOT APPLIED to production
+-- "Erase my data" (ROADMAP step 11, village/ship-kit/PRIVACY.md). NOT APPLIED to production
 -- by this change. One function, public.erase_me('ERASE'): the signed-in player deletes every
 -- row of theirs in every table that holds player data, then their sign-in (auth.users).
 --  * Only yourself: the player is auth.uid(); there is no argument naming anyone else.
