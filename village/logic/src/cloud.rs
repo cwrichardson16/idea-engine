@@ -696,11 +696,17 @@ fn erase_answer(w: &mut World, what: &str, rest: &[&str]) {
     let note = match (what, rest.first().copied()) {
         ("ok", Some("1")) => return fresh_start(w),
         ("auth", _) => {
-            // The sign-in ran out: sign in again, then erase.
+            // The server refused it before erasing anything (a run-out sign-in, or a
+            // village moved by a restore code): not pending any more, so a refused
+            // sign-in after this is never taken as "it finished". Sign in again, then
+            // erase (a moved village then says so: ERASE_MOVED).
             let mut c = w.resource_mut::<Cloud>();
+            c.erase_sent = false;
             c.token.clear();
             c.step = Step::SignIn;
             c.want_erase = true;
+            drop(c);
+            w.emit("erase off".to_string());
             return;
         }
         // It went out: it may have finished. `erase_sent` stays, so the next try (or the

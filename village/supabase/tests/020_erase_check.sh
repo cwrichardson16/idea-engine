@@ -233,6 +233,17 @@ wait "$S1" || fail "the scoring session failed: $(cat /tmp/erase_check_s1)"
 case "$r" in *'"ok": true'*) ok "G's erase during the scoring waited and finished (no deadlock)" ;; *) fail "G: [$r]" ;; esac
 eq "the scored raid is kept for F, G blanked" "select status || ':' || (defender is null)::text || ':' || (attacker = '$F')::text from public.raids where id = '$R_FG'" "done:true:true"
 
+# A backup being taken while the erase runs: the erase waits for it, then deletes its copy too.
+newu "Hal Backup"; H=$U
+qp -c "begin; select backup.take('manual'); select pg_sleep(2);
+       update backup.snapshots set counts = counts || '{\"erase_test\":1}' where id = (select max(id) from backup.snapshots); commit;" >/tmp/erase_check_s2 2>&1 &
+S2=$!
+sleep 0.5
+r=$(as "$H" "select public.erase_me('ERASE')")
+wait "$S2" || fail "the backup session failed: $(cat /tmp/erase_check_s2)"
+case "$r" in *'"ok": true'*) ok "H's erase during a backup finished" ;; *) fail "H: [$r]" ;; esac
+eq "no copy of H left in the backup taken meanwhile" "select count(*) from backup.rows where player_id = '$H'" "0"
+
 echo "== 7. rollback, re-apply"
 qp < "$HERE/rollback/020_erase_me_down.sql" >/dev/null
 eq "no erase_me after rollback" "select count(*) from pg_proc where proname = 'erase_me'" "0"

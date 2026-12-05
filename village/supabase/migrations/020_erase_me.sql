@@ -88,6 +88,10 @@ begin
   get diagnostics n = row_count;
   erased := erased || jsonb_build_object('friends', n);
 
+  -- A daily backup being taken right now could copy these rows after they're deleted
+  -- from backup.rows: wait for it (016 backup.take holds this lock), and a later one
+  -- waits for this erase.
+  perform pg_advisory_xact_lock(hashtextextended('backup.take', 0));
   -- Every other table keyed by the player's id (children before public.players).
   for t in select * from (values
       ('public', 'friend_codes', 'player_id'), ('public', 'friend_tries', 'player_id'),

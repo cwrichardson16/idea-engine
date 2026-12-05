@@ -194,6 +194,29 @@ fn a_lost_answer_still_ends_in_a_fresh_start() {
     assert!(!sim.world().resource::<Cloud>().erase_sent);
 }
 
+/// The village moved by a restore code while this device still held a sign-in: the
+/// server refuses the erase (403, "auth"), the password changed so signing in again is
+/// refused too. Nothing was erased, so nothing here is wiped and it says "moved".
+#[test]
+fn a_moved_village_refused_erase_wipes_nothing() {
+    let mut sim = signed_in();
+    change_village(&mut sim);
+    sim.post("erase ERASE");
+    let (id, _) = until(&mut sim, "erase");
+    sim.take_messages();
+    net(&mut sim, &format!("{id}\tauth"));
+    assert!(sim.take_messages().iter().any(|m| m == "erase off"), "the page forgets it was pending");
+    assert!(!sim.world().resource::<Cloud>().erase_sent);
+    let a = ask(&sim);
+    assert!(a.contains("\tsignin\t"), "{a:?}");
+    let id = a.split('\t').next().unwrap().to_string();
+    net(&mut sim, &format!("{id}\tauth"));
+    assert!(!sim.take_messages().iter().any(|m| m == "erased"), "never a fresh start here");
+    assert_eq!(sim.world().resource::<Cloud>().step, Step::Moved);
+    assert_eq!(note(&sim), cloud::ERASE_MOVED);
+    assert_eq!(sim.world().resource::<Town>().gold, 7);
+}
+
 #[test]
 fn a_run_out_sign_in_signs_in_again_then_erases() {
     let mut sim = signed_in();
