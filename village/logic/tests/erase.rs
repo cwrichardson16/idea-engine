@@ -240,6 +240,40 @@ fn a_retry_after_a_lost_answer_with_a_run_out_token_still_starts_fresh() {
     assert_ne!(sim.world().resource::<Cloud>().step, Step::Moved);
 }
 
+/// A lost answer, then a retry refused with "auth", then the sign-in WORKS: the account
+/// exists, so the first erase never happened. The pending state is settled there; the
+/// erase that goes out next marks itself sent again.
+#[test]
+fn a_working_sign_in_settles_a_lost_answer_even_mid_retry() {
+    let mut sim = signed_in();
+    sim.post("erase ERASE");
+    let (id, _) = until(&mut sim, "erase");
+    net(&mut sim, &format!("{id}\toffline"));
+    sim.post("erase ERASE");
+    let (id, _) = until(&mut sim, "erase");
+    net(&mut sim, &format!("{id}\tauth"));
+    let a = ask(&sim);
+    assert!(a.contains("\tsignin\t"), "{a:?}");
+    let id = a.split('\t').next().unwrap().to_string();
+    sim.take_messages();
+    net(&mut sim, &format!("{id}\tok\tTOKEN2"));
+    let msgs = sim.take_messages();
+    assert!(msgs.iter().any(|m| m == "erase off"), "{msgs:?}");
+    assert!(!sim.world().resource::<Cloud>().erase_unsure);
+    let (id, a) = until(&mut sim, "erase");
+    assert!(a.ends_with("\terase\tTOKEN2\tERASE"), "{a:?}");
+    assert!(sim.world().resource::<Cloud>().erase_sent, "the new erase is pending again");
+    let later = sim.take_messages();
+    assert!(msgs.iter().chain(later.iter()).any(|m| m == "erase sent"), "{msgs:?} {later:?}");
+    // "erase sent" comes after "erase off", so the page ends with it pending.
+    let all: Vec<&String> = msgs.iter().chain(later.iter()).collect();
+    let off = all.iter().rposition(|m| *m == "erase off").unwrap();
+    let sent = all.iter().rposition(|m| *m == "erase sent").unwrap();
+    assert!(sent > off, "{all:?}");
+    net(&mut sim, &format!("{id}\terror\tHTTP 500: boom"));
+    assert!(!sim.world().resource::<Cloud>().erase_sent, "the server answered: nothing pending");
+}
+
 #[test]
 fn a_run_out_sign_in_signs_in_again_then_erases() {
     let mut sim = signed_in();

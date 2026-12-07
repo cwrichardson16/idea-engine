@@ -479,11 +479,12 @@ fn answer(w: &mut World, line: &str, now: u64) {
                 let mut c = w.resource_mut::<Cloud>();
                 c.token = rest.first().unwrap_or(&"").to_string();
                 c.step = Step::Fetch;
-                // Still signs in: an erase that went out earlier never finished.
-                if (c.erase_sent || c.erase_unsure) && !c.want_erase {
+                // Still signs in: an erase that went out earlier never finished. Always
+                // settled here (the erase about to go out, if any, marks itself sent again).
+                if c.erase_sent || c.erase_unsure {
                     c.erase_sent = false;
                     c.erase_unsure = false;
-                    if c.erase_note == ERASING || c.erase_note == ERASE_UNSURE {
+                    if !c.want_erase && (c.erase_note == ERASING || c.erase_note == ERASE_UNSURE) {
                         c.erase_note = "Nothing was erased: try again.".into();
                     }
                     drop(c);
