@@ -1,5 +1,7 @@
 # Roadmap: good art + testers playing a robust Clash-like game (v2, 2026-11-28)
 
+**Status 2026-12-07 (notes chat; checked against main + prod):** this is the original plan plus the owner decisions log at the end; current progress is in STATE.md. Done and live: steps 1, 3, 4 (now the 90/180-minute study design from 12-02, not the v3 queue-cleared rules), 4.5, 5–5.6, 6 (PvP + 120 bots), 7, 9 and 10 (walls), plus extras (hero/Lore, Anki panel, feedback, backups, save checks, base edit, friends board). Step 8 art: painted art is in the game, but the owner says the look doesn't fit together and direction is unsettled (ART chat). Step 11 ship kit is in flight. Step 2's phone checks and Phase P not yet run. Budget is no longer $0: owner may buy packs up to $40 himself.
+
 v1 merged ROADMAP-DRAFT.md + the gameplay and art reviews. v2 takes every finding (blocking and should-fix) from ROADMAP-REVIEW-2-PRODUCT.md and ROADMAP-REVIEW-2-TECH.md. $0 budget. The link is never shared until Conner's final go.
 
 The playtest must answer Conner's question: do students study more and keep coming back? So measurement, the survey, erase and data wipe are built before anyone plays, not after.
