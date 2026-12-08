@@ -2,6 +2,6 @@ session: 2450836a-499e-482d-919d-4a3f50256f74
 # Stonehaven handoff — 2026-12-07
 LIVE: main fb7da93 — ship kit (020 on prod) on top of friends board (019) + UI nits; add-on v5. Owner base maxed on prod (save v508; backup ~/Backups/stonehaven-max-owner-2026-12-04).
 ART + ANKI + NOTES: separate owner chats own these (12-07). This chat = game build + releases only.
-NEXT: owner reads ship-kit drafts; then next ROADMAP item.
+NEXT: QA sweep running (/private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad/qa — temp folder, lost on reboot; copy findings into the repo) → ranked report → fixes. Owner to read ship-kit drafts.
 Alec: studying ~2h/day; rewards pending until he opens the game.
 LATER (owner): domain + email login. HELD: AnkiWeb, payments/Pro.

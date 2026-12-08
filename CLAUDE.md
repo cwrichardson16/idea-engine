@@ -1,6 +1,6 @@
 # Stonehaven (idea-engine)
 
-Clash-style medieval village game powered by real Anki study, for med students. The game is in `village/` (Exact engine: Rust world plus `app.contract` UI; read `village/CLAUDE.md` before touching it). The Anki add-on is in `village/anki-addon/`. Testers: Conner (owner) and his brother Alec.
+Clash-style medieval village game powered by real Anki study, for med students. The game is in `village/` (Exact engine: Rust world plus `app.contract` UI; read `village/CLAUDE.md` from main before touching it: `git show origin/main:village/AGENTS.md`; the copy in this checkout is old). The Anki add-on is in `village/anki-addon/`. Testers: Conner (owner) and his brother Alec.
 
 ## Start here
 - Progress: `STATE.md` (newest lines at the bottom) and `HANDOFF.md`. Plan: `ROADMAP.md`, `GOAL-LOOP.md`, `NEXT-PLAN.md`.
