@@ -9,7 +9,9 @@
 #      defeat: done, trophies taken); once the first void is over 24 hours old, one voids again;
 #      another player's void doesn't count against this one (their first voids);
 #   3. a begun raid with one troop drop is still scored (done), as before;
-#   4. a scouting raid with no drops is void, as before; a repeat answer is unchanged;
+#   4. the hole a hand-made client had (skip begin_raid, finish a 'scouting' raid with no drops,
+#      voided every time by 013): the first is void and marked no_drops; a second inside 24 hours
+#      is a defeat (trophies taken); and it uses the day's one for a begun raid too;
 #   5. rollback/024 restores 013's exact source and its grants.
 # Usage: bash village/supabase/tests/024_empty_raid_void_check.sh supabase_db_<project>
 set -euo pipefail
@@ -118,13 +120,24 @@ out=$(finish "$R3" "$A" '{"stars":0,"percent":0,"steps":100,"destroyed":[],"loot
 [ "$(qp -c "select status from public.raids where id = '$R3'")" = done ] || fail "a raid with a drop wasn't scored: $out"
 ok "a begun raid with a drop is scored (done)"
 
-echo "== 4. scouting, no drops: void as before"
+echo "== 4. scouting (begin_raid skipped), no drops: counted too"
 qp -c "delete from public.raids where attacker = '$A'" >/dev/null
+a4=$(qp -c "select trophies from public.players where id = '$A'")
 R4=$(raid "$A" "$D" scouting)
-out=$(finish "$R4" "$A" '{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[],"drops":[],"sprung":[]}')
-[ "$(echo "$out" | jq -c .)" = '{"ok":true,"void":true}' ] || fail "scouting answer: $out"
-[ "$(state "$R4")" = "void|" ] || fail "scouting void is marked: $(state "$R4")"
-ok "a scouting raid with no drops: void, unmarked (013's rule)"
+out=$(finish "$R4" "$A" "$EMPTY")
+[ "$(echo "$out" | jq -c .)" = '{"ok":true,"void":true}' ] || fail "the first scouting no-drop finish: $out"
+[ "$(state "$R4")" = "void|no_drops" ] || fail "the scouting void isn't marked: $(state "$R4")"
+[ "$(qp -c "select trophies from public.players where id = '$A'")" = "$a4" ] || fail "the scouting void took trophies"
+ok "the first scouting no-drop finish is void and marked no_drops (it counts)"
+R7=$(raid "$A" "$D" scouting)
+out=$(finish "$R7" "$A" "$EMPTY")
+[ "$(qp -c "select status from public.raids where id = '$R7'")" = done ] || fail "a second scouting no-drop finish inside 24 h wasn't scored: $out $(state "$R7")"
+[ "$(qp -c "select trophies from public.players where id = '$A'")" -lt "$a4" ] || fail "the second scouting one took no trophies"
+ok "a second scouting no-drop finish inside 24 hours is a defeat (scored, trophies taken)"
+R8=$(raid "$A" "$D" fighting)
+out=$(finish "$R8" "$A" '{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[],"drops":[{"at":900,"surrender":true}],"sprung":[]}')
+[ "$(qp -c "select status from public.raids where id = '$R8'")" = done ] || fail "a begun surrender after a scouting void wasn't scored: $out"
+ok "a scouting void uses the day's one: a begun surrender after it is a defeat"
 
 echo "== 5. rollback"
 qp < "$HERE/rollback/024_empty_raid_void_down.sql" >/dev/null

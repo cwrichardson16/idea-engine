@@ -223,7 +223,7 @@ test "Wave 4: a PvP raid begun with nothing sent: the day's first Surrender only
   tap "surrender"
   clock +200
   expect text "surrender-title" == "Go home?"
-  expect text "surrender-line" == "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender."
+  expect text "surrender-line" == "No troops have been sent yet, so only the search cost is spent: no trophies lost, and no win for the defender."
   screenshot "artifacts/wave4/pvp-calloff-844.png"
 
 test "Wave 4: a second PvP call-off the same day is a defeat, and Surrender says so (844)"

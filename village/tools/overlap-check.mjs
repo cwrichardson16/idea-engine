@@ -44,6 +44,12 @@ const KEEP5 = "v2|5000|3000,90000,500,0,12;1,0,5,20,20,0,0,0,0;9,1,6,16,14,0,0,0
 const KEEP8 = readFileSync(join(village, "tools/fixtures/keep8-busy.txt"), "utf8").trim();
 const now = () => Date.now();
 const STATES = [
+  // The moment between Play and the village's first frame, for a brand-new player (verifier, wave 4:
+  // the Keep ring said "0", the Build tag "0/0", and the Welcome guide covered the loading line).
+  // The troop texture is held back, so the engine's setup (and the first frame) never comes; the
+  // page must show only the "Building your village…" line: no level, masons, trophies or shield,
+  // and no guide yet.
+  { name: "loading", kept: { guideSeen: false }, server: "ok", hold: /knight_texture/, loading: true, wait: 2500 },
   { name: "new-keep1", kept: {}, server: "ok" },
   { name: "keep5", kept: { village: () => `${KEEP5}@${now()}` } },
   { name: "keep8-busy", kept: { village: () => `${KEEP8}@${now()}` } },
@@ -57,6 +63,8 @@ const STATES = [
   { name: "shop", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="shop-open"]'); } },
 ];
 const SIZES = [[667, 375], [844, 390], [1440, 900]];
+// Shown before the first frame they would read 0 (or, the guide, cover the loading line).
+const LOADING_HIDDEN = ["hud-level", "hud-builders", "hud-trophy-count", "hud-shield", "hud-gold", "guide", "guide-step"];
 
 // ---- Intended overlays: keep this short, each entry says why it is fine. Matched on the two
 // elements' names (the nearest test id, then the text), either order.
@@ -191,7 +199,7 @@ async function open(state, [w, h]) {
   const page = await context.newPage();
   await page.route("**/*", async r => {
     const u = new URL(r.request().url());
-    if (u.hostname === "127.0.0.1") return r.continue();
+    if (u.hostname === "127.0.0.1") return state.hold?.test(u.pathname) ? undefined : r.continue();
     if (u.hostname === "stonehaven.invalid" || u.hostname.endsWith(".supabase.co")) {
       if (state.server === "offline") return r.abort();
       if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
@@ -203,7 +211,8 @@ async function open(state, [w, h]) {
   await page.addInitScript(k => { if (sessionStorage.getItem("ov")) return; sessionStorage.setItem("ov", "1"); for (const [n, v] of Object.entries(k)) localStorage.setItem(`exact.state.${n}`, JSON.stringify(v)); }, kept);
   await page.goto(ORIGIN);
   await page.getByRole("button", { name: "Play" }).click({ timeout: 60000 });
-  await page.waitForFunction(() => { const l = document.querySelector('[data-testid="hud-level"]'); return l && l.innerText.trim() !== "0"; }, null, { timeout: 60000 });
+  if (state.loading) await page.waitForSelector('[data-testid="village-loading"]', { timeout: 60000 });
+  else await page.waitForFunction(() => { const l = document.querySelector('[data-testid="hud-level"]'); return l && l.innerText.trim() !== "0"; }, null, { timeout: 60000 });
   await page.waitForTimeout(state.wait ?? 1500);
   if (state.after) { await state.after(page); await page.waitForTimeout(500); }
   return { context, page };
@@ -218,6 +227,12 @@ async function check(state, page, [w, h]) {
   await page.screenshot({ path: shot });
   const m = await page.evaluate(measure);
   const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))));
+  if (state.loading) {
+    // Still loading (the first frame never came), and nothing that would read 0 or cover the line.
+    const seen = await page.evaluate(ids => ids.filter(id => [...document.querySelectorAll(`[data-testid="${id}"]`)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })), LOADING_HIDDEN.concat(["village-loading"]));
+    if (!seen.includes("village-loading")) problems.push({ kind: "loading", a: "village-loading not shown (did the village draw?)" });
+    for (const id of seen.filter(id => id !== "village-loading")) problems.push({ kind: "loading", a: `${id} shown before the village has drawn` });
+  }
   failures += problems.length;
   report.push({ state: state.name, size: `${w}x${h}`, items: m.count, problems, shot });
   for (const p of problems) console.log(`${state.name} ${w}x${h} ${p.kind}: ${p.a}${p.b ? ` ✕ ${p.b}` : ""}${p.px ? ` (${p.px}px)` : ""}${p.box ? ` [${p.box}]` : ""}${p.boxes ? ` [${p.boxes[0]}] [${p.boxes[1]}]` : ""}`);

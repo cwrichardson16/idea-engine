@@ -232,10 +232,13 @@ pub fn roll(shown: u32, to: u32) -> u32 {
     }
 }
 
-/// One tick of a slower count toward `to` (an eighth of the way, at least 1).
+/// One tick of a slower count toward `to` (an eighth of the way, and at least a
+/// 30th of `to`, so a big number lands on its exact value in about half a second
+/// instead of crawling the last few units: wave 4, the result card read 17 992
+/// while the loot toast said 18 000).
 pub fn roll_slow(shown: u32, to: u32) -> u32 {
     if shown < to {
-        shown + (to - shown).div_ceil(8)
+        (shown + (to - shown).div_ceil(8).max(to.div_ceil(30))).min(to)
     } else {
         to
     }

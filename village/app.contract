@@ -1536,8 +1536,9 @@ component Village
           if hud.town_hall == 0
             row testId="village-loading" role="status" position="absolute" left=0 right=0 bottom="calc(env(safe-area-inset-bottom) + 28px)" justify-content="center" pointer-events="none"
               text "Building your village…" padding="8px 18px" border-radius=14 background-color="#1d2838cc" font-size=20
-          // Top-left: the Keep's level ring, the village's name bar, the trophy tile.
-          if not hud.raiding and not hud.editing
+          // Top-left: the Keep's level ring, the village's name bar, the trophy tile. Not before
+          // the first frame (wave 4: a bare "0" ring while the village loads).
+          if not hud.raiding and not hud.editing and hud.town_hall > 0
             column testId="hud-profile" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
               row gap=0 align-items="center"
                 button class=Press pointerdown=tapSfx press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
@@ -1565,8 +1566,8 @@ component Village
                 button class=Press pointerdown=tapSfx press=toggleFriends testId="friends-open" aria-label="Friends leaderboard" aria-expanded=friendsOpen margin-left=8 height=36 box-sizing="border-box" padding="0 10px 0 5px" border-radius=10 background-color="#3a9be0" background-image="linear-gradient(180deg, #7cc4f4 0%, #3a9be0 55%, #2a7bc0 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #1f5f9866, 0 0 0 1px #1b3f6666, 0 3px 6px #1b243388" display="flex" align-items="center" gap=3
                   FriendsMark(size=26)
                   text "Friends" font-size=15 text-shadow="0 1.5px 0.5px #0b1220"
-          // Top-centre: masons free, and the raid shield (PvP, step 6).
-          if not hud.raiding and not hud.editing
+          // Top-centre: masons free, and the raid shield (PvP, step 6). Not before the first frame.
+          if not hud.raiding and not hud.editing and hud.town_hall > 0
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               // (The masons' count is on the Build button, as in the target.)
               if not compact
@@ -1669,7 +1670,9 @@ component Village
             button class=Press pointerdown=tapSfx press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="mason", size=54)
               text (shopOpen ? "Close" : "Build") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
-              text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
+              // Not before the first frame (wave 4: "0/0" while the village loads).
+              if hud.town_hall > 0
+                text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
           // A short note for buttons whose feature is still to come (a style-B card).
           if note != "" and not hud.raiding
             button class=Press pointerdown=tapSfx press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(24rem, calc(100% - 260px))" min-width=200 padding="12px 18px" border-width=0 border-radius=16 background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 3px #e9dcc2, 0 0 0 5px #7b6a52, 0 12px 26px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=12
@@ -2084,7 +2087,8 @@ component Village
           // It steps aside (and comes back after) while a building is being placed or
           // moved, the Attack panel is open, or an Are-you-sure is up, so it never
           // covers check/cross/Rotate or a spend confirm. Style B; ✕ skips it.
-          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen and not hud.editing
+          // Wave 4: not until the village has drawn (the "Building your village…" line stays clear).
+          if guideOpen and hud.town_hall > 0 and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen and not hud.editing
             BDlg(tid="guide", label=`Guide, step ${guideStep + 1} of 5`, title=`Step ${guideStep + 1} of 5`, titleTid="guide-step", sub="", width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=7, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="guide-skip", closeLabel="Skip the guide", close=guideSkip)
               row gap=6 justify-content="center" aria-hidden=true flex-shrink=0 padding-top=(low ? 6 : 10)
                 for i in range(5) key=i
@@ -2828,7 +2832,7 @@ component Village
             BDlg(tid="surrender-window", label="Surrender?", title=(callOff ? "Go home?" : "Surrender?"), titleTid="surrender-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="surrender-close", closeLabel="Keep fighting", close=keepFighting)
               column gap=(big ? 10 : 6) align-items="center" padding=(big ? "14px 20px 18px" : "6px 14px 10px")
                 // F-09: nothing sent yet: the attack is only called off.
-                text (callOff ? "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender." : (hud.raid_sent == 0 ? "Surrender counts as a loss: you already called off an attack today" : (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back.")))) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
+                text (callOff ? (hud.pvp and not hud.pvp_revenge ? "No troops have been sent yet, so only the search cost is spent: no trophies lost, and no win for the defender." : "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender.") : (hud.raid_sent == 0 ? "Surrender counts as a loss: you already called off an attack today" : (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back.")))) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
                 row gap=10
                   BBtn(tid="surrender-no", kind="stone", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 160 : 124), label="Keep fighting", press=keepFighting)
                     text "Keep fighting"

@@ -4,9 +4,12 @@
 -- raid before sending anything, after the 30 s of scouting ran out (begin_raid had made it
 -- 'fighting'). 013's finish_raid_referee voided only a 'scouting' raid with no drops, so this one
 -- was scored: a 0-star loss for the attacker and a defense win, trophies and a log row for the
--- defender. Now a 'fighting' raid whose result carries no troop, hero or spell drop at all is
--- void like End's: nothing changes for either player, once per attacker in any 24 hours (a second
--- is a defeat as before). Everything else is 013's function verbatim
+-- defender. And 013 voided every 'scouting' raid finished with no drops, unmarked and uncounted, so
+-- a hand-made client could skip begin_raid and send drops only when it was winning. Now a raid,
+-- scouting or begun, whose result carries no troop, hero or spell drop at all is void: nothing
+-- changes for either player, once per attacker in any 24 hours; a second is scored, a defeat.
+-- (The game's End while scouting sends no finish at all: the raid lapses with its lease, or the
+-- next search voids it, as before.) Everything else is 013's function verbatim
 -- (same signature, so its service-role-only grants stay). An expired lease is unchanged.
 -- Rollback: rollback/024_empty_raid_void_down.sql. Checks: tests/024_empty_raid_void_check.sh.
 
@@ -61,16 +64,13 @@ begin
   end if;
   -- The client's result as 010 judges it: the legal drops and their flags.
   j := public.pvp_judge(r.id, p_result);
-  if r.status = 'scouting' and not exists (select 1 from jsonb_array_elements(j -> 'drops') x where not x ? 'surrender') then
-    update public.raids set status = 'void', ended_at = now() where id = r.id;
-    return jsonb_build_object('ok', true, 'void', true);
-  end if;
-  -- 024 (F-09): a begun raid (scouting ran out) that the attacker ended with nothing sent at all
-  -- (no troop, hero or spell in their own log, only a surrender or nothing) is called off too:
-  -- void, no result, no trophies either way, no defense for the defender. Marked 'no_drops'.
-  -- At most one per attacker in any 24 hours (the drops are the client's word, so a hand-made
-  -- request could otherwise void every losing raid): past that it is scored as usual, a defeat.
-  if r.status = 'fighting' and not exists (
+  -- 024 (F-09): a raid the attacker ended with nothing sent at all (no troop, hero or spell in
+  -- their own log, only a surrender or nothing), while scouting or after it ran out, is called
+  -- off: void, no result, no trophies either way, no defense for the defender. Marked 'no_drops'.
+  -- At most one per attacker in any 24 hours, scouting or begun (the drops are the client's word,
+  -- so a hand-made request could otherwise void every raid it was losing): past that it is scored
+  -- as usual, a defeat. (013 voided every scouting one, unmarked and uncounted.)
+  if r.status in ('scouting', 'fighting') and not exists (
        select 1 from jsonb_array_elements(case when jsonb_typeof(p_result -> 'drops') = 'array' then p_result -> 'drops' else '[]'::jsonb end) x
        where not (jsonb_typeof(x) = 'object' and x ? 'surrender'))
      and not exists (

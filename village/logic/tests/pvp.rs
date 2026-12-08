@@ -230,10 +230,11 @@ fn scouting_next_and_end_cost_and_lose_nothing_else() {
     sim.post("endraid");
     sim.run(100.0);
     assert!(!hud_now(&sim).raiding);
-    let id = until(&mut sim, "finish", "0,0");
-    assert!(ask(&sim).contains(&format!("{RAID2}\t{{\"stars\":0,\"percent\":0,\"steps\":0,")));
-    net(&mut sim, &format!("{id}\tok\tvoid"));
+    // End while scouting tells the server nothing (024 counts every no-drop finish against
+    // the day's one call-off): the raid lapses with its lease, or the next search voids it.
     assert!(sim.world().resource::<Pvp>().finish.is_empty());
+    assert!(!ask(&sim).contains("\tfinish"), "{:?}", ask(&sim));
+    assert_eq!(sim.world().resource::<Pvp>().last_void, 0, "End doesn't use the day's call-off");
     // Nobody to raid: a toast, nothing charged.
     sim.post("findmatch");
     sim.run(100.0);

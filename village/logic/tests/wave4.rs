@@ -347,6 +347,46 @@ fn a_call_off_the_server_scored_anyway_says_it_counted() {
 }
 
 #[test]
+fn end_or_surrender_while_scouting_sends_nothing_and_keeps_the_days_call_off() {
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(&mut sim, "1\tok\tTOKEN");
+    net(&mut sim, "2\tok\t0\t\t100,0\t");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    for cmd in ["endraid", "surrender"] {
+        sim.post("findmatch");
+        sim.run(100.0);
+        let id = until(&mut sim, "match");
+        net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tBerry Hill\t1\t120\t24\t6\t5\t400\t400\t{PLAN}"));
+        assert!(hud_now(&sim).raid_scouting && !hud_now(&sim).raid_void_spent);
+        let _ = sim.take_messages();
+        sim.post(cmd);
+        sim.run(200.0);
+        assert!(!hud_now(&sim).raiding && !hud_now(&sim).has_result, "{cmd}: home, no result");
+        // 024 counts every no-drop finish: a scouting exit sends none (the raid lapses).
+        let kept = sim.take_messages();
+        assert!(!kept.iter().any(|m| m.starts_with("pvpvoid ") || (m.starts_with("pvpkeep ") && m.len() > 8)), "{cmd}: {kept:?}");
+        assert!(sim.world().resource::<Pvp>().finish.is_empty(), "{cmd}: no finish held");
+        assert!(!ask(&sim).contains("\tfinish\t"), "{cmd}: {:?}", ask(&sim));
+        assert!(!pvp::void_spent(sim.world()), "{cmd}: the day's call-off is still there");
+    }
+    // So the first begun raid's Surrender is still only a call-off.
+    begin_another(&mut sim);
+    assert!(!hud_now(&sim).raid_void_spent);
+    sim.post("surrender");
+    sim.run(200.0);
+    assert!(!hud_now(&sim).has_result, "called off");
+    assert!(pvp::void_spent(sim.world()));
+    // Find a Match's search cost isn't given back, and the toast says so.
+    assert_eq!(hud_now(&sim).toast, fight::CALLED_OFF_SEARCHED);
+}
+
+#[test]
 fn raid_loot_that_storage_cannot_hold_is_said() {
     assert_eq!(pvp::loot_line((300, 200), (0, 0)), "⚔️ Raid loot: +300 🪙 +200 🌾");
     assert_eq!(pvp::loot_line((300, 0), (0, 1500)), "⚔️ Raid loot: +300 🪙 +0 🌾. Storage full: 1 500 grain didn't fit");
@@ -363,4 +403,66 @@ fn revenge_loot_into_full_storage_says_how_much_did_not_fit() {
     pvp::apply_events(sim.world_mut(), &[(1, "loot_gold".into(), 400, RAID.into())]);
     assert_eq!(sim.world().resource::<Town>().gold, cap);
     assert_eq!(toast_now(&sim), "⚔️ Raid loot: +100 🪙 +0 🌾. Storage full: 300 gold didn't fit");
+}
+
+#[test]
+fn the_result_card_lands_on_the_exact_loot_in_about_half_a_second() {
+    // The verifier's case: the card read 17 992 while the toast said 18 000 (still counting).
+    for to in [18_000u32, 600, 100, 1, 4_000_000] {
+        let mut shown = 0;
+        let mut ticks = 0;
+        while shown != to {
+            shown = roll_slow(shown, to);
+            ticks += 1;
+            assert!(shown <= to, "never past {to}");
+        }
+        assert!(ticks <= 32, "{to}: {ticks} ticks");
+    }
+}
+
+#[test]
+fn a_new_village_searches_only_once_its_first_save_is_on_the_server() {
+    // The verifier's case: Multiplayer before the first upload got "no base" and showed nothing.
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(&mut sim, "1\tok\tTOKEN");
+    net(&mut sim, "2\tok\t0\t\t100,0\t");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let mut save = None;
+    for _ in 0..60 {
+        let a = ask(&sim);
+        let mut f = a.split('\t');
+        let (id, k) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+        assert_ne!(k, "match", "no search before the first save lands");
+        if k == "save" {
+            save = Some(id.to_string());
+            break;
+        }
+        sim.run(1000.0);
+    }
+    let id = save.expect("the first save goes");
+    assert!(hud_now(&sim).pvp_searching, "still searching meanwhile");
+    net(&mut sim, &format!("{id}\tok\t1"));
+    let _ = until(&mut sim, "match");
+}
+
+#[test]
+fn a_no_base_answer_says_the_village_is_saving() {
+    let mut sim = begun_pvp_raid();
+    sim.post("surrender");
+    sim.run(200.0);
+    let id = until(&mut sim, "finish");
+    net(&mut sim, &format!("{id}\tok\tvoid"));
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match");
+    net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
+    assert_eq!(hud_now(&sim).toast, "Saving your village… try again in a moment");
 }

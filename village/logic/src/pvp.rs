@@ -301,10 +301,10 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
                 (f.pvp, f.battle.as_ref().is_some_and(|b| b.scouting()))
             };
             if pvp && scouting {
-                // No drop yet: the server voids it, nothing is lost.
-                let raid = w.resource::<Pvp>().raid.clone();
+                // No drop yet: go home and tell the server nothing. The raid lapses with its
+                // lease (or the next search voids it): no trophies either way, and the day's
+                // one call-off (024 counts every no-drop finish) stays unused.
                 leave_raid(w);
-                keep_finish(w, &raid, "{\"stars\":0,\"percent\":0,\"steps\":0,\"destroyed\":[],\"loot\":[],\"drops\":[],\"sprung\":[]}");
             }
             true
         }
@@ -322,9 +322,14 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
 /// goes and the server is told it had no drops (it voids it).
 pub fn call_off(w: &mut World) {
     let raid = w.resource::<Pvp>().raid.clone();
-    // A begun raid (scouting over) uses the day's one call-off; End while scouting doesn't.
+    // A begun raid (scouting over) uses the day's one call-off; while scouting it goes as
+    // End does, with nothing sent to the server (024 counts every no-drop finish).
     let begun = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
-    if begun && !raid.is_empty() {
+    if !begun {
+        leave_raid(w);
+        return;
+    }
+    if !raid.is_empty() {
         let now = crate::wall_ms(w);
         {
             let mut p = w.resource_mut::<Pvp>();
@@ -333,8 +338,8 @@ pub fn call_off(w: &mut World) {
         }
         w.emit(format!("pvpvoid {now}"));
     }
-    leave_raid(w);
     keep_finish(w, &raid, "{\"stars\":0,\"percent\":0,\"steps\":0,\"destroyed\":[],\"loot\":[],\"drops\":[],\"sprung\":[]}");
+    leave_raid(w);
 }
 
 /// The scouted battle goes (Next or End before the first drop).
@@ -442,6 +447,12 @@ pub fn next_ask(w: &World) -> Option<(&'static str, Vec<String>)> {
         return Some(("begin", vec![p.raid.clone()]));
     }
     if p.want_match {
+        // A brand-new village not yet on the server: find_match would answer "no base"
+        // (wave 4). The search waits (still "Searching") until the first save lands.
+        let c = w.resource::<cloud::Cloud>();
+        if c.step == cloud::Step::Ready && c.version == 0 {
+            return None;
+        }
         return Some(("match", Vec::new()));
     }
     if !p.want_revenge.is_empty() {
@@ -505,7 +516,7 @@ fn matched(w: &mut World, rest: &[&str], revenge: bool) {
         let why = match rest.get(1).copied().unwrap_or("") {
             "none" => "No one to raid right now: try again soon".to_string(),
             "soon" => "Raids between players open soon".to_string(),
-            "no base" => "Your village is still being saved: try again in a moment".to_string(),
+            "no base" => "Saving your village… try again in a moment".to_string(),
             // Revenge's reasons (migration 022): nothing was spent.
             "used" => "You already took revenge for that raid".to_string(),
             "expired" => "Revenge ended: it lasts 12 hours".to_string(),

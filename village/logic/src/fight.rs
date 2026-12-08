@@ -465,10 +465,12 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
 }
 
 /// F-09: a raid surrendered before anything was sent goes home with no result.
-/// A campaign level simply closes; another player's village is left as End
-/// leaves it while scouting (the server voids it: migration 024 voids a begun
-/// raid with no drops too).
+/// A campaign level simply closes. Another player's village: while scouting it
+/// is left as End leaves it (nothing sent; the raid lapses); once begun, the
+/// server is told "no drops" and voids it, once per attacker a day (024).
 pub fn call_off(w: &mut World) {
+    // Find a Match charged the search cost, which isn't given back (a Revenge is free).
+    let searched = w.resource::<Fight>().pvp && !w.resource::<crate::pvp::Pvp>().revenge;
     if w.resource::<Fight>().pvp {
         crate::pvp::call_off(w);
     } else {
@@ -477,10 +479,13 @@ pub fn call_off(w: &mut World) {
         f.result = None;
         f.log.clear();
     }
-    crate::toast(w, CALLED_OFF);
+    crate::toast(w, if searched { CALLED_OFF_SEARCHED } else { CALLED_OFF });
 }
 
 pub const CALLED_OFF: &str = "Attack called off: no troops were sent, so nothing is lost.";
+
+/// A searched-for raid called off: only the search cost is spent.
+pub const CALLED_OFF_SEARCHED: &str = "Attack called off: no troops were sent. Only the search cost is spent.";
 
 /// Dev drop's first choice: the map's middle (once beside level 1's Ballista).
 pub const DEV_DROP: (i32, i32) = (22, 21);
