@@ -1467,7 +1467,9 @@ fn observe_epoch(w: &mut World, epoch: f64) {
 /// A drop the battle refused: say why, and when it was too close to a
 /// building, flash the no-drop mask so the player sees where they can't.
 fn refused_drop(w: &mut World, why: String) {
-    if why.starts_with("Too close") {
+    // F-08: the battle's own word for a tile off its grid, said as the player needs it.
+    let why = if why == "Off the map" { TOO_FAR.to_string() } else { why };
+    if why.starts_with("Too close") || why.starts_with("Too far") {
         let now = now_ms(w);
         w.resource_mut::<Ui>().mask_flash_until = now + MASK_FLASH_MS;
     }
@@ -3008,9 +3010,19 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             } else {
                 tap_tile(w, x, z);
             }
+        } else if fight::active(w) {
+            // F-08: grass beyond the battlefield (off its grid) takes no drop: say so
+            // and show where troops can go, as Clash shows its no-deploy zone.
+            let live = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| !b.over && b.tick + b.scout >= 10);
+            if live {
+                refused_drop(w, TOO_FAR.into());
+            }
         }
     }
 }
+
+/// F-08: a raid tap that lands off the battlefield.
+pub const TOO_FAR: &str = "Too far: drop troops near the red line";
 
 /// The wall a tap at screen point `p` (CSS px) most likely meant, when the
 /// tile under it is empty (V-15): the nearest wall tile a few pixels below or

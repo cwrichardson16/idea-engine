@@ -142,6 +142,23 @@ fn a_campaign_surrender_with_nothing_sent_is_called_off_not_lost() {
 }
 
 #[test]
+fn a_drop_off_the_battlefield_says_too_far_and_shows_where() {
+    let mut sim = new_sim();
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.post("attack 0");
+    sim.run(500.0);
+    sim.post("tap -3 5");
+    sim.run(100.0);
+    let h = hud_now(&sim);
+    assert_eq!(h.toast, TOO_FAR);
+    assert_eq!(h.raid_sent, 0, "nothing dropped");
+    let now = now_ms(sim.world());
+    assert!(sim.world().resource::<Ui>().mask_flash_until > now, "the no-drop zone flashes");
+}
+
+#[test]
 fn a_campaign_surrender_after_a_drop_is_still_a_defeat() {
     let mut sim = new_sim();
     sim.post("load 1795850000000 ");
