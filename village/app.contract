@@ -1495,6 +1495,11 @@ component Village
         canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" overflow="hidden" touch-action="none"
           // Distance haze: the top quarter lifts a little toward the sky blue.
           column aria-hidden=true position="absolute" top=0 left=0 width="100%" height="25%" pointer-events="none" background-image="linear-gradient(180deg, #a7c9e366 0%, #a7c9e300 100%)"
+          // Wave 4: until the world's first frame (setup waits for the troop models and their
+          // texture), the field is bare: say so, and keep the resource bars' 0s off screen.
+          if hud.town_hall == 0
+            row testId="village-loading" role="status" position="absolute" left=0 right=0 bottom="calc(env(safe-area-inset-bottom) + 28px)" justify-content="center" pointer-events="none"
+              text "Building your village…" padding="8px 18px" border-radius=14 background-color="#1d2838cc" font-size=20
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile.
           if not hud.raiding and not hud.editing
             column testId="hud-profile" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
@@ -1534,7 +1539,7 @@ component Village
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                     text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "None") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
-          column testId="hud-res" display=(hud.editing ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
+          column testId="hud-res" display=(hud.editing or hud.town_hall == 0 ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
             button class=Press pointerdown=tapSfx press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-gold", label=fmtBar(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
             button class=Press pointerdown=tapSfx press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"

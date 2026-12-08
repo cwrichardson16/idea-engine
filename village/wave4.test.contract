@@ -53,3 +53,12 @@ test "Wave 4: each Build tab shows only its own upgrades and jobs (667, 844, 144
   clock +300
   expect tree missing "upgrade-row-goldmine-1"
   screenshot "artifacts/wave4/shop-walls-1440.png"
+
+test "Wave 4: once the village is drawn the loading line goes and the bars show (667)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  expect tree missing "village-loading"
+  expect tree has "hud-gold"
+  expect text "hud-level" == "1"
