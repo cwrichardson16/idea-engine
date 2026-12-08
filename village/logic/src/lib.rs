@@ -4065,6 +4065,12 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
 /// How tall the bottom buttons (Info, Move, Upgrade, Build) stand, in CSS px.
 const BOTTOM_BAND: f32 = 92.0;
 
+/// A building site's floating timer: its width in tiles, and the least it is
+/// drawn on screen (CSS px; the label is 170 wide with a 24 px time, so 78 px
+/// keeps the time at about 11 px).
+const SITE_WIDTH: f32 = 7.0;
+const SITE_MIN_PX: f32 = 78.0;
+
 /// Screen rectangles (left, top, right, bottom) overlap.
 fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
@@ -4096,7 +4102,7 @@ fn place_labels(w: &mut World) {
         let s = kind.size() as f32;
         let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
         for &e in &d.parts {
-            let Some(placed) = w.get::<Placed>(e).map(|p| p.clone()) else { continue };
+            let Some(mut placed) = w.get::<Placed>(e).map(|p| p.clone()) else { continue };
             let name = match &placed.child {
                 CanvasChild::Name(n) => n.clone(),
                 _ => continue,
@@ -4114,6 +4120,19 @@ fn place_labels(w: &mut World) {
                     zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2, p.x + wpx / 2.0, p.y]));
                 }
                 continue;
+            }
+            // V-06: a site's timer never shrinks below SITE_MIN_PX wide on screen
+            // (its time then reads at ~11 px or more), however far out the camera is.
+            if name.starts_with("site-") {
+                let above = centre + Vec3::new(0.0, label_height(kind, level), 0.0);
+                if let Some((_, wpx)) = px(above, placed.width) {
+                    let per = wpx / placed.width.max(1e-3);
+                    let want = (SITE_MIN_PX / per.max(1e-3)).clamp(SITE_WIDTH, SITE_WIDTH * 2.5);
+                    if (want - placed.width).abs() > 0.05 {
+                        placed.width = want;
+                        w.insert(e, placed.clone());
+                    }
+                }
             }
             // A site's full stack (name, level, bar, time) shows only while it
             // is selected; otherwise just its bar and time (Clash).
@@ -4545,7 +4564,7 @@ fn draw(w: &mut World) {
             let (cx, cz) = centre(x, z, kind.size());
             let up = label_height(kind, level);
             if busy {
-                parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
+                parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(SITE_WIDTH))));
             } else if id == selected && id != moving && !editing {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child("sel-tag").width(7.0))));
             }
