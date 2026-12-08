@@ -18,17 +18,7 @@ for v in "${VERSIONS[@]}"; do
   if [ ! -x "venv-$v/bin/python" ]; then echo "$v: NO VENV"; fail=1; continue; fi
   perl -e 'alarm 320; exec @ARGV' "venv-$v/bin/python" "$ADDON_DIR/harness/run.py" --out "$out" ${EXTRA[@]+"${EXTRA[@]}"} > "$out.log" 2>&1
   if [ -f "$out/report.json" ]; then
-    venv-$v/bin/python - "$v" "$out/report.json" <<'EOF'
-import json, sys
-v, p = sys.argv[1], sys.argv[2]
-r = json.load(open(p))
-bad = [k for k, c in r["checks"].items() if not c["ok"]]
-n = len(r["checks"])
-print(f"{v}: {'PASS' if r.get('ok') else 'FAIL'} {n - len(bad)}/{n} checks" + (f" failed={bad}" if bad else "")
-      + (f" errors={len(r['errors'])}" if r["errors"] else ""))
-sys.exit(0 if r.get("ok") else 1)
-EOF
-    [ $? -eq 0 ] || fail=1
+    "venv-$v/bin/python" "$ADDON_DIR/harness/check_report.py" "$out" "$v" || fail=1
   else
     echo "$v: NO REPORT (see $out.log)"; fail=1
   fi

@@ -136,10 +136,15 @@ def later(ms, fn):
     QTimer.singleShot(ms, step(fn))
 
 
-def panel_shot(name):
-    """Scroll our panel into view, then capture the main window."""
+def panel_shot(name, then=None):
+    """Scroll our panel into view, then capture the main window; then(colours) if given."""
     mw.deckBrowser.web.eval("var e=document.getElementById('stonehaven-panel');if(e)e.scrollIntoView({block:'center'});")
-    QTimer.singleShot(400, lambda: shot(mw, name))
+
+    def take():
+        n = shot(mw, name)
+        if then:
+            then(n)
+    QTimer.singleShot(400, step(take))
 
 
 def shot(widget, name):
@@ -197,6 +202,24 @@ def _secs(t):
 
 
 def proc_tree():
+    """(CPU seconds, QtWebEngineProcess count) of this Anki and all its descendants.
+    psutil when it is installed (the Windows CI installs it); otherwise `ps` (macOS / Linux)."""
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if psutil is not None:
+        me = psutil.Process()
+        cpu, web = 0.0, 0
+        for p in [me] + me.children(recursive=True):
+            try:
+                t = p.cpu_times()
+                name = p.name()
+            except psutil.Error:  # exited meanwhile
+                continue
+            cpu += t.user + t.system
+            web += "QtWebEngineProcess" in name
+        return cpu, web
     rows = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,time=,comm="], capture_output=True, text=True).stdout
     procs = {}
     for line in rows.splitlines():
@@ -351,7 +374,8 @@ def first_draw(p):
           {"text": p["text"], "missing": [s for s in want if s.lower() not in p["text"].lower()]})
     check("iframe_off_by_default", not p["iframe"])
     F["panel_height_px"] = {"open": p["h_panel"], "deck_row": p["row_h"]}
-    panel_shot("panel-light.png")
+    # a blank (all-black / all-white) capture has ~1 colour; the drawn deck screen has dozens
+    panel_shot("panel-light.png", lambda n: check("panel_screenshot_not_blank", n >= 8, {"colours": n}))
     QTimer.singleShot(900, lambda: mw.deckBrowser.web.eval("window.scrollTo(0, 500);"))
     later(1300, scrolled)
 
