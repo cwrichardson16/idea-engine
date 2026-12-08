@@ -80,6 +80,12 @@ pub struct Pvp {
     pub shield_until: u64,
     /// A search is out (Find a Match or Next): the HUD shows "Searching".
     pub want_match: bool,
+    /// Revenge on this raid (one of my defenses) is due (migration 022).
+    pub want_revenge: String,
+    /// Finished defenses I haven't seen in the log (get_state's unseen_defenses): the log button's badge.
+    pub unseen: u32,
+    /// The raid in hand is a Revenge (no Next).
+    pub revenge: bool,
     pub searching: bool,
     /// The raid in hand and its opponent (from `find_match`).
     pub raid: String,
@@ -110,6 +116,9 @@ impl Default for Pvp {
             trophies: 0,
             shield_until: 0,
             want_match: false,
+            want_revenge: String::new(),
+            unseen: 0,
+            revenge: false,
             searching: false,
             raid: String::new(),
             name: String::new(),
@@ -180,11 +189,17 @@ pub fn snapshot(town: &Town, now: u64) -> String {
 
 /// Why Find a Match can't go now; Ok when it can.
 pub fn can_search(w: &World) -> Result<(), String> {
+    let cost = search_cost(w.resource::<Town>().town_hall_level());
+    can_attack(w, cost)
+}
+
+/// Why a raid that costs `cost` Gold (Find a Match; Revenge is free) can't go now.
+pub fn can_attack(w: &World, cost: u32) -> Result<(), String> {
     let p = w.resource::<Pvp>();
     if !p.on {
         return Err("Raids between players are coming soon".into());
     }
-    if p.searching || p.want_match {
+    if p.searching || p.want_match || !p.want_revenge.is_empty() {
         return Err("Already searching".into());
     }
     if !p.finish.is_empty() {
@@ -198,7 +213,6 @@ pub fn can_search(w: &World) -> Result<(), String> {
     if town.army.iter().all(|&n| n == 0) {
         return Err("Train some troops first".into());
     }
-    let cost = search_cost(town.town_hall_level());
     if town.gold < cost {
         return Err(format!("A search costs {cost} gold"));
     }
@@ -234,7 +248,8 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
         }
         "next" => {
             let scouting = w.resource::<Fight>().battle.as_ref().is_some_and(|b| b.scouting());
-            if !w.resource::<Fight>().pvp || !scouting {
+            // A revenge has no Next (Clash): End goes home.
+            if !w.resource::<Fight>().pvp || !scouting || w.resource::<Pvp>().revenge {
                 return true;
             }
             let cost = search_cost(w.resource::<Town>().town_hall_level());
@@ -376,13 +391,23 @@ pub fn next_ask(w: &World) -> Option<(&'static str, Vec<String>)> {
     if p.want_match {
         return Some(("match", Vec::new()));
     }
+    if !p.want_revenge.is_empty() {
+        return Some(("revenge", vec![p.want_revenge.clone()]));
+    }
     None
 }
 
 /// The server answered a PvP request (`kind`: match, begin, finish).
 pub fn answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
     match (kind, what) {
-        ("match", "ok") => matched(w, rest),
+        ("match" | "revenge", "ok") => {
+            if kind == "revenge" {
+                w.resource_mut::<Pvp>().want_revenge.clear();
+                // The log shows the new state (used, or why not) when it opens again.
+                w.resource_mut::<dlog::Log>().next = 0;
+            }
+            matched(w, rest, kind == "revenge")
+        }
         ("begin", "ok") => {
             w.resource_mut::<Pvp>().want_begin = false;
         }
@@ -394,9 +419,10 @@ pub fn answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
             // The server refused it for good (no such raid): drop it.
             finished(w, &["0", "refused"]);
         }
-        ("match", _) => {
+        ("match" | "revenge", _) => {
             let mut p = w.resource_mut::<Pvp>();
             p.want_match = false;
+            p.want_revenge.clear();
             p.searching = false;
             drop(p);
             toast(w, "Couldn't search: check your connection and try again");
@@ -410,14 +436,15 @@ pub fn answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
 
 /// `find_match`'s answer: `1 raid name keep trophies win lose cost gold grain plan`
 /// or `0 reason cost`.
-fn matched(w: &mut World, rest: &[&str]) {
+fn matched(w: &mut World, rest: &[&str], revenge: bool) {
     {
         let mut p = w.resource_mut::<Pvp>();
         p.want_match = false;
         p.searching = false;
         // find_match lifted my shield when it searched (it does unless the
         // launch hasn't happened or I have no base yet).
-        if !matches!(rest.get(1).copied(), Some("soon" | "no base")) {
+        // A refused Revenge changed nothing on the server, my shield included.
+        if rest.first() == Some(&"1") || (!revenge && !matches!(rest.get(1).copied(), Some("soon" | "no base"))) {
             p.shield_until = 0;
         }
     }
@@ -426,6 +453,15 @@ fn matched(w: &mut World, rest: &[&str]) {
             "none" => "No one to raid right now: try again soon".to_string(),
             "soon" => "Raids between players open soon".to_string(),
             "no base" => "Your village is still being saved: try again in a moment".to_string(),
+            // Revenge's reasons (migration 022): nothing was spent.
+            "used" => "You already took revenge for that raid".to_string(),
+            "expired" => "Revenge ended: it lasts 12 hours".to_string(),
+            "shield" => "They have a shield: try again later".to_string(),
+            "online" => "They're online now: try again later".to_string(),
+            "busy" => "They're in a battle: try again in a moment".to_string(),
+            "keep" => "Their Keep is too far from yours for revenge".to_string(),
+            "off" | "gone" => "That village can't be raided any more".to_string(),
+            "revenge" => "That raid was already a revenge".to_string(),
             other => format!("Couldn't search: {other}"),
         };
         return toast(w, why);
@@ -459,6 +495,7 @@ fn matched(w: &mut World, rest: &[&str]) {
         p.want_begin = false;
         p.waiting = false;
         p.trophies_won = 0;
+        p.revenge = revenge;
     }
     // The search's Gold (MULTIPLAYER-SPEC 2.5: the client deducts it).
     {

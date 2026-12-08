@@ -5,7 +5,7 @@
 //!
 //! Ask:   `id \t kind \t token \t args…`   (kind: join, signin, state, save, bug,
 //!        mkcode, claim, ankicode, anki, ankiqr, match, begin, finish,
-//!        fboard, fadd, faccept, fremove, erase)
+//!        fboard, fadd, faccept, fremove, erase, dlog, revenge)
 //! Reply: `id \t ok \t fields…` | `id \t conflict \t version \t text` |
 //!        `id \t auth` (sign in again) | `id \t offline` | `id \t error \t why`
 //!
@@ -136,6 +136,9 @@ pub fn request(ask: &str) -> Option<(u64, String, String, Json)> {
             "/functions/v1/raid-check".to_string(),
             json!({ "raid": args.first()?, "result": serde_json::from_str::<Json>(args.get(1)?).ok()? }),
         ),
+        // The defense log and Revenge (migration 022).
+        "dlog" => ("/rest/v1/rpc/defense_log".to_string(), json!({})),
+        "revenge" => ("/rest/v1/rpc/revenge".to_string(), json!({ "p_raid": friend_id(args.first()?)? })),
         // Friends (migration 019): the board, add by code, accept, remove (also declines).
         "fboard" => ("/rest/v1/rpc/friends_board".to_string(), json!({})),
         "fadd" => ("/rest/v1/rpc/friend_add".to_string(), json!({ "p_code": args.first()? })),
@@ -275,6 +278,43 @@ fn board_line(id: u64, j: &Json) -> String {
     };
     let code: String = j["code"].as_str().unwrap_or("").chars().filter(char::is_ascii_alphanumeric).take(12).collect();
     format!("{id}\tok\t{code}\t{}\t{}\t{}\t{}", uuid(&j["me"]), list("rows", true), list("incoming", false), list("outgoing", false))
+}
+
+/// `defense_log` as `id ok rows`: rows `raid,at_ms,stars,percent,gold,grain,trophies,state,until_ms,keep,name;…`
+/// (newest first; trophies signed; state: ok, used, expired, shield, online, busy, keep, off, gone,
+/// revenge, soon, no base; name last, without separators; "" when the attacker erased).
+fn log_line(id: u64, j: &Json) -> String {
+    let num = |v: &Json| v.as_i64().unwrap_or(0);
+    let ms = |v: &Json| v.as_str().and_then(unix_ms).unwrap_or(0);
+    let rows = j["rows"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|r| {
+                    let rid = uuid(&r["raid"]);
+                    if rid.is_empty() {
+                        return None;
+                    }
+                    let state: String =
+                        r["revenge"].as_str().unwrap_or("").chars().filter(|c| c.is_ascii_lowercase() || *c == ' ').take(12).collect();
+                    let name = if r["name"].is_null() { String::new() } else { friend_name(&r["name"]) };
+                    Some(format!(
+                        "{rid},{},{},{},{},{},{},{state},{},{},{name}",
+                        ms(&r["at"]),
+                        num(&r["stars"]).clamp(0, 3),
+                        num(&r["percent"]).clamp(0, 100),
+                        num(&r["gold"]).max(0),
+                        num(&r["grain"]).max(0),
+                        num(&r["trophies"]).clamp(-9999, 9999),
+                        ms(&r["until"]),
+                        num(&r["keep"]).clamp(0, 8),
+                    ))
+                })
+                .collect::<Vec<_>>()
+                .join(";")
+        })
+        .unwrap_or_default();
+    format!("{id}\tok\t{rows}")
 }
 
 /// `find_match`'s plan as `kind.level.x.z.gold.grain.id,…` (id 0: none).
@@ -421,6 +461,7 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             }
         }
         "fremove" => format!("{id}\tok"),
+        "dlog" => log_line(id, &j),
         // `id ok 1 <auth user gone 1|0>` or `id ok 0 reason`.
         "erase" => {
             if j["ok"] == true {
@@ -484,7 +525,8 @@ pub fn normalize(id: u64, kind: &str, status: u16, body: &[u8]) -> String {
             }
         }
         // `id ok 1 raid name keep trophies win lose cost gold grain plan` or `id ok 0 reason cost`.
-        "match" => {
+        // Revenge (022) answers in find_match's shape.
+        "match" | "revenge" => {
             let n = |k: &str| j[k].as_i64().unwrap_or(0).max(0);
             if j["ok"] == true {
                 format!(
@@ -804,5 +846,27 @@ mod tests {
         assert_eq!(normalize(6, "finish", 200, br#"{"ok":true,"void":true}"#), "6\tok\tvoid");
         assert_eq!(normalize(6, "finish", 200, br#"{"ok":false,"reason":"expired"}"#), "6\tok\t0\texpired");
         assert_eq!(normalize(6, "finish", 400, br#"{"message":"no such raid"}"#), "6\terror\tHTTP 400: no such raid");
+    }
+    #[test]
+    fn defense_log_and_revenge() {
+        const R: &str = "0b7f9a2e-1111-4222-8333-444455556666";
+        let (_, path, _, body) = request("8\tdlog\ttok").unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/defense_log", json!({})));
+        let (_, path, _, body) = request(&format!("8\trevenge\ttok\t{R}")).unwrap();
+        assert_eq!((path.as_str(), body), ("/rest/v1/rpc/revenge", json!({ "p_raid": R })));
+        // Only a raid id goes (never anything else in the body).
+        assert!(request("8\trevenge\ttok\tnot an id!").is_none());
+        assert!(request("8\trevenge\ttok").is_none());
+        let log = format!(
+            r#"{{"ok":true,"rows":[{{"raid":"{R}","name":"Berry, Hill;","keep":4,"at":"2026-01-01T12:00:00+00:00","stars":2,"percent":55,"gold":300,"grain":200,"trophies":-7,"revenge":"ok","until":"2026-01-02T00:00:00+00:00","seen":false}},{{"raid":"{R}","name":null,"keep":3,"at":"2026-01-01T10:00:00Z","stars":0,"percent":0,"gold":0,"grain":0,"trophies":5,"revenge":"gone","until":"2026-01-01T22:00:00Z"}},{{"raid":"x;y","name":"bad"}}]}}"#
+        );
+        assert_eq!(
+            normalize(8, "dlog", 200, log.as_bytes()),
+            format!("8\tok\t{R},1767268800000,2,55,300,200,-7,ok,1767312000000,4,Berry  Hill;{R},1767261600000,0,0,0,0,5,gone,1767304800000,3,")
+        );
+        assert_eq!(normalize(8, "dlog", 200, br#"{"ok":true,"rows":[]}"#), "8\tok\t");
+        let m = format!(r#"{{"ok":true,"raid":"{R}","revenge":true,"name":"A","keep":5,"trophies":90,"plan":[{{"kind":"townhall","level":5,"x":20,"z":20,"gold":10,"grain":10}}],"offer_win":20,"offer_lose":10,"cost":0,"gold":10,"grain":10}}"#);
+        assert_eq!(normalize(9, "revenge", 200, m.as_bytes()), format!("9\tok\t1\t{R}\tA\t5\t90\t20\t10\t0\t10\t10\ttownhall.5.20.20.10.10.0"));
+        assert_eq!(normalize(9, "revenge", 200, br#"{"ok":false,"reason":"shield","cost":0}"#), "9\tok\t0\tshield\t0");
     }
 }

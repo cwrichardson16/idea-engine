@@ -1,6 +1,7 @@
 {
   "game": {
     "assets": true,
+    "audio": true,
     "data": {
       "crate": "village-data",
       "type": "Supa"

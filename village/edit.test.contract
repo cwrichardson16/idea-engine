@@ -297,6 +297,7 @@ test "Edit on a small phone (667x375): a wall selected, the whole bar fits"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   expect state hud.placing == "Wall"
@@ -336,6 +337,7 @@ test "Edit on a phone (844x390): a wall selected, the whole bar fits"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   tap "place"
@@ -369,6 +371,7 @@ test "Edit on a desktop (1440x900): a wall selected, the whole bar fits"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   tap "place"

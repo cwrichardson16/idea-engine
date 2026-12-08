@@ -1,0 +1,212 @@
+// QA wave 3: the defense log with its badge and Revenge (F-02, migration 022), the Build
+// list's tabs (V-13), Settings' sound, music and version (M-06), and the defeat card's
+// loot line, at 667x375, 844x390 and 1440x900, against a stubbed server.
+
+test "Wave 3: the log's badge, its rows, and Revenge raids with no Next (844, 667, 1440)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":2}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/defense_log" with 200 {"ok":true,"rows":[{"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Berry Hill","keep":4,"at":"2026-01-01T12:00:00Z","stars":2,"percent":55,"gold":3300,"grain":2100,"trophies":-17,"revenge":"ok","until":"2099-01-01T00:00:00Z","seen":false},{"raid":"bbbbbbbb-0000-4000-8000-000000000002","name":null,"keep":3,"at":"2026-01-01T10:00:00Z","stars":0,"percent":12,"gold":0,"grain":400,"trophies":6,"revenge":"expired","until":"2026-01-01T22:00:00Z","seen":true}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/revenge" with 200 {"ok":true,"raid":"cccccccc-0000-4000-8000-000000000003","revenge":true,"name":"Berry Hill","keep":4,"trophies":90,"plan":[{"kind":"townhall","level":4,"x":20,"z":20,"gold":300,"grain":300},{"kind":"goldstorage","level":1,"x":10,"z":10,"gold":400,"grain":0}],"offer_win":20,"offer_lose":10,"cost":0,"gold":300,"grain":300}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect tree has "log-badge"
+  expect text "log-badge" == "2"
+  expect layout "log-badge" right <= 844
+  tap "dev-army"
+  clock +200
+  tap "log-open"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  expect tree has "log"
+  expect tree has "log-close"
+  expect tree missing "log-badge"
+  expect text "log-1-name" == "Berry Hill"
+  expect text "log-1-pct" == "55%"
+  expect text "log-1-trophies" == "−17"
+  expect text "log-2-name" == "A former player"
+  expect text "log-2-why" == "Revenge ended"
+  expect text "log-1-why" == "12 h left"
+  expect layout "log" bottom <= 390
+  expect layout "log" right <= 844
+  expect layout "log-1-revenge" height >= 32
+  expect layout "log-1-revenge" right <= layout "log" right
+  screenshot "artifacts/wave3/log-844.png"
+  resize 667x375
+  clock +300
+  expect layout "log" bottom <= 375
+  expect layout "log" right <= 667
+  expect layout "log-1-revenge" right <= layout "log" right
+  expect layout "log-close" top >= 0
+  screenshot "artifacts/wave3/log-667.png"
+  resize 1440x900
+  clock +300
+  expect layout "log" bottom <= 900
+  expect layout "log-1-revenge" height >= 44
+  screenshot "artifacts/wave3/log-1440.png"
+  resize 844x390
+  clock +300
+  tap "log-1-revenge"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +900
+  expect tree missing "log"
+  expect state hud.raiding == true
+  expect state hud.pvp_revenge == true
+  expect tree has "pvp-revenge"
+  expect tree missing "pvp-next"
+  expect tree has "pvp-end"
+  screenshot "artifacts/wave3/revenge-844.png"
+
+test "Wave 3: an empty log says so, and the log is in style B (667)"
+  stored guideSeen true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":120,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/defense_log" with 200 {"ok":true,"rows":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect tree missing "log-badge"
+  tap "log-open"
+  clock +300
+  clock data
+  clock +300
+  clock data
+  clock +300
+  expect tree has "log-empty"
+  expect tree has "log-title"
+  expect layout "log" bottom <= 375
+  screenshot "artifacts/wave3/log-empty-667.png"
+  tap "log-close"
+  clock +300
+  expect tree missing "log"
+
+test "Wave 3: the Build list has four tabs and remembers the last one (667, 844, 1440)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "shop-open"
+  clock +300
+  expect tree has "shop-tabs"
+  expect tree has "shop-tab-resources"
+  expect tree has "shop-tab-defenses"
+  expect tree has "shop-tab-army"
+  expect tree has "shop-tab-walls"
+  expect layout "shop-tab-walls" right <= layout "shop" right
+  expect tree has "buy-goldmine"
+  expect tree missing "buy-cannon"
+  tap "shop-tab-defenses"
+  clock +200
+  expect tree has "buy-cannon"
+  expect tree missing "buy-goldmine"
+  expect tree has "buy-magetower"
+  screenshot "artifacts/wave3/shop-defenses-667.png"
+  tap "shop-tab-walls"
+  clock +200
+  expect tree has "buy-wall"
+  expect tree missing "buy-cannon"
+  tap "shop-tab-army"
+  clock +200
+  expect tree has "buy-barracks"
+  expect tree has "buy-armycamp"
+  tap "shop-close"
+  clock +300
+  resize 844x390
+  tap "shop-open"
+  clock +300
+  expect state shopTab == "army"
+  expect tree has "buy-barracks"
+  screenshot "artifacts/wave3/shop-army-844.png"
+  tap "shop-close"
+  clock +300
+  resize 1440x900
+  tap "shop-open"
+  clock +300
+  expect layout "shop-tab-walls" right <= layout "shop" right
+  expect layout "shop-tab-army" height >= 44
+  screenshot "artifacts/wave3/shop-army-1440.png"
+
+test "Wave 3: Settings switch sound and music and show the version (667, 844, 1440)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "cloud"
+  clock +300
+  expect tree has "sound-toggle"
+  expect tree has "music-toggle"
+  expect tree has "version"
+  expect text "version" == "Version dev"
+  expect state soundOn == true
+  expect state musicOn == false
+  expect layout "sound-toggle" height >= 32
+  screenshot "artifacts/wave3/settings-667.png"
+  tap "sound-toggle"
+  clock +100
+  expect state soundOn == false
+  tap "music-toggle"
+  clock +100
+  expect state musicOn == true
+  resize 844x390
+  clock +300
+  expect layout "music-toggle" right <= 844
+  screenshot "artifacts/wave3/settings-844.png"
+  resize 1440x900
+  clock +300
+  expect layout "sound-toggle" height >= 44
+  screenshot "artifacts/wave3/settings-1440.png"
+
+test "Wave 3: the battle result labels its loot (844, 667)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-attack"
+  clock +800
+  tap "dev-drop"
+  clock +2500
+  tap "surrender"
+  clock +200
+  tap "surrender-yes"
+  clock +1500
+  expect tree has "result-loot-row"
+  expect text "result-loot-label" == "Loot"
+  expect layout "result-loot-row" bottom <= 390
+  screenshot "artifacts/wave3/result-844.png"
+  resize 667x375
+  clock +300
+  expect layout "result-loot-row" bottom <= 375
+  screenshot "artifacts/wave3/result-667.png"

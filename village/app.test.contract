@@ -323,9 +323,9 @@ test "Edge buttons open their panel or say a feature is coming, and the note clo
   tap "store-close"
   expect tree missing "store"
   tap "log-open"
-  expect text "note-text" == "The battle log is coming soon."
-  tap "note"
-  expect tree missing "note"
+  expect tree has "log"
+  tap "log-close"
+  expect tree missing "log"
   tap "army-open"
   expect text "note-text" == "Build a Barracks from the Shop to train troops."
   tap "note"
@@ -801,8 +801,8 @@ test "Every HUD button opens something or says what is coming"
   expect tree has "study-panel"
   tap "study-close"
   tap "log-open"
-  expect tree has "note"
-  tap "note"
+  expect tree has "log"
+  tap "log-close"
   tap "army-open"
   expect tree has "note"
   tap "note"
@@ -866,13 +866,13 @@ test "Opening a panel dismisses a note"
   size 844x390
   tap "play"
   clock +500
-  tap "log-open"
+  tap "army-open"
   expect tree has "note"
   tap "study"
   expect tree has "study-panel"
   expect tree missing "note"
   tap "study-close"
-  tap "log-open"
+  tap "army-open"
   expect tree has "note"
   tap "shop-open"
   expect tree missing "note"
@@ -920,6 +920,7 @@ test "Walls: check places one and offers the next, cross stops; Select row then 
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   expect text "buy-status-wall" == "0/25 built"
   tap "buy-wall"
   clock +300
@@ -979,6 +980,7 @@ test "Walls: Move after Select row lifts the whole row; cross puts it back, chec
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   tap "world" drag 2 0 from 620 300
@@ -1021,6 +1023,7 @@ test "Walls: a row costing more than storage holds says so, not Max"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   tap "world" drag 2 0 from 620 300
@@ -1056,6 +1059,7 @@ test "Walls: the chain stops at the Keep's limit and says why"
   tap "dev-th"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   tap "world" drag 2 0 from 620 300
@@ -1131,6 +1135,7 @@ test "Traps: the Build list offers the Trebuchet and Powder Kegs at Keep 3; a Ke
   expect state hud.town_hall == 3
   expect state hud.gold == 10000
   tap "shop-open"
+  tap "shop-tab-defenses"
   expect tree has "buy-trebuchet"
   expect text "buy-status-trebuchet" == "0/1 built"
   expect text "buy-status-powderkeg" == "0/2 built"
@@ -1177,6 +1182,7 @@ test "Traps: sprung traps show Re-arm all on the Keep, and re-arming is free"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-defenses"
   tap "buy-powderkeg"
   clock +300
   tap "place"
@@ -1209,6 +1215,7 @@ test "Research: build the Scholar's Hall at Keep 3, open Research, start, see th
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-army"
   tap "buy-barracks"
   clock +300
   tap "world" drag 2 0 from 620 300
@@ -1312,6 +1319,7 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-army"
   tap "buy-barracks"
   clock +300
   tap "world" drag 2 0 from 620 300
@@ -1355,6 +1363,7 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-army"
   tap "buy-barracks"
   clock +300
   tap "world" drag 2 0 from 620 300
@@ -1792,6 +1801,7 @@ test "Build list: the Skyguard needs Keep 4, then one is placed for 22,000 gold"
   tap "dev-th"
   clock +200
   tap "shop-open"
+  tap "shop-tab-defenses"
   expect text "buy-status-skyguard" == "Needs Keep 4"
   expect disabled "buy-skyguard"
   tap "shop-close"
@@ -1825,6 +1835,7 @@ test "Village: a built Skyguard stands in a Keep 4 village"
   tap "play"
   clock +700
   tap "shop-open"
+  tap "shop-tab-defenses"
   expect text "buy-status-skyguard" == "Needs Keep 6"
   expect disabled "buy-skyguard"
   tap "shop-close"
@@ -1922,6 +1933,7 @@ test "Build list: the Mage Tower needs Keep 5, then one is placed for 100,000 go
   tap "dev-th"
   clock +200
   tap "shop-open"
+  tap "shop-tab-defenses"
   expect text "buy-status-magetower" == "Needs Keep 5"
   expect disabled "buy-magetower"
   tap "shop-close"
@@ -1955,6 +1967,7 @@ test "Village: a built Mage Tower stands in a Keep 5 village"
   tap "play"
   clock +700
   tap "shop-open"
+  tap "shop-tab-defenses"
   expect text "buy-status-magetower" == "Needs Keep 6"
   expect disabled "buy-magetower"
   tap "shop-close"
@@ -2012,6 +2025,7 @@ test "Pack 5 build list: a Chapel is placed at Keep 5 for 150,000 grain"
   // The Keep's trickle filled both stores while away: 325,000 Grain, 101,500 gold.
   expect state hud.elixir == 325000
   tap "shop-open"
+  tap "shop-tab-army"
   expect text "buy-status-chapel" == "0/1 built"
   clock +300
   screenshot "artifacts/pack-5/build-list-chapel-844.png"
@@ -2027,6 +2041,7 @@ test "Pack 5 build list: a Chapel is placed at Keep 5 for 150,000 grain"
   clock +200
   expect text "buy-status-chapel" == "At limit"
   expect disabled "buy-chapel"
+  tap "shop-tab-defenses"
   expect text "buy-status-skykeg" == "0/2 built"
   tap "buy-skykeg"
   clock +300
@@ -2392,6 +2407,7 @@ test "Heroes: none before Keep 4 and a Dragon Roost; then recruit the Dragon Kni
   expect tree missing "heroes-open"
   tap "dev-rich"
   tap "shop-open"
+  tap "shop-tab-army"
   expect text "buy-cost-dragonroost" == "10 000"
   expect text "buy-status-dragonroost" == "0/1 built"
   tap "buy-dragonroost" hover
@@ -2448,6 +2464,7 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   expect state hud.town_hall == 8
   tap "dev-rich"
   tap "shop-open"
+  tap "shop-tab-army"
   tap "buy-dragonroost" hover
   clock +300
   tap "buy-dragonroost"
@@ -2504,6 +2521,7 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   tap "dev-rich"
   clock +300
   tap "shop-open"
+  tap "shop-tab-army"
   tap "buy-dragonroost" hover
   clock +300
   tap "buy-dragonroost"
@@ -2767,6 +2785,7 @@ test "Quick wins: a moving wall row has Rotate; it turns the row and check place
   tap "dev-rich"
   clock +200
   tap "shop-open"
+  tap "shop-tab-walls"
   tap "buy-wall"
   clock +300
   tap "world" drag 2 0 from 620 300

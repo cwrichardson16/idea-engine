@@ -11,7 +11,9 @@ pub mod fight;
 pub mod referee;
 pub mod cloud;
 pub mod friends;
+pub mod dlog;
 pub mod pvp;
+pub mod sfx;
 pub mod roost;
 pub mod layout;
 pub mod edit;
@@ -972,6 +974,16 @@ pub struct Hud {
     pub friend_out: Vec<friends::FriendReq>,
     pub friend_note: String,
     pub friend_busy: bool,
+    /// The defense log (dlog.rs, migration 022): read once, its rows, what it
+    /// says when it can't load, and the button's badge (defenses not seen yet).
+    pub log_fetched: bool,
+    pub log_rows: Vec<dlog::LogRow>,
+    pub log_note: String,
+    pub log_unseen: u32,
+    /// The raid in hand is a Revenge (no Next).
+    pub pvp_revenge: bool,
+    /// This build's stamp (Settings): the commit of a release build, else "dev".
+    pub build: String,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -1147,6 +1159,9 @@ impl Game for Village {
         w.insert_resource(cloud::Cloud::default());
         w.insert_resource(friends::Friends::default());
         w.insert_resource(pvp::Pvp::default());
+        w.insert_resource(dlog::Log::default());
+        w.insert_resource(sfx::Sfx::default());
+        sfx::define(w);
         draw(w);
     }
 
@@ -1160,12 +1175,15 @@ impl Game for Village {
             look::quality(w, true);
         }
         let now = now_ms(w);
-        w.resource_mut::<Town>().settle(now);
+        let finished = w.resource_mut::<Town>().settle(now);
+        let before = sound_marks(w);
+        let mut loaded = false;
         let commands: Vec<String> = input.messages().iter().map(|m| m.to_string()).collect();
         for cmd in commands {
             note_action(w, &cmd);
             if let Some(rest) = cmd.strip_prefix("load") {
                 load(w, rest.trim());
+                loaded = true;
             } else {
                 command(w, &cmd);
             }
@@ -1178,9 +1196,13 @@ impl Game for Village {
         }
         fight::step(w);
         pvp::step(w);
+        if !loaded {
+            sounds_for(w, before, sound_marks(w), finished);
+        }
         roll_counters(w);
         save(w);
         cloud::step(w, &args.net);
+        sfx::step(w);
         if w.resource::<Town>().builders_busy() > 0 {
             w.busy("builders at work");
         }
@@ -1194,6 +1216,46 @@ impl Game for Village {
     }
 }
 
+/// What the tick's sounds compare before and after it: masons busy, a battle
+/// result showing, troops and spells dropped so far.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Marks {
+    busy: usize,
+    result: bool,
+    drops: u32,
+}
+
+fn sound_marks(w: &World) -> Marks {
+    let f = w.resource::<fight::Fight>();
+    Marks {
+        busy: w.resource::<Town>().builders_busy(),
+        result: f.result.is_some(),
+        drops: f.battle.as_ref().map_or(0, |b| b.deployed + b.cast),
+    }
+}
+
+/// The game's own sounds (sfx.rs), from what this tick changed: a build started
+/// (more masons busy) or finished (a timer ended, or Finish now), troops landed,
+/// a battle ended (victory with a star, else defeat).
+fn sounds_for(w: &mut World, a: Marks, b: Marks, finished: usize) {
+    if finished > 0 || b.busy < a.busy {
+        sfx::build_done(w);
+    } else if b.busy > a.busy {
+        sfx::build_started(w);
+    }
+    if b.drops > a.drops {
+        sfx::deploy(w);
+    }
+    if b.result && !a.result {
+        let won = w.resource::<fight::Fight>().result.as_ref().is_some_and(|r| r.stars > 0);
+        if won {
+            sfx::victory(w);
+        } else {
+            sfx::defeat(w);
+        }
+    }
+}
+
 /// This build, for feedback reports: the git commit a release build was made
 /// from (tools/release-build.sh sets STONEHAVEN_BUILD), else "dev".
 pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
@@ -1203,7 +1265,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 7] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback"];
+const NOT_ACTIONS: [&str; 10] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1564,6 +1626,10 @@ pub fn command(w: &mut World, cmd: &str) {
     if cmd == "restorecode" {
         return cloud::ask_code(w);
     }
+    // Sound (sfx.rs): the Settings switches and a button's tap.
+    if sfx::command(w, cmd) {
+        return;
+    }
     if let Some(code) = cmd.strip_prefix("restore ") {
         return cloud::claim(w, code);
     }
@@ -1580,6 +1646,9 @@ pub fn command(w: &mut World, cmd: &str) {
         return cloud::claim_anki(w, token);
     }
     if friends::command(w, cmd) {
+        return;
+    }
+    if dlog::command(w, cmd) {
         return;
     }
     if cmd == "study open" || cmd == "study close" {
@@ -2281,7 +2350,11 @@ pub fn collect_like(w: &mut World, id: u32, now: u64) -> u32 {
             None => vec![id],
         }
     };
-    ids.into_iter().map(|i| w.resource_mut::<Town>().collect(i, now)).sum()
+    let got: u32 = ids.into_iter().map(|i| w.resource_mut::<Town>().collect(i, now)).sum();
+    if got > 0 {
+        sfx::collect(w);
+    }
+    got
 }
 
 /// A tap on tile (x, z): move the ghost there while placing; otherwise
@@ -5417,6 +5490,12 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         friend_out: fh.outgoing,
         friend_note: fh.note,
         friend_busy: fh.busy,
+        log_fetched: w.resource::<dlog::Log>().fetched,
+        log_rows: dlog::rows(w),
+        log_note: w.resource::<dlog::Log>().note.clone(),
+        log_unseen: if w.resource::<pvp::Pvp>().on { w.resource::<pvp::Pvp>().unseen } else { 0 },
+        pvp_revenge: w.resource::<pvp::Pvp>().revenge,
+        build: BUILD.to_string(),
         ..raid_hud(w)
     }
 }
