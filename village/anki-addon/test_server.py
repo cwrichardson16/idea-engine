@@ -1009,6 +1009,63 @@ def panel_cases():
     check(g, "the save is untouched", "v2|0|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#19,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.3@0", (sv or [{}])[0].get("text"))
 
 
+def panel_action_cases():
+    """Add-on v6: the read-only `panel` action (village numbers without sending reviews). Same key checks as
+    `reviews`; its own one-a-minute limiter on the add-on's last-seen stamp; never touches last_batch_ms."""
+    g = "panelact"
+    P0 = REAL_TODAY - 1
+    p = Player("panelact")
+    cs = [hexid() for _ in range(30)]
+    s, j = p.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs] + filler(300, P0 + 70))
+    check(g, "pair ok", 200, s)
+
+    def panel(key=None, now=None, norate=True, version=6):
+        body = {"action": "panel", "key": key or p.key}
+        if version is not None:
+            body["addon_version"] = version
+        return fn(body, now=now, norate=norate)
+
+    D = P0 + 1
+    s, r = panel(now=at(D, 6))
+    check(g, "no study today: 200, today empty, server day, streak block",
+          (200, None, D, True), (s, r.get("today"), r.get("server_day"), isinstance(r.get("streak"), dict)))
+    s, r = panel(now=at(D, 6), version=None)
+    check(g, "no addon_version: 400", 400, s)
+    rows = session(cs, at(D, 6), CYCLE18)
+    s, _ = p.post(end_of(rows), rows, due=cs)
+    check(g, "reviews ok", 200, s)
+    s, r = panel(now=end_of(rows) + MIN)
+    t = r.get("today") or {}
+    check(g, "after study: today's cards and minutes", (200, 30, True), (s, t.get("cards"), isinstance(t.get("credited_min"), int)))
+    # The real limiter (no test bypass): the first refresh passes, a second within a minute is refused.
+    s1, _ = panel(now=end_of(rows) + 2 * MIN, norate=False)
+    s2, r2 = panel(now=end_of(rows) + 2 * MIN, norate=False)
+    check(g, "limiter: second refresh within a minute is 429", (200, 429, True),
+          (s1, s2, isinstance(r2.get("retry_ms"), int)))
+    # A real send stamps the same clock: a refresh right after it is refused, and the refresh never blocks a send.
+    q = Player("panelact-send")
+    cs2 = [hexid() for _ in range(20)]
+    s, j = q.pair(at(P0, 5), [snap(c, P0 + 1) for c in cs2] + filler(300, P0 + 70))
+    rows2 = session(cs2, at(D, 7), CYCLE18)
+    body = {"action": "reviews", "key": q.key, "anki_day": day_of(end_of(rows2)), "utc_offset_min": OFF,
+            "rollover_hour": ROLL, "reviews": rows2, "due_list": cs2, "held_list": [], "past_due": [], "addon_version": 6}
+    s, _ = fn(body, now=end_of(rows2), norate=False)
+    sp, _ = panel(key=q.key, now=end_of(rows2), norate=False)
+    check(g, "a refresh right after a real send: 429", (200, 429), (s, sp))
+    time.sleep(21)  # the real 20 s batch gap (last_batch_ms is wall-clock), then send again
+    rows3 = session(cs2, end_of(rows2) + 30 * MIN, CYCLE18)
+    s3, j3 = fn({**body, "anki_day": day_of(end_of(rows3)), "reviews": rows3}, now=end_of(rows3), norate=False)
+    check(g, "a refresh never blocks the next real send (20 s gap is last_batch_ms only)", 200, s3 if s3 != 429 else (s3, j3))
+    s, r = panel(key="00000000-0000-4000-8000-000000000000.nope", now=at(D, 9))
+    check(g, "wrong key: 401", 401, s)
+    old = p.key
+    s, _ = p.pair(at(D, 9), [snap(c, D + 1) for c in cs])
+    s, r = panel(key=old, now=at(D, 9))
+    check(g, "revoked key (paired again): 401", (401, True), (s, "paired" in (r.get("error") or "")))
+    s, r = panel(now=at(D, 9))
+    check(g, "the new key works", 200, s)
+
+
 def pre012_case():
     """Run by name only, on a stack WITHOUT migration 012 (mini_lore_sb.sh does this first): the new
     function must pay no card rewards (it couldn't remember them, so every batch would pay again),
@@ -1107,7 +1164,7 @@ def main():
     try:
         only = sys.argv[1:]  # e.g. `test_server.py addon_case` runs one group
         for f in (ramp120_player, fresh_fixtures, cheat_cases, backfill_case, queue_cases, addon_case,
-                  link_day_cases, qr_cases, card_cases, panel_cases, pre012_case):
+                  link_day_cases, qr_cases, card_cases, panel_cases, panel_action_cases, pre012_case):
             # pre012_case only by name (it needs a stack without 012).
             if (not only and f is not pre012_case) or f.__name__ in only:
                 guard("run", f.__name__, f)

@@ -45,6 +45,7 @@ const CODE_MS = 10 * 60_000;
 const QR_MS = 5 * 60_000; // a QR token lives 5 minutes; the add-on shows a fresh one after that
 const QR_PER_HOUR = 30; // QR tokens per address per hour
 const BATCH_GAP_MS = 20_000;
+const PANEL_GAP_MS = 60_000; // the panel refresh (v6+): at most one per device per minute
 const MAX_ROWS = 2_000;
 const MAX_DUE = 30_000;
 const MAX_SNAPSHOT = 50_000;
@@ -268,6 +269,35 @@ Deno.serve(async (req) => {
     if (error || !res?.device) return json({ error: "could not pair" }, 500);
     const countFrom = Number(res.count_from_ms);
     return json({ ok: true, device_key: `${res.device}.${secret}`, paired_ms: now, pair_day: pairDay, count_from_ms: countFrom, info });
+  }
+
+  if (body.action === "panel") {
+    // The Anki panel's refresh (add-on v6+): village numbers and today's counts without sending reviews. Read-only
+    // apart from the "add-on last seen" stamp, which is also its limiter. Never touches last_batch_ms.
+    const dev = await device(body.key);
+    if (!dev) {
+      if (await tooManyWrong()) return json({ error: "too many wrong keys, wait an hour" }, 429);
+      await wrong();
+      return json({ error: "this add-on isn't paired any more (pair again from the game)" }, 401);
+    }
+    if (addonVersion === null) return json({ error: "addon_version required" }, 400);
+    const { data: link } = await admin.from("anki_links").select("utc_offset_min, rollover_hour, info")
+      .eq("player_id", dev.player_id).maybeSingle();
+    if (!link) return json({ error: "this add-on isn't paired any more (pair again from the game)" }, 401);
+    // Checked before seenAddon writes the stamp (a real send stamps it too: a refresh right after one is refused).
+    const seen = Number(link.info?.addon_seen_ms ?? 0);
+    const since = Date.now() - (Number.isFinite(seen) ? seen : 0);
+    if (!noRate && since >= 0 && since < PANEL_GAP_MS) {
+      return json({ error: "slow down: one refresh a minute", retry_ms: PANEL_GAP_MS - since }, 429);
+    }
+    await seenAddon(dev.player_id);
+    const today = ankiDay(now, link.utc_offset_min, link.rollover_hour);
+    const { data: t } = await admin.from("anki_days").select("*").eq("player_id", dev.player_id).eq("day", today)
+      .maybeSingle();
+    return json({
+      ok: true, server_day: today, today: t ? summary(t) : null,
+      ...(await loadPanel(admin, dev.player_id, now, today)),
+    });
   }
 
   if (body.action === "snapshot" || body.action === "reviews") {
