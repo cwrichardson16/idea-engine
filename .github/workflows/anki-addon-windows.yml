@@ -1,0 +1,82 @@
+# The Stonehaven Anki add-on in REAL Anki (from PyPI) on real Windows (ANKI-WINDOWS-TEST-PLAN.md).
+# No secrets, no network to production: the harness uses a temp Anki profile and stubs the add-on's HTTP post.
+name: anki-addon-windows
+
+on:
+  push:
+    paths:
+      - "village/anki-addon/**"
+      - ".github/workflows/anki-addon-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anki-addon-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Anki ${{ matrix.anki }} on Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - anki: "26.9.5"
+            python: "3.12"
+            pins: 'aqt[qt]==26.9.5'
+          - anki: "25.9.5"
+            python: "3.9"
+            pins: "aqt==25.9.5 PyQt6==6.9.1 PyQt6-Qt6==6.9.1 PyQt6-WebEngine==6.8.0 PyQt6-WebEngine-Qt6==6.8.2"
+          - anki: "2.1.50"
+            python: "3.9"
+            pins: "aqt==2.1.50 PyQt6==6.2.3 PyQt6-Qt6==6.2.4 PyQt6-sip==13.4.1 PyQt6-WebEngine==6.2.1 PyQt6-WebEngine-Qt6==6.2.4"
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+      TMP: ${{ runner.temp }}
+      TEMP: ${{ runner.temp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Unit tests (plain Python, before Anki is installed)
+        run: python -m unittest discover -s village/anki-addon/tests -v
+
+      - name: Install Anki ${{ matrix.anki }} from PyPI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ${{ matrix.pins }} protobuf==6.33.6 orjson==3.11.5 psutil
+          python -m pip freeze
+
+      - name: Add-on reads against a real Anki collection
+        run: python -m unittest discover -s village/anki-addon/tests -p 'test_real_anki.py' -v
+
+      - name: Real Anki harness (windowed)
+        timeout-minutes: 8
+        run: |
+          mkdir -p out
+          python village/anki-addon/harness/run.py --out out --window 2>&1 | tee out/run.log
+
+      - name: Check the harness report
+        if: success() || failure()
+        run: python village/anki-addon/harness/check_report.py out "${{ matrix.anki }}"
+
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anki-win-${{ matrix.anki }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: warn
