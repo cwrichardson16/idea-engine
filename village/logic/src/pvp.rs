@@ -589,8 +589,18 @@ fn finished(w: &mut World, rest: &[&str]) {
         }
         let why = rest.get(1).copied().unwrap_or("");
         toast(w, format!("The raid didn't count ({why})"));
+    } else if shown && rest.first() == Some(&"void") {
+        // 024: a raid that ended with nothing sent (time ran out) is void on the server.
+        if let Some(r) = w.resource_mut::<Fight>().result.as_mut() {
+            r.stars = 0;
+        }
+        w.resource_mut::<Pvp>().trophies_won = 0;
+        toast(w, NOTHING_SENT);
     }
 }
+
+/// A PvP raid the server voided because nothing was sent (024): no trophies either way.
+pub const NOTHING_SENT: &str = "Nothing was sent, so this raid doesn't count: no trophies lost.";
 
 /// Raid events from `get_state` (`id:kind:n:day:raid`, oldest first), each
 /// (raid, kind) applied once (`Town::apply_raid`), however often they

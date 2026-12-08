@@ -232,6 +232,36 @@ fn a_pvp_surrender_with_nothing_sent_after_scouting_tells_the_server_no_drops() 
 }
 
 #[test]
+fn a_pvp_raid_that_times_out_with_nothing_sent_says_it_did_not_count() {
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(&mut sim, "1\tok\tTOKEN");
+    net(&mut sim, "2\tok\t0\t\t100,0\t");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match");
+    net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tBerry Hill\t1\t120\t24\t6\t5\t400\t400\t{PLAN}"));
+    let id = until(&mut sim, "begin");
+    net(&mut sim, &format!("{id}\tok\t1"));
+    for _ in 0..400 {
+        sim.run(1000.0);
+        if hud_now(&sim).has_result {
+            break;
+        }
+    }
+    assert!(hud_now(&sim).has_result, "time ran out");
+    let id = until(&mut sim, "finish");
+    net(&mut sim, &format!("{id}\tok\tvoid"));
+    assert_eq!(hud_now(&sim).toast, pvp::NOTHING_SENT);
+}
+
+#[test]
 fn raid_loot_that_storage_cannot_hold_is_said() {
     assert_eq!(pvp::loot_line((300, 200), (0, 0)), "⚔️ Raid loot: +300 🪙 +200 🌾");
     assert_eq!(pvp::loot_line((300, 0), (0, 1500)), "⚔️ Raid loot: +300 🪙 +0 🌾. Storage full: 1 500 grain didn't fit");
