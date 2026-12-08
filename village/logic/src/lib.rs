@@ -1572,15 +1572,24 @@ pub fn toast(w: &mut World, msg: impl Into<String>) {
     let msg = msg.into();
     let raiding = fight::active(w);
     let mut ui = w.resource_mut::<Ui>();
-    // Wave 4: one toast lane, a queue. A different line said while one is fresh
-    // (or waiting under the chest) waits its turn; the same line just stays longer.
+    // Wave 4: one toast lane, a queue. Under the chest moment a different line
+    // waits its turn. Otherwise the newest line (the answer to what the player
+    // just did) shows at once, and one it cut short before its least time goes
+    // back to the head of the queue, so it still gets read. The same line just
+    // stays longer.
     let fresh = !ui.toast.is_empty() && now < ui.toast_until && now < ui.toast_until.saturating_sub(TOAST_MS) + TOAST_MIN_MS;
     let waiting = ui.toast_held && ui.chest_open && !raiding;
-    if (fresh || waiting) && ui.toast != msg {
+    if waiting && ui.toast != msg {
         if !ui.toast_queue.contains(&msg) && ui.toast_queue.len() < TOAST_QUEUE {
             ui.toast_queue.push(msg);
         }
         return;
+    }
+    if fresh && ui.toast != msg {
+        let cut = std::mem::take(&mut ui.toast);
+        ui.toast_queue.retain(|m| *m != cut && *m != msg);
+        ui.toast_queue.insert(0, cut);
+        ui.toast_queue.truncate(TOAST_QUEUE);
     }
     ui.toast = msg;
     ui.toast_until = now + TOAST_MS;

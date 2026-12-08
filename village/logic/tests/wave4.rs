@@ -72,6 +72,20 @@ fn a_second_toast_waits_its_turn_in_the_one_lane() {
 }
 
 #[test]
+fn the_newest_toast_shows_at_once_and_the_one_it_cut_comes_back() {
+    let mut sim = new_sim();
+    sim.run(100.0);
+    toast(sim.world_mut(), "Saved");
+    sim.run(200.0);
+    toast(sim.world_mut(), "That slot is empty");
+    assert_eq!(toast_now(&sim), "That slot is empty", "the answer to the last tap shows at once");
+    sim.run(1300.0);
+    assert_eq!(toast_now(&sim), "Saved", "the cut one gets its turn");
+    sim.run(3000.0);
+    assert_eq!(toast_now(&sim), "");
+}
+
+#[test]
 fn without_a_chest_toasts_are_unchanged() {
     let mut sim = new_sim();
     sim.run(100.0);

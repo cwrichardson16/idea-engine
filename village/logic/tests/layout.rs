@@ -405,8 +405,7 @@ fn layouts_copy_edit_and_apply_in_the_world() {
     assert_eq!((keep(&sim).x, keep(&sim).z), (k.x + 5, k.z));
     // An empty slot can't be applied.
     sim.post("layout apply 3");
-    // (Wave 4: toasts share one lane; this one waits for the last one's least time.)
-    sim.run(1500.0);
+    sim.run(100.0);
     assert!(sim.world().resource::<Ui>().toast.contains("empty"));
     // The slots survive a save and a load.
     let text = sim.world().resource::<Town>().encode();

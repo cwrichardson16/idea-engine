@@ -116,6 +116,7 @@ impl Default for Pvp {
             live: build_live(),
             on: false,
             trophies: 0,
+            trophies_known: false,
             shield_until: 0,
             want_match: false,
             want_revenge: String::new(),
