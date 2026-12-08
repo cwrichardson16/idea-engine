@@ -19,7 +19,7 @@ Clash-style medieval village game powered by real Anki study, for med students. 
 - Builds and test suites run on the mac mini via `tools/mini-test.sh <worktree> <job>`, one heavy job at a time.
 
 ## Always ask Conner first
-- Messages to anyone (he texts Alec himself), the AnkiWeb listing (on hold), money, payments or Pro (on hold), and purchases (he buys packs himself, at most $40).
+- Messages to anyone (he texts Alec himself), deleting any prod account or `players`/`auth.users` row (even a test one an agent made), the AnkiWeb listing (on hold), money, payments or Pro (on hold), and purchases (he buys packs himself, at most $40).
 - Standing OK, after skeptic SHIP plus verifier PASS: game deploys, prod migrations, edge functions, the add-on file on the site, and merging release branches.
 
 ## Art
