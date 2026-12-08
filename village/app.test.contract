@@ -682,8 +682,9 @@ test "Confirm while short opens Get missing; paying starts the upgrade"
   expect state hud.selected.name == "Keep"
   tap "upgrade"
   clock +300
-  expect tree has "upgrade-window"
+  // Wave 4 V-11: one window at a time: Get takes the Upgrade window's place.
   expect tree has "get-window"
+  expect tree missing "upgrade-window"
   tap "get-close"
   clock +300
   expect tree missing "get-window"
@@ -692,6 +693,8 @@ test "Confirm while short opens Get missing; paying starts the upgrade"
   tap "up-need"
   clock +300
   expect tree has "get-window"
+  expect tree missing "upgrade-window"
+  screenshot "artifacts/wave4/get-alone-844.png"
   tap "get-close"
   clock +300
   tap "up-confirm"

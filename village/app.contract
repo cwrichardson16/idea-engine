@@ -2397,7 +2397,9 @@ component Village
               box position="absolute" right="-10%" top="-10%" width="55%" height="70%" border-radius="50%" background-color="#e8f1f8"
               box position="absolute" left="15%" bottom="-25%" width="70%" height="75%" border-radius="50%" background-color="#ffffff"
           // The upgrade confirm (style B, QA wave 2 V-04): before → after, what it unlocks, cost and time.
-          if upOpen and hud.has_selected and (upFor == 0 or hud.selected.id == upFor) and not hud.raiding
+          // V-11 (wave 4): one window at a time: the "Get N" window takes the Upgrade window's place,
+          // which comes back if it is closed without buying.
+          if upOpen and hud.has_selected and (upFor == 0 or hud.selected.id == upFor) and not hud.raiding and hud.offer.n == 0
             BDlg(tid="upgrade-window", label="Upgrade", title=(rowUp ? `Upgrade ${hud.selected.row} ${hud.selected.row == 1 ? "wall" : "walls"} to level ${hud.selected.level + 1}?` : `Upgrade ${hud.selected.name} to level ${hud.selected.level + 1}?`), titleTid="up-title", sub="", width=(big ? "660px" : "min(36rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="up-close", closeLabel="Close", close=closeUpgrade)
               column flex=1 min-height=0 overflow-y="auto" gap=(big ? 12 : 6) padding=(big ? "16px 22px 20px" : "7px 12px 9px")
                 row gap=12 align-items="flex-start"
