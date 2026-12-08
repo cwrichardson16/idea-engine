@@ -2976,6 +2976,11 @@ fn show_tile(w: &mut World, tx: f32, tz: f32) {
     v.pan_z += target.z - g.z;
     v.vel = Vec2::ZERO;
     v.trail.clear();
+    // The drawn camera too: `steer` writes it only when its own tick moves the
+    // view, and this pan lands before it takes its "before".
+    let pose = camera_pose(&v);
+    drop(v);
+    *w.require_mut::<Transform>("camera") = pose;
 }
 
 /// The grid tile under a point on the screen (CSS pixels), if any.

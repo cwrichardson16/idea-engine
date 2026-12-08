@@ -138,8 +138,9 @@ fn a_new_building_lands_where_the_screen_looks() {
         v.pan_z = -9.0;
     }
     sim.run(100.0);
-    sim.world_mut().resource_mut::<Town>().gold = 1_000_000.min(sim.world().resource::<Town>().caps().0);
-    sim.world_mut().resource_mut::<Town>().elixir = 1_000_000.min(sim.world().resource::<Town>().caps().1);
+    let (gcap, ecap) = sim.world().resource::<Town>().caps();
+    sim.world_mut().resource_mut::<Town>().gold = gcap;
+    sim.world_mut().resource_mut::<Town>().elixir = ecap;
     sim.post("buy goldstorage");
     sim.run(200.0);
     let ui = sim.world().resource::<Ui>();
@@ -148,4 +149,29 @@ fn a_new_building_lands_where_the_screen_looks() {
     let (x, y) = (ui.place_x as f32, ui.place_y as f32);
     assert!((844.0 * 0.15..=844.0 * 0.85).contains(&x), "x {x}");
     assert!((390.0 * 0.2..=390.0 * 0.8).contains(&y), "y {y}");
+    // And the drawn camera moved with the view the ✓/✗ and taps use.
+    let pose = camera_pose(&sim.world().resource::<CamView>());
+    let cam = sim.world().require::<Transform>("camera");
+    assert!((cam.position - pose.position).length() < 1e-3, "camera {:?} vs view {:?}", cam.position, pose.position);
+}
+
+#[test]
+fn a_lifted_building_off_screen_pans_the_drawn_camera() {
+    let mut sim = loaded(&keep5("0,0,0,0,0,0,0"));
+    sim.viewport(844.0, 390.0);
+    sim.run(200.0);
+    {
+        let mut v = sim.world_mut().resource_mut::<CamView>();
+        v.pan_x = 9.0;
+        v.pan_z = -9.0;
+    }
+    sim.run(100.0);
+    let before = sim.world().require::<Transform>("camera").position;
+    select(&mut sim, Kind::GoldMine);
+    sim.post("lift");
+    sim.run(50.0);
+    let pose = camera_pose(&sim.world().resource::<CamView>());
+    let cam = sim.world().require::<Transform>("camera").position;
+    assert!((cam - before).length() > 0.5, "the camera did not pan to the lifted Mint");
+    assert!((cam - pose.position).length() < 1e-3, "drawn camera {cam:?} vs view {:?}", pose.position);
 }
