@@ -119,7 +119,11 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   clock +500
   expect text "hud-knowledge" == "30"
   expect text "hud-gold" == "900"
-  expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
+  expect text "toast" == "📚 +30 Knowledge from Anki"
+  // M-05: the chest opens on its own, not in the toast.
+  expect text "chest-name" == "10-minute chest"
+  expect text "chest-reward-0-n" == "+150"
+  expect text "chest-reward-1-n" == "+150"
 
 test "Link Anki shows an 8-letter code and the steps"
   stored guideSeen true

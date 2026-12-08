@@ -897,7 +897,13 @@ fn fetched(w: &mut World, rest: &[&str]) {
             }
         }
         if let Some(said) = said.filter(|s| !s.is_empty()) {
-            told.push(said);
+            // M-05: a chest gets its own opening moment in the UI (`chest <line>`),
+            // not a line in the toast.
+            if matches!(kind, "chest" | "week_chest" | "card_chest") {
+                w.emit(format!("chest {said}"));
+            } else {
+                told.push(said);
+            }
         }
     }
     if !raid_events.is_empty() {

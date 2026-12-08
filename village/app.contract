@@ -554,6 +554,24 @@ keyframes SlideInLeft
 keyframes SlideUp
   from translate="0px 40px" opacity=0
   to translate="0px 0px" opacity=1
+// M-05, a chest opening: it pops in, shakes, its lid swings open with a glow.
+keyframes ChestIn
+  from scale=0 opacity=0
+  70% scale=1.15 opacity=1
+  to scale=1 opacity=1
+keyframes ChestShake
+  from rotate="0deg"
+  20% rotate="-9deg"
+  40% rotate="8deg"
+  60% rotate="-6deg"
+  80% rotate="4deg"
+  to rotate="0deg"
+keyframes LidOpen
+  from rotate="0deg" translate="0px 0px"
+  to rotate="-28deg" translate="-10px -30px"
+keyframes GlowIn
+  from opacity=0 scale=0.4
+  to opacity=1 scale=1
 // Clouds cover the screen, then part (into a raid and back home).
 keyframes CloudsPart
   from opacity=1 scale=1
@@ -695,6 +713,11 @@ component Village
   // Edit mode (BASE-EDIT-PLAN.md): the Layouts window, and the slot being renamed with its draft name.
   state layoutsOpen = false
   state renameSlot = 0
+  // M-05: study chests waiting to be opened (the world's `chest <line>`), one at a
+  // time; a tap skips the opening, Collect takes the next.
+  state chestQ: string[] = []
+  state chestSeq = 0
+  state chestSkip = false
   state nameDraft = ""
   resource hud = exactSurface("world") as shape Hud
   // The cloud call the world asked for (village/data), answered into the world's `net`.
@@ -704,6 +727,11 @@ component Village
   resource perf = exactCanvasPerformance("world") as shape Perf
   // Narrow screens drop the name bar and move the masons under the level ring.
   derive compact = vp.width < 640
+  // The chest being opened: "🎁 10-minute chest: +150 🪙 +150 🌾", its name and what it pays.
+  derive chestLine = chestQ.slice(0, 1).join("")
+  derive chestName = chestLine.split(": +").slice(0, 1).join("").split(" opened, but").slice(0, 1).join("").slice(3)
+  derive chestPays = chestLine.split(": +").slice(1).join(": +").split("+").map(x => x.trim()).filter(x => x != "")
+  derive chestNote = chestLine.includes(": +") ? "" : chestLine.split(" opened, but ").slice(1).map(x => `Opened, but ${x}`).join("")
   // The map's row height (px): one level a row, room for its stars, fort and plaque.
   derive mapRow = big ? 110 : 96
   // The feedback panel after Send: "thanks" only once the server took this report,
@@ -743,6 +771,14 @@ component Village
   // Display pixels per point, for the world's render size (Rust's RENDER_PX).
   derive dpr = match vp.devicePixelRatio { case some(r) => r, case none => 0 }
   state portraitOk = false
+
+  action chestTap
+    chestSkip = true
+
+  action chestCollect
+    chestQ = chestQ.slice(1)
+    chestSeq = chestSeq + 1
+    chestSkip = false
 
   action playUpright
     portraitOk = true
@@ -801,6 +837,8 @@ component Village
       friendsOpen = false
       playing = false
     // Bought what was missing, but every mason is busy: the masons prompt.
+    if t.startsWith("chest ")
+      chestQ = chestQ.concat([t.slice(6)])
     if t.startsWith("open busy ")
       busyWhat = t.slice(10)
       upOpen = false
@@ -1538,6 +1576,44 @@ component Village
                         text "Edit"
                       button class=Press press=send(`layout copy ${l.slot}`) testId=`layout-copy-${l.slot}` aria-label=`Copy current base into ${l.name}` flex=2 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
                         text "Copy current base"
+          // M-05: a study chest opens. It pops in, shakes and its lid swings open (drawn
+          // here, no image files), then each reward rises with its count, then Collect:
+          // about 2.2 s in all. A tap anywhere shows everything at once.
+          if chestQ.length > 0 and not hud.raiding
+            for q in [chestSeq] key=q
+              button class=Press press=chestTap testId="chest" aria-label=`${chestName} opened: tap to see it all` position="absolute" top=0 left=0 right=0 bottom=0 padding=0 border-width=0 background-color="#28190ab3" z-index=14 display="flex" align-items="center" justify-content="center" cursor="pointer"
+              column testId="chest-moment" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 460 : 320) max-width="calc(100% - 24px)" align-items="center" gap=(low ? 4 : 10) pointer-events="none" z-index=15 color="#ffffff" font-family=bTitle() font-weight=800 text-shadow="0 2px 2px #50230599"
+                text chestName testId="chest-name" font-size=(big ? 34 : 24) line-height=1.1 text-align="center" animation=(chestSkip ? "none" : "SlideUp 250ms ease-out both")
+                // The chest: a glow behind it, the box with its gold band and lock, the lid.
+                box testId="chest-art" position="relative" width=(big ? 150 : (low ? 92 : 112)) height=(big ? 130 : (low ? 80 : 98)) flex-shrink=0 animation=(chestSkip ? "none" : "ChestIn 320ms ease-out both")
+                  box aria-hidden=true position="absolute" left="-40%" right="-40%" top="-40%" bottom="-30%" border-radius="50%" background-image="radial-gradient(circle, #fff3b0 0%, #ffd36b88 35%, #ffd36b00 70%)" animation=(chestSkip ? "none" : "GlowIn 300ms ease-out 900ms both")
+                  box position="absolute" left=0 right=0 bottom=0 height="62%" animation=(chestSkip ? "none" : "ChestShake 520ms ease-in-out 320ms both")
+                    box position="absolute" left=0 right=0 top=0 bottom=0 border-radius="10px 10px 14px 14px" background-image="linear-gradient(180deg, #b8743c 0%, #8a4f22 100%)" box-shadow="inset 0 0 0 3px #5a2e10, 0 6px 12px #00000066"
+                    box position="absolute" left="44%" width="12%" top=0 bottom=0 background-color="#f2c14e" box-shadow="inset 0 0 0 2px #a8650a"
+                    box position="absolute" left=0 right=0 top="18%" height="14%" background-color="#f2c14e" box-shadow="inset 0 0 0 2px #a8650a"
+                    box position="absolute" left="40%" width="20%" top="30%" height="30%" border-radius=5 background-color="#ffe08a" box-shadow="inset 0 0 0 2px #a8650a"
+                  box position="absolute" left="-3%" right="-3%" bottom="58%" height="34%" transform-origin="0% 100%" border-radius="40px 40px 6px 6px" background-image="linear-gradient(180deg, #c98446 0%, #9b5c2b 100%)" box-shadow="inset 0 0 0 3px #5a2e10" animation=(chestSkip ? "none" : "LidOpen 300ms ease-out 850ms both")
+                    box position="absolute" left="44%" width="12%" top=0 bottom=0 background-color="#f2c14e" box-shadow="inset 0 0 0 2px #a8650a"
+                if chestNote != ""
+                  text chestNote testId="chest-note" font-family=bBody() font-size=(big ? 18 : 14) text-align="center" animation=(chestSkip ? "none" : "SlideUp 300ms ease-out 1150ms both")
+                row testId="chest-rewards" gap=(big ? 12 : 8) justify-content="center" flex-wrap="wrap"
+                  for i in range(chestPays.length) key=i
+                    for pay in chestPays.slice(i, i + 1) key=pay
+                      row testId=`chest-reward-${i}` gap=4 align-items="center" padding=(big ? "6px 16px 6px 10px" : "4px 12px 4px 7px") border-radius=14 background-color="#fdf6e7" box-shadow="0 0 0 2.5px #e9dcc2, 0 0 0 4px #7b6a52, 0 6px 12px #00000055" color="#3d220c" text-shadow="none" animation=(chestSkip ? "none" : `SlideUp 300ms ease-out ${1150 + i * 300}ms both`)
+                        if pay.endsWith("🪙")
+                          Icon(name="gold", size=(big ? 40 : 30))
+                        if pay.endsWith("🌾")
+                          Icon(name="grain", size=(big ? 40 : 30))
+                        if pay.endsWith("👑")
+                          Icon(name="crown", size=(big ? 40 : 30))
+                        if pay.endsWith("Lore")
+                          text "📜" font-size=(big ? 32 : 24)
+                        text `+${pay.split(" ").slice(0, 1).join("")}` testId=`chest-reward-${i}-n` font-size=(big ? 26 : 20) font-variant-numeric="tabular-nums"
+                        if pay.endsWith("Lore")
+                          text "Lore" font-size=(big ? 20 : 15) color="#7a4fb8"
+              box position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 10px)" : "calc(env(safe-area-inset-bottom) + 18%)") left="50%" translate="-50% 0px" z-index=16 animation=(chestSkip ? "none" : "SlideUp 250ms ease-out 2000ms both")
+                BBtn(tid="chest-collect", kind="green", dis=false, big=big, h=(big ? 56 : 46), min=160, label=(chestQ.length > 1 ? "Collect, then the next chest" : "Collect"), press=chestCollect)
+                  text (chestQ.length > 1 ? `Collect (${chestQ.length - 1} more)` : "Collect")
           // Above any open window (V-11: a reason said while the Upgrade card is open).
           if hud.toast != ""
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
