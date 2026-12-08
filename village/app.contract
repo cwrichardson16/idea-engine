@@ -1820,9 +1820,9 @@ component Village
               if hud.place_reason != ""
                 text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
             // ✓ and ✗ float just above the building being placed or moved,
-            // and follow it (kept on screen); near the top they go just below
-            // it instead of under the HUD's bars (V-02).
-            row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(hud.place_y - (hud.move_rotate ? 84 : 64) < (big ? 150 : 110) ? hud.place_y + 36 : hud.place_y - (hud.move_rotate ? 84 : 64), vp.height - 72)}px` gap=12 z-index=4
+            // and follow it (kept on screen). A new or lifted piece is panned
+            // into the middle of the screen first (V-02), so they clear the bars.
+            row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(max(hud.place_y - (hud.move_rotate ? 84 : 64), big ? 96 : 60), vp.height - 72)}px` gap=12 z-index=4
               button class=Press press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
                 text "✕"
               // A lifted wall row turns a quarter about its middle (owner 2026-12-03 #11).
