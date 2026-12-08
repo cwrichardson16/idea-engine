@@ -1377,7 +1377,7 @@ component Village
               button class=Press press=storeAt("crowns") testId="gems-plus" aria-label="Store" width=26 height=26 padding=0 border-radius=7 background-color="#4caf50" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #2e7d32" display="flex" align-items="center" justify-content="center"
                 text "+" font-size=20 margin-top=-2
               button class=Press press=storeAt("crowns") testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
-                ResBar(tid="hud-gems", label=fmtBar(hud.gems), fill=0, color="#f6a043", icon="crown", wide=154)
+                ResBar(tid="hud-gems", label=fmtBar(hud.gems), fill=0, color="#f6a043", icon="crown", wide=124)
             button class=Press press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=154)
           // Left edge: the drawer tab opens the Study panel (Anki).
