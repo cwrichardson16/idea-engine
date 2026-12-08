@@ -152,6 +152,41 @@ test "Wave 3: the Build list has four tabs and remembers the last one (667, 844,
   expect layout "shop-tab-army" height >= 44
   screenshot "artifacts/wave3/shop-army-1440.png"
 
+// Wave 3b: each Build tab's label (with its side padding) sits inside its tab: "Resources"
+// was 2px too wide at 667 and 844 (verifier: scrollWidth 82 > 80).
+test "Wave 3b: the four Build tabs' labels fit at 667, 844 and 1440"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "shop-open"
+  clock +300
+  expect layout "shop-tab-resources-label" left >= layout "shop-tab-resources" left
+  expect layout "shop-tab-resources-label" right <= layout "shop-tab-resources" right
+  expect layout "shop-tab-defenses-label" left >= layout "shop-tab-defenses" left
+  expect layout "shop-tab-defenses-label" right <= layout "shop-tab-defenses" right
+  expect layout "shop-tab-army-label" right <= layout "shop-tab-army" right
+  expect layout "shop-tab-walls-label" right <= layout "shop-tab-walls" right
+  expect layout "shop-tab-walls" right <= layout "shop" right
+  expect layout "shop-tab-army-label" centerX == layout "shop-tab-army" centerX within 1
+  expect layout "shop-tab-resources-label" centerX == layout "shop-tab-resources" centerX within 1
+  screenshot "artifacts/wave3b/shop-tabs-667.png"
+  resize 844x390
+  clock +300
+  expect layout "shop-tab-resources-label" left >= layout "shop-tab-resources" left
+  expect layout "shop-tab-resources-label" right <= layout "shop-tab-resources" right
+  expect layout "shop-tab-defenses-label" right <= layout "shop-tab-defenses" right
+  expect layout "shop-tab-walls" right <= layout "shop" right
+  screenshot "artifacts/wave3b/shop-tabs-844.png"
+  resize 1440x900
+  clock +300
+  expect layout "shop-tab-resources-label" left >= layout "shop-tab-resources" left
+  expect layout "shop-tab-resources-label" right <= layout "shop-tab-resources" right
+  expect layout "shop-tab-defenses-label" right <= layout "shop-tab-defenses" right
+  expect layout "shop-tab-walls" right <= layout "shop" right
+  expect layout "shop-tab-army-label" centerX == layout "shop-tab-army" centerX within 1
+  screenshot "artifacts/wave3b/shop-tabs-1440.png"
+
 test "Wave 3: Settings switch sound and music and show the version (667, 844, 1440)"
   stored guideSeen true
   size 667x375
