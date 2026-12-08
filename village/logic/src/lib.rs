@@ -11,6 +11,7 @@ pub mod fight;
 pub mod referee;
 pub mod cloud;
 pub mod friends;
+pub mod dlog;
 pub mod pvp;
 pub mod roost;
 pub mod layout;
@@ -972,6 +973,14 @@ pub struct Hud {
     pub friend_out: Vec<friends::FriendReq>,
     pub friend_note: String,
     pub friend_busy: bool,
+    /// The defense log (dlog.rs, migration 022): read once, its rows, what it
+    /// says when it can't load, and the button's badge (defenses not seen yet).
+    pub log_fetched: bool,
+    pub log_rows: Vec<dlog::LogRow>,
+    pub log_note: String,
+    pub log_unseen: u32,
+    /// The raid in hand is a Revenge (no Next).
+    pub pvp_revenge: bool,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -1147,6 +1156,7 @@ impl Game for Village {
         w.insert_resource(cloud::Cloud::default());
         w.insert_resource(friends::Friends::default());
         w.insert_resource(pvp::Pvp::default());
+        w.insert_resource(dlog::Log::default());
         draw(w);
     }
 
@@ -1580,6 +1590,9 @@ pub fn command(w: &mut World, cmd: &str) {
         return cloud::claim_anki(w, token);
     }
     if friends::command(w, cmd) {
+        return;
+    }
+    if dlog::command(w, cmd) {
         return;
     }
     if cmd == "study open" || cmd == "study close" {
@@ -5417,6 +5430,11 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         friend_out: fh.outgoing,
         friend_note: fh.note,
         friend_busy: fh.busy,
+        log_fetched: w.resource::<dlog::Log>().fetched,
+        log_rows: dlog::rows(w),
+        log_note: w.resource::<dlog::Log>().note.clone(),
+        log_unseen: if w.resource::<pvp::Pvp>().on { w.resource::<pvp::Pvp>().unseen } else { 0 },
+        pvp_revenge: w.resource::<pvp::Pvp>().revenge,
         ..raid_hud(w)
     }
 }

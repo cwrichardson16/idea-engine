@@ -333,7 +333,7 @@ pub fn step(w: &mut World, net: &str) {
     // Friends (friends.rs): an add/accept/remove, or the open board's read. Signed in, not mid-raid.
     if c.step == Step::Ready && !c.token.is_empty() && !raid {
         drop(c);
-        let ask = friends::next_ask(w, now);
+        let ask = friends::next_ask(w, now).or_else(|| dlog::next_ask(w, now));
         c = w.resource_mut::<Cloud>();
         if let Some((kind, args)) = ask {
             let t = c.token.clone();
@@ -438,7 +438,15 @@ fn answer(w: &mut World, line: &str, now: u64) {
     if kind == "ankicode" || kind == "anki" || kind == "ankiqr" {
         return anki_answer(w, &kind, what, &rest, now);
     }
-    if kind == "match" || kind == "begin" || kind == "finish" {
+    if kind == "dlog" {
+        if dlog::answer(w, what, &rest) {
+            let mut c = w.resource_mut::<Cloud>();
+            c.token.clear();
+            c.step = Step::SignIn;
+        }
+        return;
+    }
+    if kind == "match" || kind == "revenge" || kind == "begin" || kind == "finish" {
         match what {
             "auth" => {
                 let mut c = w.resource_mut::<Cloud>();
@@ -461,7 +469,7 @@ fn answer(w: &mut World, line: &str, now: u64) {
         if kind == "begin" && (what == "offline" || what == "auth") {
             return;
         }
-        if kind == "match" && what == "auth" {
+        if (kind == "match" || kind == "revenge") && what == "auth" {
             return;
         }
         return pvp::answer(w, &kind, what, &rest);
@@ -794,6 +802,7 @@ pub fn fresh_start(w: &mut World) {
     w.insert_resource(Cloud::default());
     w.insert_resource(friends::Friends::default());
     w.insert_resource(pvp::Pvp::default());
+    w.insert_resource(crate::dlog::Log::default());
     w.emit("erased".to_string());
 }
 
@@ -821,12 +830,17 @@ fn fetched(w: &mut World, rest: &[&str]) {
         _ => (rest[2], rest[3]),
     };
     {
+        let log_open = w.resource::<dlog::Log>().watch;
         let mut p = w.resource_mut::<pvp::Pvp>();
         // The ship switch AND the server's block (pvp.rs `PVP_LIVE`).
         p.on = p.live && !pvp_block.is_empty();
         let mut f = pvp_block.split(',');
         if let Some(t) = f.next().and_then(|t| t.parse().ok()) {
             p.trophies = t;
+        }
+        // The log button's badge: defenses not yet seen in the log (022 marks them as it reads).
+        if !pvp_block.is_empty() {
+            p.unseen = if log_open { 0 } else { pvp_block.split(',').nth(1).and_then(|u| u.parse().ok()).unwrap_or(0) };
         }
         // `trophies,unseen,shield_ms`: my shield, as the server holds it now
         // (a raid on me gives one); a block without it means none.

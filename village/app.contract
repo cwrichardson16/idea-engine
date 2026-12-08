@@ -246,6 +246,20 @@ shape FriendReq
   name: string
   tid: string
 
+shape LogRow
+  tid: string
+  raid: string
+  name: string
+  keep: number
+  ago: string
+  stars: number
+  percent: number
+  gold: number
+  grain: number
+  trophies: number
+  can: bool
+  why: string
+
 shape Hud
   gold: number
   gold_shown: number
@@ -445,6 +459,11 @@ shape Hud
   friend_out: FriendReq[]
   friend_note: string
   friend_busy: bool
+  log_fetched: bool
+  log_rows: LogRow[]
+  log_note: string
+  log_unseen: number
+  pvp_revenge: bool
 
 shape Time
   epochAtZero: number
@@ -679,6 +698,10 @@ component Village
   state friendDraft = ""
   state friendSure = ""
   state studyOpen = false
+  // The defense log (QA wave 3, F-02; migration 022), and the raid whose Revenge
+  // waits for "it ends your shield" to be confirmed ("" none).
+  state logOpen = false
+  state revengeAsk = ""
   state heroesOpen = false
   state claimDraft = ""
   // "Your study data" (ship-kit/PRIVACY.md): the note's window, and "Erase my data"'s
@@ -839,6 +862,7 @@ component Village
       privacyOpen = false
       accountOpen = false
       friendsOpen = false
+      logOpen = false
       playing = false
     // Bought what was missing, but every mason is busy: the masons prompt.
     if t.startsWith("chest ")
@@ -909,6 +933,33 @@ component Village
   action toggleAccount
     note = ""
     accountOpen = not accountOpen
+
+  // The defense log: the world reads it from the server while it is open.
+  action toggleLog
+    note = ""
+    let open = not logOpen
+    logOpen = open
+    revengeAsk = ""
+    postMessage(open ? "log open" : "log close", "world")
+
+  // "You were raided!"'s button: close it and open the log.
+  action raidedLog
+    postMessage("raidedok", "world")
+    logOpen = true
+    revengeAsk = ""
+    postMessage("log open", "world")
+
+  // Revenge: attacking ends your shield, so with one it asks first.
+  action revenge(raid: string)
+    if hud.pvp_shield_h > 0 and revengeAsk != raid
+      revengeAsk = raid
+    else
+      revengeAsk = ""
+      logOpen = false
+      postMessage(`revenge ${raid}`, "world")
+
+  action revengeNo
+    revengeAsk = ""
 
   // The first-run guide: Next, Back, Skip (any step), and Replay from Settings.
   action guideNext
@@ -1474,8 +1525,11 @@ component Village
           // sit in a row along the top of Attack, and step aside while Study is open.
           if not hud.raiding and hud.placing == "" and not hud.editing and not (low and studyOpen)
             column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" flex-direction=(low ? "row" : "column") gap=6 scale=k transform-origin="bottom left"
-              button class=Press press=showNote("The battle log is coming soon.") testId="log-open" aria-label="Battle log" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press press=toggleLog testId="log-open" aria-label=(hud.log_unseen > 0 ? `Defense log: ${hud.log_unseen} new` : "Defense log") aria-expanded=logOpen position="relative" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="log", size=38)
+                // New defenses not seen in the log yet (Clash's red count).
+                if hud.log_unseen > 0
+                  text (hud.log_unseen > 9 ? "9+" : `${hud.log_unseen}`) testId="log-badge" position="absolute" right=-7 top=-7 min-width=20 height=20 box-sizing="border-box" padding="0 4px" line-height="17px" text-align="center" font-size=13 border-radius=10 background-color="#e53935" border-width=1.5 border-style="solid" border-color="#ffffff"
               button class=Press press=openTroops testId="army-open" position="relative" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="troops", size=36)
                 // Red "!" until the army is full (Clash), trained or training.
@@ -1780,6 +1834,48 @@ component Village
                     text "Friends you accept see your name, Keep level, trophies and study minutes this week." testId="friends-privacy-line" font-size=(big ? 13 : 10) line-height=1.25 color="#8a6a4a" text-align="center"
                     button class=Press press=openPrivacy testId="friends-privacy-open" padding="2px 6px" border-width=0 background-color="transparent" color="#a8550a" font-family=bTitle() font-size=(big ? 14 : 11) text-decoration="underline"
                       text "Your study data"
+          // The defense log (QA wave 3, F-02; style B): who raided this village, when,
+          // stars, %, the loot they took and the trophies; Revenge on their current base
+          // (12 hours, once; the line under it says the time left or why not).
+          if logOpen and not hud.raiding
+            BDlg(tid="log", label="Defense log", title="Defense log", titleTid="log-title", sub="Who raided your village", width=(big ? "min(820px, calc(100% - 72px))" : "min(40rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="log-close", closeLabel="Close", close=toggleLog)
+              column testId="log-list" flex=1 min-height=0 overflow-y="auto" gap=(big ? 10 : 6) padding=(big ? "16px 20px 20px" : (low ? "6px 10px 8px" : "8px 10px 10px"))
+                if not hud.pvp_on
+                  text "Raids between players open soon." testId="log-soon" padding=12 text-align="center" font-size=(big ? 17 : 13) color="#8a6a4a"
+                else if not hud.log_fetched
+                  text (hud.log_note != "" ? hud.log_note : "Loading the log…") testId="log-loading" padding=12 text-align="center" font-size=(big ? 17 : 13) color="#8a6a4a"
+                else if hud.log_rows.length == 0
+                  column testId="log-empty" align-items="center" gap=4 padding=(big ? 20 : 10)
+                    Icon(name="shield", size=(big ? 64 : 44))
+                    text "No one has raided your village yet." font-family=bTitle() font-size=(big ? 20 : 15) color="#3d220c" text-align="center"
+                    text "When someone does, they show here, and you can take revenge." font-size=(big ? 15 : 12) color="#8a6a4a" text-align="center"
+                else
+                  for r in hud.log_rows key=r.tid
+                    row testId=r.tid flex-shrink=0 align-items="center" gap=(big ? 12 : 7) min-height=(big ? 76 : 54) box-sizing="border-box" padding=(big ? "8px 12px" : "4px 8px") border-radius=(big ? 16 : 12) background-color="#fffaf0" box-shadow=bCard()
+                      BPic(pic="keep", level=r.keep, size=(big ? 52 : 36), tid=`${r.tid}-keep`)
+                      column flex=1 min-width=0 gap=0
+                        text r.name testId=`${r.tid}-name` font-family=bTitle() font-size=(big ? 20 : 15) line-height=1.15 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        text `Keep ${r.keep} · ${r.ago}` testId=`${r.tid}-when` font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a" white-space="nowrap"
+                      column flex-shrink=0 align-items="center" gap=0
+                        row gap=0
+                          for i in range(3) key=i
+                            text "★" font-size=(big ? 22 : 15) line-height=1 color=(i < r.stars ? "#f2a516" : "#dccbaa")
+                        text `${r.percent}%` testId=`${r.tid}-pct` font-family=bTitle() font-size=(big ? 15 : 11) color="#3d220c"
+                      column flex-shrink=0 gap=0 align-items="flex-end" min-width=(big ? 96 : 66)
+                        row gap=2 align-items="center"
+                          Icon(name="gold", size=(big ? 20 : 15))
+                          text (r.gold > 0 ? `−${fmt(r.gold)}` : "0") testId=`${r.tid}-gold` font-family=bTitle() font-size=(big ? 15 : 11) color=(r.gold > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
+                        row gap=2 align-items="center"
+                          Icon(name="grain", size=(big ? 20 : 15))
+                          text (r.grain > 0 ? `−${fmt(r.grain)}` : "0") testId=`${r.tid}-grain` font-family=bTitle() font-size=(big ? 15 : 11) color=(r.grain > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
+                      row flex-shrink=0 gap=1 align-items="center" min-width=(big ? 58 : 40)
+                        Icon(name="trophy", size=(big ? 22 : 16))
+                        text (r.trophies >= 0 ? `+${r.trophies}` : `−${0 - r.trophies}`) testId=`${r.tid}-trophies` font-family=bTitle() font-size=(big ? 16 : 12) color=(r.trophies >= 0 ? "#2e7d32" : "#c0392b")
+                      column flex-shrink=0 gap=(big ? 6 : 4) align-items="center" width=(big ? 140 : 92) padding="2px 0"
+                        BBtn(tid=`${r.tid}-revenge`, kind=(r.can ? (revengeAsk == r.raid ? "red" : "amber") : "off"), dis=(not r.can), big=big, h=(big ? 44 : 32), min=(big ? 120 : 82), label=(r.can ? `Revenge on ${r.name}` : `Revenge: ${r.why}`), press=revenge(r.raid))
+                          text (revengeAsk == r.raid ? "Attack?" : "Revenge")
+                        text (revengeAsk == r.raid ? "Ends your shield" : r.why) testId=`${r.tid}-why` font-size=(big ? 12 : 9) line-height=1.15 color=(r.can ? "#a8550a" : "#8a6a4a") text-align="center"
+                  text "Revenge lasts 12 hours and attacks their village as it is now." testId="log-rule" flex-shrink=0 padding-top=2 font-size=(big ? 13 : 10) color="#8a6a4a" text-align="center"
           // The Study panel (style B, QA wave 2 M-04): the wood bar with its ✕, your level
           // and today's study on the left, Anki's link on the right; the body scrolls and
           // Close stays on screen under it, even on a 667x375 phone.
@@ -2594,10 +2690,13 @@ component Village
             // Gold) or End (no drop yet: nothing lost); then Surrender.
             if hud.pvp and hud.raid_scouting
               column position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" gap=8 align-items="stretch"
-                button class=Press min-height=44 press=send("next") testId="pvp-next" aria-label=`Next, costs ${hud.pvp_cost} gold` padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("amber") background-image=bImg("amber") box-shadow=bRing("amber") text-shadow="0 2px 0 #50230573" display="flex" align-items="center" justify-content="center" gap=6
-                  text "Next ▶"
-                  Icon(name="gold", size=20)
-                  text fmt(hud.pvp_cost) font-variant-numeric="tabular-nums"
+                if hud.pvp_revenge
+                  text "Revenge!" testId="pvp-revenge" padding="6px 12px" text-align="center" font-family=bTitle() font-size=18 border-radius=12 background-color="#c0392b" box-shadow="0 0 0 2px #ffffff, 0 3px 0 #7e2018"
+                else
+                  button class=Press min-height=44 press=send("next") testId="pvp-next" aria-label=`Next, costs ${hud.pvp_cost} gold` padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("amber") background-image=bImg("amber") box-shadow=bRing("amber") text-shadow="0 2px 0 #50230573" display="flex" align-items="center" justify-content="center" gap=6
+                    text "Next ▶"
+                    Icon(name="gold", size=20)
+                    text fmt(hud.pvp_cost) font-variant-numeric="tabular-nums"
                 button class=Press min-height=44 press=send("endraid") testId="pvp-end" padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("stone") background-image=bImg("stone") box-shadow=bRing("stone") color=bInk("stone") text-shadow="none"
                   text "End"
             else
@@ -2678,8 +2777,11 @@ component Village
                   Icon(name="grain", size=26)
                   text `−${fmt(hud.raided_grain)}` testId="raided-grain" font-family=bTitle() font-size=20 font-variant-numeric="tabular-nums" color="#c0392b"
                 text `Lost ${fmt(hud.raided_gold)} gold · ${fmt(hud.raided_grain)} grain` testId="raided-loss" font-size=13 color="#8a6a4a"
-                BBtn(tid="raided-ok", kind="green", dis=false, big=big, h=(big ? 54 : 44), min=120, label="OK", press=send("raidedok"))
-                  text "OK"
+                row gap=10
+                  BBtn(tid="raided-log", kind="amber", dis=false, big=big, h=(big ? 54 : 44), min=120, label="See the log", press=raidedLog)
+                    text "See the log"
+                  BBtn(tid="raided-ok", kind="green", dis=false, big=big, h=(big ? 54 : 44), min=100, label="OK", press=send("raidedok"))
+                    text "OK"
           // Phones held upright: the game is landscape; say so (and allow playing on).
           if portrait and not portraitOk
             column testId="turn-phone" position="absolute" top=0 left=0 right=0 bottom=0 align-items="center" justify-content="center" gap=16 padding=24 background-color="#1b2433e6" z-index=9
