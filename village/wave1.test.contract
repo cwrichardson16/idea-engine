@@ -19,12 +19,12 @@ test "Wave 1 M-03: a moved village shows the blocking card at 844, 667 and 1440"
   expect state hud.moved == true
   expect tree has "moved"
   expect text "moved-title" == "Your village moved to another device"
-  expect text "moved-line" == "It is played there now, so nothing done here would be saved. Reload to continue."
-  expect tree has "moved-reload"
+  expect text "moved-line" == "It is played there now, so nothing done here would be saved, and reloading won't bring it back. To play it here, make a restore code in Settings on that device and type it below."
+  // No Reload button: a reload signs in with the refused account and lands here again.
+  expect tree missing "moved-reload"
   expect tree has "moved-claim-input"
   expect layout "moved" top >= 0
   expect layout "moved" bottom <= 390
-  expect layout "moved-reload" bottom <= 390
   expect layout "moved-claim" bottom <= 390
   screenshot "artifacts/wave1/M03-moved-844.png"
   resize 667x375
@@ -239,3 +239,37 @@ test "Wave 1 V-10: finishing with too little Knowledge says Not enough, without 
   expect tree missing "sure-window"
   expect tree has "note"
   screenshot "artifacts/wave1/V10-short-844.png"
+
+// V-11: a Keep upgrade bigger than the Treasury holds: "Storage can't hold…" is
+// said at once, above the Upgrade card that opens with it (it was hidden behind).
+test "Wave 1 V-11: the storage-can't-hold line shows over the Upgrade card at 667, 844 and 1440"
+  stored guideSeen true
+  stored village "v2|5000|0,750,250,0,5;1,0,2,20,20,0,0,0,0;2,1,1,15,20,0,0,0,0;3,2,1,20,26,0,0,0,0;4,5,1,15,26,0,0,0,0#0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#13,0###1,1,1,1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.selected.name == "Keep"
+  tap "upgrade"
+  clock +300
+  expect tree has "up-need"
+  expect tree missing "get-window"
+  expect tree has "toast"
+  expect layout "toast" top >= 0
+  expect layout "toast" bottom <= 390
+  screenshot "artifacts/wave1/V11-toast-844.png"
+  resize 667x375
+  clock +300
+  tap "up-need"
+  clock +300
+  expect tree has "toast"
+  expect layout "toast" bottom <= 375
+  expect layout "toast" right <= 667
+  screenshot "artifacts/wave1/V11-toast-667.png"
+  resize 1440x900
+  clock +300
+  tap "up-need"
+  clock +300
+  expect tree has "toast"
+  screenshot "artifacts/wave1/V11-toast-1440.png"
