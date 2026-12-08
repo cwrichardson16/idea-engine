@@ -21,7 +21,7 @@ LINK_WINDOW_DELAY_S = 3  # after a profile opens unlinked, the "Link Stonehaven"
 PANEL_AFTER_SYNC_S = 2  # debounce: a sync burst redraws the home-screen panel once
 
 _state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None,
-          "report": None, "report_action": None,
+          "report": None, "report_action": None, "update_ready": None,
           "panel_hooked": False, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
 
 
@@ -461,6 +461,10 @@ def _check_update():
             return
         if not new or not mw.col:
             return
+        # Kept for this Anki session: the panel shows "Update ready" (with Download) in every state until
+        # Anki restarts on the new version, even after "Later" on the once-a-day notice below.
+        _state["update_ready"] = new
+        _panel_refresh()
         c = _conf()
         if not core.update_notice_due(c.get("update_notice_s")):
             return
@@ -490,6 +494,15 @@ def _update_notice(new):
     lay.addLayout(row)
     _state["update"] = d  # keep a reference while it shows
     d.show()
+
+
+def open_update():
+    """The panel's Download: opens the https link check_update found (kept here, never taken from the page)."""
+    from aqt.utils import openLink
+
+    u = panel.update_ready(_state.get("update_ready"), core.local_version())
+    if u:
+        openLink(u["url"])
 
 
 # ---------------------------------------------------------------- the home-screen panel (ANKI-PANEL-PLAN.md)
@@ -526,7 +539,7 @@ def panel_html():
         c = _conf()
         frame = core.GAME_URL if c.get("village_iframe") is True and _link().get("device_key") else None
         return panel.render(panel.view(_link()), _panel_web(), collapsed=c.get("panel_collapsed") is not False,
-                            iframe_url=frame)
+                            iframe_url=frame, update=_state.get("update_ready"), current=core.local_version())
     except Exception as e:
         _log(e)
         return None
@@ -580,6 +593,8 @@ def _on_js_message(handled, message, context):
             _link_window()
         elif what == "pro":
             pro_window()
+        elif what == "update":
+            open_update()
         elif what in ("collapse", "expand"):
             c = _conf()
             c["panel_collapsed"] = what == "collapse"
