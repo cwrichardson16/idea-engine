@@ -1867,12 +1867,20 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "collect" => {
+            let full = storage_full(&w.resource::<Town>(), selected, now);
             let got = w.resource_mut::<Town>().collect(selected, now);
             fly(w, selected, got);
+            // V-08: something waits but the storage is full: say so (Clash).
+            if got == 0 {
+                if let Some(r) = full {
+                    toast(w, full_line(r));
+                }
+            }
         }
         "collectall" => {
             // Each producer's coins fly; the biggest haul's flight shows.
             let ids: Vec<u32> = w.resource::<Town>().buildings.iter().map(|b| b.id).collect();
+            let full = ids.iter().find_map(|&id| storage_full(&w.resource::<Town>(), id, now));
             let mut best = (0, 0);
             for id in ids {
                 let got = w.resource_mut::<Town>().collect(id, now);
@@ -1881,6 +1889,11 @@ pub fn command(w: &mut World, cmd: &str) {
                 }
             }
             fly(w, best.0, best.1);
+            if best.1 == 0 {
+                if let Some(r) = full {
+                    toast(w, full_line(r));
+                }
+            }
         }
         // `finish <id> [knowledge]`: the "Finish now?" window's finish, for
         // that building (Crowns unless Knowledge is named).
@@ -2050,6 +2063,21 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         _ => {}
+    }
+}
+
+/// A producer with at least one whole unit waiting whose storage has no room: its resource.
+fn storage_full(town: &Town, id: u32, now: u64) -> Option<Res> {
+    let b = town.get(id)?;
+    let (r, _, _) = b.kind.production(b.level)?;
+    (b.waiting_in(now, town.power()) >= 1 && town.room(r) == 0).then_some(r)
+}
+
+/// What a collect at the cap says (V-08).
+fn full_line(r: Res) -> String {
+    match r {
+        Res::Gold => "Storage full: spend some gold, or build or upgrade a Treasury".into(),
+        _ => "Storage full: spend some grain, or build or upgrade a Granary".into(),
     }
 }
 
@@ -5146,7 +5174,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         ready: town
             .buildings
             .iter()
-            .filter(|b| b.kind.production(b.level).is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds)))
+            // (V-08: not while that storage is full: Collect all would do nothing.)
+            .filter(|b| b.kind.production(b.level).is_some_and(|(r, _, holds)| town.room(r) > 0 && ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds)))
             .count() as u32,
         fly: screens::Fly {
             seq: ui.fly_seq,

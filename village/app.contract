@@ -1841,7 +1841,8 @@ component Village
               Tile(tid="move", label="Move", icon="move", line="", red=false, press=send("lift"))
               if hud.selected.can_upgrade
                 Tile(tid="upgrade", label="Upgrade", icon=(hud.selected.upgrade_res == "gold" ? "gold" : "grain"), line=(hud.selected.upgrade_reason.startsWith("Needs Keep") ? hud.selected.upgrade_reason.replaceAll("Needs Keep level", "Keep") : (hud.selected.upgrade_reason.startsWith("Researching") ? "Researching" : (overStore ? "Over storage" : (hud.selected.short > 0 ? `Need ${fmt(hud.selected.short)} more` : fmt(hud.selected.upgrade_cost))))), red=(hud.selected.short > 0 or hud.selected.upgrade_reason.startsWith("Needs Keep") or hud.selected.upgrade_reason.startsWith("Researching")), press=askUpgrade)
-              if hud.selected.action == "collect" and hud.selected.level > 0 and hud.selected.left == 0
+              // V-24: no "Collect 0" once it is emptied.
+              if hud.selected.action == "collect" and hud.selected.level > 0 and hud.selected.left == 0 and hud.selected.waiting > 0
                 Tile(tid="collect", label="Collect", icon=(hud.selected.res == "gold" ? "gold" : "grain"), line=fmt(hud.selected.waiting), red=false, press=own("collect"))
               if hud.selected.action == "train" and hud.selected.level > 0
                 Tile(tid="train", label="Train", icon="troops", line="", red=false, press=own("train"))
