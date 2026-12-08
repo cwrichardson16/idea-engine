@@ -567,7 +567,7 @@ test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the 
   tap "upgrade"
   expect tree has "upgrade-window"
   expect text "up-title" == "Upgrade Keep to level 2?"
-  expect state hud.selected.upgrade_rows.0.label == "Storage (each)"
+  expect state hud.selected.upgrade_rows.0.label == "Gold and grain storage"
   expect state hud.selected.unlocks.length >= 1
   tap "up-cancel"
   clock +300

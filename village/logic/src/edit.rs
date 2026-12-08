@@ -186,7 +186,7 @@ fn save(w: &mut World) -> Result<(), String> {
         }
         Target::Slot(i) => {
             let i = i as usize;
-            plan.check(&w.resource::<Town>())?;
+            plan.check_for_save(&w.resource::<Town>())?;
             let mut town = w.resource_mut::<Town>();
             let name = if town.layouts[i].name.is_empty() { default_name(i) } else { town.layouts[i].name.clone() };
             town.layouts[i] = plan.to_layout(&name);
@@ -293,7 +293,7 @@ pub fn hud(w: &World) -> EditHud {
         placed: plan.placed() as u32,
         undo: plan.dirty(),
         dirty: plan.dirty(),
-        reason: plan.check(&town).err().unwrap_or_default(),
+        reason: plan.check_for_save(&town).err().unwrap_or_default(),
         selected,
         row,
         tray,

@@ -9,7 +9,7 @@ use village_logic::*;
 #[test]
 fn upgrade_rows_show_before_and_after() {
     let rows = upgrade_rows(Kind::TownHall, 1);
-    let storage = rows.iter().find(|r| r.label == "Storage (each)").expect("storage row");
+    let storage = rows.iter().find(|r| r.label == "Gold and grain storage").expect("storage row");
     assert_eq!(storage.now, num(u64::from(Kind::TownHall.holds(1).0)));
     assert_eq!(storage.next, num(u64::from(Kind::TownHall.holds(2).0)));
     assert!(rows.iter().any(|r| r.label == "Hit points"));

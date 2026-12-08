@@ -66,7 +66,17 @@ test "Edit: drop the Keep on the tray, Save greys, take it back, Undo, Cancel"
   tap "edit-undo"
   clock +300
   expect state hud.edit_stored == 1
+  // V-07: changes are left, so Cancel asks first; Keep editing stays, Discard leaves.
   tap "edit-cancel"
+  clock +300
+  expect tree has "edit-discard-window"
+  expect state hud.editing == true
+  tap "edit-keep"
+  clock +200
+  expect tree missing "edit-discard-window"
+  tap "edit-cancel"
+  clock +300
+  tap "edit-discard"
   clock +500
   expect state hud.editing == false
   tap "world" drag 2 0 from 408 206

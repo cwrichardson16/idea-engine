@@ -405,6 +405,30 @@ impl Plan {
         Ok(())
     }
 
+    /// V-07: a saved layout (not the village itself) may leave pieces in storage
+    /// (Clash allows partial layouts): the village must still be the same and
+    /// every placed piece must fit; applying it later puts the rest in storage.
+    pub fn check_partial(&self, town: &Town) -> Result<(), String> {
+        let same = self.pieces.len() == town.buildings.len() && town.buildings.iter().all(|b| self.piece(b.id).is_some_and(|p| p.kind == b.kind));
+        if !same {
+            return Err("Your village changed: edit it again".into());
+        }
+        for p in &self.pieces {
+            if let Some((x, z)) = p.at {
+                self.fits(p.id, x, z)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The rule Save uses: the village must place everything; a layout slot may be partial.
+    pub fn check_for_save(&self, town: &Town) -> Result<(), String> {
+        match self.target {
+            Target::Home => self.check(town),
+            Target::Slot(_) => self.check_partial(town),
+        }
+    }
+
     /// Where each building stands under this plan (placed ones only).
     pub fn spots(&self) -> Vec<(u32, i32, i32)> {
         self.pieces.iter().filter_map(|p| p.at.map(|(x, z)| (p.id, x, z))).collect()

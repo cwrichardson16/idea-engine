@@ -486,6 +486,9 @@ fn whyText(reason: string, short: number): string = grainShort(reason) ? `Need $
 // Style B ("polished classic mobile", owner 2026-12-03 #17): cream cards in
 // stone frames, a wood title bar, Baloo 2 with soft shadows, one amber
 // button family. The Research and Army windows use these.
+// V-23: the HUD's type. If Lilita One is late, the fallback is a heavy rounded
+// face at the same weight, so the HUD never flips between bold and thin.
+fn hudFont(): string = "'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', 'Segoe UI Black', system-ui, sans-serif"
 fn bTitle(): string = "'Baloo 2', 'Lilita One', system-ui, sans-serif"
 fn bBody(): string = "Nunito, system-ui, sans-serif"
 fn bAmber(on: bool): string = on ? "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" : "none"
@@ -1172,6 +1175,26 @@ component Village
     renameSlot = 0
     postMessage(c, "world")
 
+  // V-07: Cancel with changes asks first; with none it just leaves.
+  state cancelAsk = false
+
+  action askCancelEdit
+    if hud.edit_undo
+      cancelAsk = true
+    else
+      layoutsOpen = false
+      renameSlot = 0
+      postMessage("edit cancel", "world")
+
+  action keepEditing
+    cancelAsk = false
+
+  action discardEdit
+    cancelAsk = false
+    layoutsOpen = false
+    renameSlot = 0
+    postMessage("edit cancel", "world")
+
   action toggleLayouts
     layoutsOpen = not layoutsOpen
     renameSlot = 0
@@ -1364,7 +1387,7 @@ component Village
     postMessage("researchcancel", "world")
 
   view
-    main viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
+    main viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family=hudFont() font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
       if playing
         canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" overflow="hidden" touch-action="none"
           // Distance haze: the top quarter lifts a little toward the sky blue.
@@ -1406,7 +1429,7 @@ component Village
                   box z-index=1 display="flex"
                     Icon(name="shield", size=48)
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
-                    text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "0") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
+                    text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "None") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" display=(hud.editing ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
             button class=Press press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
@@ -1526,7 +1549,7 @@ component Village
             row testId="edit-bar" position="absolute" top=0 left=0 right=0 box-sizing="border-box" min-height=(big ? 72 : 48) padding=(big ? "calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) 8px calc(env(safe-area-inset-left) + 22px)" : "calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 12px)") gap=(big ? 10 : 4) align-items="center" background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a66" font-family=bTitle() font-weight=800 z-index=3
               column flex=1 min-width=(big ? 0 : 104) gap=0
                 text hud.edit_title testId="edit-title" font-size=(big ? 28 : (vp.width < 760 ? 14 : 17)) line-height=1.05 color="#ffffff" text-shadow="0 2px 2px #5023058c" overflow-wrap="anywhere"
-                text (hud.edit_reason != "" ? hud.edit_reason : (hud.edit_selected != "" ? `${hud.edit_selected}: drag it, or send it to storage` : "Drag anything. Drop it on the tray to store it.")) testId="edit-sub" font-family=bBody() font-size=(big ? 14 : 10) line-height=1.15 color="#ffe2b8" overflow-wrap="anywhere"
+                text (hud.edit_reason != "" ? hud.edit_reason : (hud.edit_selected != "" ? `${hud.edit_selected}: drag it, or send it to storage` : "Drag anything. Drop it on the tray to store it.")) testId="edit-sub" font-family=bBody() font-size=(big ? 16 : 14) line-height=1.15 color="#ffe2b8" overflow-wrap="anywhere"
               if hud.edit_selected != ""
                 EditBtn(tid="edit-store", label="To storage", kind="stone", big=big, press=send("edit store"))
               if hud.edit_row > 0
@@ -1535,7 +1558,7 @@ component Village
               EditBtn(tid="edit-clear", label="Remove all", kind=(hud.edit_placed > 0 ? "stone" : "off"), big=big, press=send("edit clear"))
               if hud.edit_slot == 0
                 EditBtn(tid="edit-layouts", label="Layouts", kind="stone", big=big, press=toggleLayouts)
-              EditBtn(tid="edit-cancel", label="Cancel", kind="red", big=big, press=leaveEdit("edit cancel"))
+              EditBtn(tid="edit-cancel", label="Cancel", kind="red", big=big, press=askCancelEdit)
               EditBtn(tid="edit-save", label="Save", kind=(hud.edit_reason == "" ? "amber" : "off"), big=big, press=leaveEdit("edit save"))
             column testId="edit-tray" position="absolute" left=0 right=0 bottom=0 height=(big ? 130 : 84) box-sizing="border-box" padding=(big ? "10px calc(env(safe-area-inset-right) + 18px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 18px)" : "5px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 5px) calc(env(safe-area-inset-left) + 10px)") gap=(big ? 4 : 2) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 -3px 0 #e9dcc2, 0 -5px 0 #a8977a, 0 -6px 0 #e9dcc2, 0 -7px 0 #7b6a52, 0 -10px 18px #1e0f0040" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=3
               row gap=8 align-items="center"
@@ -1550,6 +1573,16 @@ component Village
                     button class=Press press=send(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
                       BPic(pic=t.pic, level=t.level, size=(big ? 84 : 56), tid=`tray-pic-${t.key}-${t.level}`)
                       text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=2 bottom=2 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
+          // V-07: "Discard your changes?" before Cancel throws away pieces moved.
+          if hud.editing and cancelAsk and not hud.raiding
+            BDlg(tid="edit-discard-window", label="Discard your changes?", title="Discard your changes?", titleTid="edit-discard-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="edit-discard-close", closeLabel="Keep editing", close=keepEditing)
+              column gap=(big ? 12 : 8) align-items="center" padding=(big ? "16px 20px 20px" : "8px 14px 10px")
+                text (hud.edit_slot > 0 ? "The pieces you moved go back to how this layout was saved." : "The pieces you moved go back to where they stand in your village.") testId="edit-discard-line" font-size=(big ? 16 : 13) text-align="center"
+                row gap=10
+                  BBtn(tid="edit-keep", kind="stone", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 150 : 120), label="Keep editing", press=keepEditing)
+                    text "Keep editing"
+                  BBtn(tid="edit-discard", kind="red", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 130 : 100), label="Discard the changes", press=discardEdit)
+                    text "Discard"
           // The Layouts window (style B): three slots; copy the village in, edit a slot
           // (the village stays as it is), apply one, rename it.
           if hud.editing and layoutsOpen and not hud.raiding
@@ -1567,7 +1600,7 @@ component Village
                         text l.name testId=`layout-title-${l.slot}` flex=1 min-width=0 font-family=bTitle() font-size=(big ? 26 : 16) color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                         button class=Press press=startRename(l.slot, l.name) testId=`layout-rename-open-${l.slot}` aria-label=`Rename ${l.name}` height=(big ? 36 : 26) padding="0 8px" border-radius=8 background-color="#efe4cf" border-width=0 box-shadow="0 0 0 2px #d6c3a0" color="#6b430b" font-family=bBody() font-weight=800 font-size=(big ? 13 : 10)
                           text "Rename"
-                    text (l.empty ? "Empty: copy your village in, or edit it from scratch." : (l.missing > 0 ? `${l.spots} placed · ${l.missing} new to place` : `${l.spots} placed · ready to apply`)) testId=`layout-status-${l.slot}` font-size=(big ? 14 : 10) color=(l.missing > 0 ? "#b3261e" : "#8a6a4a")
+                    text (l.empty ? "Empty: copy your village in, or edit it from scratch." : (l.missing > 0 ? `${l.spots} placed · ${l.missing} new to place` : `${l.spots} placed · ready to apply`)) testId=`layout-status-${l.slot}` font-size=(big ? 16 : 13) color=(l.missing > 0 ? "#b3261e" : "#8a6a4a")
                     box flex=1
                     BButton(tid=`layout-apply-${l.slot}`, kind=(l.empty ? "off" : "amber"), h=(big ? 50 : 30), big=big, label=`Apply ${l.name} to your village`, press=layoutDo(`layout apply ${l.slot}`))
                       text "Apply"
@@ -1627,7 +1660,7 @@ component Village
               row flex-shrink=0 align-items="center" gap=8 padding=(big ? "12px 16px 12px 28px" : "5px 8px 5px 16px") background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a40"
                 column flex=1 min-width=0 gap=0
                   text "Settings" testId="account-title" font-family=bTitle() font-weight=800 font-size=(big ? 36 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c"
-                  text hud.cloud testId="cloud-status" font-size=(big ? 14 : 11) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                  text hud.cloud testId="cloud-status" font-size=(big ? 16 : 14) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                 BClose(tid="account-close", big=big, label="Close", press=toggleAccount)
               row flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
                 column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
@@ -1674,7 +1707,7 @@ component Village
                 FriendsMark(size=(big ? 44 : 30))
                 column flex=1 min-width=0 gap=0
                   text "Friends" testId="friends-title" font-family=bTitle() font-weight=800 font-size=(big ? 36 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c"
-                  text "Race your friends up the board" testId="friends-sub" font-size=(big ? 14 : 11) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                  text "Race your friends up the board" testId="friends-sub" font-size=(big ? 16 : 14) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                 BClose(tid="friends-close", big=big, label="Close", press=toggleFriends)
               row flex=1 min-height=0 gap=(big ? 18 : 8) padding=(big ? "18px 20px 20px" : "8px 10px 10px") align-items="stretch"
                 column testId="friends-board" flex=3 min-width=0 gap=(big ? 10 : 5) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
@@ -1713,7 +1746,7 @@ component Village
                           text q.name testId=`${q.tid}-name` flex=1 min-width=0 font-size=(big ? 16 : 12) white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                           button class=Press press=send(`friend accept ${q.id}`) testId=`${q.tid}-accept` aria-label=`Accept ${q.name}` flex-shrink=0 height=(big ? 40 : 28) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 12)
                             text "Accept"
-                          button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-decline` aria-label=`Decline ${q.name}` flex-shrink=0 width=(big ? 40 : 28) height=(big ? 40 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#7b5a3a" font-size=(big ? 17 : 12)
+                          button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-decline` aria-label=`Decline ${q.name}` flex-shrink=0 width=(big ? 44 : 36) height=(big ? 44 : 36) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#7b5a3a" font-size=(big ? 17 : 12)
                             text "✕"
                   if hud.friend_out.length > 0
                     column testId="friend-asked" flex-shrink=0 gap=(big ? 8 : 4) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
@@ -2281,7 +2314,7 @@ component Village
                   text `Couldn't send it: ${hud.feedback_refused} Your words are kept below.` testId="feedback-refused" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
                 if fbFull
                   text "Too many reports are waiting to send. Try again when you're back online: your words are kept." testId="feedback-full" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
-                textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family="system-ui, sans-serif" font-size=16 resize="none"
+                textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family=bBody() font-size=16 resize="none"
                 row gap=10 align-items="center" justify-content="space-between"
                   text "We also send your Keep level, the screen and your device, never your cards." font-size=(low ? 11 : 13) color="#8a6a4a" flex=1 min-width=0
                   button class=Press press=sendFb testId="feedback-send" disabled=(fbKind == "" or fbDraft.trim() == "") min-height=(low ? 44 : 50) min-width=(low ? 110 : 140) padding="0 18px" border-radius=16 background-color=(fbKind == "" or fbDraft.trim() == "" ? "#e6dac2" : "#f7a42c") background-image=(fbKind == "" or fbDraft.trim() == "" ? "none" : "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)") border-width=0 box-shadow=(fbKind == "" or fbDraft.trim() == "" ? "inset 0 0 0 2px #d2c2a3" : "inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08") color=(fbKind == "" or fbDraft.trim() == "" ? "#9a8a72" : "#ffffff") text-shadow=(fbKind == "" or fbDraft.trim() == "" ? "none" : "0 2px 0 #7832008c")
@@ -2457,19 +2490,19 @@ component Village
               row flex=1 min-height=0 overflow-y="auto" gap=(big ? 14 : 8) padding=(big ? "16px 18px 18px" : "7px 9px 9px") align-items="stretch" flex-wrap=(portrait ? "wrap" : "nowrap")
                 column testId="privacy-keep" flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 6 : 3) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
                   text "What we keep" font-family=bTitle() font-size=(big ? 19 : 13) color="#3d220c"
-                  text "From Anki, once you link it: each review's time, how long it took, the answer button and the new interval; your cards' due dates; your last 30 days of review counts and minutes. Card IDs are scrambled on your computer first." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
-                  text "Never the words on your cards, your deck names or your notes." testId="privacy-never" font-size=(big ? 14 : 10) line-height=1.3 color="#3d220c"
-                  text "From the game: your village, raids, friends, feedback you send and the days you play." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "From Anki, once you link it: each review's time, how long it took, the answer button and the new interval; your cards' due dates; your last 30 days of review counts and minutes. Card IDs are scrambled on your computer first." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
+                  text "Never the words on your cards, your deck names or your notes." testId="privacy-never" font-size=(big ? 15 : 11) line-height=1.3 color="#3d220c"
+                  text "From the game: your village, raids, friends, feedback you send and the days you play." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
                 column testId="privacy-who" flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 6 : 3) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
                   text "Who sees it" font-family=bTitle() font-size=(big ? 19 : 13) color="#3d220c"
-                  text "Friends you accept: your name, Keep level, trophies and study minutes this week." testId="privacy-friends" font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
-                  text "Players who find you in Multiplayer: your name, Keep level, trophies and your village, to attack it. Never your study numbers." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
-                  text "Conner, who makes the game, to run the test and fix bugs. Nobody else. It is never sold." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Friends you accept: your name, Keep level, trophies and study minutes this week." testId="privacy-friends" font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
+                  text "Players who find you in Multiplayer: your name, Keep level, trophies and your village, to attack it. Never your study numbers." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
+                  text "Conner, who makes the game, to run the test and fix bugs. Nobody else. It is never sold." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
                 column testId="privacy-erase" flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 6 : 3) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
                   text "Removing it" font-family=bTitle() font-size=(big ? 19 : 13) color="#3d220c"
-                  text "Settings, Erase my data: deletes all of it, from backups too, and your account." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
-                  text "Raids you were in stay in the other player's history, without you in them. Feedback already e-mailed to Conner may stay in his inbox." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
-                  text "Removing the Anki add-on stops anything new being sent." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+                  text "Settings, Erase my data: deletes all of it, from backups too, and your account." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
+                  text "Raids you were in stay in the other player's history, without you in them. Feedback already e-mailed to Conner may stay in his inbox." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
+                  text "Removing the Anki add-on stops anything new being sent." font-size=(big ? 15 : 11) line-height=1.3 color="#6b4a2e"
           // M-03: this village moved to another device (a restore code). Play here would be
           // lost, so a card covers everything (the world takes no taps either): only a restore
           // code from that device brings it back (a reload is refused the same way).
@@ -2877,7 +2910,7 @@ component Tile
     red: bool
     press: action
   view
-    button class=Press press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) width=80 height=76 box-sizing="border-box" padding=0 border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+    button class=Press press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) min-width=80 height=76 box-sizing="border-box" padding="0 6px" border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
       if icon == "info"
         box width=30 height=30 border-radius=15 background-color="#3a8fd8" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center"
           text "i" font-size=20 font-family="Georgia, serif" font-weight=700
@@ -2885,6 +2918,7 @@ component Tile
         Icon(name=icon, size=34)
       text label font-size=14 margin-top=-2
       if line != ""
+        // V-21: a long line ("Need 248 more") widens its tile instead of spilling out.
         text line testId=`${tid}-line` font-size=(line.length > 11 ? 12 : (line.length > 8 ? 13 : 14)) color=(red ? "#ff6b5e" : "#ffffff") white-space="nowrap"
 
 // A row of the Build list (a style-B card): picture, name, built count (or why
@@ -3037,7 +3071,7 @@ component BWin
       row flex-shrink=0 align-items="center" gap=(big ? 16 : 8) padding=(big ? "14px 20px 14px 30px" : "5px 8px 5px 16px") background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a40"
         column flex=1 min-width=0 gap=0
           text title testId=`${tid}-title` font-family=bTitle() font-weight=800 font-size=(big ? 40 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c" white-space="nowrap"
-          text sub testId=`${tid}-sub` font-size=(big ? 15 : 11) color="#ffe2b8" white-space="nowrap"
+          text sub testId=`${tid}-sub` font-size=(big ? 16 : 14) line-height=1.2 color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
         BPill(icon="grain", label=fmt(grain), big=big, tid=`${tid}-grain`)
         BPill(icon="crown", label=fmt(gems), big=big, tid=`${tid}-gems`)
         BClose(tid=closeTid, big=big, label="Close", press=close)
@@ -3075,7 +3109,7 @@ component BBar
       column flex=1 min-width=0 gap=0
         text title testId=tid font-family=bTitle() font-weight=800 font-size=(big ? 30 : 19) line-height=1.1 color="#ffffff" text-shadow="0 3px 2px #5023058c"
         if sub != ""
-          text sub testId=`${tid}-sub` font-size=(big ? 14 : 11) line-height=1.2 color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+          text sub testId=`${tid}-sub` font-size=(big ? 16 : 14) line-height=1.2 color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
       children
 
 // A style-B window in the middle of the screen: dim (taps go through unless
@@ -3202,7 +3236,7 @@ component FriendLine
           Icon(name="book", size=(big ? 26 : 17))
           text `${fmt(r.study)} min` testId=`${r.tid}-study` font-family=bTitle() font-size=(big ? 18 : 13) color="#24466b" font-variant-numeric="tabular-nums" white-space="nowrap"
       if not study and not r.me
-        button class=Press press=remove testId=`${r.tid}-remove` aria-label=(sure ? `Remove ${r.name}: tap again to remove` : `Remove ${r.name}`) flex-shrink=0 height=(big ? 36 : 26) min-width=(big ? 36 : 26) box-sizing="border-box" padding=(sure ? "0 7px" : "0") border-radius=(big ? 11 : 8) border-width=0 background-color=(sure ? "#d84a3a" : "#ece1cb") box-shadow=(sure ? "0 0 0 2px #7e2018, 0 2px 0 #5a160f" : "0 0 0 1.5px #c9b48e") color=(sure ? "#ffffff" : "#8a6a4a") font-family=bTitle() font-size=(big ? 15 : 11) white-space="nowrap"
+        button class=Press press=remove testId=`${r.tid}-remove` aria-label=(sure ? `Remove ${r.name}: tap again to remove` : `Remove ${r.name}`) flex-shrink=0 height=(big ? 44 : 34) min-width=(big ? 44 : 34) box-sizing="border-box" padding=(sure ? "0 7px" : "0") border-radius=(big ? 11 : 8) border-width=0 background-color=(sure ? "#d84a3a" : "#ece1cb") box-shadow=(sure ? "0 0 0 2px #7e2018, 0 2px 0 #5a160f" : "0 0 0 1.5px #c9b48e") color=(sure ? "#ffffff" : "#8a6a4a") font-family=bTitle() font-size=(big ? 15 : 11) white-space="nowrap"
           text (sure ? "Remove?" : "✕")
 
 // A number in the title bar (Grain, Crowns).

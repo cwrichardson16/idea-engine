@@ -188,7 +188,8 @@ pub fn stats(kind: Kind, level: u8) -> Vec<(&'static str, u64, u64)> {
     let (g, e) = kind.holds(level);
     let (tg, te) = kind.holds(top);
     if g > 0 && e > 0 {
-        out.push(("Storage (each)", u64::from(g), u64::from(tg)));
+        // V-20: plain words (it was "Storage (each)").
+        out.push(("Gold and grain storage", u64::from(g), u64::from(tg)));
     } else if g > 0 {
         out.push(("Gold storage", u64::from(g), u64::from(tg)));
     } else if e > 0 {
@@ -250,8 +251,11 @@ fn shown(label: &str, v: u64) -> String {
     }
 }
 
+/// How full a stat's bar is, against the kind's top level. V-20: anything
+/// above nothing shows at least a sliver (a Keep 1's 1 000 of millions read
+/// as an empty bar).
 fn pct(v: u64, top: u64) -> u32 {
-    if top == 0 { 0 } else { (v * 100 / top).min(100) as u32 }
+    if top == 0 || v == 0 { 0 } else { ((v * 100 / top).min(100) as u32).max(4) }
 }
 
 /// The Info window's rows: today's values only.
