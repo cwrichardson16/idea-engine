@@ -464,6 +464,7 @@ shape Hud
   log_note: string
   log_unseen: number
   pvp_revenge: bool
+  build: string
 
 shape Time
   epochAtZero: number
@@ -704,6 +705,10 @@ component Village
   // waits for "it ends your shield" to be confirmed ("" none).
   state logOpen = false
   state revengeAsk = ""
+  // Settings' switches (QA wave 3, M-06), kept on this device: sound effects and the
+  // quiet music loop (off until the player turns it on). The world hears them at Play.
+  state soundOn = true persist
+  state musicOn = false persist
   // The Build list's tab (V-13): resources, defenses, army or walls; the last one stays.
   state shopTab = "resources" persist
   state heroesOpen = false
@@ -807,6 +812,8 @@ component Village
     chestSkip = true
 
   action chestCollect
+    if chestQ.length > 1
+      postMessage("sfx chest", "world")
     chestQ = chestQ.slice(1)
     chestSeq = chestSeq + 1
     chestSkip = false
@@ -836,6 +843,8 @@ component Village
     if erasePending
       postMessage("erase pending", "world")
     postMessage(`tz ${time.utcOffset}`, "world")
+    postMessage(soundOn ? "sound on" : "sound off", "world")
+    postMessage(musicOn ? "music on" : "music off", "world")
     postMessage(`load ${time.epochAtZero + performanceNow()} ${village}`, "world")
     if devHarness
       postMessage("devmode on", "world")
@@ -937,6 +946,20 @@ component Village
   action toggleAccount
     note = ""
     accountOpen = not accountOpen
+
+  // A button's click (sfx.rs): the world plays it when sound is on.
+  action tapSfx
+    postMessage("sfx tap", "world")
+
+  action toggleSound
+    let on = not soundOn
+    soundOn = on
+    postMessage(on ? "sound on" : "sound off", "world")
+
+  action toggleMusic
+    let on = not musicOn
+    musicOn = on
+    postMessage(on ? "music on" : "music off", "world")
 
   // The defense log: the world reads it from the server while it is open.
   action toggleLog
@@ -1471,7 +1494,7 @@ component Village
           if not hud.raiding and not hud.editing
             column testId="hud-profile" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
               row gap=0 align-items="center"
-                button class=Press press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
+                button class=Press pointerdown=tapSfx press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
                   svg width=56 height=56 viewBox="0 0 56 56" aria-hidden=true position="absolute" left=0 top=0
                     circle cx=28 cy=28 r=26 fill="#24364f" stroke="#1b2433" stroke-width=2
                     circle cx=28 cy=28 r=21.5 fill="none" stroke="#3b5878" stroke-width=6
@@ -1492,7 +1515,7 @@ component Village
                 box margin-left=-6 height=28 min-width=52 box-sizing="border-box" padding-left=12 padding-right=10 border-radius=8 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                   text `${hud.pvp_trophies}` testId="hud-trophy-count" font-size=16 text-shadow="0 1.5px 0.5px #0b1220"
                 // The friends leaderboard (FRIENDS-BOARD.md).
-                button class=Press press=toggleFriends testId="friends-open" aria-label="Friends leaderboard" aria-expanded=friendsOpen margin-left=8 height=36 box-sizing="border-box" padding="0 10px 0 5px" border-radius=10 background-color="#3a9be0" background-image="linear-gradient(180deg, #7cc4f4 0%, #3a9be0 55%, #2a7bc0 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #1f5f9866, 0 0 0 1px #1b3f6666, 0 3px 6px #1b243388" display="flex" align-items="center" gap=3
+                button class=Press pointerdown=tapSfx press=toggleFriends testId="friends-open" aria-label="Friends leaderboard" aria-expanded=friendsOpen margin-left=8 height=36 box-sizing="border-box" padding="0 10px 0 5px" border-radius=10 background-color="#3a9be0" background-image="linear-gradient(180deg, #7cc4f4 0%, #3a9be0 55%, #2a7bc0 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #1f5f9866, 0 0 0 1px #1b3f6666, 0 3px 6px #1b243388" display="flex" align-items="center" gap=3
                   FriendsMark(size=26)
                   text "Friends" font-size=15 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-centre: masons free, and the raid shield (PvP, step 6).
@@ -1500,27 +1523,27 @@ component Village
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               // (The masons' count is on the Build button, as in the target.)
               if not compact
-                button class=Press press=showNote(hud.pvp_on ? (hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. Raiding someone ends it.` : "No shield. Being raided gives you one.") : "Shields come with raids between players: coming soon.") testId="shield-info" aria-label=(hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. About shields` : "Shield: none. About shields") padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" gap=0
+                button class=Press pointerdown=tapSfx press=showNote(hud.pvp_on ? (hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. Raiding someone ends it.` : "No shield. Being raided gives you one.") : "Shields come with raids between players: coming soon.") testId="shield-info" aria-label=(hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. About shields` : "Shield: none. About shields") padding=0 border-width=0 background-color="transparent" display="flex" align-items="center" gap=0
                   box z-index=1 display="flex"
                     Icon(name="shield", size=48)
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                     text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "None") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" display=(hud.editing ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
-            button class=Press press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
+            button class=Press pointerdown=tapSfx press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-gold", label=fmtBar(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
-            button class=Press press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"
+            button class=Press pointerdown=tapSfx press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-elixir", label=fmtBar(hud.elixir_shown), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=154)
             row gap=4 align-items="center"
-              button class=Press press=storeAt("crowns") testId="gems-plus" aria-label="Store" width=26 height=26 padding=0 border-radius=7 background-color="#4caf50" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #2e7d32" display="flex" align-items="center" justify-content="center"
+              button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="gems-plus" aria-label="Store" width=26 height=26 padding=0 border-radius=7 background-color="#4caf50" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #2e7d32" display="flex" align-items="center" justify-content="center"
                 text "+" font-size=20 margin-top=-2
-              button class=Press press=storeAt("crowns") testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
+              button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
                 ResBar(tid="hud-gems", label=fmtBar(hud.gems), fill=0, color="#f6a043", icon="crown", wide=124)
-            button class=Press press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
+            button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=154)
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == "" and not hud.editing
-            button class=Press press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? "calc(env(safe-area-inset-top) + 300px)" : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button class=Press pointerdown=tapSfx press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? "calc(env(safe-area-inset-top) + 300px)" : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="book", size=22)
               Icon(name="chevron", size=20)
               if hud.streak > 0
@@ -1532,30 +1555,30 @@ component Village
           // sit in a row along the top of Attack, and step aside while Study is open.
           if not hud.raiding and hud.placing == "" and not hud.editing and not (low and studyOpen)
             column testId="hud-left" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") left="calc(env(safe-area-inset-left) + 10px)" flex-direction=(low ? "row" : "column") gap=6 scale=k transform-origin="bottom left"
-              button class=Press press=toggleLog testId="log-open" aria-label=(hud.log_unseen > 0 ? `Defense log: ${hud.log_unseen} new` : "Defense log") aria-expanded=logOpen position="relative" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press pointerdown=tapSfx press=toggleLog testId="log-open" aria-label=(hud.log_unseen > 0 ? `Defense log: ${hud.log_unseen} new` : "Defense log") aria-expanded=logOpen position="relative" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="log", size=38)
                 // New defenses not seen in the log yet (Clash's red count).
                 if hud.log_unseen > 0
                   text (hud.log_unseen > 9 ? "9+" : `${hud.log_unseen}`) testId="log-badge" position="absolute" right=-7 top=-7 min-width=20 height=20 box-sizing="border-box" padding="0 4px" line-height="17px" text-align="center" font-size=13 border-radius=10 background-color="#e53935" border-width=1.5 border-style="solid" border-color="#ffffff"
-              button class=Press press=openTroops testId="army-open" position="relative" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press pointerdown=tapSfx press=openTroops testId="army-open" position="relative" aria-label=(hud.has_barracks ? `Army ${hud.housing_used} of ${hud.housing_cap}` : "Troops") aria-expanded=armyOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="troops", size=36)
                 // Red "!" until the army is full (Clash), trained or training.
                 if hud.army_short
                   text "!" testId="army-short" position="absolute" right=-7 top=-7 width=20 height=20 line-height="20px" text-align="center" font-size=15 border-radius=10 background-color="#e53935" border-width=1.5 border-style="solid" border-color="#ffffff"
               if hud.heroes_open
-                button class=Press press=toggleHeroes testId="heroes-open" aria-label="Heroes" aria-expanded=heroesOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#8e5bd6" background-image="linear-gradient(180deg, #b48af0 0%, #8e5bd6 55%, #6e3fb8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #4a2a8a66, 0 0 0 1px #3d1f7066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                button class=Press pointerdown=tapSfx press=toggleHeroes testId="heroes-open" aria-label="Heroes" aria-expanded=heroesOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#8e5bd6" background-image="linear-gradient(180deg, #b48af0 0%, #8e5bd6 55%, #6e3fb8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #4a2a8a66, 0 0 0 1px #3d1f7066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   text "🛡️" font-size=26
           // Bottom-left: Attack (the rival strongholds list). Not while a building is
           // placed or moved (V-12: it would be left floating).
           if hud.placing == "" and hud.moving == "" and not hud.raiding and not hud.editing
-            button class=Press press=toggleAttack testId="raid-open" aria-label="Attack" aria-expanded=attackOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button class=Press pointerdown=tapSfx press=toggleAttack testId="raid-open" aria-label="Attack" aria-expanded=attackOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="bottom left" width=88 height=88 box-sizing="border-box" padding=0 border-radius=10 background-color="#e8894a" background-image="linear-gradient(180deg, #f3a875 0%, #e8894a 52%, #d4743a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="swords", size=56)
               text (attackOpen ? "Close" : "Attack!") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
           // The Attack side panel (owner 2026-12-03 #2; style B, QA wave 2 F-06): slides in
           // from the left; Campaign opens the map, Multiplayer finds a match.
           if attackOpen and hud.placing == "" and not hud.raiding
             BSide(tid="attack-panel", title="Attack", titleTid="attack-title", sub="", left=true, width=(big ? "440px" : "min(310px, 100%)"), big=big, closeTid="attack-close", close=toggleAttack)
-              button class=Press press=chooseCampaign testId="attack-campaign" aria-label=`Campaign: ${hud.campaign_stars} of ${hud.campaign_stars_max} stars` flex-shrink=0 min-height=(low ? 84 : 110) box-sizing="border-box" padding=(big ? 14 : 9) border-width=0 border-radius=(big ? 18 : 14) background-color="#fffaf0" box-shadow=bCard() display="flex" align-items="center" gap=10 text-align="left" color="#4a2e17"
+              button class=Press pointerdown=tapSfx press=chooseCampaign testId="attack-campaign" aria-label=`Campaign: ${hud.campaign_stars} of ${hud.campaign_stars_max} stars` flex-shrink=0 min-height=(low ? 84 : 110) box-sizing="border-box" padding=(big ? 14 : 9) border-width=0 border-radius=(big ? 18 : 14) background-color="#fffaf0" box-shadow=bCard() display="flex" align-items="center" gap=10 text-align="left" color="#4a2e17"
                 Icon(name="swords", size=(low ? 50 : 62))
                 column gap=2 flex=1 min-width=0
                   text "Campaign" font-family=bTitle() font-size=(big ? 26 : 20) line-height=1.1 color="#3d220c"
@@ -1565,7 +1588,7 @@ component Village
                     text `${hud.campaign_stars} / ${hud.campaign_stars_max}` testId="attack-campaign-stars" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
                 svg width=(big ? 22 : 16) height=(big ? 22 : 16) viewBox="0 0 20 20" flex-shrink=0 aria-hidden=true
                   path d="M 7 4 L 13 10 L 7 16" fill="none" stroke="#c9a978" stroke-width=3.4 stroke-linecap="round" stroke-linejoin="round"
-              button class=Press press=chooseMultiplayer testId="attack-multiplayer" aria-label=(hud.pvp_on ? `Multiplayer: find a match for ${hud.pvp_cost} gold` : "Multiplayer: opens soon") flex-shrink=0 min-height=(low ? 84 : 110) box-sizing="border-box" padding=(big ? 14 : 9) border-width=0 border-radius=(big ? 18 : 14) background-color="#fffaf0" box-shadow=bCard() display="flex" align-items="center" gap=10 text-align="left" color="#4a2e17"
+              button class=Press pointerdown=tapSfx press=chooseMultiplayer testId="attack-multiplayer" aria-label=(hud.pvp_on ? `Multiplayer: find a match for ${hud.pvp_cost} gold` : "Multiplayer: opens soon") flex-shrink=0 min-height=(low ? 84 : 110) box-sizing="border-box" padding=(big ? 14 : 9) border-width=0 border-radius=(big ? 18 : 14) background-color="#fffaf0" box-shadow=bCard() display="flex" align-items="center" gap=10 text-align="left" color="#4a2e17"
                 Icon(name="trophy", size=(low ? 50 : 62))
                 column gap=2 flex=1 min-width=0
                   text "Multiplayer" font-family=bTitle() font-size=(big ? 26 : 20) line-height=1.1 color="#3d220c"
@@ -1582,43 +1605,43 @@ component Village
           // Right side, above Shop: Edit (base edit mode), the Store, feedback and settings.
           if hud.placing == "" and hud.moving == "" and not hud.raiding and not hud.editing
             column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
-              button class=Press press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+              button class=Press pointerdown=tapSfx press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="crown", size=36)
               // Feedback (the lightbulb) sits beside Settings.
               row gap=6 align-items="center"
                 // Edit mode (BASE-EDIT-PLAN.md): rearrange the village and its saved layouts.
-                button class=Press press=openEdit testId="edit-open" aria-label="Edit village layout" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #fffad2b3, inset 0 -4px 0 #b9650c, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                button class=Press pointerdown=tapSfx press=openEdit testId="edit-open" aria-label="Edit village layout" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #fffad2b3, inset 0 -4px 0 #b9650c, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   Icon(name="move", size=34)
-                button class=Press press=openFeedback testId="feedback-open" aria-label="Send feedback: something broken, an idea, or something that could be better" aria-expanded=fbOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe48a 0%, #f7c948 55%, #e3a52a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                button class=Press pointerdown=tapSfx press=openFeedback testId="feedback-open" aria-label="Send feedback: something broken, an idea, or something that could be better" aria-expanded=fbOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe48a 0%, #f7c948 55%, #e3a52a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   Icon(name="bulb", size=36)
-                button class=Press press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                button class=Press pointerdown=tapSfx press=toggleAccount testId="cloud" aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                   Icon(name="gear", size=36)
           // Bottom-right: Build (the building list), with the masons' free/total tag.
           if hud.placing == "" and not hud.raiding and not hud.editing
-            button class=Press press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+            button class=Press pointerdown=tapSfx press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="mason", size=54)
               text (shopOpen ? "Close" : "Build") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
               text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
           // A short note for buttons whose feature is still to come (a style-B card).
           if note != "" and not hud.raiding
-            button class=Press press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(24rem, calc(100% - 260px))" min-width=200 padding="12px 18px" border-width=0 border-radius=16 background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 3px #e9dcc2, 0 0 0 5px #7b6a52, 0 12px 26px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=12
+            button class=Press pointerdown=tapSfx press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(24rem, calc(100% - 260px))" min-width=200 padding="12px 18px" border-width=0 border-radius=16 background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 3px #e9dcc2, 0 0 0 5px #7b6a52, 0 12px 26px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=12
               column gap=6 align-items="center"
                 text note testId="note-text" font-family=bTitle() font-size=17 line-height=1.2 color="#3d220c" text-align="center"
                 text "Tap to close" font-size=12 color="#8a6a4a"
           // Dev shortcuts (5 taps on the level ring); hidden in a raid.
           if hud.dev and not hud.raiding
             row position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 156px)" : "calc(env(safe-area-inset-top) + 56px)") left="50%" transform="translateX(-50%)" gap=6
-              button class=Press press=send("dev rich") testId="dev-rich" aria-label="Dev: fill storage" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("dev rich") testId="dev-rich" aria-label="Dev: fill storage" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev +5000"
-              button class=Press press=send("dev army") testId="dev-army" aria-label="Dev: fill the army" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("dev army") testId="dev-army" aria-label="Dev: fill the army" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev army"
-              button class=Press press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("dev th") testId="dev-th" aria-label="Dev: Town Hall up one" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev TH+1"
-              button class=Press press=send("dev spring") testId="dev-spring" aria-label="Dev: spring every trap" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("dev spring") testId="dev-spring" aria-label="Dev: spring every trap" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev traps"
-              button class=Press press=send("dev lore") testId="dev-lore" aria-label="Dev: 500 Lore" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("dev lore") testId="dev-lore" aria-label="Dev: 500 Lore" padding=6 font-size=13 border-radius=8 background-color="#5d4037"
                 text "Dev Lore"
-              button class=Press press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=13 border-radius=8 background-color="#1f7a4d"
+              button class=Press pointerdown=tapSfx press=send("review") testId="review" aria-label="Do a review (test)" padding=6 font-size=13 border-radius=8 background-color="#1f7a4d"
                 text "+ Review"
           // Edit mode (BASE-EDIT-PLAN.md, style B): a wood bar along the top (title, Undo,
           // Remove all, Layouts, Cancel, Save) and the storage tray along the bottom. Drag any
@@ -1648,7 +1671,7 @@ component Village
               else
                 row flex=1 min-height=0 gap=(big ? 10 : 6) overflow-x="auto" align-items="center"
                   for t in hud.edit_tray key=`${t.key}-${t.level}`
-                    button class=Press press=send(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
+                    button class=Press pointerdown=tapSfx press=send(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
                       BPic(pic=t.pic, level=t.level, size=(big ? 84 : 56), tid=`tray-pic-${t.key}-${t.level}`)
                       text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=2 bottom=2 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
           // V-07: "Discard your changes?" before Cancel throws away pieces moved.
@@ -1671,28 +1694,28 @@ component Village
                     if renameSlot == l.slot
                       row gap=6 align-items="center"
                         input value=nameDraft input=editName submit=saveName aria-label=`Name of layout ${l.slot}` testId=`layout-name-${l.slot}` maxlength=16 flex=1 min-width=0 height=(big ? 44 : 30) box-sizing="border-box" padding="0 8px" border-radius=(big ? 12 : 9) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 18 : 14) text-shadow="none"
-                        button class=Press press=saveName testId=`layout-rename-${l.slot}` aria-label="Save the name" height=(big ? 44 : 30) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) box-shadow=bAmberRing(true) border-width=0 color="#ffffff" font-family=bTitle() font-size=(big ? 18 : 13)
+                        button class=Press pointerdown=tapSfx press=saveName testId=`layout-rename-${l.slot}` aria-label="Save the name" height=(big ? 44 : 30) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) box-shadow=bAmberRing(true) border-width=0 color="#ffffff" font-family=bTitle() font-size=(big ? 18 : 13)
                           text "OK"
                     else
                       row gap=6 align-items="center"
                         text l.name testId=`layout-title-${l.slot}` flex=1 min-width=0 font-family=bTitle() font-size=(big ? 26 : 16) color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                        button class=Press press=startRename(l.slot, l.name) testId=`layout-rename-open-${l.slot}` aria-label=`Rename ${l.name}` height=(big ? 36 : 26) padding="0 8px" border-radius=8 background-color="#efe4cf" border-width=0 box-shadow="0 0 0 2px #d6c3a0" color="#6b430b" font-family=bBody() font-weight=800 font-size=(big ? 13 : 10)
+                        button class=Press pointerdown=tapSfx press=startRename(l.slot, l.name) testId=`layout-rename-open-${l.slot}` aria-label=`Rename ${l.name}` height=(big ? 36 : 26) padding="0 8px" border-radius=8 background-color="#efe4cf" border-width=0 box-shadow="0 0 0 2px #d6c3a0" color="#6b430b" font-family=bBody() font-weight=800 font-size=(big ? 13 : 10)
                           text "Rename"
                     text (l.empty ? "Empty: copy your village in, or edit it from scratch." : (l.missing > 0 ? `${l.spots} placed · ${l.missing} new to place` : `${l.spots} placed · ready to apply`)) testId=`layout-status-${l.slot}` font-size=(big ? 16 : 13) color=(l.missing > 0 ? "#b3261e" : "#8a6a4a")
                     box flex=1
                     BButton(tid=`layout-apply-${l.slot}`, kind=(l.empty ? "off" : "amber"), h=(big ? 50 : 30), big=big, label=`Apply ${l.name} to your village`, press=layoutDo(`layout apply ${l.slot}`))
                       text "Apply"
                     row gap=(big ? 8 : 5)
-                      button class=Press press=layoutDo(`layout edit ${l.slot}`) testId=`layout-edit-${l.slot}` aria-label=`Edit ${l.name}` flex=1 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12)
+                      button class=Press pointerdown=tapSfx press=layoutDo(`layout edit ${l.slot}`) testId=`layout-edit-${l.slot}` aria-label=`Edit ${l.name}` flex=1 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12)
                         text "Edit"
-                      button class=Press press=send(`layout copy ${l.slot}`) testId=`layout-copy-${l.slot}` aria-label=`Copy current base into ${l.name}` flex=2 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
+                      button class=Press pointerdown=tapSfx press=send(`layout copy ${l.slot}`) testId=`layout-copy-${l.slot}` aria-label=`Copy current base into ${l.name}` flex=2 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
                         text "Copy current base"
           // M-05: a study chest opens. It pops in, shakes and its lid swings open (drawn
           // here, no image files), then each reward rises with its count, then Collect:
           // about 2.2 s in all. A tap anywhere shows everything at once.
           if chestQ.length > 0 and not hud.raiding
             for q in [chestSeq] key=q
-              button class=Press press=chestTap testId="chest" aria-label=`${chestName} opened: tap to see it all` position="absolute" top=0 left=0 right=0 bottom=0 padding=0 border-width=0 background-color="#28190ab3" z-index=14 display="flex" align-items="center" justify-content="center" cursor="pointer"
+              button class=Press pointerdown=tapSfx press=chestTap testId="chest" aria-label=`${chestName} opened: tap to see it all` position="absolute" top=0 left=0 right=0 bottom=0 padding=0 border-width=0 background-color="#28190ab3" z-index=14 display="flex" align-items="center" justify-content="center" cursor="pointer"
               column testId="chest-moment" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 460 : 320) max-width="calc(100% - 24px)" align-items="center" gap=(low ? 4 : 10) pointer-events="none" z-index=15 color="#ffffff" font-family=bTitle() font-weight=800 text-shadow="0 2px 2px #50230599"
                 text chestName testId="chest-name" position="relative" z-index=2 font-size=(big ? 34 : 24) line-height=1.1 text-align="center" animation=(chestSkip ? "none" : "SlideUp 250ms ease-out both")
                 // The chest: a glow behind it, the box with its gold band and lock, the lid.
@@ -1753,7 +1776,7 @@ component Village
                     text hud.restore_code testId="restore-code" font-family=bTitle() font-size=(big ? 34 : 24) letter-spacing=4 text-align="center" color="#3d220c" padding="2px 8px" border-radius=12 background-color="#f3e6cb"
                   row gap=8 align-items="center" justify-content="space-between" margin-top="auto"
                     text "New here, or forgot how it works?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
-                    button class=Press min-height=(big ? 44 : 32) press=guideReplay testId="guide-replay" flex-shrink=0 padding="0 14px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13)
+                    button class=Press pointerdown=tapSfx min-height=(big ? 44 : 32) press=guideReplay testId="guide-replay" flex-shrink=0 padding="0 14px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13)
                       text "Replay guide"
                 column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
                   text "Have a code from another device?" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
@@ -1765,17 +1788,24 @@ component Village
                   text "Restoring replaces the village on this device." font-size=(big ? 13 : 10) color="#a8550a"
                   row gap=8 align-items="center" margin-top="auto" padding-top=(big ? 10 : 4) border-top="2px dashed #e2d2b4"
                     text "Something broken, an idea, or something better?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
-                    button class=Press press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
+                    button class=Press pointerdown=tapSfx press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
                       Icon(name="bulb", size=(big ? 26 : 20))
                       text "Send feedback"
+                // Sound and music (QA wave 3, M-06), kept on this device, and this build's stamp.
+                row testId="sound-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" flex-wrap="wrap" padding=(big ? "10px 16px" : "5px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                  BBtn(tid="sound-toggle", kind=(soundOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(soundOn ? "Sound on: turn it off" : "Sound off: turn it on"), press=toggleSound)
+                    text (soundOn ? "🔊 Sound on" : "🔈 Sound off")
+                  BBtn(tid="music-toggle", kind=(musicOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(musicOn ? "Music on: turn it off" : "Music off: turn it on"), press=toggleMusic)
+                    text (musicOn ? "🎵 Music on" : "🎵 Music off")
+                  text `Version ${hud.build}` testId="version" flex=1 min-width=0 text-align="right" font-size=(big ? 13 : 10) color="#8a6a4a" white-space="nowrap"
                 // Your study data (ship-kit/PRIVACY.md): what's kept, who sees it, and Erase.
                 row testId="data-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" padding=(big ? "12px 16px" : "6px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
                   column flex=1 min-width=0 gap=0
                     text "Your study data" font-family=bTitle() font-size=(big ? 19 : 14) line-height=1.1 color="#3d220c"
                     text "Never your cards' words. Only friends see your study minutes." testId="data-line" font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a"
-                  button class=Press press=openPrivacy testId="privacy-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
+                  button class=Press pointerdown=tapSfx press=openPrivacy testId="privacy-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
                     text "What we keep"
-                  button class=Press press=openErase testId="erase-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#fbe3dc" border-width=0 box-shadow="inset 0 0 0 2px #e0a597, 0 3px 0 #b8705f" color="#a3271b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
+                  button class=Press pointerdown=tapSfx press=openErase testId="erase-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#fbe3dc" border-width=0 box-shadow="inset 0 0 0 2px #e0a597, 0 3px 0 #b8705f" color="#a3271b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
                     text "Erase my data"
           // The friends leaderboard (FRIENDS-BOARD.md): style B, a cream window in a stone
           // frame with a wood title bar. Left: the board (Friends by trophies, Study this
@@ -1824,9 +1854,9 @@ component Village
                       for q in hud.friend_in key=q.tid
                         row testId=q.tid gap=5 align-items="center"
                           text q.name testId=`${q.tid}-name` flex=1 min-width=0 font-size=(big ? 16 : 12) white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                          button class=Press press=send(`friend accept ${q.id}`) testId=`${q.tid}-accept` aria-label=`Accept ${q.name}` flex-shrink=0 height=(big ? 40 : 28) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 12)
+                          button class=Press pointerdown=tapSfx press=send(`friend accept ${q.id}`) testId=`${q.tid}-accept` aria-label=`Accept ${q.name}` flex-shrink=0 height=(big ? 40 : 28) padding="0 10px" border-radius=(big ? 12 : 9) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 12)
                             text "Accept"
-                          button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-decline` aria-label=`Decline ${q.name}` flex-shrink=0 width=(big ? 44 : 36) height=(big ? 44 : 36) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#7b5a3a" font-size=(big ? 17 : 12)
+                          button class=Press pointerdown=tapSfx press=send(`friend remove ${q.id}`) testId=`${q.tid}-decline` aria-label=`Decline ${q.name}` flex-shrink=0 width=(big ? 44 : 36) height=(big ? 44 : 36) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#7b5a3a" font-size=(big ? 17 : 12)
                             text "✕"
                   if hud.friend_out.length > 0
                     column testId="friend-asked" flex-shrink=0 gap=(big ? 8 : 4) padding=(big ? 14 : 7) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
@@ -1834,12 +1864,12 @@ component Village
                       for q in hud.friend_out key=q.tid
                         row testId=q.tid gap=5 align-items="center"
                           text q.name testId=`${q.tid}-name` flex=1 min-width=0 font-size=(big ? 15 : 11) color="#6b4a2e" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                          button class=Press press=send(`friend remove ${q.id}`) testId=`${q.tid}-cancel` aria-label=`Take back the ask to ${q.name}` flex-shrink=0 height=(big ? 36 : 26) padding="0 8px" border-radius=(big ? 11 : 8) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#6b430b" font-family=bTitle() font-size=(big ? 15 : 11)
+                          button class=Press pointerdown=tapSfx press=send(`friend remove ${q.id}`) testId=`${q.tid}-cancel` aria-label=`Take back the ask to ${q.name}` flex-shrink=0 height=(big ? 36 : 26) padding="0 8px" border-radius=(big ? 11 : 8) background-color="#e9dcc2" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 2px 0 #7b5a3a" color="#6b430b" font-family=bTitle() font-size=(big ? 15 : 11)
                             text "Cancel"
                   // What friends see (checked against 019's friends_board), with the full note.
                   column testId="friends-privacy" flex-shrink=0 gap=(big ? 4 : 2) padding=(big ? "8px 10px" : "4px 6px") align-items="center"
                     text "Friends you accept see your name, Keep level, trophies and study minutes this week." testId="friends-privacy-line" font-size=(big ? 13 : 10) line-height=1.25 color="#8a6a4a" text-align="center"
-                    button class=Press press=openPrivacy testId="friends-privacy-open" padding="2px 6px" border-width=0 background-color="transparent" color="#a8550a" font-family=bTitle() font-size=(big ? 14 : 11) text-decoration="underline"
+                    button class=Press pointerdown=tapSfx press=openPrivacy testId="friends-privacy-open" padding="2px 6px" border-width=0 background-color="transparent" color="#a8550a" font-family=bTitle() font-size=(big ? 14 : 11) text-decoration="underline"
                       text "Your study data"
           // The defense log (QA wave 3, F-02; style B): who raided this village, when,
           // stars, %, the loot they took and the trophies; Revenge on their current base
@@ -2058,13 +2088,13 @@ component Village
             // and follow it (kept on screen). A new or lifted piece is panned
             // into the middle of the screen first (V-02), so they clear the bars.
             row testId="place-pair" position="absolute" left=`${min(max(hud.place_x - (hud.move_rotate ? 108 : 70), 8), vp.width - (hud.move_rotate ? 224 : 148))}px` top=`${min(max(hud.place_y - (hud.move_rotate ? 84 : 64), big ? 96 : 60), vp.height - 72)}px` gap=12 z-index=4
-              button class=Press press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
+              button class=Press pointerdown=tapSfx press=send("cancel") testId="cancel" aria-label="Cancel" width=64 height=64 font-size=30 border-radius=14 background-color="#c0392b" box-shadow="inset 0 -4px 0 #00000044"
                 text "✕"
               // A lifted wall row turns a quarter about its middle (owner 2026-12-03 #11).
               if hud.move_rotate
-                button class=Press press=send("rotatemove") testId="rotate-move" aria-label="Rotate the walls" width=64 height=64 padding=0 border-radius=14 background-color="#3d6fb6" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center"
+                button class=Press pointerdown=tapSfx press=send("rotatemove") testId="rotate-move" aria-label="Rotate the walls" width=64 height=64 padding=0 border-radius=14 background-color="#3d6fb6" box-shadow="inset 0 -4px 0 #00000044" display="flex" align-items="center" justify-content="center"
                   Icon(name="rotate", size=40)
-              button class=Press press=send("place") testId="place" aria-label="Place here" disabled=(hud.place_reason != "") width=64 height=64 font-size=30 border-radius=14 background-color=(hud.place_reason == "" ? "#43a047" : "#555555") box-shadow="inset 0 -4px 0 #00000044"
+              button class=Press pointerdown=tapSfx press=send("place") testId="place" aria-label="Place here" disabled=(hud.place_reason != "") width=64 height=64 font-size=30 border-radius=14 background-color=(hud.place_reason == "" ? "#43a047" : "#555555") box-shadow="inset 0 -4px 0 #00000044"
                 text "✓"
           // Selected building (step 5.3, the target's look): its name and
           // level float over it (sel-tag, placed by Rust); a bottom-centre row
@@ -2109,7 +2139,7 @@ component Village
                 Tile(tid="skip-knowledge", label="Knowledge", icon="knowledge", line=`Finish ${hud.selected.skip_knowledge}`, red=(hud.knowledge < hud.selected.skip_knowledge), press=askSure("skip knowledge", hud.selected.skip_knowledge, "knowledge", `Finish ${hud.selected.name} now (${hud.selected.left_time} left)`))
           // Several producers ready: one button collects them all.
           if hud.ready >= 2 and hud.placing == "" and hud.moving == "" and not hud.has_selected and not hud.raiding and not shopOpen and not hud.editing
-            button class=Press press=send("collectall") testId="collect-all" aria-label="Collect all" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 12px)" left="50%" translate="-50% 0px" scale=k transform-origin="bottom center" min-height=48 padding="6px 14px" border-radius=14 background-color="#43a047" background-image="linear-gradient(180deg, #7bd67f 0%, #43a047 60%, #2e7d32 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #1b5e20, 0 4px 7px #1b243388" display="flex" align-items="center" gap=6 animation="SlideUp 200ms ease-out"
+            button class=Press pointerdown=tapSfx press=send("collectall") testId="collect-all" aria-label="Collect all" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 12px)" left="50%" translate="-50% 0px" scale=k transform-origin="bottom center" min-height=48 padding="6px 14px" border-radius=14 background-color="#43a047" background-image="linear-gradient(180deg, #7bd67f 0%, #43a047 60%, #2e7d32 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #1b5e20, 0 4px 7px #1b243388" display="flex" align-items="center" gap=6 animation="SlideUp 200ms ease-out"
               Icon(name="gold", size=28)
               Icon(name="grain", size=28)
               text "Collect all" font-size=18
@@ -2357,10 +2387,10 @@ component Village
                   // The red "Need N more" sits in the buttons' row, so a short
                   // window (a landscape phone) never pushes it off the bottom.
                   if rowUp and hud.selected.row_reason == "Not enough gold"
-                    button class=Press press=getMissing testId="up-need" aria-label=`Need ${fmt(hud.selected.row_short)} more gold: get it` min-height=36 padding="2px 10px" border-radius=10 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
+                    button class=Press pointerdown=tapSfx press=getMissing testId="up-need" aria-label=`Need ${fmt(hud.selected.row_short)} more gold: get it` min-height=36 padding="2px 10px" border-radius=10 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
                       text `Need ${fmt(hud.selected.row_short)} more gold ›` testId="up-reason" font-family=bTitle() font-size=14 color="#c62828"
                   if not rowUp and hud.selected.short > 0 and not hud.selected.upgrade_reason.startsWith("Needs Keep") and not hud.selected.upgrade_reason.startsWith("Researching")
-                    button class=Press press=getMissing testId="up-need" aria-label=`Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}: get it` min-height=36 padding="2px 10px" border-radius=10 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
+                    button class=Press pointerdown=tapSfx press=getMissing testId="up-need" aria-label=`Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"}: get it` min-height=36 padding="2px 10px" border-radius=10 background-color="#fde3df" border-width=2 border-style="solid" border-color="#e53935"
                       text `Need ${fmt(hud.selected.short)} more ${hud.selected.upgrade_res == "gold" ? "gold" : "grain"} ›` testId="up-reason" font-family=bTitle() font-size=14 color="#c62828"
                   row gap=8 align-items="center"
                     BBtn(tid="up-cancel", kind="stone", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 120 : 90), label="Cancel", press=closeUpgrade)
@@ -2425,19 +2455,19 @@ component Village
                     else
                       text "Sending your words…" font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
                     row gap=10 justify-content="center" flex-wrap="wrap"
-                      button class=Press press=fbAgain testId="feedback-again" min-height=46 padding="0 16px" border-radius=16 background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b"
+                      button class=Press pointerdown=tapSfx press=fbAgain testId="feedback-again" min-height=46 padding="0 16px" border-radius=16 background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b"
                         text "Send another" font-size=17 color="#6b430b"
-                      button class=Press press=closeFeedback testId="feedback-done" min-height=46 min-width=120 padding="0 18px" border-radius=16 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=0 box-shadow="inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08" color="#ffffff" text-shadow="0 2px 0 #7832008c"
+                      button class=Press pointerdown=tapSfx press=closeFeedback testId="feedback-done" min-height=46 min-width=120 padding="0 18px" border-radius=16 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=0 box-shadow="inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08" color="#ffffff" text-shadow="0 2px 0 #7832008c"
                         text "Close" font-size=19
                 else
                   row testId="feedback-kinds" role="radiogroup" aria-label="What kind of feedback" gap=(low ? 6 : 10)
-                    button class=Press press=pickFb("broken") testId="feedback-kind-broken" role="radio" aria-checked=(fbKind == "broken") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "broken" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "broken" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                    button class=Press pointerdown=tapSfx press=pickFb("broken") testId="feedback-kind-broken" role="radio" aria-checked=(fbKind == "broken") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "broken" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "broken" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
                       text "🐞" font-size=(low ? 20 : 26)
                       text "Something's broken" font-size=(low ? 14 : 16) color=(fbKind == "broken" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
-                    button class=Press press=pickFb("idea") testId="feedback-kind-idea" role="radio" aria-checked=(fbKind == "idea") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "idea" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "idea" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                    button class=Press pointerdown=tapSfx press=pickFb("idea") testId="feedback-kind-idea" role="radio" aria-checked=(fbKind == "idea") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "idea" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "idea" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
                       text "💡" font-size=(low ? 20 : 26)
                       text "I have an idea" font-size=(low ? 14 : 16) color=(fbKind == "idea" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
-                    button class=Press press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                    button class=Press pointerdown=tapSfx press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
                       text "✨" font-size=(low ? 20 : 26)
                       text "This could be better" font-size=(low ? 14 : 16) color=(fbKind == "better" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
                   if fbState == "refused"
@@ -2447,7 +2477,7 @@ component Village
                   textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family=bBody() font-size=16 resize="none"
                   row gap=10 align-items="center" justify-content="space-between"
                     text "We also send your Keep level, the screen and your device, never your cards." font-size=(low ? 11 : 13) color="#8a6a4a" flex=1 min-width=0
-                    button class=Press press=sendFb testId="feedback-send" disabled=(fbKind == "" or fbDraft.trim() == "") min-height=(low ? 44 : 50) min-width=(low ? 110 : 140) padding="0 18px" border-radius=16 background-color=(fbKind == "" or fbDraft.trim() == "" ? "#e6dac2" : "#f7a42c") background-image=(fbKind == "" or fbDraft.trim() == "" ? "none" : "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)") border-width=0 box-shadow=(fbKind == "" or fbDraft.trim() == "" ? "inset 0 0 0 2px #d2c2a3" : "inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08") color=(fbKind == "" or fbDraft.trim() == "" ? "#9a8a72" : "#ffffff") text-shadow=(fbKind == "" or fbDraft.trim() == "" ? "none" : "0 2px 0 #7832008c")
+                    button class=Press pointerdown=tapSfx press=sendFb testId="feedback-send" disabled=(fbKind == "" or fbDraft.trim() == "") min-height=(low ? 44 : 50) min-width=(low ? 110 : 140) padding="0 18px" border-radius=16 background-color=(fbKind == "" or fbDraft.trim() == "" ? "#e6dac2" : "#f7a42c") background-image=(fbKind == "" or fbDraft.trim() == "" ? "none" : "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)") border-width=0 box-shadow=(fbKind == "" or fbDraft.trim() == "" ? "inset 0 0 0 2px #d2c2a3" : "inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08") color=(fbKind == "" or fbDraft.trim() == "" ? "#9a8a72" : "#ffffff") text-shadow=(fbKind == "" or fbDraft.trim() == "" ? "none" : "0 2px 0 #7832008c")
                       text "Send" font-size=(low ? 18 : 20)
           // The Scholar's Hall's Research window (step 5.5, Clash's Laboratory):
           // the research running (its own timer, Finish now in Crowns, Stop
@@ -2477,7 +2507,7 @@ component Village
                       text "Finish ·"
                       text `${hud.research_gems}` testId="research-finish-price"
                       Icon(name="crown", size=(big ? 24 : 16))
-                  button class=Press press=askResearchCancel testId="research-cancel" aria-label="Stop research" height=(big ? 46 : 28) flex-shrink=0 padding=(big ? "0px 16px" : "0px 10px") border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 18 : 13)
+                  button class=Press pointerdown=tapSfx press=askResearchCancel testId="research-cancel" aria-label="Stop research" height=(big ? 46 : 28) flex-shrink=0 padding=(big ? "0px 16px" : "0px 10px") border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 18 : 13)
                     text "Stop"
               column testId="research-list" flex=1 min-height=0 overflow-y="auto" padding=(big ? "14px 30px 18px" : "8px 15px 10px")
                 box display="grid" grid-template-columns="repeat(4, minmax(0, 1fr))" gap=(big ? 16 : 8)
@@ -2500,7 +2530,7 @@ component Village
                   box width=(big ? 150 : 110)
                     BButton(tid="research-cancel-no", kind="amber", h=(big ? 48 : 32), big=big, label="Keep going", press=askResearchCancel)
                       text "Keep going"
-                  button class=Press press=confirmResearchCancel testId="research-cancel-confirm" height=(big ? 48 : 32) padding="0px 14px" border-radius=(big ? 16 : 11) background-color="#c0392b" box-shadow="inset 0 2px 0 #ffffff55, 0 0 0 2px #7a1f14, 0 4px 0 #5a160e" color="#ffffff" font-family=bTitle() font-size=(big ? 18 : 13)
+                  button class=Press pointerdown=tapSfx press=confirmResearchCancel testId="research-cancel-confirm" height=(big ? 48 : 32) padding="0px 14px" border-radius=(big ? 16 : 11) background-color="#c0392b" box-shadow="inset 0 2px 0 #ffffff55, 0 0 0 2px #7a1f14, 0 4px 0 #5a160e" color="#ffffff" font-family=bTitle() font-size=(big ? 18 : 13)
                     text "Stop research"
           // All masons busy (style B): what each is doing, and finish the soonest now.
           if busyOpen and not hud.raiding
@@ -2659,10 +2689,10 @@ component Village
                 text hud.erase_note testId="erase-note" role="alert" font-size=(big ? 14 : 11) line-height=1.25 text-align="center" padding="0px 16px" color=(hud.erase_note == "Erasing…" ? "#8a6a4a" : "#b3261e")
               row gap=10 flex-shrink=0
                 box width=(big ? 130 : 96)
-                  button class=Press press=closeErase testId="erase-cancel" width="100%" height=(big ? 48 : 34) border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 19 : 14)
+                  button class=Press pointerdown=tapSfx press=closeErase testId="erase-cancel" width="100%" height=(big ? 48 : 34) border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 19 : 14)
                     text "Cancel"
                 box width=(big ? 190 : 140)
-                  button class=Press press=doErase testId="erase-go" aria-label="Erase everything" disabled=(eraseDraft != "ERASE" or hud.erase_note == "Erasing…") width="100%" height=(big ? 48 : 34) border-radius=(big ? 16 : 11) background-color=(eraseDraft == "ERASE" ? "#c0503a" : "#e6dac2") box-shadow=(eraseDraft == "ERASE" ? "inset 0 2px 0 #ffffff55, 0 3px 0 #7a2416" : "inset 0 0 0 2px #d2c2a3") color=(eraseDraft == "ERASE" ? "#ffffff" : "#a8977a") font-family=bTitle() font-size=(big ? 19 : 14)
+                  button class=Press pointerdown=tapSfx press=doErase testId="erase-go" aria-label="Erase everything" disabled=(eraseDraft != "ERASE" or hud.erase_note == "Erasing…") width="100%" height=(big ? 48 : 34) border-radius=(big ? 16 : 11) background-color=(eraseDraft == "ERASE" ? "#c0503a" : "#e6dac2") box-shadow=(eraseDraft == "ERASE" ? "inset 0 2px 0 #ffffff55, 0 3px 0 #7a2416" : "inset 0 0 0 2px #d2c2a3") color=(eraseDraft == "ERASE" ? "#ffffff" : "#a8977a") font-family=bTitle() font-size=(big ? 19 : 14)
                     text "Erase everything"
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
@@ -2688,7 +2718,7 @@ component Village
               text (hud.deploy.filter(d => d.selected and d.spell and d.count == 0).length > 0 ? "Pick a troop to drop" : (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop")) testId="deploy-hint" font-size=(low ? 11 : 15) line-height=1.2 color="#6b4a2e" white-space="nowrap"
               row testId="deploy-row" gap=(low ? 4 : 6) flex-wrap="nowrap" overflow-x="auto" overflow-y="visible" min-width=0 align-items="flex-end" padding-top=(low ? 3 : 5)
                 for d in hud.deploy.filter(x => x.count > 0 or x.tid.startsWith("hero-")) key=d.index
-                  button class=Press flex-shrink=0 press=send(`troop ${d.index}`) testId=d.tid aria-label=(d.tid.startsWith("hero-") ? `${d.name}, hero` : `${d.name} ×${d.count}`) aria-pressed=d.selected disabled=(d.count == 0) position="relative" width=(low ? 46 : (big ? 80 : 60)) height=(low ? 54 : (big ? 96 : 72)) box-sizing="border-box" padding=0 border-width=0 border-radius=(low ? 9 : 12) overflow="hidden" background-color=(d.spell ? "#dfe9f7" : (d.tid.startsWith("hero-") ? "#efe4fb" : "#fffaf0")) box-shadow=(d.selected ? bCardOn() : bCard()) translate=(d.selected ? "0px -3px" : "0px 0px") filter=(d.count == 0 ? "grayscale(1)" : "none") opacity=(d.count == 0 ? 0.5 : 1) display="flex" flex-direction="column" align-items="center" justify-content="flex-end"
+                  button class=Press pointerdown=tapSfx flex-shrink=0 press=send(`troop ${d.index}`) testId=d.tid aria-label=(d.tid.startsWith("hero-") ? `${d.name}, hero` : `${d.name} ×${d.count}`) aria-pressed=d.selected disabled=(d.count == 0) position="relative" width=(low ? 46 : (big ? 80 : 60)) height=(low ? 54 : (big ? 96 : 72)) box-sizing="border-box" padding=0 border-width=0 border-radius=(low ? 9 : 12) overflow="hidden" background-color=(d.spell ? "#dfe9f7" : (d.tid.startsWith("hero-") ? "#efe4fb" : "#fffaf0")) box-shadow=(d.selected ? bCardOn() : bCard()) translate=(d.selected ? "0px -3px" : "0px 0px") filter=(d.count == 0 ? "grayscale(1)" : "none") opacity=(d.count == 0 ? 0.5 : 1) display="flex" flex-direction="column" align-items="center" justify-content="flex-end"
                     // The portrait: the troop's look for its level, the spell's, the hero's.
                     for a in hud.army.filter(a => a.name == d.name and not d.spell) key=a.key
                       image troopPic(a.key, a.level) position="absolute" left=0 right=0 top=0 bottom=(low ? 12 : 16) width="100%" height=(low ? 42 : (big ? 80 : 56)) object-fit="cover" object-position="50% 20%" aria-hidden=true
@@ -2700,7 +2730,7 @@ component Village
                     if d.count > 0 and not d.tid.startsWith("hero-")
                       text `×${d.count}` testId=`${d.tid}-count` position="absolute" left=3 top=2 padding="0 4px" border-radius=7 background-color="#28190acc" color="#ffffff" font-size=(low ? 12 : (big ? 18 : 15)) line-height=1.25 font-variant-numeric="tabular-nums"
                 if hud.raid_ability != ""
-                  button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`ability ${hud.raid_ability_key}`) testId="hero-ability" aria-label=(hud.raid_ability_reason == "" ? hud.raid_ability : `${hud.raid_ability}: ${hud.raid_ability_reason}`) disabled=(hud.raid_ability_reason != "") align-self="center" padding=(low ? "3px 8px" : "8px 12px") font-family=bTitle() font-size=(low ? 13 : 17) border-width=0 border-radius=11 background-color=bBg(hud.raid_ability_reason == "" ? "crown" : "off") background-image=bImg(hud.raid_ability_reason == "" ? "crown" : "off") box-shadow=bRing(hud.raid_ability_reason == "" ? "crown" : "off") color=bInk(hud.raid_ability_reason == "" ? "crown" : "off") text-shadow="none"
+                  button class=Press pointerdown=tapSfx min-height=44 flex-shrink=0 white-space="nowrap" press=send(`ability ${hud.raid_ability_key}`) testId="hero-ability" aria-label=(hud.raid_ability_reason == "" ? hud.raid_ability : `${hud.raid_ability}: ${hud.raid_ability_reason}`) disabled=(hud.raid_ability_reason != "") align-self="center" padding=(low ? "3px 8px" : "8px 12px") font-family=bTitle() font-size=(low ? 13 : 17) border-width=0 border-radius=11 background-color=bBg(hud.raid_ability_reason == "" ? "crown" : "off") background-image=bImg(hud.raid_ability_reason == "" ? "crown" : "off") box-shadow=bRing(hud.raid_ability_reason == "" ? "crown" : "off") color=bInk(hud.raid_ability_reason == "" ? "crown" : "off") text-shadow="none"
                     text `🔥 ${hud.raid_ability}`
             // Scouting another player's village: Next (a new search, its
             // Gold) or End (no drop yet: nothing lost); then Surrender.
@@ -2709,24 +2739,24 @@ component Village
                 if hud.pvp_revenge
                   text "Revenge!" testId="pvp-revenge" padding="6px 12px" text-align="center" font-family=bTitle() font-size=18 border-radius=12 background-color="#c0392b" box-shadow="0 0 0 2px #ffffff, 0 3px 0 #7e2018"
                 else
-                  button class=Press min-height=44 press=send("next") testId="pvp-next" aria-label=`Next, costs ${hud.pvp_cost} gold` padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("amber") background-image=bImg("amber") box-shadow=bRing("amber") text-shadow="0 2px 0 #50230573" display="flex" align-items="center" justify-content="center" gap=6
+                  button class=Press pointerdown=tapSfx min-height=44 press=send("next") testId="pvp-next" aria-label=`Next, costs ${hud.pvp_cost} gold` padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("amber") background-image=bImg("amber") box-shadow=bRing("amber") text-shadow="0 2px 0 #50230573" display="flex" align-items="center" justify-content="center" gap=6
                     text "Next ▶"
                     Icon(name="gold", size=20)
                     text fmt(hud.pvp_cost) font-variant-numeric="tabular-nums"
-                button class=Press min-height=44 press=send("endraid") testId="pvp-end" padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("stone") background-image=bImg("stone") box-shadow=bRing("stone") color=bInk("stone") text-shadow="none"
+                button class=Press pointerdown=tapSfx min-height=44 press=send("endraid") testId="pvp-end" padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("stone") background-image=bImg("stone") box-shadow=bRing("stone") color=bInk("stone") text-shadow="none"
                   text "End"
             else
-              button class=Press min-height=44 press=askSurrender testId="surrender" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") right=(low ? "calc(env(safe-area-inset-right) + 8px)" : "calc(env(safe-area-inset-right) + 12px)") padding=(low ? 8 : 12) font-family=bTitle() font-weight=800 font-size=(low ? 14 : 17) border-width=0 border-radius=14 background-color=bBg("red") background-image=bImg("red") box-shadow=bRing("red") text-shadow="0 2px 0 #50230573"
+              button class=Press pointerdown=tapSfx min-height=44 press=askSurrender testId="surrender" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") right=(low ? "calc(env(safe-area-inset-right) + 8px)" : "calc(env(safe-area-inset-right) + 12px)") padding=(low ? 8 : 12) font-family=bTitle() font-weight=800 font-size=(low ? 14 : 17) border-width=0 border-radius=14 background-color=bBg("red") background-image=bImg("red") box-shadow=bRing("red") text-shadow="0 2px 0 #50230573"
                 text "🏳 Surrender"
             // Dev only: drop one of the selected troop on the map's middle, else on the free tile nearest it (fight::dev_drop_tile; page tests, screenshots).
             if hud.dev
-              button class=Press press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=(hud.pvp ? 170 : 70) right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("devdrop") testId="dev-drop" aria-label="Dev: drop a troop" position="absolute" bottom=(hud.pvp ? 170 : 70) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev drop"
               // Dev only: drop one on the map's left edge (free on every level).
-              button class=Press press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=(hud.pvp ? 220 : 120) right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("tap 0 10") testId="dev-drop-edge" aria-label="Dev: drop a troop at the left edge" position="absolute" bottom=(hud.pvp ? 220 : 120) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev edge"
               // Dev only: hide an armed Sky Keg 3 tiles in from Dev edge (Keep 2-5 pack piece 5).
-              button class=Press press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=(hud.pvp ? 270 : 170) right=12 padding=8 border-radius=10 background-color="#5d4037"
+              button class=Press pointerdown=tapSfx press=send("devkeg 3,10") testId="dev-keg" aria-label="Dev: hide a Sky Keg near the left edge" position="absolute" bottom=(hud.pvp ? 270 : 170) right=12 padding=8 border-radius=10 background-color="#5d4037"
                 text "Dev keg"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
@@ -2806,7 +2836,7 @@ component Village
                 path d="M 18 70 Q 45 88 72 70 M 64 64 L 72 70 L 64 76" fill="none" stroke="#f0a83a" stroke-width=5 stroke-linecap="round" stroke-linejoin="round"
               text "Turn your phone sideways" testId="turn-phone-text" font-size=22 text-align="center"
               text "Stonehaven is made for landscape." font-size=14 text-align="center"
-              button class=Press min-height=44 press=playUpright testId="play-upright" padding=10 border-radius=12 background-color="#455a64"
+              button class=Press pointerdown=tapSfx min-height=44 press=playUpright testId="play-upright" padding=10 border-radius=12 background-color="#455a64"
                 text "Play upright anyway"
       else
         column width="100%" height="100%" box-sizing="border-box" padding=24 align-items="center" justify-content="center" gap=18 background-color="#b9dcf2" background-image="linear-gradient(180deg, #9fcdee 0%, #d6ecf7 100%)"
@@ -2815,7 +2845,7 @@ component Village
           column width="100%" max-width="26rem" align-items="center" gap=8
             text "Build your keep. Mints and Farms fill over time: tap them to collect." width="100%" text-align="center" font-size=14
             text "Masons take time to build. Studying earns Knowledge, which finishes timers early." width="100%" text-align="center" font-size=14
-          button class=Press min-height=44 press=play autofocus aria-label="Play" testId="play" padding=16 min-width=160 border-radius=16 background-color="#ea7a3c" border-width=3 border-style="solid" border-color="#fff3e0" box-shadow="inset 0 -5px 0 #b4501f, 0 3px 0 #1b243355"
+          button class=Press pointerdown=tapSfx min-height=44 press=play autofocus aria-label="Play" testId="play" padding=16 min-width=160 border-radius=16 background-color="#ea7a3c" border-width=3 border-style="solid" border-color="#fff3e0" box-shadow="inset 0 -5px 0 #b4501f, 0 3px 0 #1b243355"
             text "Play" font-size=22
 
 // HUD icons, drawn here (no image files): chunky, soft, one outline colour.
@@ -2900,13 +2930,16 @@ component CampNode
     on: bool
     big: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
     column position="absolute" left=`calc(${c.x}% - 75px)` top=`${cy - (big ? 33 : 28) - (big ? 20 : 17)}px` width=150 align-items="center" gap=0 pointer-events="none" z-index=(on ? 2 : 1)
       row gap=1 height=(big ? 20 : 17) align-items="flex-end"
         if not c.locked
           for i in range(3) key=i
             text "★" font-size=(big ? 19 : 16) line-height=1 margin-bottom=(i == 1 ? 3 : 0) color=(i < c.stars ? "#ffc61a" : "#3a2f22aa") text-shadow=(i < c.stars ? "0 1px 1px #7a4a00" : "none")
-      button class=Press press=press id=`camp-node-${c.index}` testId=`camp-node-${c.index}` aria-label=(c.locked ? `${c.name}, locked` : `${c.name}, ${c.stars} of 3 stars`) aria-pressed=on pointer-events="auto" position="relative" width=(big ? 76 : 64) height=(big ? 66 : 56) padding=0 border-width=0 background-color="transparent"
+      button class=Press pointerdown=tapSfx press=press id=`camp-node-${c.index}` testId=`camp-node-${c.index}` aria-label=(c.locked ? `${c.name}, locked` : `${c.name}, ${c.stars} of 3 stars`) aria-pressed=on pointer-events="auto" position="relative" width=(big ? 76 : 64) height=(big ? 66 : 56) padding=0 border-width=0 background-color="transparent"
         svg width=(big ? 76 : 64) height=(big ? 66 : 56) viewBox="0 0 64 56" aria-hidden=true position="absolute" left=0 top=0
           ellipse cx=32 cy=50 rx=29 ry=6 fill=(on ? "#fff4c2" : "#00000040") stroke=(on ? "#ffffff" : "none") stroke-width=2
           rect x=12 y=26 width=40 height=22 fill=(c.locked ? "#a9a49a" : "#e6d6ab") stroke=(c.locked ? "#5e5a52" : "#5b3f28") stroke-width=2
@@ -3055,8 +3088,11 @@ component Tile
     line: string
     red: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) min-width=80 height=76 box-sizing="border-box" padding="0 6px" border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-label=(line == "" ? label : `${label}: ${line}`) min-width=80 height=76 box-sizing="border-box" padding="0 6px" border-radius=14 background-color="#e9e2d0" background-image="linear-gradient(180deg, #f6f1e4 0%, #e9e2d0 55%, #d6ccb4 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -4px 0 #b3a688, 0 0 0 1px #6b5f4466, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
       if icon == "info"
         box width=30 height=30 border-radius=15 background-color="#3a8fd8" border-width=2 border-style="solid" border-color="#ffffff" display="flex" align-items="center" justify-content="center"
           text "i" font-size=20 font-family="Georgia, serif" font-weight=700
@@ -3073,8 +3109,11 @@ component BuildRow
   props
     r: ShopRow
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=`buy-${r.key}` disabled=(r.group != "suggested") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}` : `${r.name}, ${r.reason}`) width="100%" flex-shrink=0 min-height=60 box-sizing="border-box" padding=6 border-width=0 border-radius=12 background-color=(r.group == "suggested" ? "#fffaf0" : "#ece1cb") box-shadow=(r.group == "suggested" ? bCard() : "0 0 0 1.5px #d6c3a0") text-align="left" display="flex" align-items="center" gap=8 opacity=(r.group == "suggested" ? 1 : 0.85) color="#4a2e17" font-family=bBody() font-weight=800
+    button class=Press pointerdown=tapSfx press=press testId=`buy-${r.key}` disabled=(r.group != "suggested") aria-label=(r.reason == "" ? `${r.name}, ${r.cost} ${r.res == "gold" ? "gold" : (r.res == "crowns" ? "Crowns" : "grain")}` : `${r.name}, ${r.reason}`) width="100%" flex-shrink=0 min-height=60 box-sizing="border-box" padding=6 border-width=0 border-radius=12 background-color=(r.group == "suggested" ? "#fffaf0" : "#ece1cb") box-shadow=(r.group == "suggested" ? bCard() : "0 0 0 1.5px #d6c3a0") text-align="left" display="flex" align-items="center" gap=8 opacity=(r.group == "suggested" ? 1 : 0.85) color="#4a2e17" font-family=bBody() font-weight=800
       BPic(pic=r.pic, level=1, size=56, tid=`buy-pic-${r.key}`)
       column gap=1 flex=1 min-width=0
         text r.name font-family=bTitle() font-size=16 line-height=1.15 color="#3d220c"
@@ -3134,8 +3173,11 @@ component StoreTab
     on: bool
     big: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-selected=on flex=1 min-width=0 height=(big ? 46 : 32) box-sizing="border-box" padding="0 8px" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 14) white-space="nowrap"
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-selected=on flex=1 min-width=0 height=(big ? 46 : 32) box-sizing="border-box" padding="0 8px" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 14) white-space="nowrap"
       text label
 
 // A Store Resources card (step 5.6): fill gold or grain, for Crowns or
@@ -3236,8 +3278,11 @@ component BClose
     big: bool
     label: string
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-label=label width=(big ? 48 : 34) height=(big ? 48 : 34) flex-shrink=0 padding=0 margin-left=(big ? 4 : 2) border-width=0 border-radius=(big ? 14 : 10) background-color="#e9dcc2" background-image="linear-gradient(180deg, #f4ead6 0%, #d9ccb3 100%)" box-shadow="inset 0 3px 0 #ffffffb3, 0 0 0 3px #6e3c18, 0 4px 0 #4a2810" display="flex" align-items="center" justify-content="center"
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-label=label width=(big ? 48 : 34) height=(big ? 48 : 34) flex-shrink=0 padding=0 margin-left=(big ? 4 : 2) border-width=0 border-radius=(big ? 14 : 10) background-color="#e9dcc2" background-image="linear-gradient(180deg, #f4ead6 0%, #d9ccb3 100%)" box-shadow="inset 0 3px 0 #ffffffb3, 0 0 0 3px #6e3c18, 0 4px 0 #4a2810" display="flex" align-items="center" justify-content="center"
       svg width=(big ? 20 : 15) height=(big ? 20 : 15) viewBox="0 0 20 20" aria-hidden=true
         path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#7b5a3a" stroke-width=3.6 stroke-linecap="round"
 
@@ -3330,8 +3375,11 @@ component BBtn
     label: string
     press: action
   slot
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-label=label disabled=dis height=h min-width=min flex-shrink=0 box-sizing="border-box" padding=(big ? "0 16px" : "0 11px") border-width=0 border-radius=(big ? 15 : 11) background-color=bBg(kind) background-image=bImg(kind) box-shadow=bRing(kind) color=bInk(kind) text-shadow=(kind == "off" or kind == "stone" ? "none" : "0 2px 0 #50230573") font-family=bTitle() font-weight=800 font-size=(big ? 20 : 15) display="flex" align-items="center" justify-content="center" gap=(big ? 6 : 4) white-space="nowrap"
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-label=label disabled=dis height=h min-width=min flex-shrink=0 box-sizing="border-box" padding=(big ? "0 16px" : "0 11px") border-width=0 border-radius=(big ? 15 : 11) background-color=bBg(kind) background-image=bImg(kind) box-shadow=bRing(kind) color=bInk(kind) text-shadow=(kind == "off" or kind == "stone" ? "none" : "0 2px 0 #50230573") font-family=bTitle() font-weight=800 font-size=(big ? 20 : 15) display="flex" align-items="center" justify-content="center" gap=(big ? 6 : 4) white-space="nowrap"
       children
 
 // The friends mark: two villagers side by side (the board's button and title).
@@ -3353,8 +3401,11 @@ component FriendsTab
     on: bool
     big: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-label=label aria-pressed=on flex=1 min-width=0 height=(big ? 44 : 28) box-sizing="border-box" padding="0 8px" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 18 : 13) white-space="nowrap"
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-label=label aria-pressed=on flex=1 min-width=0 height=(big ? 44 : 28) box-sizing="border-box" padding="0 8px" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 18 : 13) white-space="nowrap"
       text label
 
 // One row of the friends board: rank, a tiny Keep, name and Keep level, trophies
@@ -3367,6 +3418,9 @@ component FriendLine
     big: bool
     sure: bool
     remove: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
     row testId=r.tid flex-shrink=0 align-items="center" gap=(big ? 10 : 5) min-height=(big ? 58 : 38) box-sizing="border-box" padding=(big ? "5px 12px 5px 8px" : "2px 7px 2px 5px") border-radius=(big ? 14 : 10) background-color=(r.me ? "#fff1cf" : "#fdf6e7") box-shadow=(r.me ? "0 0 0 2.5px #f7a42c, 0 3px 0 #d9740f" : "0 0 0 1.5px #e2d2b4, 0 2px 0 #d6c3a0")
       text `${r.rank}` testId=`${r.tid}-rank` flex-shrink=0 width=(big ? 34 : 24) height=(big ? 34 : 24) line-height=(big ? "34px" : "24px") text-align="center" border-radius=99 background-color=(r.rank == 1 ? "#f6c343" : (r.rank == 2 ? "#d5dce3" : (r.rank == 3 ? "#e3a978" : "#ece1cb"))) box-shadow="inset 0 -2px 0 #00000022" color="#4a2e17" font-family=bTitle() font-size=(big ? 19 : 14)
@@ -3382,7 +3436,7 @@ component FriendLine
           Icon(name="book", size=(big ? 26 : 17))
           text `${fmt(r.study)} min` testId=`${r.tid}-study` font-family=bTitle() font-size=(big ? 18 : 13) color="#24466b" font-variant-numeric="tabular-nums" white-space="nowrap"
       if not study and not r.me
-        button class=Press press=remove testId=`${r.tid}-remove` aria-label=(sure ? `Remove ${r.name}: tap again to remove` : `Remove ${r.name}`) flex-shrink=0 height=(big ? 44 : 34) min-width=(big ? 44 : 34) box-sizing="border-box" padding=(sure ? "0 7px" : "0") border-radius=(big ? 11 : 8) border-width=0 background-color=(sure ? "#d84a3a" : "#ece1cb") box-shadow=(sure ? "0 0 0 2px #7e2018, 0 2px 0 #5a160f" : "0 0 0 1.5px #c9b48e") color=(sure ? "#ffffff" : "#8a6a4a") font-family=bTitle() font-size=(big ? 15 : 11) white-space="nowrap"
+        button class=Press pointerdown=tapSfx press=remove testId=`${r.tid}-remove` aria-label=(sure ? `Remove ${r.name}: tap again to remove` : `Remove ${r.name}`) flex-shrink=0 height=(big ? 44 : 34) min-width=(big ? 44 : 34) box-sizing="border-box" padding=(sure ? "0 7px" : "0") border-radius=(big ? 11 : 8) border-width=0 background-color=(sure ? "#d84a3a" : "#ece1cb") box-shadow=(sure ? "0 0 0 2px #7e2018, 0 2px 0 #5a160f" : "0 0 0 1.5px #c9b48e") color=(sure ? "#ffffff" : "#8a6a4a") font-family=bTitle() font-size=(big ? 15 : 11) white-space="nowrap"
           text (sure ? "Remove?" : "✕")
 
 // A number in the title bar (Grain, Crowns).
@@ -3436,8 +3490,11 @@ component EditBtn
     kind: string
     big: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-label=label disabled=(kind == "off") flex-shrink=0 height=(big ? 52 : 36) min-width=(big ? 72 : 44) box-sizing="border-box" padding=(big ? "0 16px" : "0 7px") border-radius=(big ? 14 : 10) border-width=0 background-color=(kind == "amber" ? "#f7a42c" : (kind == "red" ? "#d84a3a" : (kind == "off" ? "#c9b896" : "#e9dcc2"))) background-image=(kind == "amber" ? bAmber(true) : (kind == "red" ? "linear-gradient(180deg, #f07a6a 0%, #d84a3a 60%, #b8382a 100%)" : (kind == "off" ? "none" : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)"))) box-shadow=(kind == "amber" ? bAmberRing(true) : (kind == "red" ? "inset 0 2px 0 #ffffff66, 0 0 0 2px #7e2018, 0 3px 0 #5a160f" : (kind == "off" ? "inset 0 0 0 2px #a8977a" : "0 0 0 2px #6e3c18, 0 3px 0 #4a2810"))) color=(kind == "stone" ? "#4a2e17" : (kind == "off" ? "#8a7a62" : "#ffffff")) text-shadow=(kind == "amber" or kind == "red" ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 13) white-space="nowrap"
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-label=label disabled=(kind == "off") flex-shrink=0 height=(big ? 52 : 36) min-width=(big ? 72 : 44) box-sizing="border-box" padding=(big ? "0 16px" : "0 7px") border-radius=(big ? 14 : 10) border-width=0 background-color=(kind == "amber" ? "#f7a42c" : (kind == "red" ? "#d84a3a" : (kind == "off" ? "#c9b896" : "#e9dcc2"))) background-image=(kind == "amber" ? bAmber(true) : (kind == "red" ? "linear-gradient(180deg, #f07a6a 0%, #d84a3a 60%, #b8382a 100%)" : (kind == "off" ? "none" : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)"))) box-shadow=(kind == "amber" ? bAmberRing(true) : (kind == "red" ? "inset 0 2px 0 #ffffff66, 0 0 0 2px #7e2018, 0 3px 0 #5a160f" : (kind == "off" ? "inset 0 0 0 2px #a8977a" : "0 0 0 2px #6e3c18, 0 3px 0 #4a2810"))) color=(kind == "stone" ? "#4a2e17" : (kind == "off" ? "#8a7a62" : "#ffffff")) text-shadow=(kind == "amber" or kind == "red" ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 13) white-space="nowrap"
       text label
 
 // One style-B button: amber (the main action), crown-orange (spend Crowns
@@ -3451,8 +3508,11 @@ component BButton
     label: string
     press: action
   slot
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=tid aria-label=label disabled=(kind == "off") width="100%" height=h flex-shrink=0 box-sizing="border-box" padding="0 10px" border-radius=(big ? 16 : 11) background-color=bBg(kind) background-image=bImg(kind) box-shadow=bRing(kind) color=bInk(kind) text-shadow=(kind == "off" or kind == "stone" ? "none" : "0 2px 0 #78320073") font-family=bTitle() font-weight=800 font-size=(big ? 20 : 14) display="flex" align-items="center" justify-content="center" gap=(big ? 6 : 4) white-space="nowrap"
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-label=label disabled=(kind == "off") width="100%" height=h flex-shrink=0 box-sizing="border-box" padding="0 10px" border-radius=(big ? 16 : 11) background-color=bBg(kind) background-image=bImg(kind) box-shadow=bRing(kind) color=bInk(kind) text-shadow=(kind == "off" or kind == "stone" ? "none" : "0 2px 0 #78320073") font-family=bTitle() font-weight=800 font-size=(big ? 20 : 14) display="flex" align-items="center" justify-content="center" gap=(big ? 6 : 4) white-space="nowrap"
       children
 
 // A troop's card in the army window: its portrait, level, how many are
@@ -3463,8 +3523,11 @@ component TroopCard
     r: TrainRow
     big: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=`train-${r.key}` disabled=(r.reason != "" and not grainShort(r.reason)) aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${fmt(r.cost)} grain` : `${r.name}, ${whyText(r.reason, r.short)}`)) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color=(r.locked ? "#ece1cc" : "#fffaf0") box-shadow=bCard() display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((r.reason != "" and not grainShort(r.reason) and not r.locked) ? 0.72 : 1)
+    button class=Press pointerdown=tapSfx press=press testId=`train-${r.key}` disabled=(r.reason != "" and not grainShort(r.reason)) aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${fmt(r.cost)} grain` : `${r.name}, ${whyText(r.reason, r.short)}`)) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color=(r.locked ? "#ece1cc" : "#fffaf0") box-shadow=bCard() display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((r.reason != "" and not grainShort(r.reason) and not r.locked) ? 0.72 : 1)
       text `Lv ${r.level}` testId=`train-level-${r.key}` position="absolute" top=(big ? 9 : 5) left=(big ? 10 : 6) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#8a6a4a" color="#ffffff" font-size=(big ? 13 : 10)
       if r.count > 0
         text `×${r.count}` testId=`train-count-${r.key}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12) text-shadow="0 1px 0 #78320073"
@@ -3494,8 +3557,11 @@ component SpellCard
     sp: SpellRow
     big: bool
     press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
-    button class=Press press=press testId=`brew-${sp.key}` disabled=(sp.reason != "" and not grainShort(sp.reason)) aria-label=(sp.reason == "" ? `Brew ${sp.name}, ${fmt(sp.cost)} grain` : `${sp.name}, ${whyText(sp.reason, sp.short)}`) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color="#f4f0ff" background-image="linear-gradient(180deg, #fbf8ff 0%, #ece4fb 100%)" box-shadow="0 0 0 2.5px #d6cbe8, 0 4px 0 #bfb0d8, 0 7px 12px #4a3a6e26" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((sp.reason != "" and not grainShort(sp.reason)) ? 0.72 : 1)
+    button class=Press pointerdown=tapSfx press=press testId=`brew-${sp.key}` disabled=(sp.reason != "" and not grainShort(sp.reason)) aria-label=(sp.reason == "" ? `Brew ${sp.name}, ${fmt(sp.cost)} grain` : `${sp.name}, ${whyText(sp.reason, sp.short)}`) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color="#f4f0ff" background-image="linear-gradient(180deg, #fbf8ff 0%, #ece4fb 100%)" box-shadow="0 0 0 2.5px #d6cbe8, 0 4px 0 #bfb0d8, 0 7px 12px #4a3a6e26" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((sp.reason != "" and not grainShort(sp.reason)) ? 0.72 : 1)
       text `Lv ${sp.level}` position="absolute" top=(big ? 9 : 5) left=(big ? 10 : 6) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#6a5a8a" color="#ffffff" font-size=(big ? 13 : 10)
       if sp.count > 0
         text `×${sp.count}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12)
@@ -3524,6 +3590,9 @@ component QueueItem
     big: bool
     tid: string
     cancel: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
     row testId=tid flex-shrink=0 gap=(big ? 10 : 5) align-items="center" padding=(big ? "8px 10px" : "2px 5px") border-radius=(big ? 16 : 11) background-color="#fffaf0" box-shadow=(active ? "0 0 0 2.5px #f7a42c, 0 3px 0 #d9740f" : "0 3px 0 #d6c3a0")
       image troopPic(q.key, level) width=(big ? 40 : 20) height=(big ? 50 : 24) object-fit="contain" flex-shrink=0 aria-hidden=true
@@ -3535,7 +3604,7 @@ component QueueItem
         // On a phone only the run in training shows its bar (four runs fit).
         box display=((big or active) ? "block" : "none") height=(big ? 10 : 5) border-radius=5 background-color="#e6dac2" overflow="hidden"
           box height="100%" width=`${active ? q.pct : 0}%` border-radius=5 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f2931f 100%)"
-      button class=Press press=cancel testId=`${tid}-x` aria-label=`Cancel one ${q.name}` width=(big ? 30 : 24) height=(big ? 30 : 24) flex-shrink=0 padding=0 border-radius=9 background-color="#efe2c7" display="flex" align-items="center" justify-content="center"
+      button class=Press pointerdown=tapSfx press=cancel testId=`${tid}-x` aria-label=`Cancel one ${q.name}` width=(big ? 30 : 24) height=(big ? 30 : 24) flex-shrink=0 padding=0 border-radius=9 background-color="#efe2c7" display="flex" align-items="center" justify-content="center"
         svg width=(big ? 13 : 10) height=(big ? 13 : 10) viewBox="0 0 20 20" aria-hidden=true
           path d="M 4 4 L 16 16 M 16 4 L 4 16" fill="none" stroke="#8a6a4a" stroke-width=3.6 stroke-linecap="round"
 
@@ -3621,6 +3690,9 @@ component BPay
     no: action
     payGems: action
     payKnowledge: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
   view
     box aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a66" z-index=8
     column testId=`${tid}-window` position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 480 : 340) box-sizing="border-box" gap=(big ? 12 : 6) padding=(big ? "0px 0px 18px" : "0px 0px 10px") border-radius=(big ? 24 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 4px #e9dcc2, 0 0 0 6px #7b6a52, 0 16px 34px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 align-items="center" overflow="hidden" z-index=9 animation="Pop 160ms ease-out"
@@ -3628,7 +3700,7 @@ component BPay
       text line testId=`${tid}-line` font-size=(big ? 17 : 12) text-align="center" padding="0px 16px"
       row gap=(big ? 10 : 6) padding="0px 14px"
         box width=(big ? 120 : 86)
-          button class=Press press=no testId=`${tid}-no` width="100%" height=(big ? 52 : 34) border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 19 : 14)
+          button class=Press pointerdown=tapSfx press=no testId=`${tid}-no` width="100%" height=(big ? 52 : 34) border-radius=(big ? 16 : 11) background-color="#e6dac2" box-shadow="inset 0 0 0 2px #d2c2a3" color="#8a6a4a" font-family=bTitle() font-size=(big ? 19 : 14)
             text "Cancel"
         box width=(big ? 140 : 100)
           BButton(tid=`${tid}-confirm`, kind=(gems >= cost ? "crown" : "off"), h=(big ? 52 : 34), big=big, label=`Finish for ${cost} ${cost == 1 ? "Crown" : "Crowns"}`, press=payGems)
