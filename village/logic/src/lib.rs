@@ -1583,6 +1583,10 @@ pub fn command(w: &mut World, cmd: &str) {
     let mut words = cmd.split_whitespace();
     let verb = words.next().unwrap_or("");
     let arg = words.next().unwrap_or("");
+    // V-12: no raid while a building floats (placed or moved): finish it first.
+    if verb == "attack" && (w.resource::<Ui>().moving != 0 || !w.resource::<Ui>().placing.is_empty()) {
+        return toast(w, "Place or cancel the building you're moving first");
+    }
     match fight::command(w, verb, arg) {
         Err(why) => return toast(w, why),
         Ok(true) => {
