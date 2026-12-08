@@ -157,6 +157,12 @@ pub struct Ui {
     pub mask_flash_until: u64,
     pub toast: String,
     pub toast_until: u64,
+    /// Wave 4: a chest's opening moment is on screen (the world sent `chest …`,
+    /// the page sends `chest done` when the last one is collected). Toasts wait
+    /// under it (one said meanwhile shows in full once it closes): the chest's
+    /// name is never covered.
+    pub chest_open: bool,
+    pub toast_held: bool,
     /// The player's last actions, by name only (the first word of each HUD
     /// command: `buy`, `upgrade`, `attack`; never its arguments or any text),
     /// newest last, at most `ACTIONS_KEPT`. Feedback reports carry them.
@@ -1265,7 +1271,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 10] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music"];
+const NOT_ACTIONS: [&str; 11] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1551,11 +1557,29 @@ fn draw_mask(w: &mut World, now: u64) {
     shown.mask_sig = sig;
 }
 
-fn toast(w: &mut World, msg: impl Into<String>) {
+pub fn toast(w: &mut World, msg: impl Into<String>) {
     let until = now_ms(w) + 2500;
+    let raiding = fight::active(w);
     let mut ui = w.resource_mut::<Ui>();
     ui.toast = msg.into();
     ui.toast_until = until;
+    // The chest moment shows only at home; a toast said under it waits for it.
+    ui.toast_held = ui.chest_open && !raiding;
+}
+
+/// The chest moment opened (the world told the page `chest …`) or closed (`chest done`).
+pub fn chest_moment(w: &mut World, open: bool) {
+    let now = now_ms(w);
+    let mut ui = w.resource_mut::<Ui>();
+    ui.chest_open = open;
+    // A toast still showing when the chest opens waits too.
+    if open && now < ui.toast_until {
+        ui.toast_held = true;
+    }
+    if !open && ui.toast_held {
+        ui.toast_held = false;
+        ui.toast_until = now + 2500;
+    }
 }
 
 /// A raid starts (a level or another player's village) with nothing
@@ -1604,6 +1628,9 @@ pub fn command(w: &mut World, cmd: &str) {
         let meta = feedback_meta(w, "settings", "", "");
         cloud::queue_feedback(w, "broken", text, meta);
         return;
+    }
+    if cmd == "chest done" {
+        return chest_moment(w, false);
     }
     // Settings' "Erase my data": the confirm window opening clears its old line.
     if cmd == "erase clear" {
@@ -5285,7 +5312,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         move_rotate,
         has_selected: sel.is_some(),
         selected,
-        toast: if now < ui.toast_until { ui.toast.clone() } else { String::new() },
+        toast: if now < ui.toast_until && !(ui.chest_open && !fight::active(w)) { ui.toast.clone() } else { String::new() },
         has_barracks: town.barracks_level() > 0,
         army: TROOPS
             .iter()

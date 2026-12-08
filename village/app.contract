@@ -818,6 +818,9 @@ component Village
   action chestCollect
     if chestQ.length > 1
       postMessage("sfx chest", "world")
+    // Wave 4: the last chest closed: a toast that waited under it shows now.
+    if chestQ.length == 1
+      postMessage("chest done", "world")
     chestQ = chestQ.slice(1)
     chestSeq = chestSeq + 1
     chestSkip = false

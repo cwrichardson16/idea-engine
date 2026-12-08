@@ -62,3 +62,33 @@ test "Wave 4: once the village is drawn the loading line goes and the bars show 
   expect tree missing "village-loading"
   expect tree has "hud-gold"
   expect text "hud-level" == "1"
+
+test "Wave 4: a toast waits under the chest moment and shows once it closes (667, 844)"
+  stored guideSeen true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":42,"kind":"chest","n":1,"day":20454},{"id":43,"kind":"knowledge","n":18,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +200
+  expect tree has "chest-moment"
+  expect tree missing "toast"
+  screenshot "artifacts/wave4/chest-667.png"
+  resize 844x390
+  clock +300
+  expect tree missing "toast"
+  tap "chest"
+  clock +100
+  expect tree missing "toast"
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
+  expect tree has "toast"
+  screenshot "artifacts/wave4/chest-after-844.png"

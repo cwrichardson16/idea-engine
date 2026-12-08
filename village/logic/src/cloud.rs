@@ -915,6 +915,7 @@ fn fetched(w: &mut World, rest: &[&str]) {
             // not a line in the toast.
             if matches!(kind, "chest" | "week_chest" | "card_chest") {
                 w.emit(format!("chest {said}"));
+                chest_moment(w, true);
                 sfx::chest(w);
             } else {
                 told.push(said);
