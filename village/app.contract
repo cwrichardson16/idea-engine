@@ -346,6 +346,8 @@ shape Hud
   result_elixir: number
   result_used: number
   result_capped: bool
+  result_lost_gold: number
+  result_lost_elixir: number
   power_time: string
   training_time: string
   train_gems: number
@@ -2656,8 +2658,9 @@ component Village
                       text (hud.result_trophies >= 0 ? `+${hud.result_trophies}` : `−${0 - hud.result_trophies}`) testId="result-trophies" font-family=bTitle() font-size=20 color=(hud.result_trophies >= 0 ? "#2e7d32" : "#c0392b")
                     if hud.result_gold + hud.result_elixir > 0
                       text "The loot lands in your storage in a moment" testId="result-loot-note" font-size=12 color="#8a6a4a"
-                if hud.result_capped
-                  text "Storage full: some loot didn't fit" testId="result-capped" font-size=13 color="#c0392b"
+                // Only when loot was won and storage kept less of it (verifier, wave 2): says how much.
+                if hud.result_capped and hud.result_lost_gold + hud.result_lost_elixir > 0
+                  text (hud.result_lost_gold > 0 and hud.result_lost_elixir > 0 ? `Storage full: ${fmt(hud.result_lost_gold)} gold and ${fmt(hud.result_lost_elixir)} grain didn't fit` : (hud.result_lost_gold > 0 ? `Storage full: ${fmt(hud.result_lost_gold)} gold didn't fit` : `Storage full: ${fmt(hud.result_lost_elixir)} grain didn't fit`)) testId="result-capped" font-size=13 color="#c0392b" text-align="center"
                 text `Troops used: ${hud.result_used}` font-size=12 color="#8a6a4a"
                 BBtn(tid="home", kind="green", dis=false, big=big, h=(big ? 54 : 44), min=160, label=(hud.pvp ? "Return home" : "Back to the map"), press=goHome)
                   text (hud.pvp ? "Return home" : "Back to the map")

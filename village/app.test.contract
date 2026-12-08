@@ -2252,7 +2252,8 @@ test "Backlog: a result with full storage says Storage full"
   expect tree has "result"
   expect state hud.result_elixir == 0
   expect tree has "result-capped"
-  expect text "result-capped" == "Storage full: some loot didn't fit"
+  // It says how much didn't fit (verifier, wave 2).
+  expect state hud.result_lost_elixir >= 1
   screenshot "artifacts/camp-walls/result-storage-full-844.png"
   resize 1440x812
   clock +300

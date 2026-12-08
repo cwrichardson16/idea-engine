@@ -842,6 +842,9 @@ pub struct Hud {
     pub result_used: u32,
     /// Storage had no room for some of the loot won (the result says why).
     pub result_capped: bool,
+    /// How much of the loot won didn't fit (0 when it all did).
+    pub result_lost_gold: u32,
+    pub result_lost_elixir: u32,
     /// `power_secs`, `training_left` and `raid_secs` for people.
     pub power_time: String,
     pub training_time: String,
@@ -5561,6 +5564,8 @@ fn raid_hud(w: &World) -> Hud {
         result_elixir: r.elixir,
         result_used: r.used,
         result_capped: r.capped,
+        result_lost_gold: r.lost_gold,
+        result_lost_elixir: r.lost_elixir,
         ..bar_probe(w)
     }
 }

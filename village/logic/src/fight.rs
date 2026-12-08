@@ -315,6 +315,9 @@ pub struct RaidResult {
     pub used: u32,
     /// Loot was won that storage had no room for.
     pub capped: bool,
+    /// What didn't fit (won minus kept), so the result can say how much.
+    pub lost_gold: u32,
+    pub lost_elixir: u32,
 }
 
 /// In a raid or looking at its result.
@@ -545,9 +548,11 @@ pub fn step(w: &mut World) {
     let (left_gold, left_grain) = w.resource::<Town>().loot_left(camp as usize);
     let (won_gold, won_grain) = (gold.min(left_gold), elixir.min(left_grain));
     let (gold, elixir) = w.resource_mut::<Town>().record_raid(camp as usize, stars, gold, elixir);
-    // Some of what the raid took didn't fit: full storage (the result says so).
-    let capped = gold < won_gold || elixir < won_grain;
-    w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used, capped });
+    // Some of what the raid took didn't fit: full storage (the result says so,
+    // with how much). Only when loot was won and less of it was kept.
+    let (lost_gold, lost_elixir) = (won_gold.saturating_sub(gold), won_grain.saturating_sub(elixir));
+    let capped = lost_gold > 0 || lost_elixir > 0;
+    w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used, capped, lost_gold, lost_elixir });
 }
 
 /// An arrow (a Bowman's or a Watchtower's), pointing down +Z like the bolt:

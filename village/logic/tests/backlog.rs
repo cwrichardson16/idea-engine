@@ -115,6 +115,7 @@ fn a_result_with_full_storage_says_so() {
     assert_eq!(h.result_elixir, 0, "no room for grain");
     assert!(h.result_gold > 0, "gold had room");
     assert!(h.result_capped, "the result says storage was full");
+    assert!(h.result_lost_elixir > 0 && h.result_lost_gold == 0, "it says how much grain didn't fit");
     // A raid with room says nothing.
     let mut sim = loaded(&keep5("0,0,0,0,0,0,4", "0;0;;1"));
     sim.post("attack 0");
@@ -131,4 +132,5 @@ fn a_result_with_full_storage_says_so() {
     }
     let h = hud_of(&sim);
     assert!(h.has_result && h.result_elixir > 0 && !h.result_capped);
+    assert_eq!((h.result_lost_gold, h.result_lost_elixir), (0, 0));
 }
