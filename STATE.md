@@ -7,7 +7,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 ## LIVE NOW (checked 12-07)
 - Game: main 117ae3c (UI nits on top of friends board), site stonehaven-spike.vercel.app. Save contract 23; prod save_contract_max() = 23.
 - Prod migrations applied: 011, 013, 012, 014, 016, 017, 018, 019. Held: 015 (needs forced reload by version). Pending: 020_erase_me (ship kit).
-- Prod rows: 120 bots; players were 48 after the 12-04 wipe (2 keepers + 46 kept, see CLAUDE.md). A 49th (f17a6694…, 12-07) is the ANKI chat's TEST player for the v4 panel check (its 12-07 ~17:10 line): not a real player, and not a keeper. It was made against prod, which breaks the CLAUDE.md no-tests-on-prod rule: owner to decide whether it stays (check it can't show up as an opponent).
+- Prod rows: 120 bots; players were 48 after the 12-04 wipe (2 keepers + 46 kept, see CLAUDE.md). A 49th (f17a6694…, 12-07) is the ANKI chat's TEST player for the v4 panel check (its 12-07 ~17:10 line): not a real player, and not a keeper. It was made against prod (breaks the no-tests-on-prod rule); OWNER 12-07: keep it in the game. Don't delete it.
 - Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits.
 
 ## IN FLIGHT / NEXT (build chat)
@@ -66,3 +66,4 @@ Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc4
 - 12-07 ~18:30 Ship kit built: claude/ship-kit 19fbba7 (020_erase_me local only; rust 395, web 152, sql 40/40, raid-check 9/9, stamp clean; dist scratchpad/ship-kit/dist-19fbba7). Builder skeptic rounds 2-3 NO-SHIP then fixed; last fix unreviewed → fresh skeptic running, then verifier, then 020 → deploy → merge.
 - 12-07 ~18:50 Ship kit BLOCKED by fresh skeptic only for stale add-on (branch predated main's v5 329e833); merged main → claude/ship-kit 72f0122, rebuilding. Migration number 020 = erase_me (reserved; other chats use 021+).
 - 12-07 ~19:10 SHIP KIT LIVE: 020_erase_me applied to prod (one txn; bots 120, players 48, sc 23), dist 72f0122 deployed LIVE OK (md5 MATCH, add-on v5 kept), raid-check redeployed (401), merged main fb7da93. Fresh skeptic SHIP + verifier PASS. Drafts in village/ship-kit/ (TESTER-GUIDE, INVITE, SCREENER, EXIT-SURVEY) for owner to read.
+- 12-07 OWNER: keep the ANKI chat's test player f17a6694 in the game (don't delete).
