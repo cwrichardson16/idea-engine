@@ -181,6 +181,38 @@ fn a_refused_revenge_keeps_my_shield_and_says_why() {
     assert!(sim.world().resource::<Pvp>().want_revenge.is_empty());
 }
 
+/// Wave 3b: a Revenge tap while scouting a paid Find a Match asks nothing of the server,
+/// so the scout and its Gold stay as they were (023 keeps them server-side too).
+#[test]
+fn a_revenge_tap_while_scouting_leaves_my_paid_scout_alone() {
+    let mut sim = signed_in("120,0,0");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().buildings[0].mark = TRICKLE_PAUSED;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("log open");
+    sim.run(100.0);
+    let id = until(&mut sim, "dlog", "120,0,0");
+    let now = wall_ms(sim.world());
+    net(&mut sim, &format!("{id}\tok\t{}", log_line(now)));
+    sim.post("log close");
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match", "120,0,0");
+    net(&mut sim, &format!("{id}\tok\t1\t{NEW}\tBerry Hill\t5\t90\t20\t10\t5\t400\t400\t{PLAN}"));
+    assert!(hud_now(&sim).raid_scouting);
+    let gold = sim.world().resource::<Town>().gold;
+    assert_eq!(gold, 595, "the search cost 5 gold");
+    sim.post(&format!("revenge {R1}"));
+    sim.run(2000.0);
+    assert!(sim.world().resource::<Pvp>().want_revenge.is_empty());
+    assert!(!ask(&sim).contains("\trevenge\t"), "no revenge request: {:?}", ask(&sim));
+    assert!(sim.world().resource::<Ui>().toast.contains("Already raiding"));
+    let h = hud_now(&sim);
+    assert!(h.raiding && h.raid_scouting && !h.pvp_revenge);
+    assert_eq!(sim.world().resource::<Pvp>().raid, NEW, "the scout in hand stays");
+    assert_eq!(sim.world().resource::<Town>().gold, gold, "its Gold stays spent once, nothing more");
+}
+
 #[test]
 fn no_army_no_revenge() {
     let mut sim = signed_in("120,0,0");

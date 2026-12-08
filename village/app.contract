@@ -3182,8 +3182,11 @@ component StoreTab
   action tapSfx
     postMessage("sfx tap", "world")
   view
-    button class=Press pointerdown=tapSfx press=press testId=tid aria-selected=on flex=1 min-width=0 height=(big ? 46 : 32) box-sizing="border-box" padding="0 8px" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 14) white-space="nowrap"
-      text label
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-selected=on flex=1 min-width=0 height=(big ? 46 : 32) box-sizing="border-box" padding=0 justify-content="center" align-items="center" border-radius=(big ? 13 : 9) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 19 : 13) white-space="nowrap"
+      // The label is as wide as its text plus its side padding (max-content), so a page test
+      // sees it overflow (wave 3b: "Resources" at 14px with 8px sides was 2px too wide for
+      // the 80px tab on a phone; 13px with 4px sides fits, and 19px with 5px sides on a desktop).
+      text label testId=`${tid}-label` flex-shrink=0 width="max-content" margin="0 auto" padding=(big ? "0 5px" : "0 4px")
 
 // A Store Resources card (step 5.6): fill gold or grain, for Crowns or
 // Knowledge (the same price); greyed with the reason when it can't.
