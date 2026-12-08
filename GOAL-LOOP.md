@@ -1,5 +1,5 @@
 # Goal + loop for the build (v2, 2026-11-28, takes review round 2)
-Status 2026-12-07: still the finish line for the playtest; progress is in STATE.md. The build now runs as several owner chats (build, art, Anki, notes) instead of one /loop.
+Status 2026-12-08: still the finish line for the playtest; progress is in STATE.md. Work is split across several owner chats (build, art, Anki, notes); the build chat runs on the owner's /loop with the prompt below.
 
 ## Goal (one line)
 Ten testers, given a private link, play Stonehaven (a robust, good-looking Clash-like base builder where real Anki study boosts them) for 7+ days with no help, nothing breaks, cheats cheaply or loses progress, and Conner can see daily return, raw study minutes vs each tester's baseline (counts alongside), and survey answers (v3: minutes + queue cleared, owner decision 2026-11-28).
