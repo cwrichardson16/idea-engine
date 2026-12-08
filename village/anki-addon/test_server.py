@@ -1038,10 +1038,13 @@ def panel_action_cases():
     t = r.get("today") or {}
     check(g, "after study: today's cards and minutes", (200, 30, True), (s, t.get("cards"), isinstance(t.get("credited_min"), int)))
     # The real limiter (no test bypass): the first refresh passes, a second within a minute is refused.
+    # (The calls above stamped the add-on's last-seen clock, which is wall-clock: refused now, allowed a minute on.)
+    s0, r0 = panel(now=end_of(rows) + 2 * MIN, norate=False)
+    time.sleep(61)
     s1, _ = panel(now=end_of(rows) + 2 * MIN, norate=False)
     s2, r2 = panel(now=end_of(rows) + 2 * MIN, norate=False)
-    check(g, "limiter: second refresh within a minute is 429", (200, 429, True),
-          (s1, s2, isinstance(r2.get("retry_ms"), int)))
+    check(g, "limiter: refused within a minute of the last call, allowed after, refused again",
+          (429, True, 200, 429, True), (s0, isinstance(r0.get("retry_ms"), int), s1, s2, isinstance(r2.get("retry_ms"), int)))
     # A real send stamps the same clock: a refresh right after it is refused, and the refresh never blocks a send.
     q = Player("panelact-send")
     cs2 = [hexid() for _ in range(20)]
