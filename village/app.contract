@@ -2449,28 +2449,33 @@ component Village
                     text "Erase everything"
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
-            column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=3 padding=8 border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=16
-              text hud.raid_camp testId="raid-camp" font-size=19
+            column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=(low ? 1 : 3) padding=(low ? "4px 7px" : "8px") border-radius=10 background-color="#1b2433cc" border-width=1.5 border-style="solid" border-color="#e6e9ee" font-size=(low ? 13 : 16)
+              // F-04: on a phone the card is small (short lines, smaller type) so the
+              // battlefield and its drop edge show.
+              text hud.raid_camp testId="raid-camp" font-size=(low ? 14 : 19)
               if hud.pvp
-                text `Keep ${hud.pvp_keep} · 🏆 ${hud.pvp_their_trophies}` testId="pvp-info" font-size=14
-                text `Win +${hud.pvp_win} 🏆 · Lose −${hud.pvp_lose} 🏆` testId="pvp-offer" font-size=14 color="#c9d6e3"
-              text `Available loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` testId="raid-left" font-size=14 color="#ffe29a"
+                text `Keep ${hud.pvp_keep} · 🏆 ${hud.pvp_their_trophies}` testId="pvp-info" font-size=(low ? 11 : 14)
+                text `Win +${hud.pvp_win} 🏆 · Lose −${hud.pvp_lose} 🏆` testId="pvp-offer" font-size=(low ? 11 : 14) color="#c9d6e3"
+              text (low ? `Loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` : `Available loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain`) testId="raid-left" font-size=(low ? 11 : 14) color="#ffe29a"
               row gap=14 align-items="center"
                 if hud.raid_timed
                   text (hud.raid_scouting ? `🔍 Scout ${hud.raid_time}` : `⏱ ${hud.raid_time}`) testId="raid-time" font-variant-numeric="tabular-nums"
                 text `${hud.raid_percent}%` testId="raid-percent" font-variant-numeric="tabular-nums"
                 text `⭐ ${hud.raid_stars}` testId="raid-stars"
-              text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-size=14 font-variant-numeric="tabular-nums"
+              text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-size=(low ? 11 : 14) font-variant-numeric="tabular-nums"
             // Troops, then spells (Keep 2-5 pack piece 5), in one row that
             // scrolls sideways; it stops short of Surrender at any width.
-            column testId="deploy" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="calc(env(safe-area-inset-left) + 12px)" max-width="calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px)" box-sizing="border-box" gap=4 padding=8 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
-              text (hud.deploy.filter(d => d.selected and d.spell and d.count == 0).length > 0 ? "Pick a troop to drop" : (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop")) testId="deploy-hint" font-size=(low ? 14 : 17)
-              row testId="deploy-row" gap=6 flex-wrap="nowrap" overflow-x="auto" overflow-y="hidden" min-width=0
+            // F-03/F-04: on a phone each is a small two-line card (name over count),
+            // so a full army, the hero and a spell fit at 667 without scrolling.
+            column testId="deploy" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") left=(low ? "calc(env(safe-area-inset-left) + 8px)" : "calc(env(safe-area-inset-left) + 12px)") max-width=(low ? "calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 128px)" : "calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px)") box-sizing="border-box" gap=(low ? 2 : 4) padding=(low ? 5 : 8) border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
+              text (hud.deploy.filter(d => d.selected and d.spell and d.count == 0).length > 0 ? "Pick a troop to drop" : (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop")) testId="deploy-hint" font-size=(low ? 12 : 17) white-space="nowrap"
+              row testId="deploy-row" gap=(low ? 4 : 6) flex-wrap="nowrap" overflow-x="auto" overflow-y="hidden" min-width=0 align-items="stretch"
                 for d in hud.deploy key=d.index
-                  button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`troop ${d.index}`) testId=d.tid aria-pressed=d.selected disabled=(d.count == 0) padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(d.selected ? (d.spell ? "#5b8def" : "#ea7a3c") : (d.spell ? "#34507a" : "#3e4f5c")) border-width=(d.spell ? 2 : 0) border-style="solid" border-color="#90caf9"
-                    text (d.spell ? `⚡ ${d.name} ×${d.count}` : (d.tid.startsWith("hero-") ? `🛡️ ${d.name}` : `${d.name} ×${d.count}`))
+                  button class=Press min-height=44 flex-shrink=0 press=send(`troop ${d.index}`) testId=d.tid aria-label=(d.tid.startsWith("hero-") ? `${d.name}, hero` : `${d.name} ×${d.count}`) aria-pressed=d.selected disabled=(d.count == 0) display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0 max-width=(low ? 62 : 110) padding=(low ? "3px 5px" : "6px 10px") border-radius=10 background-color=(d.selected ? (d.spell ? "#5b8def" : "#ea7a3c") : (d.spell ? "#34507a" : "#3e4f5c")) border-width=(d.spell ? 2 : 0) border-style="solid" border-color="#90caf9" opacity=(d.count == 0 ? 0.55 : 1)
+                    text (d.spell ? `⚡ ${d.name}` : (d.tid.startsWith("hero-") ? `🛡️ ${d.name}` : d.name)) font-size=(low ? 10 : 14) line-height=1.15 text-align="center"
+                    text (d.tid.startsWith("hero-") ? "Hero" : `×${d.count}`) font-size=(low ? 15 : 18) line-height=1.1 font-variant-numeric="tabular-nums"
                 if hud.raid_ability != ""
-                  button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`ability ${hud.raid_ability_key}`) testId="hero-ability" aria-label=(hud.raid_ability_reason == "" ? hud.raid_ability : `${hud.raid_ability}: ${hud.raid_ability_reason}`) disabled=(hud.raid_ability_reason != "") padding="8px 10px" font-size=(low ? 16 : 18) border-radius=10 background-color=(hud.raid_ability_reason == "" ? "#d84315" : "#5d4037") border-width=2 border-style="solid" border-color="#ffcc80"
+                  button class=Press min-height=44 flex-shrink=0 white-space="nowrap" press=send(`ability ${hud.raid_ability_key}`) testId="hero-ability" aria-label=(hud.raid_ability_reason == "" ? hud.raid_ability : `${hud.raid_ability}: ${hud.raid_ability_reason}`) disabled=(hud.raid_ability_reason != "") padding=(low ? "3px 6px" : "8px 10px") font-size=(low ? 13 : 18) border-radius=10 background-color=(hud.raid_ability_reason == "" ? "#d84315" : "#5d4037") border-width=2 border-style="solid" border-color="#ffcc80"
                     text `🔥 ${hud.raid_ability}`
             // Scouting another player's village: Next (a new search, its
             // Gold) or End (no drop yet: nothing lost); then Surrender.
@@ -2483,7 +2488,7 @@ component Village
                 button class=Press min-height=44 press=send("endraid") testId="pvp-end" padding=12 border-radius=14 background-color="#455a64" border-width=3 border-style="solid" border-color="#fff3e0"
                   text "End"
             else
-              button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" right="calc(env(safe-area-inset-right) + 12px)" padding=12 border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
+              button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") right=(low ? "calc(env(safe-area-inset-right) + 8px)" : "calc(env(safe-area-inset-right) + 12px)") padding=(low ? 8 : 12) font-size=(low ? 14 : 16) border-radius=14 background-color="#c0392b" border-width=3 border-style="solid" border-color="#fff3e0"
                 text "🏳 Surrender"
             // Dev only: drop one of the selected troop on the map's middle, else on the free tile nearest it (fight::dev_drop_tile; page tests, screenshots).
             if hud.dev

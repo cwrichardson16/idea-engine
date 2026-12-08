@@ -5382,6 +5382,11 @@ fn raid_hud(w: &World) -> Hud {
         raid_left_elixir: b.loot_left().1,
         deploy: TROOPS
             .iter()
+            // F-03: only troops brought along (still to drop, or out on the field,
+            // greyed once all are down), never a row of "×0" for kinds not trained.
+            .filter(|&&t| {
+                b.reserve.get(t.index()).is_some_and(|&n| n > 0) || f.troop as usize == t.index() || b.units.iter().any(|u| u.troop == t)
+            })
             .map(|&t| DeployRow {
                 index: t.index() as u32,
                 name: t.name().into(),
