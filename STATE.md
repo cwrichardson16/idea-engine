@@ -7,7 +7,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 ## LIVE NOW (checked 12-07)
 - Game: main 117ae3c (UI nits on top of friends board), site stonehaven-spike.vercel.app. Save contract 23; prod save_contract_max() = 23.
 - Prod migrations applied: 011, 013, 012, 014, 016, 017, 018, 019. Held: 015 (needs forced reload by version). Pending: 020_erase_me (ship kit).
-- Prod rows: 48 players (2 keepers + 46 kept on purpose, see CLAUDE.md), 120 bots.
+- Prod rows: 120 bots; players were 48 after the 12-04 wipe (2 keepers + 46 kept, see CLAUDE.md). A 49th (f17a6694…, 12-07) is the ANKI chat's TEST player for the v4 panel check (its 12-07 ~17:10 line): not a real player, and not a keeper. It was made against prod, which breaks the CLAUDE.md no-tests-on-prod rule: owner to decide whether it stays (check it can't show up as an opponent).
 - Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits.
 
 ## IN FLIGHT / NEXT (build chat)
@@ -23,7 +23,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - Add-on version tracking + Alec's reinstall: the ANKI chat owns it.
 
 ## KEEPERS (never wipe)
-Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc48ddb6d. Also the other 46 player rows (opponent bases, owner 12-04) and the 120 bots.
+Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc48ddb6d. Also the other 46 player rows kept at the 12-04 wipe (44 seeded opponent bases + 2 returners) and the 120 bots.
 
 ## DEPLOY (current)
 1. `village/tools/release-build.sh` → target/release-dist (never web-dist); it runs the save-contract gate.
@@ -59,3 +59,5 @@ Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc4
 - 12-07 ship-kit builder died on network error at 754f67a; resumed. HANDOFF rewritten.
 - 12-07 Owner splitting work into chats: ART chat (looks), ANKI chat (v4 panel check, server-side addon_version storage, update notice, Alec reinstall — Alec's 427 uploads in 4 days carry no addon_version → likely old add-on), NOTES chat (docs cleanup; must not delete newest 20 STATE lines). THIS chat = game build + releases (ship kit now).
 - 12-07 NOTES chat: checked notes vs origin/main + prod (read-only). STATE trimmed (log 12-02..12-04 ~11:25 → STATE-archive.md), header rewritten to current live state; CLAUDE.md fixed (notes live on this branch only, deploy-script site folder in /private/tmp, village/ paths, 46 kept player rows); ROADMAP/NEXT-PLAN/GOAL-LOOP status lines; memory + shelf mistakes.md updated.
+- 12-07 ~17:10 ANKI chat: (1) v4 panel PASS in real Anki 26.09.4 (fresh data folder, TEST player f17a6694-db1a-4f0d-8c76-9706b0aef420 made via prod join; Conner's profile untouched): auto link window + QR, code link, panel flips to linked view, 15 reviews accepted, panel updates in place (85 to Bronze, 1/90 min), expand/collapse ok. Bugs: at ~640px window the compact row's streak "1" overlaps "Bronze" and the expanded week-streak label overlaps the day dots; "See Pro" button shows (Pro on hold). (2) Server DOES store addon_version: live anki fn == main, anki_addon_seen ok, anki_commit never touches anki_links.info; test link got addon_version 4 on link. No migration needed. (3) v2+ already pops a daily "new version ready" dialog (seen with v3 in real Anki); v1 has no check and no server channel. (4) Alec linked 12-03 01:03 UTC, ~11 h before v2 existed, never re-linked, 424 uploads/4 days with no version → v1 (or v2/v3 ignoring notice). Next: add-on v5 = panel update line + narrow-width fixes.
+- 12-07 NOTES chat: pressure-test fixes (skeptic SHIP, 0 blocking): CLAUDE.md now says main has OLD copies of STATE/HANDOFF/ROADMAP/GOAL-LOOP; ROADMAP status no longer calls 4.5/5.2/9 done (owner phone checks open; iPhone passed, Android never); 49th prod account = ANKI chat's test player (noted in header).

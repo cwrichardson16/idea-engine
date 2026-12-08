@@ -5,15 +5,15 @@ Clash-style medieval village game powered by real Anki study, for med students. 
 ## Start here
 - Progress: `STATE.md` (newest lines at the bottom) and `HANDOFF.md`. Plan: `ROADMAP.md`, `GOAL-LOOP.md`, `NEXT-PLAN.md`.
 - Several chats run in parallel, each owning one area: **build/releases**, **art**, **Anki add-on**, **notes cleanup**. Stay in your lane, append to `STATE.md` (never rewrite another chat's newest lines), and work on your own branch or worktree.
-- The notes (this file, STATE, HANDOFF, ROADMAP, NEXT-PLAN, GOAL-LOOP, STATE-archive) and `tools/stonehaven-deploy.sh` live only in this main checkout, on branch `claude/eloquent-goodall-rrq9xv`, not on `main`. Edit them here, not in a worktree. Code comes from `origin/main`.
+- The notes (this file, STATE, HANDOFF, ROADMAP, NEXT-PLAN, GOAL-LOOP, STATE-archive) and `tools/stonehaven-deploy.sh` live in this main checkout, on branch `claude/eloquent-goodall-rrq9xv`. `main` has OLD copies of STATE, HANDOFF, HANDOFF-done, ROADMAP and GOAL-LOOP (stopped 12-02); ignore those. Edit the notes here, not in a worktree. Code comes from `origin/main`.
 
 ## Production (live game)
 - Supabase prod is `lqcecndhhmbifrxbexne`. Read with `supabase db query --linked --project-ref lqcecndhhmbifrxbexne "<sql>"`. **Never** `supabase db push` or `db reset`.
 - Migrations: apply in ONE transaction, then record the row in `supabase_migrations.schema_migrations`, only after a skeptic SHIP plus a verifier PASS.
 - Deploy the game only with `tools/stonehaven-deploy.sh <release-dist>` (it checks md5s; rerun it if it doesn't print LIVE OK). Its site folder is `~/Projects/stonehaven-site` (Vercel project stonehaven-spike); backups land beside it as `stonehaven-site-backup-*`. `STONEHAVEN_SITE_DIR` overrides it. If `village/logic/src` changed, redeploy the `raid-check` function and keep `deno test --allow-read supabase/functions/raid-check` (run from `village/`) at 9/9.
-- Save safety: SAVE_CONTRACT rules in `village/CLAUDE.md`. Prod `save_contract_max()` must be ≥ the build's contract (`village/tools/check-save-contract.sh`; `release-build.sh` runs it). Ship a contract bump's save-rules migration to prod before the client..
+- Save safety: SAVE_CONTRACT rules in `village/CLAUDE.md`. Prod `save_contract_max()` must be ≥ the build's contract (`village/tools/check-save-contract.sh`; `release-build.sh` runs it). Ship a contract bump's save-rules migration to prod before the client.
 - Never point tests or a browser at prod. Load release builds only on 127.0.0.1 with prod hosts blocked. Don't press Play on the live game.
-- **Keepers, never wipe:** Conner `84f84a2f-532f-4e0f-bf8b-1353832e7b71`, Alec `fa9d4bc6-aed6-41a5-989e-8d7fc48ddb6d`. The 120 rows in `public.bots` and the other 46 `players` rows (opponent bases kept on purpose, owner 12-04) stay too. Before any bulk delete, trace every reader of the rows.
+- **Keepers, never wipe:** Conner `84f84a2f-532f-4e0f-bf8b-1353832e7b71`, Alec `fa9d4bc6-aed6-41a5-989e-8d7fc48ddb6d`. The 120 rows in `public.bots` and the other 46 `players` rows kept at the 12-04 wipe (44 seeded opponent bases + 2 that came back, maybe real people) stay too. Before any bulk delete, trace every reader of the rows.
 
 ## Heavy jobs
 - Builds and test suites run on the mac mini via `tools/mini-test.sh <worktree> <job>`, one heavy job at a time.
