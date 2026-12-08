@@ -2272,12 +2272,15 @@ component Village
                 text "All masons are busy!" testId="busy-title" font-size=21
                 button class=Press press=closeBusy testId="busy-close" aria-label="Close" width=44 height=44 flex-shrink=0 padding=0 border-radius=10 background-color="#d84a3a" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #8e2b20"
                   text "✕" font-size=20
-              for j in hud.jobs key=j.id
-                row testId=`busy-job-${j.id}` gap=8 align-items="center" padding=6 border-radius=10 background-color="#6b4a2ecc"
-                  Icon(name="mason", size=34)
-                  BPic(pic=j.pic, level=j.level, size=40, tid=`busy-pic-${j.id}`)
-                  text `${j.name} → level ${j.level}` flex=1 font-size=15
-                  text j.left_time font-size=15 font-variant-numeric="tabular-nums"
+              // V-03: the jobs scroll in a capped list, so the question and its
+              // buttons below always show on a phone.
+              column testId="busy-jobs" flex-shrink=1 min-height=0 max-height=(big ? 280 : 112) overflow-y="auto" gap=6
+                for j in hud.jobs key=j.id
+                  row testId=`busy-job-${j.id}` flex-shrink=0 gap=8 align-items="center" padding=6 border-radius=10 background-color="#6b4a2ecc"
+                    Icon(name="mason", size=34)
+                    BPic(pic=j.pic, level=j.level, size=40, tid=`busy-pic-${j.id}`)
+                    text `${j.name} → level ${j.level}` flex=1 font-size=15
+                    text j.left_time font-size=15 font-variant-numeric="tabular-nums"
               if hud.soonest.id > 0 and hud.builders_free == 0
                 text `Finish ${hud.soonest.name} (${hud.soonest.left_time} left, ends soonest) and start the ${busyName}?` testId="busy-ask" font-size=15 color="#3a2a1a" text-shadow="none" text-align="center"
                 row gap=10 justify-content="center" flex-wrap="wrap"
