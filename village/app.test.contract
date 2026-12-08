@@ -2318,7 +2318,7 @@ test "Backlog: after the last spell a stray tap drops nothing"
   expect disabled "spell-0"
   tap "dev-drop"
   clock +300
-  // F-03: the card is two lines (name over count), read as one text.
+  // F-03: the card is a portrait with its name and count, read as one text.
   expect text "troop-6" == "Wizard×4"
   screenshot "artifacts/camp-walls/last-spell-844.png"
 
@@ -2501,7 +2501,7 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   clock +800
   tap "camp-attack"
   clock +300
-  expect text "hero-dragonknight" == "🛡️ Dragon KnightHero"
+  expect text "hero-dragonknight" == "Dragon Knight"
   tap "hero-dragonknight"
   tap "dev-drop"
   clock +300
