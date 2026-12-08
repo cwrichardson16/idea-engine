@@ -3469,6 +3469,28 @@ impl Town {
             .collect();
         let mid = (GRID - s) / 2;
         spots.sort_by_key(|&(x, z)| ((x - mid).abs().max((z - mid).abs()), z, x));
+        self.first_free(kind, spots)
+    }
+
+    /// The free spot (a one-tile path kept around everything) whose middle is
+    /// nearest the tile point (`cx`, `cz`): where the screen's middle looks, so
+    /// a new building lands in view (V-02), not in the first free corner.
+    pub fn free_spot_near(&self, kind: Kind, cx: f32, cz: f32) -> Option<(i32, i32)> {
+        let s = kind.size();
+        let mut spots: Vec<(i32, i32)> = (0..=GRID - s)
+            .flat_map(|z| (0..=GRID - s).map(move |x| (x, z)))
+            .collect();
+        // Twice the distance, squared, in whole half-tiles (deterministic ties: z, then x).
+        let (tx, tz) = ((cx * 2.0).round() as i64, (cz * 2.0).round() as i64);
+        spots.sort_by_key(|&(x, z)| {
+            let (dx, dz) = (i64::from(2 * x + s) - tx, i64::from(2 * z + s) - tz);
+            (dx * dx + dz * dz, z, x)
+        });
+        self.first_free(kind, spots)
+    }
+
+    fn first_free(&self, kind: Kind, spots: Vec<(i32, i32)>) -> Option<(i32, i32)> {
+        let s = kind.size();
         spots.into_iter().find(|&(x, z)| {
             !self.buildings.iter().any(|b| {
                 let bs = b.kind.size();

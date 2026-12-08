@@ -681,6 +681,8 @@ pub struct Hud {
     pub dev: bool,
     /// Cloud save status for the player.
     pub cloud: String,
+    /// This village moved to another device (M-03): the page blocks play with a card.
+    pub moved: bool,
     /// This account's one-time restore code, once asked for.
     pub restore_code: String,
     /// The erase window's line: "" (nothing yet), "Erasing…", or why nothing was erased.
@@ -1125,6 +1127,7 @@ impl Game for Village {
         w.insert_resource(Ui::default());
         w.insert_resource(start);
         w.insert_resource(Shown::default());
+        w.insert_resource(SiteLabels::default());
         w.insert_resource(Lift::default());
         w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
@@ -1158,7 +1161,10 @@ impl Game for Village {
         }
         let (owned, dropped) = carry(w, input);
         steer(w, input, &owned);
-        taps(w, input, &dropped);
+        // A village that moved away takes no taps (M-03; the page blocks it too).
+        if !moved_away(w) {
+            taps(w, input, &dropped);
+        }
         fight::step(w);
         pvp::step(w);
         roll_counters(w);
@@ -1505,6 +1511,11 @@ fn clear_hands(w: &mut World) {
     *w.resource_mut::<Lift>() = Lift::default();
 }
 
+/// This device's village moved to another one by a restore code (`cloud::Step::Moved`).
+pub fn moved_away(w: &World) -> bool {
+    w.resource::<cloud::Cloud>().step == cloud::Step::Moved
+}
+
 /// One HUD command: `buy goldmine`, `place`, `cancel`, `upgrade`, `collect`,
 /// `collectall`, `skip gems`, `skip knowledge`, `review`, `away 60`, `tap 12 7`.
 pub fn command(w: &mut World, cmd: &str) {
@@ -1545,6 +1556,12 @@ pub fn command(w: &mut World, cmd: &str) {
     if let Some(code) = cmd.strip_prefix("restore ") {
         return cloud::claim(w, code);
     }
+    // M-03: this village moved to another device (a restore code). Play here would
+    // be lost, so nothing changes the village any more: the page shows a blocking
+    // card (Reload, or a restore code). Only the page's own messages still land.
+    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep") {
+        return;
+    }
     if cmd == "anki link" {
         return cloud::ask_anki_code(w);
     }
@@ -1567,6 +1584,10 @@ pub fn command(w: &mut World, cmd: &str) {
     let mut words = cmd.split_whitespace();
     let verb = words.next().unwrap_or("");
     let arg = words.next().unwrap_or("");
+    // V-12: no raid while a building floats (placed or moved): finish it first.
+    if verb == "attack" && (w.resource::<Ui>().moving != 0 || !w.resource::<Ui>().placing.is_empty()) {
+        return toast(w, "Place or cancel the building you're moving first");
+    }
     match fight::command(w, verb, arg) {
         Err(why) => return toast(w, why),
         Ok(true) => {
@@ -1605,9 +1626,11 @@ pub fn command(w: &mut World, cmd: &str) {
         // lifts); `getclose` closes it.
         "getfor" => {
             let offer = offer_for(&w.resource::<Town>(), selected, &w.resource::<Ui>().row, arg);
+            // V-11: an offer that can't be bought (storage can't hold it) says why at
+            // once instead of opening a popup of greyed 0/0 buttons.
             match offer {
-                Some(o) if o.n > 0 => w.resource_mut::<Ui>().get_for = arg.into(),
                 Some(o) if !o.reason.is_empty() => toast(w, o.reason),
+                Some(o) if o.n > 0 => w.resource_mut::<Ui>().get_for = arg.into(),
                 _ => {}
             }
         }
@@ -1664,6 +1687,10 @@ pub fn command(w: &mut World, cmd: &str) {
                 ui.move_x = x;
                 ui.move_z = z;
                 ui.move_turn = 0;
+                drop(ui);
+                // V-02: a building lifted under the HUD (or off screen) comes into view.
+                let half = w.resource::<Town>().get(selected).map_or(1.0, |b| b.kind.size() as f32 / 2.0);
+                show_tile(w, x as f32 + half, z as f32 + half);
             }
         }
         // Rotate while a lifted wall row floats (owner 2026-12-03 #11): a
@@ -1845,12 +1872,20 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "collect" => {
+            let full = storage_full(&w.resource::<Town>(), selected, now);
             let got = w.resource_mut::<Town>().collect(selected, now);
             fly(w, selected, got);
+            // V-08: something waits but the storage is full: say so (Clash).
+            if got == 0 {
+                if let Some(r) = full {
+                    toast(w, full_line(r));
+                }
+            }
         }
         "collectall" => {
             // Each producer's coins fly; the biggest haul's flight shows.
             let ids: Vec<u32> = w.resource::<Town>().buildings.iter().map(|b| b.id).collect();
+            let full = ids.iter().find_map(|&id| storage_full(&w.resource::<Town>(), id, now));
             let mut best = (0, 0);
             for id in ids {
                 let got = w.resource_mut::<Town>().collect(id, now);
@@ -1859,6 +1894,11 @@ pub fn command(w: &mut World, cmd: &str) {
                 }
             }
             fly(w, best.0, best.1);
+            if best.1 == 0 {
+                if let Some(r) = full {
+                    toast(w, full_line(r));
+                }
+            }
         }
         // `finish <id> [knowledge]`: the "Finish now?" window's finish, for
         // that building (Crowns unless Knowledge is named).
@@ -2031,6 +2071,21 @@ pub fn command(w: &mut World, cmd: &str) {
     }
 }
 
+/// A producer with at least one whole unit waiting whose storage has no room: its resource.
+fn storage_full(town: &Town, id: u32, now: u64) -> Option<Res> {
+    let b = town.get(id)?;
+    let (r, _, _) = b.kind.production(b.level)?;
+    (b.waiting_in(now, town.power()) >= 1 && town.room(r) == 0).then_some(r)
+}
+
+/// What a collect at the cap says (V-08).
+fn full_line(r: Res) -> String {
+    match r {
+        Res::Gold => "Storage full: spend some gold, or build or upgrade a Treasury".into(),
+        _ => "Storage full: spend some grain, or build or upgrade a Granary".into(),
+    }
+}
+
 /// A new building from the Build list: it lifts near the Keep, waiting for
 /// ✓ (or ✗), unless it can't be bought now.
 fn lift_new(w: &mut World, kind: Kind) {
@@ -2038,10 +2093,18 @@ fn lift_new(w: &mut World, kind: Kind) {
     if let Err(why) = can {
         return toast(w, why);
     }
-    let (x, z) = w
-        .resource::<Town>()
-        .free_spot(kind)
-        .unwrap_or(((GRID - kind.size()) / 2, 0));
+    // V-02: the free spot nearest where the screen's middle looks (the grid's
+    // middle when there is no screen yet), then the camera brings it into view.
+    let near = view_focus(w);
+    let town = w.resource::<Town>();
+    let spot = match near {
+        Some((cx, cz)) => town.free_spot_near(kind, cx, cz),
+        None => town.free_spot(kind),
+    };
+    let (x, z) = spot.unwrap_or(((GRID - kind.size()) / 2, 0));
+    drop(town);
+    let half = kind.size() as f32 / 2.0;
+    show_tile(w, x as f32 + half, z as f32 + half);
     let mut ui = w.resource_mut::<Ui>();
     ui.placing = kind.key().into();
     ui.ghost_x = x;
@@ -2874,6 +2937,51 @@ pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
         }
     }
     None
+}
+
+/// Where on the screen a new or moved building should sit: the middle, a little
+/// low (the HUD's bars take the top), in CSS pixels.
+fn focus_px(view: Vec2) -> Vec2 {
+    Vec2::new(view.x / 2.0, view.y * 0.55)
+}
+
+/// The tile point (in tiles from the grid's corner) at the screen's focus, if
+/// there is a screen and it looks at the ground.
+fn view_focus(w: &World) -> Option<(f32, f32)> {
+    let v = w.resource::<CamView>();
+    let g = ground_at(v.view, focus_px(v.view), &v)?;
+    let half = GRID as f32 / 2.0;
+    Some(((g.x + half).clamp(0.0, GRID as f32), (g.z + half).clamp(0.0, GRID as f32)))
+}
+
+/// V-02: brings the tile point (`tx`, `tz`) into view: when it shows under the
+/// HUD's bands or off screen, the camera pans so it sits at the screen's focus.
+fn show_tile(w: &mut World, tx: f32, tz: f32) {
+    let half = GRID as f32 / 2.0;
+    let target = Vec3::new(tx - half, 0.0, tz - half);
+    let mut v = w.resource_mut::<CamView>();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return;
+    }
+    // The safe part of the screen: clear of the top bars (and the ✓/✗ pair above
+    // the piece), the side buttons and the bottom row.
+    let safe = [view.x * 0.18, view.y * 0.38, view.x * 0.82, view.y * 0.78];
+    if let Some(p) = screen_at(view, target, &v) {
+        if p.x >= safe[0] && p.x <= safe[2] && p.y >= safe[1] && p.y <= safe[3] {
+            return;
+        }
+    }
+    let Some(g) = ground_at(view, focus_px(view), &v) else { return };
+    v.pan_x += target.x - g.x;
+    v.pan_z += target.z - g.z;
+    v.vel = Vec2::ZERO;
+    v.trail.clear();
+    // The drawn camera too: `steer` writes it only when its own tick moves the
+    // view, and this pan lands before it takes its "before".
+    let pose = camera_pose(&v);
+    drop(v);
+    *w.require_mut::<Transform>("camera") = pose;
 }
 
 /// The grid tile under a point on the screen (CSS pixels), if any.
@@ -3997,8 +4105,19 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
 /// How tall the bottom buttons (Info, Move, Upgrade, Build) stand, in CSS px.
 const BOTTOM_BAND: f32 = 92.0;
 
+/// A building site's floating timer: its width in tiles, and the least it is
+/// drawn on screen (CSS px; the label is 170 wide with a 24 px time, so 78 px
+/// keeps the time at about 11 px).
+const SITE_WIDTH: f32 = 7.0;
+const SITE_MIN_PX: f32 = 78.0;
+
 /// Screen rectangles (left, top, right, bottom) overlap.
-fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+/// The site timers' screen boxes (CSS px) the last tick placed, and whether
+/// each shows (V-06: a crowded one hides instead of overlapping).
+#[derive(Clone, Debug, Default, Resource)]
+pub struct SiteLabels(pub Vec<(u32, [f32; 4], bool)>);
+
+pub fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
@@ -4023,12 +4142,17 @@ fn place_labels(w: &mut World) {
     let selected = w.resource::<Ui>().selected;
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
-    for d in &shown {
+    let mut sites: Vec<(u32, [f32; 4], bool)> = Vec::new();
+    // The selected building's label goes first: it always shows, and others
+    // make way for it (V-06).
+    let mut order: Vec<&_> = shown.iter().collect();
+    order.sort_by_key(|d| d.id != selected);
+    for d in order {
         let Some((kind, level)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.level)) else { continue };
         let s = kind.size() as f32;
         let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
         for &e in &d.parts {
-            let Some(placed) = w.get::<Placed>(e).map(|p| p.clone()) else { continue };
+            let Some(mut placed) = w.get::<Placed>(e).map(|p| p.clone()) else { continue };
             let name = match &placed.child {
                 CanvasChild::Name(n) => n.clone(),
                 _ => continue,
@@ -4047,10 +4171,23 @@ fn place_labels(w: &mut World) {
                 }
                 continue;
             }
+            // V-06: a site's timer never shrinks below SITE_MIN_PX wide on screen
+            // (its time then reads at ~11 px or more), however far out the camera is.
+            if name.starts_with("site-") {
+                let above = centre + Vec3::new(0.0, label_height(kind, level), 0.0);
+                if let Some((_, wpx)) = px(above, placed.width) {
+                    let per = wpx / placed.width.max(1e-3);
+                    let want = (SITE_MIN_PX / per.max(1e-3)).clamp(SITE_WIDTH, SITE_WIDTH * 2.5);
+                    if (want - placed.width).abs() > 0.05 {
+                        placed.width = want;
+                        w.insert(e, placed.clone());
+                    }
+                }
+            }
             // A site's full stack (name, level, bar, time) shows only while it
             // is selected; otherwise just its bar and time (Clash).
             let tall = if name.starts_with("site-") {
-                if d.id == selected { 0.62 } else { 0.28 }
+                if d.id == selected { 0.66 } else { 0.34 }
             } else {
                 // The name tag: two lines, about a quarter as tall as wide.
                 0.27
@@ -4105,6 +4242,22 @@ fn place_labels(w: &mut World) {
             if !found {
                 continue;
             }
+            // V-06: a site timer with no clear spot left (a crowded village, or
+            // one pressed under the HUD) hides rather than draw over another;
+            // the selected building's always shows.
+            let site = name.starts_with("site-");
+            let pad = 3.0;
+            let padded = [rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad];
+            let hide = site && d.id != selected && labels.iter().any(|l| overlaps(*l, padded));
+            if site {
+                sites.push((d.id, rect, !hide));
+                if w.get::<Visible>(e).map_or(hide, |v| v.0 == hide) {
+                    w.insert(e, Visible(!hide));
+                }
+            }
+            if hide {
+                continue;
+            }
             labels.push(rect);
             if w.get::<Transform>(e).is_some_and(|t| t.position.distance(at) > 1e-3) {
                 if let Some(mut t) = w.get_mut::<Transform>(e) {
@@ -4118,6 +4271,7 @@ fn place_labels(w: &mut World) {
             }
         }
     }
+    w.resource_mut::<SiteLabels>().0 = sites;
     for (e, r) in zs {
         let hide = labels.iter().any(|l| overlaps(*l, r));
         if w.get::<Visible>(e).map_or(true, |v| v.0 == hide) {
@@ -4477,7 +4631,7 @@ fn draw(w: &mut World) {
             let (cx, cz) = centre(x, z, kind.size());
             let up = label_height(kind, level);
             if busy {
-                parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(7.0))));
+                parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child(format!("site-{id}")).width(SITE_WIDTH))));
             } else if id == selected && id != moving && !editing {
                 parts.push(w.spawn((Transform::at(cx, up, cz), Placed::child("sel-tag").width(7.0))));
             }
@@ -4929,6 +5083,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         feedback_refused_id: w.resource::<cloud::Cloud>().feedback_refused_id,
         feedback_refused: w.resource::<cloud::Cloud>().feedback_refused.clone(),
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
+        moved: moved_away(w),
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
         erase_note: w.resource::<cloud::Cloud>().erase_note.clone(),
         streak: town.study.streak_on(today),
@@ -5056,7 +5211,8 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         ready: town
             .buildings
             .iter()
-            .filter(|b| b.kind.production(b.level).is_some_and(|(_, _, holds)| ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds)))
+            // (V-08: not while that storage is full: Collect all would do nothing.)
+            .filter(|b| b.kind.production(b.level).is_some_and(|(r, _, holds)| town.room(r) > 0 && ready_to_collect(u64::from(b.waiting_in(now, town.power())), holds)))
             .count() as u32,
         fly: screens::Fly {
             seq: ui.fly_seq,
@@ -5294,6 +5450,11 @@ fn raid_hud(w: &World) -> Hud {
         raid_left_elixir: b.loot_left().1,
         deploy: TROOPS
             .iter()
+            // F-03: only troops brought along (still to drop, or out on the field,
+            // greyed once all are down), never a row of "×0" for kinds not trained.
+            .filter(|&&t| {
+                b.reserve.get(t.index()).is_some_and(|&n| n > 0) || f.troop as usize == t.index() || b.units.iter().any(|u| u.troop == t)
+            })
             .map(|&t| DeployRow {
                 index: t.index() as u32,
                 name: t.name().into(),

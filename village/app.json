@@ -20,6 +20,51 @@
           "script": {
             "text": "// Stonehaven's patient paintings. app.json's host.web.head carries this file's text as an inline\n// script (tools/sync-device-check.mjs writes it; tools/paint-fetch.test.mjs checks they match and\n// drives it). The engine's page host gives each asset 5 s a try, 3 tries, 20 s in all, then marks\n// it failed for good: on a slow phone a painted building's texture never arrived and the village\n// stayed 3D until a reload. This wraps the page's fetch for the paintings only\n// (assets/paint_*.tex): their request outlasts the host's 5 s timer and gets 30 s a try instead\n// (the whole body read inside it, so a stalled connection fails rather than hanging); a failed\n// try (network error, 5xx, a stall or a cut-off body) waits for the phone to be online, backs off\n// (1 s doubling to 30 s) and tries again, for up to 5 minutes, then fails as before. A cancel (the\n// host aborts a painting nobody needs any more, before its 5 s timer) ends it at once and frees\n// its load slot. The host's signal can't say which abort is which: one that lands before the\n// timer could have fired (4.9 s) is a cancel. Every other request is untouched. The building\n// draws its stand-in meanwhile, so nothing shows blank.\n(function () {\n  var g = typeof window !== \"undefined\" ? window : globalThis;\n  var real = g.fetch;\n  if (typeof real !== \"function\" || real.stonehavenPatient) return;\n  var PAINT = /\\/assets\\/paint_[^\\/?#]+\\.tex(?:[?#]|$)/;\n  var CAP_MS = 5 * 60 * 1000;\n  var TRY_MS = 30 * 1000;\n  var HOST_TIMER_MS = 4900;\n  function urlOf(input) {\n    if (typeof input === \"string\") return input;\n    if (input && typeof input.url === \"string\") return input.url;\n    return input ? String(input) : \"\";\n  }\n  function cancelled() {\n    var e = new Error(\"painting cancelled\");\n    e.name = \"AbortError\";\n    return e;\n  }\n  function patient(input, init) {\n    var url = urlOf(input);\n    if (!PAINT.test(url)) return real.apply(g, arguments);\n    var host = init && init.signal;\n    var opts = {};\n    for (var k in init || {}) if (k !== \"signal\") opts[k] = init[k];\n    var start = Date.now();\n    if (host && host.aborted) return Promise.reject(cancelled());\n    return new Promise(function (resolve, reject) {\n      var over = false, controller = null, timers = [], wakes = [];\n      function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }\n      function end(fn, value) {\n        if (over) return;\n        over = true;\n        timers.forEach(clearTimeout);\n        if (host) host.removeEventListener(\"abort\", onAbort);\n        if (g.removeEventListener) wakes.forEach(function (w) { g.removeEventListener(\"online\", w); });\n        fn(value);\n      }\n      function onAbort() {\n        if (Date.now() - start >= HOST_TIMER_MS) return; // the host's 5 s timer: carry on\n        if (controller) controller.abort();\n        end(reject, cancelled());\n      }\n      if (host) host.addEventListener(\"abort\", onAbort);\n      // Online again, or the time left runs out (then the next try fails at once and ends it).\n      function online(left, go) {\n        if (!g.navigator || g.navigator.onLine !== false || typeof g.addEventListener !== \"function\") return go();\n        var once = false;\n        function on() { if (once) return; once = true; g.removeEventListener(\"online\", on); if (!over) go(); }\n        wakes.push(on);\n        g.addEventListener(\"online\", on);\n        later(on, Math.max(0, left));\n      }\n      function attempt(n) {\n        if (over) return;\n        var tryOpts = {};\n        for (var k in opts) tryOpts[k] = opts[k];\n        controller = typeof AbortController === \"function\" ? new AbortController() : null;\n        if (controller) tryOpts.signal = controller.signal;\n        var mine = controller;\n        var timer = mine ? later(function () { mine.abort(); }, TRY_MS) : null;\n        real.call(g, url, tryOpts).then(function (res) {\n          if (res.status >= 500) throw new Error(\"HTTP \" + res.status);\n          if (!res.ok) return res;\n          // Read it all here, inside this try's 30 s: a body that stalls or breaks is retried too.\n          return res.arrayBuffer().then(function (bytes) {\n            return new Response(bytes, { status: res.status, statusText: res.statusText, headers: res.headers });\n          });\n        }).then(function (res) {\n          clearTimeout(timer);\n          end(resolve, res);\n        }, function (error) {\n          clearTimeout(timer);\n          if (over) return;\n          var left = CAP_MS - (Date.now() - start);\n          if (left <= 0) return end(reject, error);\n          online(left, function () {\n            later(function () { attempt(n + 1); }, Math.min(30000, 1000 * Math.pow(2, n)));\n          });\n        });\n      }\n      attempt(0);\n    });\n  }\n  patient.stonehavenPatient = true;\n  g.fetch = patient;\n})();\n"
           }
+        },
+        {
+          "link": {
+            "rel": "preload",
+            "href": "assets/fonts/LilitaOne-Regular.ttf",
+            "as": "font",
+            "type": "font/ttf",
+            "crossorigin": ""
+          }
+        },
+        {
+          "link": {
+            "rel": "preload",
+            "href": "assets/fonts/Baloo2-Bold.ttf",
+            "as": "font",
+            "type": "font/ttf",
+            "crossorigin": ""
+          }
+        },
+        {
+          "link": {
+            "rel": "preload",
+            "href": "assets/fonts/Baloo2-ExtraBold.ttf",
+            "as": "font",
+            "type": "font/ttf",
+            "crossorigin": ""
+          }
+        },
+        {
+          "link": {
+            "rel": "preload",
+            "href": "assets/fonts/Nunito-Bold.ttf",
+            "as": "font",
+            "type": "font/ttf",
+            "crossorigin": ""
+          }
+        },
+        {
+          "link": {
+            "rel": "preload",
+            "href": "assets/fonts/Nunito-ExtraBold.ttf",
+            "as": "font",
+            "type": "font/ttf",
+            "crossorigin": ""
+          }
         }
       ]
     }
