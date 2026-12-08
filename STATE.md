@@ -11,6 +11,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits, Anki add-on v5 (update-ready strip), ship kit part 1 (privacy note, Erase my data, tester drafts).
 
 ## IN FLIGHT / NEXT (build chat)
+0. NOW (owner 12-07 ~19:20, "a lot is wrong"): QA sweep of live dist 72f0122 (village / fight / menus+onboarding) → one ranked report for the owner → fixes in that order, BEFORE items 2–4. Findings land in /private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad/qa/<area>/ (temp folder, lost on reboot; copy into the repo).
 1. Ship kit part 1 LIVE 12-07: owner reads the drafts in village/ship-kit/ on origin/main (not in this checkout; `git show origin/main:village/ship-kit/TESTER-GUIDE.md` etc.; he sends nothing via agents). Rest of ROADMAP step 11 not built: in-game exit survey panel, restore-claim cleanup, pre-launch wipe script, tester roster.
 2. Village HUD-B restyle (owner approved 12-04, not started).
 3. Lightning damages walls; phone home framing (deferred after 2 failed tries).
@@ -26,7 +27,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc48ddb6d. Also the other 46 player rows kept at the 12-04 wipe (44 seeded opponent bases + 2 returners) and the 120 bots.
 
 ## DEPLOY (current)
-1. In a fresh worktree of origin/main (NEVER this checkout: its village/ is 12-02 code, SAVE_CONTRACT 18, and its release-build.sh has no save-contract gate), run `village/tools/release-build.sh` → target/release-dist (never web-dist); main's copy runs the save-contract gate.
+1. In a fresh worktree of origin/main (NEVER this checkout: its village/ is 12-02 code, SAVE_CONTRACT 18, and its release-build.sh has no save-contract gate), run `village/tools/release-build.sh` → target/release-dist (never web-dist); main's copy runs the save-contract gate. Building on the mini (`tools/mini-test.sh <worktree> release-build`)? Set SKIP_SAVE_CONTRACT_CHECK=1 there, then run `village/tools/check-save-contract.sh` on this Mac from the same worktree before step 2.
 2. `tools/stonehaven-deploy.sh <release-dist>` → must print LIVE OK (md5 of app.wasm, gpu_bg.wasm and add-on files match live).
 3. If village/logic/src changed: redeploy raid-check and keep `deno test --allow-read supabase/functions/raid-check` (from village/) at 9/9.
 4. Any SAVE_CONTRACT bump: its save-rules migration goes to prod BEFORE the client.
