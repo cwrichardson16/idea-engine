@@ -4171,7 +4171,7 @@ fn place_labels(w: &mut World) {
             // A site's full stack (name, level, bar, time) shows only while it
             // is selected; otherwise just its bar and time (Clash).
             let tall = if name.starts_with("site-") {
-                if d.id == selected { 0.62 } else { 0.28 }
+                if d.id == selected { 0.66 } else { 0.34 }
             } else {
                 // The name tag: two lines, about a quarter as tall as wide.
                 0.27
