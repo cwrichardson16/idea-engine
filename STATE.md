@@ -11,15 +11,15 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 - Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits, Anki add-on v5 (update-ready strip), ship kit part 1 (privacy note, Erase my data, tester drafts), QA sweep fixes (12-07/08: PvP respects Keep level, font preload, Study panel polling, restored-elsewhere card, one window style B everywhere, chest moment, troop cards, defense log + Revenge, Build list tabs, Settings, sound, result card).
 
 ## IN FLIGHT / NEXT (build chat)
-0. NOW: QA sweep (78 findings, 12-07) fixed in waves 1–3 + 3b, all LIVE 12-08. Final re-sweep of all 78 + new-issue pass running → fix anything confirmed. Files only in the temp folder /private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad/qa/ (FINDINGS.md per area, PERF-PLAN.md, resweep/; lost on reboot, not yet in the repo).
+0. NOW: QA sweep (78 findings, 12-07) worked through in fix waves 1–3 + 3b, all LIVE 12-08 (commits name 39 of the 78 IDs). Final re-sweep checking all 78 + a new-issue pass is running → fix anything confirmed. Files only in the temp folder /private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad/qa/ (FINDINGS.md per area, PERF-PLAN.md, resweep/; lost on reboot, not yet in the repo).
 1. Ship kit part 1 LIVE 12-07: owner reads the drafts in village/ship-kit/ on origin/main (not in this checkout; `git show origin/main:village/ship-kit/TESTER-GUIDE.md` etc.; he sends nothing via agents). Rest of ROADMAP step 11 not built: in-game exit survey panel, restore-claim cleanup, pre-launch wipe script, tester roster.
 2. Village HUD-B restyle (owner approved 12-04): the windows went style B in wave 2 (03b851e); no commit on main restyles the village HUD bars yet.
 3. Lightning damages walls; phone home framing (deferred after 2 failed tries).
 4. Later: clans, more heroes (Plague Doctor K6, Huntress/Archmage K8), weekly card league.
 
 ## OWNER-ONLY / HELD
-- Real-phone check of load time (live ≈7MB, ~9–10s estimated in qa/PERF-PLAN.md; not measured on a phone).
-- Knight texture shrink (saves ~1MB): an art call, skipped in wave 1, waiting on the owner.
+- Real-phone check of load time. Live ≈7MB, ~10.5s measured on throttled desktop Chrome (qa/PERF-PLAN.md); ~9.3s only after the knight texture is sent compressed. Never measured on a phone.
+- Knight texture (1.4MB, sent uncompressed): build chat should first try PERF-PLAN option A (a vercel.json header in ~/Projects/stonehaven-site so the server compresses it; no look change; check with curl on a preview). Only if that fails is shrinking the texture an art call for the owner.
 - Email login: owner said LATER (needs a domain + Resend account).
 - AnkiWeb listing, payments/Pro: held.
 - Art direction: not settled; the ART chat owns it. Owner 12-07/08: no hiring, budget ~$40, theme need not be medieval; buildings worry him less, troops are the hard part.
