@@ -1110,6 +1110,8 @@ component Village
     studyOpen = false
     armyOpen = false
     layoutsOpen = false
+    // The study panel stops reading the server once it is shut (M-02).
+    postMessage("study close", "world")
     postMessage("edit", "world")
 
   action leaveEdit(c: string)

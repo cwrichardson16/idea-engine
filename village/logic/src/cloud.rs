@@ -91,6 +91,12 @@ pub struct Cloud {
     pub want_anki_code: bool,
     pub anki_watch: bool,
     pub anki_next: u64,
+    /// When the last study-state read went out (village ms): an early read (new
+    /// rewards, a fresh pairing) never comes sooner than ANKI_MIN_GAP_MS after it.
+    pub anki_last: u64,
+    /// Reads in a row with nothing new (a code showing, or failures): each run
+    /// of them waits longer (backoff), back to the normal pace once anything changes.
+    pub anki_quiet: u32,
     pub anki: Anki,
     /// QR linking: the one-time token from Anki's QR code (`?link=`), claimed for
     /// this account once the player said yes and the device is signed in.
@@ -170,6 +176,33 @@ pub const POLL_MS: u64 = 60_000;
 /// While the study panel shows a pairing code, its state is read this often,
 /// so it flips to linked within seconds of pairing in Anki.
 pub const PAIR_POLL_MS: u64 = 5_000;
+/// The longest wait between pairing checks once a code has shown a while (backoff).
+pub const PAIR_POLL_MAX_MS: u64 = 30_000;
+/// The longest wait after the study state keeps failing (backoff).
+pub const ANKI_RETRY_MAX_MS: u64 = 300_000;
+/// Two study-state reads are never closer than this (M-02: the state poll and
+/// the study poll once woke each other up every frame, ~75 requests per opening).
+pub const ANKI_MIN_GAP_MS: u64 = 3_000;
+
+/// The next pairing check: every 5 s at first, then 10 and 20 s, at most 30 s.
+fn pair_gap(quiet: u32) -> u64 {
+    (PAIR_POLL_MS << (quiet / 3).min(3)).min(PAIR_POLL_MAX_MS)
+}
+
+/// The next read after a failure: 15 s, doubling each time, at most 5 minutes.
+fn retry_gap(quiet: u32) -> u64 {
+    (RETRY_MS << quiet.min(5)).min(ANKI_RETRY_MAX_MS)
+}
+
+impl Cloud {
+    /// Read the study state soon (new rewards landed): only while the panel is
+    /// open, and never sooner than ANKI_MIN_GAP_MS after the last read.
+    fn kick_anki(&mut self, now: u64) {
+        if self.anki_watch {
+            self.anki_next = self.anki_next.min(now.max(self.anki_last + ANKI_MIN_GAP_MS));
+        }
+    }
+}
 
 impl Cloud {
     /// Reports waiting to go: queued, plus the one out now.
@@ -311,6 +344,7 @@ pub fn step(w: &mut World, net: &str) {
     }
     if c.anki_watch && c.step == Step::Ready && now >= c.anki_next {
         c.anki_next = now + POLL_MS;
+        c.anki_last = now;
         let t = c.token.clone();
         c.send("anki", &t, &[]);
         return;
@@ -829,6 +863,9 @@ fn fetched(w: &mut World, rest: &[&str]) {
         c.next_poll = now + POLL_MS;
     }
     let mut told: Vec<String> = Vec::new();
+    // Study events paid now for the first time (an event already paid here, waiting
+    // for the server to hear, comes back on every read and is not news).
+    let mut fresh = false;
     let mut raid_events: Vec<(u64, String, u32, String)> = Vec::new();
     for e in events.split(',').filter(|e| !e.is_empty()) {
         // `id:kind:n:day[:raid]`, oldest first; each id pays once (the save keeps the newest).
@@ -851,6 +888,7 @@ fn fetched(w: &mut World, rest: &[&str]) {
         }
         let now = now_ms(w);
         let said = w.resource_mut::<Town>().apply_event(id, kind, n, day, now);
+        fresh |= said.is_some();
         {
             // Applied now, or here already (a reload before the server heard).
             let mut c = w.resource_mut::<Cloud>();
@@ -874,9 +912,10 @@ fn fetched(w: &mut World, rest: &[&str]) {
     if !told.is_empty() {
         toast(w, told.join(" · "));
     }
-    if !events.is_empty() {
-        // Rewards arrived: the study panel's numbers moved too.
-        w.resource_mut::<Cloud>().anki_next = 0;
+    if fresh {
+        // Rewards arrived: the study panel's numbers moved too (read soon, if it is open).
+        let now = now_ms(w);
+        w.resource_mut::<Cloud>().kick_anki(now);
     }
 }
 
@@ -911,7 +950,9 @@ pub fn watch_anki(w: &mut World, on: bool) {
     let mut c = w.resource_mut::<Cloud>();
     c.anki_watch = on;
     if on {
-        c.anki_next = 0;
+        // A fresh opening reads at once (but not twice within the minimum gap) at the normal pace.
+        c.anki_quiet = 0;
+        c.anki_next = if c.anki_last == 0 { 0 } else { c.anki_last + ANKI_MIN_GAP_MS };
     }
 }
 
@@ -921,6 +962,7 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
             "ok" => {
                 // Anki collects its pairing code within seconds; read the panel's state soon.
                 let mut c = w.resource_mut::<Cloud>();
+                c.anki_quiet = 0;
                 c.anki_next = now + PAIR_POLL_MS;
                 c.anki.error.clear();
                 "🔗 Anki is linking to this village: it finishes in a few seconds".to_string()
@@ -946,10 +988,12 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
         ("ankicode", "ok") => {
             c.anki_code = rest.first().unwrap_or(&"").to_string();
             // Check for the pairing every few seconds while the code shows.
+            c.anki_quiet = 0;
             c.anki_next = now + PAIR_POLL_MS;
         }
         ("anki", "ok") => {
             let n = |i: usize| rest.get(i).and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            let old = std::mem::take(&mut c.anki);
             c.anki = Anki {
                 fetched: true,
                 linked: n(0) == 1,
@@ -966,16 +1010,28 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
                 card_chests: n(11),
                 error: String::new(),
             };
+            // Something new counted since the last read (or this is the first read).
+            let news = !old.fetched
+                || old.linked != c.anki.linked
+                || (old.credited, old.raw, old.cards, old.card_chests, old.streak)
+                    != (c.anki.credited, c.anki.raw, c.anki.cards, c.anki.card_chests, c.anki.streak);
             if !c.anki.linked && !c.anki_code.is_empty() {
-                // A code is showing: the add-on may pair any second.
-                c.anki_next = now + PAIR_POLL_MS;
+                // A code is showing: the add-on may pair any second (sooner at first, then backing off).
+                c.anki_next = now + pair_gap(c.anki_quiet);
+                c.anki_quiet = c.anki_quiet.saturating_add(1);
+            } else {
+                c.anki_quiet = 0;
             }
             if c.anki.linked {
                 c.anki_code.clear();
-                // Same cycle: the rewards behind these minutes are server
-                // events, so read them now rather than on the next 60 s poll
-                // (Conner's first review showed Knowledge ~2 min after the post).
-                c.next_poll = 0;
+                // Same cycle: the rewards behind new minutes are server events,
+                // so read them now rather than on the next 60 s poll (Conner's
+                // first review showed Knowledge ~2 min after the post). Only when
+                // something counted: the state read never wakes this one up again
+                // for events it already paid (M-02).
+                if news {
+                    c.next_poll = 0;
+                }
             }
         }
         (_, "auth") => {
@@ -987,11 +1043,13 @@ fn anki_answer(w: &mut World, kind: &str, what: &str, rest: &[&str], now: u64) {
         }
         (_, "offline") => {
             c.anki.error = "Offline: try again when connected".into();
-            c.anki_next = now + RETRY_MS;
+            c.anki_next = now + retry_gap(c.anki_quiet);
+            c.anki_quiet = c.anki_quiet.saturating_add(1);
         }
         _ => {
             c.anki.error = rest.first().copied().unwrap_or("try again").to_string();
-            c.anki_next = now + RETRY_MS;
+            c.anki_next = now + retry_gap(c.anki_quiet);
+            c.anki_quiet = c.anki_quiet.saturating_add(1);
         }
     }
 }
