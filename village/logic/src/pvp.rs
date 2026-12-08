@@ -107,6 +107,8 @@ pub struct Pvp {
     /// that raid's id until the server answers. The server voids one a day (024).
     pub last_void: u64,
     pub called_off: String,
+    /// The finish waiting for an answer is of a raid that had begun (not a scouting End).
+    pub finish_begun: bool,
     pub finish: String,
     /// The finish is out or waiting: the result screen says so.
     pub waiting: bool,
@@ -139,6 +141,7 @@ impl Default for Pvp {
             finish_raid: String::new(),
             last_void: 0,
             called_off: String::new(),
+            finish_begun: false,
             finish: String::new(),
             waiting: false,
             trophies_won: 0,
@@ -349,10 +352,13 @@ fn keep_finish(w: &mut World, raid: &str, json: &str) {
     if raid.is_empty() {
         return;
     }
+    // Whether the battle had begun (scouting over): its no-drop void is the day's one (024).
+    let begun = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
     {
         let mut p = w.resource_mut::<Pvp>();
         p.finish_raid = raid.to_string();
         p.finish = json.to_string();
+        p.finish_begun = begun;
     }
     w.emit(format!("pvpkeep {raid} {json}"));
 }
@@ -589,6 +595,7 @@ fn finished(w: &mut World, rest: &[&str]) {
         p.waiting = false;
         std::mem::take(&mut p.finish_raid)
     };
+    let begun = std::mem::take(&mut w.resource_mut::<Pvp>().finish_begun);
     let shown = w.resource::<Fight>().pvp && w.resource::<Pvp>().raid == raid;
     // A call-off the server scored after all (a call-off already used today, as another
     // device may know): say so, honestly.
@@ -620,7 +627,15 @@ fn finished(w: &mut World, rest: &[&str]) {
         }
         let why = rest.get(1).copied().unwrap_or("");
         toast(w, format!("The raid didn't count ({why})"));
-    } else if shown && rest.first() == Some(&"void") {
+    }
+    // Any void of a raid that had begun (its time ran out with nothing sent) used the
+    // server's one a day too (024): remember it, so the next Surrender tells the truth.
+    if rest.first() == Some(&"void") && begun {
+        let now = crate::wall_ms(w);
+        w.resource_mut::<Pvp>().last_void = now;
+        w.emit(format!("pvpvoid {now}"));
+    }
+    if shown && rest.first() == Some(&"void") {
         // 024: a raid that ended with nothing sent (time ran out) is void on the server.
         if let Some(r) = w.resource_mut::<Fight>().result.as_mut() {
             r.stars = 0;

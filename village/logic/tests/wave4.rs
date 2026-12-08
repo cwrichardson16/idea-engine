@@ -259,6 +259,12 @@ fn a_pvp_raid_that_times_out_with_nothing_sent_says_it_did_not_count() {
     let id = until(&mut sim, "finish");
     net(&mut sim, &format!("{id}\tok\tvoid"));
     assert_eq!(hud_now(&sim).toast, pvp::NOTHING_SENT);
+    // That void was the day's one: the next begun raid's Surrender says it counts.
+    assert!(pvp::void_spent(sim.world()), "the timeout's void is remembered");
+    sim.post("home");
+    sim.run(200.0);
+    begin_another(&mut sim);
+    assert!(hud_now(&sim).raid_void_spent);
 }
 
 /// Signed in with PvP, a match found and begun (scouting ran out), nothing sent.
