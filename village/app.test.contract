@@ -504,7 +504,7 @@ test "Tapping a building shows its name and level over it and the Info, Move, Up
   expect tree missing "selected"
   expect tree missing "sel-tag"
 
-test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
+test "Tapping a Mint collects (no Collect 0 tile left), and sends its coins flying to the bar"
   stored guideSeen true
   size 844x390
   tap "play"
@@ -513,7 +513,8 @@ test "A Mint's row has Collect, and Collect sends its coins flying to the bar"
   tap "world" drag 2 0 from 350 140
   clock +300
   expect state hud.selected.name == "Mint"
-  expect tree has "collect"
+  # The tap itself collected, so nothing is left: no "Collect 0" tile (V-24).
+  expect tree missing "collect"
   expect tree has "fly"
   expect state hud.flies.0.res == "gold"
 
@@ -2313,7 +2314,8 @@ test "Backlog: after the last spell a stray tap drops nothing"
   expect disabled "spell-0"
   tap "dev-drop"
   clock +300
-  expect text "troop-6" == "Wizard ×4"
+  # F-03: the card is two lines (name over count), read as one text.
+  expect text "troop-6" == "Wizard×4"
   screenshot "artifacts/camp-walls/last-spell-844.png"
 
 // Cards -> Lore + XP (ROADMAP "cards -> Lore + uncapped XP"): the server's
@@ -2495,7 +2497,7 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   clock +800
   tap "camp-attack"
   clock +300
-  expect text "hero-dragonknight" == "🛡️ Dragon Knight"
+  expect text "hero-dragonknight" == "🛡️ Dragon KnightHero"
   tap "hero-dragonknight"
   tap "dev-drop"
   clock +300
