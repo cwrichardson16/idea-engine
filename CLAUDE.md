@@ -5,7 +5,7 @@ Clash-style medieval village game powered by real Anki study, for med students. 
 ## Start here
 - Progress: `STATE.md` (newest lines at the bottom) and `HANDOFF.md`. Plan: `ROADMAP.md`, `GOAL-LOOP.md`, `NEXT-PLAN.md`.
 - Several chats run in parallel, each owning one area: **build/releases**, **art**, **Anki add-on**, **notes cleanup**. Stay in your lane, append to `STATE.md` (never rewrite another chat's newest lines), and work on your own branch or worktree.
-- The notes (this file, STATE, HANDOFF, ROADMAP, NEXT-PLAN, GOAL-LOOP, STATE-archive) and `tools/stonehaven-deploy.sh` live in this main checkout, on branch `claude/eloquent-goodall-rrq9xv`. `main` has OLD copies of STATE, HANDOFF, HANDOFF-done, ROADMAP and GOAL-LOOP (stopped 12-02); ignore those. Edit the notes here, not in a worktree. Code comes from `origin/main`.
+- The notes (this file, STATE, HANDOFF, ROADMAP, NEXT-PLAN, GOAL-LOOP, STATE-archive) and `tools/stonehaven-deploy.sh` live in this main checkout, on branch `claude/eloquent-goodall-rrq9xv`. `main` has OLD copies of STATE, HANDOFF, HANDOFF-done, ROADMAP and GOAL-LOOP (stopped 12-02); ignore those. Edit the notes here, not in a worktree. Code, builds and deploys come from a worktree of `origin/main`; the `village/` folder in this checkout is old 12-02 code, so never build or deploy from it.
 
 ## Production (live game)
 - Supabase prod is `lqcecndhhmbifrxbexne`. Read with `supabase db query --linked --project-ref lqcecndhhmbifrxbexne "<sql>"`. **Never** `supabase db push` or `db reset`.
@@ -23,7 +23,7 @@ Clash-style medieval village game powered by real Anki study, for med students. 
 - Standing OK, after skeptic SHIP plus verifier PASS: game deploys, prod migrations, edge functions, the add-on file on the site, and merging release branches.
 
 ## Art
-- Gemini images only. Never copy, trace or edit Clash of Clans art, and never put Clash's or Supercell's name in a prompt; describe qualities in words. Art direction is NOT settled: ready-made packs and several Gemini rounds were rejected.
+- The ART chat owns art; after the 12-07 restart the approach (Gemini, free/paid kit, hiring) and theme are open. Purchases and contacting anyone are Conner's call. Never copy, trace or edit Clash of Clans art, and never put Clash's or Supercell's name in a prompt; describe qualities in words. Art direction is NOT settled: ready-made packs and several Gemini rounds were rejected.
 
 ## How to report
 - Conner doesn't read code. Plain English, no `>` quote blocks, and evidence for "done".

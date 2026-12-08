@@ -6,12 +6,12 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 
 ## LIVE NOW (checked 12-07)
 - Game: main fb7da93 (ship kit, deployed dist 72f0122), site stonehaven-spike.vercel.app; Anki add-on v5 served. Save contract 23; prod save_contract_max() = 23.
-- Prod migrations applied: 011, 013, 012, 014, 016, 017, 018, 019, 020 (erase_me). Held: 015 (village/supabase/deferred/, needs forced reload by version).
+- Prod migrations applied: all through 010_pvp, then 011, 013, 012, 014, 016, 017, 018, 019, 020 (erase_me). Held: 015 (village/supabase/deferred/, needs forced reload by version).
 - Prod rows (checked 12-07 evening): 120 bots; 48 players / 48 logins (2 keepers + 46 kept at the 12-04 wipe). The ANKI chat's test player f17a6694 was deleted ~17:35, before the owner said keep it: it is NOT in the game. OWNER 12-07: leave it deleted (don't recreate).
 - Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits, Anki add-on v5 (update-ready strip), ship kit part 1 (privacy note, Erase my data, tester drafts).
 
 ## IN FLIGHT / NEXT (build chat)
-1. Ship kit part 1 LIVE 12-07: owner reads the drafts in village/ship-kit/ (he sends nothing via agents). Rest of ROADMAP step 11 not built: in-game exit survey panel, restore-claim cleanup, pre-launch wipe script, tester roster.
+1. Ship kit part 1 LIVE 12-07: owner reads the drafts in village/ship-kit/ on origin/main (not in this checkout; `git show origin/main:village/ship-kit/TESTER-GUIDE.md` etc.; he sends nothing via agents). Rest of ROADMAP step 11 not built: in-game exit survey panel, restore-claim cleanup, pre-launch wipe script, tester roster.
 2. Village HUD-B restyle (owner approved 12-04, not started).
 3. Lightning damages walls; phone home framing (deferred after 2 failed tries).
 4. Later: clans, more heroes (Plague Doctor K6, Huntress/Archmage K8), weekly card league.
@@ -26,7 +26,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc48ddb6d. Also the other 46 player rows kept at the 12-04 wipe (44 seeded opponent bases + 2 returners) and the 120 bots.
 
 ## DEPLOY (current)
-1. `village/tools/release-build.sh` → target/release-dist (never web-dist); it runs the save-contract gate.
+1. In a fresh worktree of origin/main (NEVER this checkout: its village/ is 12-02 code, SAVE_CONTRACT 18, and its release-build.sh has no save-contract gate), run `village/tools/release-build.sh` → target/release-dist (never web-dist); main's copy runs the save-contract gate.
 2. `tools/stonehaven-deploy.sh <release-dist>` → must print LIVE OK (md5 of app.wasm, gpu_bg.wasm and add-on files match live).
 3. If village/logic/src changed: redeploy raid-check and keep `deno test --allow-read supabase/functions/raid-check` (from village/) at 9/9.
 4. Any SAVE_CONTRACT bump: its save-rules migration goes to prod BEFORE the client.
@@ -71,3 +71,4 @@ Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc4
 - 12-07 ~19:20 OWNER: 'a lot is wrong' → full QA sweep started: 3 inspectors (village / fight / menus+onboarding) on local copy of live dist 72f0122 + vfyship-local stack, ports 8991-3. Brief scratchpad/qa/BRIEF.md; findings → scratchpad/qa/<area>/FINDINGS.md. Then: one ranked report artifact for owner, then fix in priority order.
 - 12-07 ART chat: owner rejected the taste quiz; COMPLETE RESTART (any approach: hire / Gemini / free kit / paid kit / other; any theme, not only medieval). Research running → village/artifacts/art-chat/restart/{kits,hire,ai,engine}; output = one options page. No purchases/contact.
 - 12-07 OWNER: test player f17a6694 stays deleted (no recreate).
+- 12-07 NOTES chat: round-4 fixes. Deploy step 1 now says build ONLY from an origin/main worktree (this checkout's village/ is 12-02 code, contract 18, no save gate). Deploy site folder is ~/Projects/stonehaven-site (my earlier '/private/tmp' log line is outdated). CLAUDE.md art line matches the 12-07 restart.
