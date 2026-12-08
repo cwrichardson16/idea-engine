@@ -294,6 +294,9 @@ class Html(unittest.TestCase):
             css = h.split("<style>")[1].split("</style>")[0]
             css = re.sub(r"/\*.*?\*/", "", re.sub(r"@font-face\{[^}]*\}", "", css), flags=re.S)
             css = re.sub(r"@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}", "", css)
+            # @media blocks (the narrow-width rules) are unwrapped: every rule inside must be scoped too
+            css = re.sub(r"@media[^{]*\{((?:[^{}]*\{[^}]*\})*)\s*\}", r"\1", css)
+            self.assertNotIn("@media", css)
             for rule in css.split("}"):
                 sel = rule.split("{")[0].strip()
                 if sel:
@@ -591,10 +594,114 @@ class Glue(unittest.TestCase):
         self.assertNotIn("deck_browser_will_render_content", setup)
 
 
+    # ------------------------------------------------------------ v5: the "Update ready" line in the panel
+    def test_update_found_shows_in_place_and_download_opens_the_kept_link(self):
+        a = self.addon
+        url = "https://example.invalid/stonehaven.ankiaddon"
+        fut = mock.MagicMock()
+        fut.result.return_value = {"version": 99, "url": url}
+        with mock.patch.object(a, "_bg", side_effect=lambda task, done: done(fut)), \
+                mock.patch.object(a, "_update_notice") as notice:
+            a._check_update()
+        notice.assert_called_once()  # the once-a-day dialog is kept
+        js = self.mw.deckBrowser.web.eval.call_args[0][0]
+        self.assertIn("Update ready:", js)
+        self.assertIn("Stonehaven v99", js)
+        self.assertIn("stonehaven:update", js)
+        self.assertNotIn(url, js)  # the page never carries the link; the add-on keeps it
+        self.mw.deckBrowser.refresh.assert_not_called()
+        # "Later" today: the dialog doesn't come back, the strip stays (bar, board, and every redraw).
+        with mock.patch.object(a, "_bg", side_effect=lambda task, done: done(fut)), \
+                mock.patch.object(a, "_update_notice") as notice:
+            a._check_update()
+        notice.assert_not_called()
+        for collapsed in (True, False):
+            self.store["c"]["panel_collapsed"] = collapsed
+            c = Content("")
+            a._on_deck_browser_render(None, c)
+            self.assertIn("Then double-click the downloaded file and restart Anki.", c.stats)
+        link = sys.modules["aqt.utils"].openLink
+        link.reset_mock()
+        self.assertEqual(a._on_js_message((False, None), "stonehaven:update", None), (True, None))
+        link.assert_called_once_with(url)
+
+    def test_no_update_no_strip_and_download_does_nothing(self):
+        a = self.addon
+        fut = mock.MagicMock()
+        fut.result.return_value = None
+        with mock.patch.object(a, "_bg", side_effect=lambda task, done: done(fut)), \
+                mock.patch.object(a, "_update_notice") as notice:
+            a._check_update()
+        notice.assert_not_called()
+        c = Content("")
+        a._on_deck_browser_render(None, c)
+        self.assertNotIn('class="sh-upd"', c.stats)
+        self.assertNotIn("Update ready:", c.stats)
+        link = sys.modules["aqt.utils"].openLink
+        link.reset_mock()
+        a._on_js_message((False, None), "stonehaven:update", None)
+        link.assert_not_called()
+        # A kept update that isn't newer than the installed add-on (installed meanwhile) shows nothing.
+        a._state["update_ready"] = {"version": a.core.local_version(), "url": "https://example.invalid/x"}
+        c = Content("")
+        a._on_deck_browser_render(None, c)
+        self.assertNotIn("Update ready:", c.stats)
+        a._on_js_message((False, None), "stonehaven:update", None)
+        link.assert_not_called()
+        a._state["update_ready"] = {"version": 99, "url": "http://evil.example/x"}  # never a non-https link
+        a._on_js_message((False, None), "stonehaven:update", None)
+        link.assert_not_called()
+
+
+class UpdateStrip(unittest.TestCase):
+    URL = "https://stonehaven.example/stonehaven.ankiaddon"
+
+    def test_shown_with_a_newer_version_in_every_state(self):
+        u = {"version": 6, "url": self.URL}
+        v = panel.view(linked(panel.cache_from_reply(full_reply(), None, -420, 4, NOW_S)), NOW_S)
+        for view, collapsed in ((v, True), (v, False), ({"linked": False}, True), ({"linked": False}, False)):
+            h = panel.render(view, WEB, collapsed=collapsed, update=u, current=5)
+            self.assertIn('<div class="sh-upd"><span><b>Update ready:</b> Stonehaven v6</span>', h)
+            self.assertIn("pycmd('stonehaven:update')", h)
+            self.assertIn(">Download</button>", h)
+            self.assertIn("Then double-click the downloaded file and restart Anki.", h)
+            self.assertNotIn(self.URL, h)
+
+    def test_hidden_otherwise(self):
+        v = panel.view(linked(panel.cache_from_reply(full_reply(), None, -420, 4, NOW_S)), NOW_S)
+        for u, cur in ((None, 5), ({"version": 5, "url": self.URL}, 5), ({"version": 4, "url": self.URL}, 5),
+                       ({"version": 6, "url": self.URL}, None), ({"version": True, "url": self.URL}, 0),
+                       ({"version": "6", "url": self.URL}, 5), ({"version": 6}, 5), ([6, self.URL], 5), ("x", 5)):
+            for collapsed in (True, False):
+                self.assertNotIn("sh-upd\"", panel.render(v, WEB, collapsed=collapsed, update=u, current=cur), (u, cur))
+            self.assertIsNone(panel.update_ready(u, cur))
+        self.assertNotIn('class="sh-upd"', panel.render(v, WEB))  # the default: no strip
+
+    def test_non_https_url_refused(self):
+        for url in ("http://stonehaven.example/x.ankiaddon", "javascript:alert(1)", "file:///etc/passwd",
+                    "HTTPS://x", " https://x", "https://x/a b", "https://x/\n", "//x", "", 7, None):
+            self.assertIsNone(panel.update_ready({"version": 6, "url": url}, 5), url)
+            self.assertEqual(panel.update_strip({"version": 6, "url": url}, 5), "", url)
+        self.assertEqual(panel.update_ready({"version": 6, "url": self.URL}, 5), {"version": 6, "url": self.URL})
+
+    def test_html_escaped(self):
+        class Sneaky(int):  # an int whose text is markup: only ever printed escaped
+            def __str__(self):
+                return '6<script>x</script>"'
+            __format__ = lambda self, spec: str(self)  # noqa: E731
+        h = panel.update_strip({"version": Sneaky(6), "url": self.URL + '"><img/src=x/onerror=alert(1)>'}, 5)
+        self.assertNotIn("<script>", h)
+        self.assertNotIn("<img", h)
+        self.assertIn("6&lt;script&gt;x&lt;/script&gt;&quot;", h)
+        self.assertNotIn("onerror", h)  # the link never goes into the page at all
+        js = panel.update_js(panel.render({"linked": False}, WEB, update={"version": 6, "url": self.URL}, current=5))
+        self.assertNotIn("</", js)  # the in-place update stays one script-safe string
+
+
 class Package(unittest.TestCase):
-    def test_version_4_and_image(self):
+    def test_version_5_and_image(self):
         m = json.load(open(os.path.join(SRC, "manifest.json")))
-        self.assertEqual((m["version"], m["human_version"]), (4, "4"))
+        self.assertEqual((m["version"], m["human_version"]), (5, "5"))
         img = os.path.join(SRC, "web", "village.png")
         self.assertLess(os.path.getsize(img), 150_000)
         self.assertEqual(open(img, "rb").read(8), b"\x89PNG\r\n\x1a\n")

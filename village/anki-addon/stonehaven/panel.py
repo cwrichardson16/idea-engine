@@ -379,6 +379,39 @@ CSS = """
 #stonehaven-panel .sh-ni .sh-g small.sh-acc{color:#a45a14;font-weight:800}
 #stonehaven-panel .sh-empty{font-size:12.5px;color:#f0d6a8}
 #stonehaven-panel iframe{display:block;width:100%;height:320px;margin-top:12px;border:0;border-radius:8px;background:#b9dcf2}
+/* "Update ready" strip (v5): the top of the wood, shown only when check_update found a newer version */
+#stonehaven-panel .sh-upd{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:7px 12px 7px 14px;
+ background:rgba(30,14,4,.28);border-bottom:1px solid rgba(0,0,0,.22);border-radius:12px 12px 0 0;font-size:12.5px;
+ font-weight:700;color:#f6e2bd}
+#stonehaven-panel .sh-upd b{color:#fff;font-weight:800}
+#stonehaven-panel .sh-upd .sh-updgo{flex:none;background:var(--acc);color:#fff;border:0;border-radius:6px;padding:3px 12px;
+ font-weight:800;font-size:12.5px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.18)}
+#stonehaven-panel .sh-upd small{flex:1 1 220px;min-width:0;font-size:11.5px;font-weight:700;color:#e6c896}
+/* Narrow deck list (a ~640 px Anki window): nothing may overlap; the wide look above is unchanged. */
+@media (max-width:880px){
+#stonehaven-panel .sh-upd small{flex-basis:100%}
+#stonehaven-panel .sh-cbar{gap:12px;padding:0 10px 0 8px}
+#stonehaven-panel .sh-it{overflow:hidden}
+#stonehaven-panel .sh-it .sh-top small{overflow:hidden;text-overflow:ellipsis}
+#stonehaven-panel .sh-it.sh-streak{flex:none}
+#stonehaven-panel .sh-it.sh-streak small{display:none}
+#stonehaven-panel .sh-mbar{width:84px}
+#stonehaven-panel .sh-go{padding:9px 12px}
+#stonehaven-panel .sh-go.sh-full{padding:9px 16px}
+#stonehaven-panel .sh-bhead{flex-wrap:wrap;row-gap:10px}
+#stonehaven-panel .sh-ident{flex:1 1 200px;width:auto}
+#stonehaven-panel .sh-bhead .sh-chev{order:2}
+#stonehaven-panel .sh-wal{order:3;flex:1 1 100%;margin-left:0;flex-wrap:wrap;gap:10px 18px}
+#stonehaven-panel .sh-bgrid{grid-template-columns:1fr}
+#stonehaven-panel .sh-vrow{flex-wrap:wrap}
+#stonehaven-panel .sh-vrow .sh-days{margin-left:auto}
+#stonehaven-panel .sh-newsgrid{display:flex;flex-wrap:wrap;row-gap:8px}
+#stonehaven-panel .sh-ni{flex:1 1 150px}
+}
+@media (max-width:640px){
+#stonehaven-panel .sh-cbar>.sh-crest,#stonehaven-panel .sh-cbar .sh-maxtag{display:none}
+#stonehaven-panel .sh-it .sh-top small{font-size:11px}
+}
 """.replace("GRAIN", GRAIN)
 
 
@@ -605,21 +638,50 @@ def _board(v, web, iframe_url):
     return "".join(p)
 
 
-def render(v, web="", collapsed=False, iframe_url=None):
+def update_ready(update, current):
+    """The update core.check_update found, if it is still newer than `current` (the installed version) and its
+    link is https; else None. Anything else (junk, an http link, the same or an older version) shows nothing."""
+    if not isinstance(update, dict):
+        return None
+    ver, url = update.get("version"), update.get("url")
+    if isinstance(ver, bool) or not isinstance(ver, int) or not isinstance(url, str) or not url.startswith("https://"):
+        return None
+    if isinstance(current, bool) or not isinstance(current, int) or ver <= current:
+        return None
+    if any(ch.isspace() or ord(ch) < 32 for ch in url):
+        return None
+    return {"version": ver, "url": url}
+
+
+def update_strip(update, current):
+    """'Update ready: Stonehaven v6' + Download + how to install, or "" when there is no newer version.
+    Download sends pycmd('stonehaven:update'); the add-on opens the https link it kept (never one from the page)."""
+    u = update_ready(update, current)
+    if not u:
+        return ""
+    return (f'<div class="sh-upd"><span><b>Update ready:</b> Stonehaven v{_e(u["version"])}</span>'
+            + _btn("update", "Download", "sh-updgo", f"Download Stonehaven v{u['version']}")
+            + "<small>Then double-click the downloaded file and restart Anki.</small></div>")
+
+
+def render(v, web="", collapsed=False, iframe_url=None, update=None, current=None):
     """One self-contained block: scoped CSS under #stonehaven-panel, no scripts, clicks via pycmd.
-    `web` is the add-on's /_addons/<module>/web/ path (setWebExports); "" leaves pictures and fonts out."""
+    `web` is the add-on's /_addons/<module>/web/ path (setWebExports); "" leaves pictures and fonts out.
+    `update` (core.check_update's {"version", "url"}) and `current` (the installed version) add the
+    "Update ready" strip at the top of every state (unlinked, bar, board) when the update is newer."""
     rot = _rotation_css(min(3, len(v.get("news") or []))) if collapsed else ""
     p = [f'<div id="{ELEMENT_ID}" class="{"sh-collapsed" if collapsed else "sh-open"}"><style>{_fonts(web)}{CSS}{rot}</style>']
+    strip = update_strip(update, current)
     if not v.get("linked"):
-        p.append('<div class="sh-wood"><div class="sh-cbar"><div class="sh-crest">' + _img(web, "village", alt="Stonehaven")
+        p.append('<div class="sh-wood">' + strip + '<div class="sh-cbar"><div class="sh-crest">' + _img(web, "village", alt="Stonehaven")
                  + '</div><div class="sh-it"><div class="sh-top"><span class="sh-num">Stonehaven</span></div>'
                  '<div class="sh-msg-line">Link Anki and your reviews count in the game.</div></div>'
                  '<span class="sh-spacer"></span>' + _btn("link", "Link Stonehaven", "sh-go") + "</div></div></div>")
         return "".join(p)
     if collapsed:
-        p.append('<div class="sh-wood">' + _bar(v, web) + "</div></div>")
+        p.append('<div class="sh-wood">' + strip + _bar(v, web) + "</div></div>")
         return "".join(p)
-    p.append('<div class="sh-wood">' + _board(v, web, iframe_url) + "</div></div>")
+    p.append('<div class="sh-wood">' + strip + _board(v, web, iframe_url) + "</div></div>")
     return "".join(p)
 
 
