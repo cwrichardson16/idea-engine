@@ -1,26 +1,28 @@
 # STATE: Stonehaven (progress file; older log in STATE-archive.md)
-Notes checked against origin/main, git and prod (read-only) on 2026-12-07 by the notes chat.
+Notes checked against origin/main, git, the live site and prod (read-only) on 2026-12-08 ~08:15 MST by the notes chat.
 
 ## GOAL (owner 2026-12-02)
 Stonehaven is a study game med students actually want: Anki study visibly powers a Clash-style village (camps, multiplayer with bots, heroes), it links in seconds and never breaks Anki. Ship each piece to the private test link only after skeptic SHIP + verifier PASS (standing permission). Alec is the live tester.
 
-## LIVE NOW (checked 12-07)
-- Game: main fb7da93 (ship kit, deployed dist 72f0122), site stonehaven-spike.vercel.app; Anki add-on v5 served. Save contract 23; prod save_contract_max() = 23.
-- Prod migrations applied: all through 010_pvp, then 011, 013, 012, 014, 016, 017, 018, 019, 020 (erase_me). Held: 015 (village/supabase/deferred/, needs forced reload by version).
-- Prod rows (checked 12-07 evening): 120 bots; 48 players / 48 logins (2 keepers + 46 kept at the 12-04 wipe). The ANKI chat's test player f17a6694 was deleted ~17:35, before the owner said keep it: it is NOT in the game. OWNER 12-07: leave it deleted (don't recreate).
-- Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits, Anki add-on v5 (update-ready strip), ship kit part 1 (privacy note, Erase my data, tester drafts).
+## LIVE NOW (checked 12-08 ~08:15)
+- Game: main 7d723e1 (QA waves 1, 2, 3 and 3b; deployed build stamp 5a1ce0201a), site stonehaven-spike.vercel.app; Anki add-on v5 served. Save contract 23; prod save_contract_max() = 23. raid-check v16.
+- Prod migrations applied: all through 010_pvp, then 011, 013, 012, 014, 016, 017, 018, 019, 020 (erase_me), 021 (match_keep_band), 022 (defense_log), 023 (revenge_keeps_scout). Held: 015 (village/supabase/deferred/, needs forced reload by version).
+- Prod rows (checked 12-08 ~08:15): 120 bots; 48 players / 48 logins (2 keepers + 46 kept at the 12-04 wipe). The ANKI chat's test player f17a6694 was deleted 12-07 ~17:35, before the owner said keep it: it is NOT in the game. OWNER 12-07: leave it deleted (don't recreate).
+- Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits, Anki add-on v5 (update-ready strip), ship kit part 1 (privacy note, Erase my data, tester drafts), QA sweep fixes (12-07/08: PvP respects Keep level, font preload, Study panel polling, restored-elsewhere card, one window style B everywhere, chest moment, troop cards, defense log + Revenge, Build list tabs, Settings, sound, result card).
 
 ## IN FLIGHT / NEXT (build chat)
-0. NOW (owner 12-07 ~19:20, "a lot is wrong"): QA sweep of live dist 72f0122 (village / fight / menus+onboarding) → one ranked report for the owner → fixes in that order, BEFORE items 2–4. Findings land in /private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad/qa/<area>/ (temp folder, lost on reboot; copy into the repo).
+0. NOW: QA sweep (78 findings, 12-07) fixed in waves 1–3 + 3b, all LIVE 12-08. Final re-sweep of all 78 + new-issue pass running → fix anything confirmed. Files only in the temp folder /private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad/qa/ (FINDINGS.md per area, PERF-PLAN.md, resweep/; lost on reboot, not yet in the repo).
 1. Ship kit part 1 LIVE 12-07: owner reads the drafts in village/ship-kit/ on origin/main (not in this checkout; `git show origin/main:village/ship-kit/TESTER-GUIDE.md` etc.; he sends nothing via agents). Rest of ROADMAP step 11 not built: in-game exit survey panel, restore-claim cleanup, pre-launch wipe script, tester roster.
-2. Village HUD-B restyle (owner approved 12-04, not started).
+2. Village HUD-B restyle (owner approved 12-04): the windows went style B in wave 2 (03b851e); no commit on main restyles the village HUD bars yet.
 3. Lightning damages walls; phone home framing (deferred after 2 failed tries).
 4. Later: clans, more heroes (Plague Doctor K6, Huntress/Archmage K8), weekly card league.
 
 ## OWNER-ONLY / HELD
+- Real-phone check of load time (live ≈7MB, ~9–10s estimated in qa/PERF-PLAN.md; not measured on a phone).
+- Knight texture shrink (saves ~1MB): an art call, skipped in wave 1, waiting on the owner.
 - Email login: owner said LATER (needs a domain + Resend account).
 - AnkiWeb listing, payments/Pro: held.
-- Art direction: not settled; the ART chat owns it.
+- Art direction: not settled; the ART chat owns it. Owner 12-07/08: no hiring, budget ~$40, theme need not be medieval; buildings worry him less, troops are the hard part.
 - Add-on: v5 live 12-07; Alec is still on an old add-on and needs a reinstall (Conner texts him). ANKI chat owns follow-ups.
 
 ## KEEPERS (never wipe)

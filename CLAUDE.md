@@ -23,7 +23,7 @@ Clash-style medieval village game powered by real Anki study, for med students. 
 - Standing OK, after skeptic SHIP plus verifier PASS: game deploys, prod migrations, edge functions, the add-on file on the site, and merging release branches.
 
 ## Art
-- The ART chat owns art; after the 12-07 restart the approach (Gemini, free/paid kit, hiring) and theme are open. Purchases and contacting anyone are Conner's call. Never copy, trace or edit Clash of Clans art, and never put Clash's or Supercell's name in a prompt; describe qualities in words. Art direction is NOT settled: ready-made packs and several Gemini rounds were rejected.
+- The ART chat owns art; after the 12-07 restart the approach (Gemini or a free/paid kit, about $40 max; owner 12-07: no hiring) and theme (need not be medieval) are open. Purchases and contacting anyone are Conner's call. Never copy, trace or edit Clash of Clans art, and never put Clash's or Supercell's name in a prompt; describe qualities in words. Art direction is NOT settled: ready-made packs and several Gemini rounds were rejected.
 
 ## How to report
 - Conner doesn't read code. Plain English, no `>` quote blocks, and evidence for "done".
