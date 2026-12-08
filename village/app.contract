@@ -1571,7 +1571,7 @@ component Village
                       BPic(pic=t.pic, level=t.level, size=(big ? 84 : 56), tid=`tray-pic-${t.key}-${t.level}`)
                       text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=2 bottom=2 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
           // V-07: "Discard your changes?" before Cancel throws away pieces moved.
-          if hud.editing and cancelAsk and not hud.raiding
+          if hud.editing and hud.edit_undo and cancelAsk and not hud.raiding
             BDlg(tid="edit-discard-window", label="Discard your changes?", title="Discard your changes?", titleTid="edit-discard-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="edit-discard-close", closeLabel="Keep editing", close=keepEditing)
               column gap=(big ? 12 : 8) align-items="center" padding=(big ? "16px 20px 20px" : "8px 14px 10px")
                 text (hud.edit_slot > 0 ? "The pieces you moved go back to how this layout was saved." : "The pieces you moved go back to where they stand in your village.") testId="edit-discard-line" font-size=(big ? 16 : 13) text-align="center"
