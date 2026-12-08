@@ -43,6 +43,27 @@ fn a_toast_showing_when_the_chest_opens_waits_too() {
 }
 
 #[test]
+fn a_second_toast_waits_its_turn_in_the_one_lane() {
+    let mut sim = new_sim();
+    sim.run(100.0);
+    toast(sim.world_mut(), "First");
+    toast(sim.world_mut(), "Second");
+    toast(sim.world_mut(), "First");
+    assert_eq!(toast_now(&sim), "First");
+    sim.run(600.0);
+    assert_eq!(toast_now(&sim), "First", "the first shows its least time");
+    sim.run(900.0);
+    assert_eq!(toast_now(&sim), "Second", "then the next");
+    sim.run(3000.0);
+    assert_eq!(toast_now(&sim), "");
+    // One that has had its least time gives way at once.
+    toast(sim.world_mut(), "Third");
+    sim.run(1300.0);
+    toast(sim.world_mut(), "Fourth");
+    assert_eq!(toast_now(&sim), "Fourth");
+}
+
+#[test]
 fn without_a_chest_toasts_are_unchanged() {
     let mut sim = new_sim();
     sim.run(100.0);

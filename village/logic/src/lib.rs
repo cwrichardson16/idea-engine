@@ -163,6 +163,9 @@ pub struct Ui {
     /// name is never covered.
     pub chest_open: bool,
     pub toast_held: bool,
+    /// Wave 4: toasts said while another was fresh (on screen under
+    /// TOAST_MIN_MS) or waiting under the chest, shown one after another.
+    pub toast_queue: Vec<String>,
     /// The player's last actions, by name only (the first word of each HUD
     /// command: `buy`, `upgrade`, `attack`; never its arguments or any text),
     /// newest last, at most `ACTIONS_KEPT`. Feedback reports carry them.
@@ -1208,6 +1211,7 @@ impl Game for Village {
         roll_counters(w);
         save(w);
         cloud::step(w, &args.net);
+        toasts_step(w);
         sfx::step(w);
         if w.resource::<Town>().builders_busy() > 0 {
             w.busy("builders at work");
@@ -1558,13 +1562,48 @@ fn draw_mask(w: &mut World, now: u64) {
 }
 
 pub fn toast(w: &mut World, msg: impl Into<String>) {
-    let until = now_ms(w) + 2500;
+    let now = now_ms(w);
+    let msg = msg.into();
     let raiding = fight::active(w);
     let mut ui = w.resource_mut::<Ui>();
-    ui.toast = msg.into();
-    ui.toast_until = until;
+    // Wave 4: one toast lane, a queue. A different line said while one is fresh
+    // (or waiting under the chest) waits its turn; the same line just stays longer.
+    let fresh = !ui.toast.is_empty() && now < ui.toast_until && now < ui.toast_until.saturating_sub(TOAST_MS) + TOAST_MIN_MS;
+    let waiting = ui.toast_held && ui.chest_open && !raiding;
+    if (fresh || waiting) && ui.toast != msg {
+        if !ui.toast_queue.contains(&msg) && ui.toast_queue.len() < TOAST_QUEUE {
+            ui.toast_queue.push(msg);
+        }
+        return;
+    }
+    ui.toast = msg;
+    ui.toast_until = now + TOAST_MS;
     // The chest moment shows only at home; a toast said under it waits for it.
     ui.toast_held = ui.chest_open && !raiding;
+}
+
+/// How long a toast shows, the least it shows before a queued one takes its
+/// place, and how many wait at most (wave 4).
+pub const TOAST_MS: u64 = 2500;
+pub const TOAST_MIN_MS: u64 = 1200;
+pub const TOAST_QUEUE: usize = 3;
+
+/// Each tick: the next queued toast, once the one showing has had its time
+/// (never while the chest moment holds them).
+fn toasts_step(w: &mut World) {
+    let now = now_ms(w);
+    let raiding = fight::active(w);
+    let mut ui = w.resource_mut::<Ui>();
+    if ui.toast_queue.is_empty() || (ui.chest_open && !raiding) {
+        return;
+    }
+    let shown_for = now.saturating_sub(ui.toast_until.saturating_sub(TOAST_MS));
+    if now >= ui.toast_until || shown_for >= TOAST_MIN_MS {
+        let next = ui.toast_queue.remove(0);
+        ui.toast = next;
+        ui.toast_until = now + TOAST_MS;
+        ui.toast_held = false;
+    }
 }
 
 /// The chest moment opened (the world told the page `chest …`) or closed (`chest done`).
@@ -1578,7 +1617,7 @@ pub fn chest_moment(w: &mut World, open: bool) {
     }
     if !open && ui.toast_held {
         ui.toast_held = false;
-        ui.toast_until = now + 2500;
+        ui.toast_until = now + TOAST_MS;
     }
 }
 
@@ -4238,6 +4277,35 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
 /// How tall the bottom buttons (Info, Move, Upgrade, Build) stand, in CSS px.
 const BOTTOM_BAND: f32 = 92.0;
 
+/// Wave 4 (owner: no overlapping UI): the HUD's lanes, as screen rectangles
+/// (left, top, right, bottom, CSS px) no world label may draw in: the top bar
+/// (profile and trophies, the shield, the resource bars), the left and right
+/// button columns, and the bottom bar (Attack, the selected building's
+/// buttons, Collect all, Build). app.contract lays the HUD out to these
+/// numbers; tools/overlap-check.mjs measures the real page against them.
+pub fn hud_zones(view: Vec2) -> Vec<[f32; 4]> {
+    let k = if view.x >= 1100.0 && view.y >= 700.0 { 1.55 } else { 1.0 };
+    let (w, h) = (view.x, view.y);
+    vec![
+        // Top bar: the profile ring, name and trophies / Friends; the shield; the bars.
+        [0.0, 0.0, 260.0 * k, 120.0 * k],
+        [260.0 * k, 0.0, w - 200.0 * k, 58.0 * k],
+        [w - 200.0 * k, 0.0, w, 160.0 * k],
+        // Left column: the Study tab, and the buttons over Attack.
+        [0.0, 110.0 * k, SIDE_BAND * k, h],
+        [0.0, h - 160.0 * k, 172.0 * k, h],
+        // Right column: Store, then Move / Feedback / Settings over Build.
+        [w - SIDE_BAND * k, 160.0 * k, w, h],
+        [w - 172.0 * k, h - 160.0 * k, w, h],
+        // Bottom bar.
+        [0.0, h - BOTTOM_BAND * k, w, h],
+    ]
+}
+
+/// The least a selected building's name tag is drawn on screen (CSS px; the
+/// tag is 170 wide with a 16 px level line, so 130 px keeps it at ~12 px).
+const SEL_MIN_PX: f32 = 130.0;
+
 /// How wide the side buttons' columns are (Study tab and Attack's column on the
 /// left, Store/Edit/Settings on the right), in CSS px at the phone scale (V-09).
 const SIDE_BAND: f32 = 66.0;
@@ -4279,6 +4347,9 @@ fn place_labels(w: &mut World) {
     let selected = w.resource::<Ui>().selected;
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
+    let mut bubbles: Vec<(Entity, [f32; 4])> = Vec::new();
+    let zones = hud_zones(view);
+    let in_zone = |r: [f32; 4]| zones.iter().any(|z| overlaps(*z, r));
     let mut sites: Vec<(u32, [f32; 4], bool)> = Vec::new();
     // The selected building's label goes first: it always shows, and others
     // make way for it (V-06).
@@ -4297,7 +4368,7 @@ fn place_labels(w: &mut World) {
             if name.starts_with("bubble-") {
                 let at = w.get::<Transform>(e).map(|t| t.position).unwrap_or(centre);
                 if let Some((p, wpx)) = px(at, placed.width) {
-                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15, p.x + wpx / 2.0, p.y]));
+                    bubbles.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15, p.x + wpx / 2.0, p.y]));
                 }
                 continue;
             }
@@ -4310,11 +4381,13 @@ fn place_labels(w: &mut World) {
             }
             // V-06: a site's timer never shrinks below SITE_MIN_PX wide on screen
             // (its time then reads at ~11 px or more), however far out the camera is.
-            if name.starts_with("site-") {
+            // Wave 4: the selected name tag too (its level line at ~12 px or more).
+            if name.starts_with("site-") || name == "sel-tag" {
                 let above = centre + Vec3::new(0.0, label_height(kind, level), 0.0);
                 if let Some((_, wpx)) = px(above, placed.width) {
                     let per = wpx / placed.width.max(1e-3);
-                    let want = (SITE_MIN_PX / per.max(1e-3)).clamp(SITE_WIDTH, SITE_WIDTH * 2.5);
+                    let min_px = if name == "sel-tag" { SEL_MIN_PX } else { SITE_MIN_PX };
+                    let want = (min_px / per.max(1e-3)).clamp(SITE_WIDTH, SITE_WIDTH * 2.5);
                     if (want - placed.width).abs() > 0.05 {
                         placed.width = want;
                         w.insert(e, placed.clone());
@@ -4405,7 +4478,11 @@ fn place_labels(w: &mut World) {
             let site = name.starts_with("site-");
             let pad = 3.0;
             let padded = [rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad];
-            let hide = site && d.id != selected && labels.iter().any(|l| overlaps(*l, padded));
+            // Wave 4: nor in a HUD lane, nor over a full Mint's or Farm's bubble
+            // (selected > ready to collect > timers).
+            let hide = site
+                && d.id != selected
+                && (labels.iter().any(|l| overlaps(*l, padded)) || in_zone(rect) || bubbles.iter().any(|(_, b)| overlaps(*b, padded)));
             if site {
                 sites.push((d.id, rect, !hide));
                 if w.get::<Visible>(e).map_or(hide, |v| v.0 == hide) {
@@ -4429,8 +4506,13 @@ fn place_labels(w: &mut World) {
         }
     }
     w.resource_mut::<SiteLabels>().0 = sites;
-    for (e, r) in zs {
-        let hide = labels.iter().any(|l| overlaps(*l, r));
+    // Wave 4: bubbles, then the sleeping masons' Zs, each hidden in a HUD lane
+    // or over anything already shown (labels, then each other).
+    for (e, r) in bubbles.into_iter().chain(zs) {
+        let hide = in_zone(r) || labels.iter().any(|l| overlaps(*l, r));
+        if !hide {
+            labels.push(r);
+        }
         if w.get::<Visible>(e).map_or(true, |v| v.0 == hide) {
             w.insert(e, Visible(!hide));
         }
