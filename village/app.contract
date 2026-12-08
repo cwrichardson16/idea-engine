@@ -2509,7 +2509,8 @@ component Village
                 text "Dev keg"
           // A star won: it pops big mid-screen with its word, then flies to
           // the star count (Clash).
-          if hud.raiding and hud.star_word != ""
+          // F-05: never over the result card (its own stars land there).
+          if hud.raiding and hud.star_word != "" and not hud.has_result
             for q in [hud.star_seq] key=q
               column testId="star-pop" position="absolute" left="50%" top="38%" width=0 height=0 align-items="center" pointer-events="none" z-index=6
                 column width=240 margin-left=-120 margin-top=-80 align-items="center" gap=0 animation="StarPop 450ms ease-out both" translate=(hud.star_go ? `${vp.safeAreaLeft + 150 * k - vp.width / 2}px ${vp.safeAreaTop + 60 * k - vp.height * 0.38 + 60}px` : "0px 0px") scale=(hud.star_go ? 0.2 : 1) opacity=(hud.star_go ? 0.4 : 1) transition="translate 550ms ease-in, scale 550ms ease-in, opacity 550ms ease-in"
