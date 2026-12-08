@@ -566,9 +566,10 @@ keyframes ChestShake
   60% rotate="-6deg"
   80% rotate="4deg"
   to rotate="0deg"
+// The lid lifts and tilts a little (it used to swing up over the chest's name).
 keyframes LidOpen
   from rotate="0deg" translate="0px 0px"
-  to rotate="-28deg" translate="-10px -30px"
+  to rotate="-10deg" translate="-4px -16px"
 keyframes GlowIn
   from opacity=0 scale=0.4
   to opacity=1 scale=1
@@ -628,7 +629,8 @@ component Village
   // Step 5.3 windows: the Store and its tab, a building's Info, the upgrade
   // confirm, "Finish now?" and "All masons are busy!".
   state storeOpen = false
-  state storeTab = "offers"
+  // M-08: the Store opens on Gold (usable now); the coming-soon offers sit last.
+  state storeTab = "gold"
   state infoOpen = false
   state upOpen = false
   // The building a Build-list Upgrade opened the window for: the window waits
@@ -1133,7 +1135,21 @@ component Village
 
   // Return Home from a raid lands back on the map (Clash): on the level
   // just unlocked after a win at the frontier, else on the level played.
+  // F-09: Surrender asks first, saying what it costs.
+  state surrAsk = false
+
+  action askSurrender
+    surrAsk = true
+
+  action keepFighting
+    surrAsk = false
+
+  action doSurrender
+    surrAsk = false
+    postMessage("surrender", "world")
+
   action goHome
+    surrAsk = false
     if hud.pvp
       postMessage("home", "world")
     else
@@ -1239,6 +1255,8 @@ component Village
   action toggleStore
     note = ""
     attackOpen = false
+    if not storeOpen
+      storeTab = "gold"
     storeOpen = not storeOpen
     shopOpen = false
     armyOpen = false
@@ -1613,16 +1631,16 @@ component Village
             for q in [chestSeq] key=q
               button class=Press press=chestTap testId="chest" aria-label=`${chestName} opened: tap to see it all` position="absolute" top=0 left=0 right=0 bottom=0 padding=0 border-width=0 background-color="#28190ab3" z-index=14 display="flex" align-items="center" justify-content="center" cursor="pointer"
               column testId="chest-moment" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 460 : 320) max-width="calc(100% - 24px)" align-items="center" gap=(low ? 4 : 10) pointer-events="none" z-index=15 color="#ffffff" font-family=bTitle() font-weight=800 text-shadow="0 2px 2px #50230599"
-                text chestName testId="chest-name" font-size=(big ? 34 : 24) line-height=1.1 text-align="center" animation=(chestSkip ? "none" : "SlideUp 250ms ease-out both")
+                text chestName testId="chest-name" position="relative" z-index=2 font-size=(big ? 34 : 24) line-height=1.1 text-align="center" animation=(chestSkip ? "none" : "SlideUp 250ms ease-out both")
                 // The chest: a glow behind it, the box with its gold band and lock, the lid.
-                box testId="chest-art" position="relative" width=(big ? 150 : (low ? 92 : 112)) height=(big ? 130 : (low ? 80 : 98)) flex-shrink=0 animation=(chestSkip ? "none" : "ChestIn 320ms ease-out both")
+                box testId="chest-art" position="relative" margin-top=(big ? 40 : (low ? 26 : 32)) width=(big ? 150 : (low ? 92 : 112)) height=(big ? 130 : (low ? 80 : 98)) flex-shrink=0 animation=(chestSkip ? "none" : "ChestIn 320ms ease-out both")
                   box aria-hidden=true position="absolute" left="-40%" right="-40%" top="-40%" bottom="-30%" border-radius="50%" background-image="radial-gradient(circle, #fff3b0 0%, #ffd36b88 35%, #ffd36b00 70%)" animation=(chestSkip ? "none" : "GlowIn 300ms ease-out 900ms both")
                   box position="absolute" left=0 right=0 bottom=0 height="62%" animation=(chestSkip ? "none" : "ChestShake 520ms ease-in-out 320ms both")
                     box position="absolute" left=0 right=0 top=0 bottom=0 border-radius="10px 10px 14px 14px" background-image="linear-gradient(180deg, #b8743c 0%, #8a4f22 100%)" box-shadow="inset 0 0 0 3px #5a2e10, 0 6px 12px #00000066"
                     box position="absolute" left="44%" width="12%" top=0 bottom=0 background-color="#f2c14e" box-shadow="inset 0 0 0 2px #a8650a"
                     box position="absolute" left=0 right=0 top="18%" height="14%" background-color="#f2c14e" box-shadow="inset 0 0 0 2px #a8650a"
                     box position="absolute" left="40%" width="20%" top="30%" height="30%" border-radius=5 background-color="#ffe08a" box-shadow="inset 0 0 0 2px #a8650a"
-                  box position="absolute" left="-3%" right="-3%" bottom="58%" height="34%" transform-origin="0% 100%" border-radius="40px 40px 6px 6px" background-image="linear-gradient(180deg, #c98446 0%, #9b5c2b 100%)" box-shadow="inset 0 0 0 3px #5a2e10" animation=(chestSkip ? "none" : "LidOpen 300ms ease-out 850ms both")
+                  box testId="chest-lid" position="absolute" left="-3%" right="-3%" bottom="58%" height="34%" transform-origin="0% 100%" border-radius="40px 40px 6px 6px" background-image="linear-gradient(180deg, #c98446 0%, #9b5c2b 100%)" box-shadow="inset 0 0 0 3px #5a2e10" animation=(chestSkip ? "none" : "LidOpen 300ms ease-out 850ms both")
                     box position="absolute" left="44%" width="12%" top=0 bottom=0 background-color="#f2c14e" box-shadow="inset 0 0 0 2px #a8650a"
                 if chestNote != ""
                   text chestNote testId="chest-note" font-family=bBody() font-size=(big ? 18 : 14) text-align="center" animation=(chestSkip ? "none" : "SlideUp 300ms ease-out 1150ms both")
@@ -1641,9 +1659,11 @@ component Village
                         text `+${pay.split(" ").slice(0, 1).join("")}` testId=`chest-reward-${i}-n` font-size=(big ? 26 : 20) font-variant-numeric="tabular-nums"
                         if pay.endsWith("Lore")
                           text "Lore" font-size=(big ? 20 : 15) color="#7a4fb8"
-              box position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 10px)" : "calc(env(safe-area-inset-bottom) + 18%)") left="50%" translate="-50% 0px" z-index=16 animation=(chestSkip ? "none" : "SlideUp 250ms ease-out 2000ms both")
-                BBtn(tid="chest-collect", kind="green", dis=false, big=big, h=(big ? 56 : 46), min=160, label=(chestQ.length > 1 ? "Collect, then the next chest" : "Collect"), press=chestCollect)
-                  text (chestQ.length > 1 ? `Collect (${chestQ.length - 1} more)` : "Collect")
+              // Centred by a full-width row (a translate here fought the SlideUp animation's).
+              row position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 10px)" : "calc(env(safe-area-inset-bottom) + 18%)") left=0 right=0 justify-content="center" pointer-events="none" z-index=16 animation=(chestSkip ? "none" : "SlideUp 250ms ease-out 2000ms both")
+                box pointer-events="auto"
+                  BBtn(tid="chest-collect", kind="green", dis=false, big=big, h=(big ? 56 : 46), min=160, label=(chestQ.length > 1 ? "Collect, then the next chest" : "Collect"), press=chestCollect)
+                    text (chestQ.length > 1 ? `Collect (${chestQ.length - 1} more)` : "Collect")
           // Above any open window (V-11: a reason said while the Upgrade card is open).
           if hud.toast != ""
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
@@ -2277,45 +2297,44 @@ component Village
           if fbOpen
             box testId="feedback-scrim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#1b120a8c" z-index=8
           if fbOpen
-            column testId="feedback" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? 600 : "min(34rem, calc(100% - 24px))") max-height="calc(100% - 12px)" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? "8px 12px 10px" : "14px 18px 16px") border-radius=20 background-color="#fffaf0" background-image="linear-gradient(180deg, #fffaf0 0%, #f6ead2 100%)" border-width=5 border-style="solid" border-color="#9c9383" box-shadow="inset 0 0 0 2px #fff3d6, 0 0 0 2px #6f685c, 0 6px 0 #5a544a, 0 12px 26px #00000080" color="#3d220c" text-shadow="none" z-index=8 animation="Pop 180ms ease-out"
-              row justify-content="space-between" align-items="center" gap=8
-                row gap=8 align-items="center" min-width=0
-                  Icon(name="bulb", size=(low ? 28 : 36))
-                  text (fbState == "thanks" ? "Thanks, we got it" : (fbState == "waiting" ? "Saved for later" : (fbState == "sending" ? "Sending…" : "Tell us"))) testId="feedback-title" font-size=(big ? 30 : (low ? 21 : 25)) color="#3d220c"
-                BClose(tid="feedback-close", big=false, label="Close", press=closeFeedback)
-              if fbState == "sending" or fbState == "thanks" or fbState == "waiting"
-                column testId=(fbState == "thanks" ? "feedback-thanks" : (fbState == "waiting" ? "feedback-saved" : "feedback-sending")) gap=(low ? 6 : 10) align-items="center" padding=(low ? 4 : 10) aria-live="polite"
-                  if fbState == "thanks"
-                    text "Thanks for helping make Stonehaven better. We read every one." font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
-                  else if fbState == "waiting"
-                    text hud.feedback_note testId="feedback-waiting" font-size=(low ? 15 : 17) color="#a8550a" text-align="center"
-                  else
-                    text "Sending your words…" font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
-                  row gap=10 justify-content="center" flex-wrap="wrap"
-                    button class=Press press=fbAgain testId="feedback-again" min-height=46 padding="0 16px" border-radius=16 background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b"
-                      text "Send another" font-size=17 color="#6b430b"
-                    button class=Press press=closeFeedback testId="feedback-done" min-height=46 min-width=120 padding="0 18px" border-radius=16 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=0 box-shadow="inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08" color="#ffffff" text-shadow="0 2px 0 #7832008c"
-                      text "Close" font-size=19
-              else
-                row testId="feedback-kinds" role="radiogroup" aria-label="What kind of feedback" gap=(low ? 6 : 10)
-                  button class=Press press=pickFb("broken") testId="feedback-kind-broken" role="radio" aria-checked=(fbKind == "broken") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "broken" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "broken" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
-                    text "🐞" font-size=(low ? 20 : 26)
-                    text "Something's broken" font-size=(low ? 14 : 16) color=(fbKind == "broken" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
-                  button class=Press press=pickFb("idea") testId="feedback-kind-idea" role="radio" aria-checked=(fbKind == "idea") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "idea" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "idea" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
-                    text "💡" font-size=(low ? 20 : 26)
-                    text "I have an idea" font-size=(low ? 14 : 16) color=(fbKind == "idea" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
-                  button class=Press press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
-                    text "✨" font-size=(low ? 20 : 26)
-                    text "This could be better" font-size=(low ? 14 : 16) color=(fbKind == "better" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
-                if fbState == "refused"
-                  text `Couldn't send it: ${hud.feedback_refused} Your words are kept below.` testId="feedback-refused" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
-                if fbFull
-                  text "Too many reports are waiting to send. Try again when you're back online: your words are kept." testId="feedback-full" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
-                textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family=bBody() font-size=16 resize="none"
-                row gap=10 align-items="center" justify-content="space-between"
-                  text "We also send your Keep level, the screen and your device, never your cards." font-size=(low ? 11 : 13) color="#8a6a4a" flex=1 min-width=0
-                  button class=Press press=sendFb testId="feedback-send" disabled=(fbKind == "" or fbDraft.trim() == "") min-height=(low ? 44 : 50) min-width=(low ? 110 : 140) padding="0 18px" border-radius=16 background-color=(fbKind == "" or fbDraft.trim() == "" ? "#e6dac2" : "#f7a42c") background-image=(fbKind == "" or fbDraft.trim() == "" ? "none" : "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)") border-width=0 box-shadow=(fbKind == "" or fbDraft.trim() == "" ? "inset 0 0 0 2px #d2c2a3" : "inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08") color=(fbKind == "" or fbDraft.trim() == "" ? "#9a8a72" : "#ffffff") text-shadow=(fbKind == "" or fbDraft.trim() == "" ? "none" : "0 2px 0 #7832008c")
-                    text "Send" font-size=(low ? 18 : 20)
+            // Style B (verifier, wave 2): the wood title bar with its ✕ over the cream body.
+            column testId="feedback" aria-label="Send feedback" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 600 : "min(34rem, calc(100% - 24px))") max-width="calc(100% - 20px)" max-height="calc(100% - 14px)" box-sizing="border-box" border-radius=(big ? 26 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow=(big ? "0 0 0 6px #e9dcc2, 0 0 0 9px #7b6a52, 0 24px 48px #1e0f0080" : "0 0 0 3px #e9dcc2, 0 0 0 5px #7b6a52, 0 12px 26px #1e0f0080") color="#3d220c" text-shadow="none" overflow="hidden" z-index=8 animation="Pop 180ms ease-out"
+              BBar(tid="feedback-title", title=(fbState == "thanks" ? "Thanks, we got it" : (fbState == "waiting" ? "Saved for later" : (fbState == "sending" ? "Sending…" : "Tell us"))), sub="", big=big)
+                BClose(tid="feedback-close", big=big, label="Close", press=closeFeedback)
+              column flex=1 min-height=0 overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? "8px 12px 10px" : "14px 18px 16px")
+                if fbState == "sending" or fbState == "thanks" or fbState == "waiting"
+                  column testId=(fbState == "thanks" ? "feedback-thanks" : (fbState == "waiting" ? "feedback-saved" : "feedback-sending")) gap=(low ? 6 : 10) align-items="center" padding=(low ? 4 : 10) aria-live="polite"
+                    if fbState == "thanks"
+                      text "Thanks for helping make Stonehaven better. We read every one." font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
+                    else if fbState == "waiting"
+                      text hud.feedback_note testId="feedback-waiting" font-size=(low ? 15 : 17) color="#a8550a" text-align="center"
+                    else
+                      text "Sending your words…" font-size=(low ? 15 : 17) color="#6b430b" text-align="center"
+                    row gap=10 justify-content="center" flex-wrap="wrap"
+                      button class=Press press=fbAgain testId="feedback-again" min-height=46 padding="0 16px" border-radius=16 background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b"
+                        text "Send another" font-size=17 color="#6b430b"
+                      button class=Press press=closeFeedback testId="feedback-done" min-height=46 min-width=120 padding="0 18px" border-radius=16 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=0 box-shadow="inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08" color="#ffffff" text-shadow="0 2px 0 #7832008c"
+                        text "Close" font-size=19
+                else
+                  row testId="feedback-kinds" role="radiogroup" aria-label="What kind of feedback" gap=(low ? 6 : 10)
+                    button class=Press press=pickFb("broken") testId="feedback-kind-broken" role="radio" aria-checked=(fbKind == "broken") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "broken" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "broken" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                      text "🐞" font-size=(low ? 20 : 26)
+                      text "Something's broken" font-size=(low ? 14 : 16) color=(fbKind == "broken" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                    button class=Press press=pickFb("idea") testId="feedback-kind-idea" role="radio" aria-checked=(fbKind == "idea") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "idea" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "idea" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                      text "💡" font-size=(low ? 20 : 26)
+                      text "I have an idea" font-size=(low ? 14 : 16) color=(fbKind == "idea" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                    button class=Press press=pickFb("better") testId="feedback-kind-better" role="radio" aria-checked=(fbKind == "better") flex=1 min-width=0 min-height=(low ? 54 : 78) box-sizing="border-box" padding=(low ? "4px 6px" : "8px 8px") border-radius=16 background-color=(fbKind == "better" ? "#fff0b0" : "#fffaf0") border-width=0 box-shadow=(fbKind == "better" ? "0 0 0 3px #f7a42c, 0 4px 0 #d2560e" : "0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0") display="flex" flex-direction=(low ? "row" : "column") align-items="center" justify-content="center" gap=(low ? 6 : 4) color="#3d220c"
+                      text "✨" font-size=(low ? 20 : 26)
+                      text "This could be better" font-size=(low ? 14 : 16) color=(fbKind == "better" ? "#7a4a0a" : "#3d220c") text-align="center" line-height=1.1
+                  if fbState == "refused"
+                    text `Couldn't send it: ${hud.feedback_refused} Your words are kept below.` testId="feedback-refused" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
+                  if fbFull
+                    text "Too many reports are waiting to send. Try again when you're back online: your words are kept." testId="feedback-full" role="alert" font-size=(low ? 13 : 15) color="#b3261e" text-align="center"
+                  textarea value=fbDraft input=editFb testId="feedback-text" aria-label="Your feedback" maxlength=2000 placeholder=(fbKind == "broken" ? "What happened? What did you expect?" : (fbKind == "idea" ? "What would you love to see?" : (fbKind == "better" ? "What could work better, and how?" : "Pick one above, then tell us"))) min-height=(low ? 64 : 110) box-sizing="border-box" padding=10 border-radius=14 background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-family=bBody() font-size=16 resize="none"
+                  row gap=10 align-items="center" justify-content="space-between"
+                    text "We also send your Keep level, the screen and your device, never your cards." font-size=(low ? 11 : 13) color="#8a6a4a" flex=1 min-width=0
+                    button class=Press press=sendFb testId="feedback-send" disabled=(fbKind == "" or fbDraft.trim() == "") min-height=(low ? 44 : 50) min-width=(low ? 110 : 140) padding="0 18px" border-radius=16 background-color=(fbKind == "" or fbDraft.trim() == "" ? "#e6dac2" : "#f7a42c") background-image=(fbKind == "" or fbDraft.trim() == "" ? "none" : "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)") border-width=0 box-shadow=(fbKind == "" or fbDraft.trim() == "" ? "inset 0 0 0 2px #d2c2a3" : "inset 0 3px 0 #fffad2b3, 0 0 0 2.5px #b9650c, 0 5px 0 #8e4a08") color=(fbKind == "" or fbDraft.trim() == "" ? "#9a8a72" : "#ffffff") text-shadow=(fbKind == "" or fbDraft.trim() == "" ? "none" : "0 2px 0 #7832008c")
+                      text "Send" font-size=(low ? 18 : 20)
           // The Scholar's Hall's Research window (step 5.5, Clash's Laboratory):
           // the research running (its own timer, Finish now in Crowns, Stop
           // for half the grain back), then each troop: level now, the next
@@ -2371,7 +2390,7 @@ component Village
                     text "Stop research"
           // All masons busy (style B): what each is doing, and finish the soonest now.
           if busyOpen and not hud.raiding
-            BDlg(tid="busy-window", label="All masons are busy", title="All masons are busy!", titleTid="busy-title", sub="A Mason's Lodge (in Build) brings one more mason.", width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="busy-close", closeLabel="Close", close=closeBusy)
+            BDlg(tid="busy-window", label="All masons are busy", title="All masons are busy!", titleTid="busy-title", sub="Build a Mason's Lodge for one more", width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="busy-close", closeLabel="Close", close=closeBusy)
               column flex=1 min-height=0 gap=(big ? 10 : 6) padding=(big ? "14px 20px 18px" : "7px 12px 9px")
                 // V-03: the jobs scroll in a capped list, so the question and its
                 // buttons below always show on a phone.
@@ -2432,11 +2451,11 @@ component Village
             BDlg(tid="store", label="Store", title="Store", titleTid="store-title", sub="", width=(big ? "min(900px, calc(100% - 72px))" : "calc(100% - 28px)"), big=big, z=6, dim=true, block=true, icon1="crown", n1=hud.gems, icon2="knowledge", n2=hud.knowledge, closeTid="store-close", closeLabel="Close", close=toggleStore)
               column flex=1 min-height=0 gap=(big ? 12 : 6) padding=(big ? "14px 20px 18px" : "6px 10px 8px")
                 row gap=(big ? 8 : 5) flex-shrink=0
-                  StoreTab(tid="store-tab-offers", label="Offers", on=(storeTab == "offers"), big=big, press=tab("offers"))
-                  StoreTab(tid="store-tab-crowns", label="Crowns", on=(storeTab == "crowns"), big=big, press=tab("crowns"))
                   StoreTab(tid="store-tab-gold", label="Gold", on=(storeTab == "gold"), big=big, press=tab("gold"))
                   StoreTab(tid="store-tab-grain", label="Grain", on=(storeTab == "grain"), big=big, press=tab("grain"))
+                  StoreTab(tid="store-tab-crowns", label="Crowns", on=(storeTab == "crowns"), big=big, press=tab("crowns"))
                   StoreTab(tid="store-tab-shields", label="Shields", on=(storeTab == "shields"), big=big, press=tab("shields"))
+                  StoreTab(tid="store-tab-offers", label="Offers", on=(storeTab == "offers"), big=big, press=tab("offers"))
                 row gap=10 overflow-x="auto" flex=1 min-height=0 align-items="stretch" padding=3 testId=`store-${storeTab}`
                   if storeTab == "offers"
                     StoreCard(title="Starter chest", pic="chest", line="Gold, grain and Crowns in one chest", big=big)
@@ -2549,12 +2568,12 @@ component Village
               text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-family=bBody() font-size=(low ? 11 : 13) font-variant-numeric="tabular-nums" color="#2e7d32"
             // Troops, then spells, then the hero, in one row that scrolls sideways; it stops
             // short of Surrender at any width. F-03 (QA wave 2): each is a portrait card with
-            // its count in the corner (Clash); one used up greys out with no "×0"; the picked
+            // its count in the corner (Clash); one used up leaves the bar (a hero greys out); the picked
             // one is ringed amber and lifted.
             column testId="deploy" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") left=(low ? "calc(env(safe-area-inset-left) + 8px)" : "calc(env(safe-area-inset-left) + 12px)") max-width=(low ? "calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 128px)" : "calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 170px)") box-sizing="border-box" gap=(low ? 2 : 4) padding=(low ? "3px 6px 5px" : "6px 10px 8px") border-radius=14 background-color="#fdf6e7e6" box-shadow="0 0 0 2px #e9dcc2, 0 0 0 3.5px #7b6a52, 0 6px 12px #1e0f0066" color="#4a2e17" text-shadow="none" font-family=bTitle() font-weight=800
               text (hud.deploy.filter(d => d.selected and d.spell and d.count == 0).length > 0 ? "Pick a troop to drop" : (hud.deploy.filter(d => d.selected and d.spell).length > 0 ? "Tap anywhere to cast" : "Tap outside the red border to drop")) testId="deploy-hint" font-size=(low ? 11 : 15) line-height=1.2 color="#6b4a2e" white-space="nowrap"
               row testId="deploy-row" gap=(low ? 4 : 6) flex-wrap="nowrap" overflow-x="auto" overflow-y="visible" min-width=0 align-items="flex-end" padding-top=(low ? 3 : 5)
-                for d in hud.deploy key=d.index
+                for d in hud.deploy.filter(x => x.count > 0 or x.tid.startsWith("hero-")) key=d.index
                   button class=Press flex-shrink=0 press=send(`troop ${d.index}`) testId=d.tid aria-label=(d.tid.startsWith("hero-") ? `${d.name}, hero` : `${d.name} ×${d.count}`) aria-pressed=d.selected disabled=(d.count == 0) position="relative" width=(low ? 46 : (big ? 80 : 60)) height=(low ? 54 : (big ? 96 : 72)) box-sizing="border-box" padding=0 border-width=0 border-radius=(low ? 9 : 12) overflow="hidden" background-color=(d.spell ? "#dfe9f7" : (d.tid.startsWith("hero-") ? "#efe4fb" : "#fffaf0")) box-shadow=(d.selected ? bCardOn() : bCard()) translate=(d.selected ? "0px -3px" : "0px 0px") filter=(d.count == 0 ? "grayscale(1)" : "none") opacity=(d.count == 0 ? 0.5 : 1) display="flex" flex-direction="column" align-items="center" justify-content="flex-end"
                     // The portrait: the troop's look for its level, the spell's, the hero's.
                     for a in hud.army.filter(a => a.name == d.name and not d.spell) key=a.key
@@ -2580,7 +2599,7 @@ component Village
                 button class=Press min-height=44 press=send("endraid") testId="pvp-end" padding=12 font-family=bTitle() font-weight=800 border-width=0 border-radius=14 background-color=bBg("stone") background-image=bImg("stone") box-shadow=bRing("stone") color=bInk("stone") text-shadow="none"
                   text "End"
             else
-              button class=Press min-height=44 press=send("surrender") testId="surrender" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") right=(low ? "calc(env(safe-area-inset-right) + 8px)" : "calc(env(safe-area-inset-right) + 12px)") padding=(low ? 8 : 12) font-family=bTitle() font-weight=800 font-size=(low ? 14 : 17) border-width=0 border-radius=14 background-color=bBg("red") background-image=bImg("red") box-shadow=bRing("red") text-shadow="0 2px 0 #50230573"
+              button class=Press min-height=44 press=askSurrender testId="surrender" position="absolute" bottom=(low ? "calc(env(safe-area-inset-bottom) + 6px)" : "calc(env(safe-area-inset-bottom) + 10px)") right=(low ? "calc(env(safe-area-inset-right) + 8px)" : "calc(env(safe-area-inset-right) + 12px)") padding=(low ? 8 : 12) font-family=bTitle() font-weight=800 font-size=(low ? 14 : 17) border-width=0 border-radius=14 background-color=bBg("red") background-image=bImg("red") box-shadow=bRing("red") text-shadow="0 2px 0 #50230573"
                 text "🏳 Surrender"
             // Dev only: drop one of the selected troop on the map's middle, else on the free tile nearest it (fight::dev_drop_tile; page tests, screenshots).
             if hud.dev
@@ -2604,6 +2623,15 @@ component Village
           // The result sits over the battlefield, darkened (Clash). Style B (QA wave 2 F-06):
           // the title bar says Victory or Defeat; the loot shows once (F-10); the button
           // says where it goes.
+          if surrAsk and hud.raiding and not hud.has_result
+            BDlg(tid="surrender-window", label="Surrender?", title="Surrender?", titleTid="surrender-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="surrender-close", closeLabel="Keep fighting", close=keepFighting)
+              column gap=(big ? 10 : 6) align-items="center" padding=(big ? "14px 20px 18px" : "6px 14px 10px")
+                text (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back.")) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
+                row gap=10
+                  BBtn(tid="surrender-no", kind="stone", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 160 : 124), label="Keep fighting", press=keepFighting)
+                    text "Keep fighting"
+                  BBtn(tid="surrender-yes", kind="red", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 140 : 110), label="Surrender now", press=doSurrender)
+                    text "Surrender"
           if hud.has_result
             box testId="result-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#0b1220a6" pointer-events="none" z-index=5
           if hud.has_result

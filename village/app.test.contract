@@ -81,6 +81,8 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "deploy"
   expect tree has "surrender"
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   expect tree has "result"
   expect text "result-stars" == "⭐ 0 / 3 · 0% destroyed"
@@ -1329,6 +1331,8 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   tap "dev-drop"
   clock +200
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   tap "home"
   clock +1200
@@ -1372,6 +1376,8 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
   tap "dev-drop"
   clock +200
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   tap "home"
   clock +1200
@@ -2315,7 +2321,8 @@ test "Backlog: after the last spell a stray tap drops nothing"
   clock +300
   expect state hud.raid_cast == 2
   expect text "deploy-hint" == "Pick a troop to drop"
-  expect disabled "spell-0"
+  // F-03 (verifier, wave 2): a used-up card leaves the bar.
+  expect tree missing "spell-0"
   tap "dev-drop"
   clock +300
   // F-03: the card is a portrait with its name and count, read as one text.

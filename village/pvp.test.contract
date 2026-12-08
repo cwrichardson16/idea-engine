@@ -80,6 +80,8 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   clock data
   clock +200
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   expect tree has "result"
   clock data

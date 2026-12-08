@@ -218,6 +218,9 @@ test "Wave 2 shots: a battle and its result"
   resize 844x390
   clock +300
   tap "surrender"
+  clock +200
+  screenshot "artifacts/wave2/surrender-844.png"
+  tap "surrender-yes"
   clock +2500
   screenshot "artifacts/wave2/result-844.png"
   resize 667x375
@@ -379,3 +382,18 @@ test "Wave 2 shots: the style-B references (Settings, Layouts)"
   resize 1440x900
   clock +300
   screenshot "artifacts/wave2/layouts-1440.png"
+
+test "Wave 2 shots: Feedback"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "feedback-open"
+  clock +300
+  screenshot "artifacts/wave2/feedback-844.png"
+  resize 667x375
+  clock +300
+  screenshot "artifacts/wave2/feedback-667.png"
+  resize 1440x900
+  clock +300
+  screenshot "artifacts/wave2/feedback-1440.png"
