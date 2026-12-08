@@ -22,7 +22,7 @@ PANEL_AFTER_SYNC_S = 2  # debounce: a sync burst redraws the home-screen panel o
 
 _state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None,
           "report": None, "report_action": None, "update_ready": None,
-          "panel_hooked": False, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
+          "panel_hooked": False, "panel_busy": False, "send_gen": 0, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
 
 
 # ---------------------------------------------------------------- config (the add-on's own, never the collection)
@@ -105,6 +105,7 @@ def _send():
     def gathered(prep):
         if prep is None:
             _state["busy"] = False
+            _panel_fetch()  # nothing new to send: refresh the panel's numbers instead (v6)
             return
 
         # Main thread: only state and the result (no SQLite; the sent-id store is written in the background).
@@ -122,12 +123,68 @@ def _send():
     QueryOp(parent=mw, op=gather, success=gathered).failure(failed).run_in_background()
 
 
+def _panel_fetch():
+    """v6: ask the server for the panel's numbers (village, wallet, streak, today) without sending reviews, so the
+    bar is filled from the moment Anki opens and follows what the player does in the game. Silent on every failure
+    (offline, an older server's 400, the one-a-minute 429); a 401 unlinks exactly like a send's 401."""
+    try:
+        link = _link()
+        if _state["busy"] or _state["panel_busy"] or not link.get("device_key") or not mw.col:
+            return
+        prof = _profile()
+        gen = _state["send_gen"]
+        now = time.time()
+        off = int(time.localtime(now).tm_gmtoff // 60)
+        roll = link.get("rollover_hour", 4)
+        try:
+            roll = int(roll)
+        except Exception:
+            roll = 4
+        day = core.anki_day(int(now * 1000), off, roll)
+        body = {"action": "panel", "key": link["device_key"], "addon_version": core.local_version()}
+        _state["panel_busy"] = True
+    except Exception as e:
+        _log(e)
+        return
+
+    def task():
+        return core.post(body)
+
+    def done(fut):
+        _state["panel_busy"] = False
+        try:
+            status, resp = fut.result()
+        except Exception:
+            return  # offline or anything else: keep what we have
+        try:
+            lk = _link(prof)
+            if status == 401 and lk.get("device_key") == body["key"]:
+                lk["device_key"] = None
+                lk["unpaired_reason"] = (resp or {}).get("error") if isinstance(resp, dict) else None
+                _save_link(lk, prof)
+            elif status == 200 and _state["send_gen"] == gen and lk.get("device_key") == body["key"]:
+                cache = panel.cache_from_reply(resp, day, off, roll, time.time())
+                if cache is None:
+                    return
+                lk["panel"] = cache
+                _save_link(lk, prof)
+            else:
+                return
+            if prof == _profile():
+                _panel_refresh()
+        except Exception as e:
+            _log(e)
+
+    _bg(task, done)
+
+
 def _record(res, prof, body=None):
     link = _link(prof)
     now = time.time()
     if res["status"] is not None:
         _state["next_ok"] = now + core.BATCH_GAP_S + 1
     if res["sent"]:
+        _state["send_gen"] += 1  # a panel refresh started before this reply must not overwrite it
         link["last_sent_s"] = now
         link["last_sent_rows"] = res["sent"]
         today = (res.get("resp") or {}).get("today")
@@ -537,6 +594,11 @@ def panel_html():
         if not panel_on() or not mw.pm or not mw.pm.name or not mw.col:
             return None
         c = _conf()
+        if c.get("panel_v6_opened") is not True:
+            # v6: everyone sees the full board once; after that the arrow's choice (panel_collapsed) rules.
+            c["panel_v6_opened"] = True
+            c["panel_collapsed"] = False
+            mw.addonManager.writeConfig(MODULE, c)
         frame = core.GAME_URL if c.get("village_iframe") is True and _link().get("device_key") else None
         return panel.render(panel.view(_link()), _panel_web(), collapsed=c.get("panel_collapsed") is not False,
                             iframe_url=frame, update=_state.get("update_ready"), current=core.local_version())
@@ -549,7 +611,7 @@ def _on_deck_browser_render(deck_browser, content):
     try:
         block = panel_html()
         if block:
-            content.stats = (content.stats or "") + block
+            content.stats = block + (content.stats or "")  # v6: right under the deck list
     except Exception as e:
         _log(e)
 
@@ -598,6 +660,7 @@ def _on_js_message(handled, message, context):
         elif what in ("collapse", "expand"):
             c = _conf()
             c["panel_collapsed"] = what == "collapse"
+            c["panel_v6_opened"] = True  # their own choice from now on
             mw.addonManager.writeConfig(MODULE, c)
             _panel_refresh()
         return (True, None)

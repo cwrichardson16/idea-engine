@@ -1,7 +1,8 @@
 {
   "profiles": {},
   "show_panel": true,
-  "panel_collapsed": true,
+  "panel_collapsed": false,
   "village_in_anki": false,
-  "village_iframe": false
+  "village_iframe": false,
+  "panel_v6_opened": false
 }

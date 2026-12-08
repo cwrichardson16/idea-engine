@@ -523,7 +523,7 @@ def _bar(v, web):
         p.append(f'<div class="sh-it sh-streak"><div class="sh-top">{FLAME}<span class="sh-num">{_e(v["streak"])}</span>'
                  "<small>day streak</small></div></div>")
     if not any(k in v for k in ("level", "minutes", "cards")):
-        p.append('<div class="sh-it sh-empty">Your reviews today show here after the next send.</div>')
+        p.append('<div class="sh-it sh-empty">Loading your village…</div>')
     p.append('<span class="sh-spacer"></span>' + _btn("village", "Open my village", "sh-go")
              + _btn("expand", "&#9662;", "sh-chev", "Expand") + "</div>")
     news = v.get("news") or []
@@ -620,7 +620,7 @@ def _board(v, web, iframe_url):
         p.append(_study_cell(v, web))
     else:
         p.append('<div class="sh-cell"><div class="sh-h4">Study today</div>'
-                 '<div class="sh-statrow">Your reviews today show here after the next send.</div></div>')
+                 '<div class="sh-statrow">Loading your village…</div></div>')
     p.append(_village_cell(v, web, iframe_url))
     # Friends leaderboard: hidden until a leaderboard exists (PANEL-SPEC.md).
     p.append("</div>")
@@ -688,10 +688,13 @@ def render(v, web="", collapsed=False, iframe_url=None, update=None, current=Non
 def update_js(block):
     """In-place update of our element only (no deck browser refresh, so no scroll jump or tree rebuild).
     No element yet (the deck list drew before our hook was registered, or the panel was just switched on):
-    append it to the end of the deck list's <center>, where content.stats goes. `block` None removes it."""
+    put it right after the deck table (and its <br>), where content.stats starts (v6: we go first). `block` None removes it."""
     i = json.dumps(ELEMENT_ID)
     if block is None:
         return f"(function(){{var e=document.getElementById({i});if(e)e.remove();}})();"
     s = json.dumps(block).replace("</", "<\\/")
     return (f"(function(){{var e=document.getElementById({i});if(e){{e.outerHTML={s};return;}}"
-            f"var c=document.querySelector('center')||document.body;if(c)c.insertAdjacentHTML('beforeend',{s});}})();")
+            f"var c=document.querySelector('center')||document.body;if(!c)return;"
+            f"var t=c.querySelector(':scope > table');"
+            f"if(t){{var n=t.nextElementSibling;(n&&n.tagName==='BR'?n:t).insertAdjacentHTML('afterend',{s});}}"
+            f"else c.insertAdjacentHTML('afterbegin',{s});}})();")

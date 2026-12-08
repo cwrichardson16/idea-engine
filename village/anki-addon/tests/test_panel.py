@@ -261,8 +261,9 @@ class Data(unittest.TestCase):
         self.assertEqual(panel.view(None), {"linked": False})
         self.assertEqual(panel.view({"device_key": "k", "panel": "bad"}), {"linked": True})
         h = panel.render(panel.view({"device_key": "k"}), WEB)
-        self.assertIn("after the next send", h)
-        self.assertIn("after the next send", panel.render(panel.view({"device_key": "k"}), WEB, collapsed=True))
+        self.assertIn("Loading your village", h)  # v6: the panel refresh fills it without a send
+        self.assertIn("Loading your village", panel.render(panel.view({"device_key": "k"}), WEB, collapsed=True))
+        self.assertNotIn("after the next send", h)
 
     def test_unlinked_offers_link(self):
         for collapsed in (True, False):
@@ -333,7 +334,9 @@ class Html(unittest.TestCase):
         self.assertNotIn("</", js)  # can't end a <script> early
         self.assertIn("getElementById(\"stonehaven-panel\")", js)
         self.assertIn("outerHTML=", js)
-        self.assertIn("insertAdjacentHTML('beforeend'", js)
+        self.assertIn("insertAdjacentHTML('afterend'", js)  # v6: right after the deck table, before other add-ons
+        self.assertIn(":scope > table", js)
+        self.assertNotIn("'beforeend'", js)
         self.assertNotIn("location", js)
         self.assertIn("e.remove()", panel.update_js(None))
         lit = js[js.index("outerHTML=") + len("outerHTML="):js.index(";return;")]
@@ -372,6 +375,113 @@ def load_addon(config):
     return addon, mw, hooks, store, patch
 
 
+class Fut:
+    def __init__(self, fn):
+        try:
+            self.v, self.e = fn(), None
+        except Exception as e:
+            self.v, self.e = None, e
+
+    def result(self):
+        if self.e:
+            raise self.e
+        return self.v
+
+
+class GlueV6(unittest.TestCase):
+    """v6 (owner 12-08): the board opens expanded once, then the arrow's choice rules; the panel refresh fills the
+    numbers without a send; it is silent on every failure, unlinks on 401, never overwrites a newer send reply."""
+
+    def load(self, config):
+        a, mw, hooks, store, patch = load_addon(config)
+        self.addCleanup(patch.stop)
+        a._bg = lambda task, done: done(Fut(task))  # run the background work inline
+        return a, mw, store
+
+    def render(self, a):
+        c = Content("")
+        a._on_deck_browser_render(None, c)
+        return c.stats
+
+    def test_v1_user_opens_expanded_and_stays_expanded(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}})  # v1 config: no panel keys
+        self.assertIn('class="sh-open"', self.render(a))
+        self.assertEqual((store["c"]["panel_v6_opened"], store["c"]["panel_collapsed"]), (True, False))
+        self.assertIn('class="sh-open"', self.render(a))  # the next redraw (after studying) doesn't collapse it
+
+    def test_v5_saved_default_collapsed_still_opens_once(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_collapsed": True})
+        self.assertIn('class="sh-open"', self.render(a))
+        a._on_js_message((False, None), "stonehaven:collapse", None)
+        self.assertIn('class="sh-collapsed"', self.render(a))  # their choice now rules
+        self.assertIs(store["c"]["panel_v6_opened"], True)
+
+    def test_collapse_before_any_render_is_kept(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}})
+        a._on_js_message((False, None), "stonehaven:collapse", None)
+        self.assertIn('class="sh-collapsed"', self.render(a))
+
+    def test_refresh_fills_the_panel_without_a_send(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k", "rollover_hour": 4}},
+                                  "panel_v6_opened": True, "panel_collapsed": False})
+        self.assertIn("Loading your village", self.render(a))
+        r = reply(time.time(), cards=40)
+        r["gold"] = 4321
+        with mock.patch.object(a.core, "post", return_value=(200, r)) as post:
+            a._panel_fetch()
+        body = post.call_args[0][0]
+        self.assertEqual((body["action"], body["key"], body["addon_version"]), ("panel", "k", a.core.local_version()))
+        link = store["c"]["profiles"]["User 1"]
+        self.assertEqual((link["panel"]["cards"], link["panel"]["gold"]), (40, 4321))
+        self.assertNotIn("last_error", link)
+        self.assertIn("4,321", mw.deckBrowser.web.eval.call_args[0][0])
+        self.assertNotIn("Loading your village", self.render(a))
+        mw.deckBrowser.refresh.assert_not_called()
+
+    def test_refresh_is_silent_on_failures(self):
+        for result in ((400, {"error": "unknown action"}), (429, {"error": "slow down"}), (500, None)):
+            a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
+            with mock.patch.object(a.core, "post", return_value=result):
+                a._panel_fetch()
+            self.assertEqual(store["c"]["profiles"]["User 1"], {"device_key": "k"}, result)
+            self.assertFalse(a._state["panel_busy"])
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
+        with mock.patch.object(a.core, "post", side_effect=a.core.Offline("no network")):
+            a._panel_fetch()
+        self.assertEqual(store["c"]["profiles"]["User 1"], {"device_key": "k"})
+        self.assertFalse(a._state["panel_busy"])
+
+    def test_refresh_401_unlinks_like_a_send(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
+        with mock.patch.object(a.core, "post", return_value=(401, {"error": "this add-on isn't paired any more"})):
+            a._panel_fetch()
+        link = store["c"]["profiles"]["User 1"]
+        self.assertEqual((link["device_key"], link["unpaired_reason"]), (None, "this add-on isn't paired any more"))
+
+    def test_refresh_never_overwrites_a_newer_send_reply(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
+
+        def slow(body):
+            a._state["send_gen"] += 1  # a send's reply landed while the refresh was in flight
+            return 200, reply(time.time(), cards=1)
+        with mock.patch.object(a.core, "post", side_effect=slow):
+            a._panel_fetch()
+        self.assertNotIn("panel", store["c"]["profiles"]["User 1"])
+
+    def test_refresh_skips_while_busy_or_unlinked(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
+        with mock.patch.object(a.core, "post") as post:
+            a._state["busy"] = True
+            a._panel_fetch()
+            a._state["busy"] = False
+            a._state["panel_busy"] = True
+            a._panel_fetch()
+            a._state["panel_busy"] = False
+            store["c"]["profiles"]["User 1"]["device_key"] = None
+            a._panel_fetch()
+        post.assert_not_called()
+
+
 class Content:
     def __init__(self, stats):
         self.tree, self.stats = "<tr>deck tree</tr>", stats
@@ -381,7 +491,8 @@ class Glue(unittest.TestCase):
     def setUp(self):
         self.cache = panel.cache_from_reply(reply(time.time()), None, -420, 4)
         self.addon, self.mw, self.hooks, self.store, patch = load_addon(
-            {"profiles": {"User 1": {"device_key": "k", "panel": self.cache}}})
+            {"profiles": {"User 1": {"device_key": "k", "panel": self.cache}},
+             "panel_v6_opened": True, "panel_collapsed": True})  # a user who chose the bar
         self.addCleanup(patch.stop)
 
     def test_registered_late_and_once(self):
@@ -395,11 +506,12 @@ class Glue(unittest.TestCase):
         self.mw.addonManager.setWebExports.assert_called_once()
         self.assertEqual(self.mw.addonManager.setWebExports.call_args[0][1], r"web/.*\.(png|ttf)")
 
-    def test_appends_after_other_addons(self):
+    def test_goes_first_under_the_deck_list(self):
         a = self.addon
         c = Content("<div id='other-addon'>replaced stats</div>")
         a._on_deck_browser_render(None, c)
-        self.assertTrue(c.stats.startswith("<div id='other-addon'>replaced stats</div><div id=\"stonehaven-panel\" class=\"sh-collapsed\">"))
+        self.assertTrue(c.stats.startswith('<div id="stonehaven-panel" class="sh-collapsed">'))
+        self.assertTrue(c.stats.endswith("<div id='other-addon'>replaced stats</div>"))  # theirs kept whole, after ours
         self.assertIn('41</span><small>/ 90 min</small>', c.stats)  # the bar is the default
         self.assertIn("/_addons/stonehaven/web/village.png", c.stats)
         self.assertEqual(c.tree, "<tr>deck tree</tr>")
@@ -548,7 +660,8 @@ class Glue(unittest.TestCase):
         self.assertIn(f'<iframe src="{a.core.GAME_URL}"', c.stats)
         defaults = json.load(open(os.path.join(SRC, "config.json")))
         self.assertIs(defaults["village_iframe"], False)
-        self.assertIs(defaults["panel_collapsed"], True)  # the bar is the default (PANEL-SPEC.md)
+        self.assertIs(defaults["panel_collapsed"], False)  # v6: the board first (owner 12-08)
+        self.assertIs(defaults["panel_v6_opened"], False)
 
     def test_see_pro_opens_the_explainer_and_only_notes_interest_locally(self):
         a = self.addon
@@ -699,9 +812,9 @@ class UpdateStrip(unittest.TestCase):
 
 
 class Package(unittest.TestCase):
-    def test_version_5_and_image(self):
+    def test_version_6_and_image(self):
         m = json.load(open(os.path.join(SRC, "manifest.json")))
-        self.assertEqual((m["version"], m["human_version"]), (5, "5"))
+        self.assertEqual((m["version"], m["human_version"]), (6, "6"))
         img = os.path.join(SRC, "web", "village.png")
         self.assertLess(os.path.getsize(img), 150_000)
         self.assertEqual(open(img, "rb").read(8), b"\x89PNG\r\n\x1a\n")
