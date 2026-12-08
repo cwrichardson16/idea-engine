@@ -172,3 +172,17 @@ test "Wave 4: online, the server's trophy count wins and is kept for next time (
   expect text "hud-trophy-count" == "133"
   expect state trophiesKept == "133"
   expect text "hud-name" == "My village"
+
+test "Wave 4: a note says Build (not the Shop) and goes by itself after 6 s (667)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +700
+  tap "army-open"
+  clock +200
+  expect text "note-text" == "Build a Barracks first: tap Build, then pick the Barracks."
+  screenshot "artifacts/wave4/note-667.png"
+  clock +5000
+  expect tree has "note"
+  clock +1500
+  expect tree missing "note"

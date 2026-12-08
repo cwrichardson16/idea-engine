@@ -327,7 +327,7 @@ test "Edge buttons open their panel or say a feature is coming, and the note clo
   tap "log-close"
   expect tree missing "log"
   tap "army-open"
-  expect text "note-text" == "Build a Barracks from the Shop to train troops."
+  expect text "note-text" == "Build a Barracks first: tap Build, then pick the Barracks."
   tap "note"
   tap "study"
   expect tree has "study-panel"
@@ -1487,7 +1487,7 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
   tap "camp-node-0"
   expect text "camp-loot" == "All loot taken"
   // Every troop was used: no Attack until the army is trained again.
-  expect text "camp-reason" == "Train some troops first"
+  expect text "camp-reason" == "Train troops first: tap Army (the helmet)"
 
 // Keep 2-5 pack piece 1: troops unlock one per Barracks level (Clash), the
 // Cutpurse (Clash's Goblin) at Barracks level 4. The saves: Keep 1 with a

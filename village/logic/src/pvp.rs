@@ -213,7 +213,7 @@ pub fn can_attack(w: &World, cost: u32) -> Result<(), String> {
     }
     let town = w.resource::<Town>();
     if town.army.iter().all(|&n| n == 0) {
-        return Err("Train some troops first".into());
+        return Err("Train troops first: tap Army (the helmet)".into());
     }
     if town.gold < cost {
         return Err(format!("A search costs {cost} gold"));

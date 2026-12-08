@@ -1113,6 +1113,13 @@ component Village
   action showNote(t: string)
     note = t
 
+  // M-24 (wave 4): a note goes by itself after 6 s (a tap still closes it at once);
+  // a new note starts its own 6 s.
+  task noteFade when note != "" key=note
+    after(6000, clearNote)
+  action clearNote
+    note = ""
+
   action openTroops
     if hud.has_barracks
       note = ""
@@ -1120,7 +1127,7 @@ component Village
       shopOpen = false
       campOpen = false
     else
-      note = "Build a Barracks from the Shop to train troops."
+      note = "Build a Barracks first: tap Build, then pick the Barracks."
 
   action toggleShop
     note = ""

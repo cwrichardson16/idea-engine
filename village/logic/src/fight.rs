@@ -338,7 +338,7 @@ pub fn can_attack(w: &World, camp: usize) -> Result<(), String> {
         return Err(format!("Win {} first", CAMPAIGN[camp - 1].name));
     }
     if w.resource::<Town>().army.iter().all(|&n| n == 0) {
-        return Err("Train some troops first".into());
+        return Err("Train troops first: tap Army (the helmet)".into());
     }
     Ok(())
 }

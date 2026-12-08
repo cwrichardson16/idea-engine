@@ -842,7 +842,7 @@ fn a_raid_needs_troops() {
     sim.run(50.0);
     command(sim.world_mut(), "attack 0");
     assert!(!fight::active(sim.world()));
-    assert_eq!(sim.world().resource::<Ui>().toast, "Train some troops first");
+    assert_eq!(sim.world().resource::<Ui>().toast, "Train troops first: tap Army (the helmet)");
 }
 
 #[test]
