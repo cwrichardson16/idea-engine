@@ -7,7 +7,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 ## LIVE NOW (checked 12-07)
 - Game: main fb7da93 (ship kit, deployed dist 72f0122), site stonehaven-spike.vercel.app; Anki add-on v5 served. Save contract 23; prod save_contract_max() = 23.
 - Prod migrations applied: 011, 013, 012, 014, 016, 017, 018, 019, 020 (erase_me). Held: 015 (village/supabase/deferred/, needs forced reload by version).
-- Prod rows (checked 12-07 evening): 120 bots; 48 players / 48 logins (2 keepers + 46 kept at the 12-04 wipe). The ANKI chat's test player f17a6694 was deleted ~17:35, before the owner said keep it: it is NOT in the game. Recreating it = a prod write, owner's call.
+- Prod rows (checked 12-07 evening): 120 bots; 48 players / 48 logins (2 keepers + 46 kept at the 12-04 wipe). The ANKI chat's test player f17a6694 was deleted ~17:35, before the owner said keep it: it is NOT in the game. OWNER 12-07: leave it deleted (don't recreate).
 - Shipped since 12-02: study rules (90/180 min), camps 1–42, multiplayer + bots, hero/Lore/XP + Anki panel v3, onboarding + install page, troop stats, feedback, UI-B screens, Dragon Knight to L60, painted menu art, Dragon Roost, fix-batch-1, daily backups, server save checks, painted buildings + polish, base edit + layouts, junk wipe, friends board, UI nits, Anki add-on v5 (update-ready strip), ship kit part 1 (privacy note, Erase my data, tester drafts).
 
 ## IN FLIGHT / NEXT (build chat)
@@ -67,5 +67,7 @@ Conner 84f84a2f-532f-4e0f-bf8b-1353832e7b71, Alec fa9d4bc6-aed6-41a5-989e-8d7fc4
 - 12-07 ~18:50 Ship kit BLOCKED by fresh skeptic only for stale add-on (branch predated main's v5 329e833); merged main → claude/ship-kit 72f0122, rebuilding. Migration number 020 = erase_me (reserved; other chats use 021+).
 - 12-07 ~19:10 SHIP KIT LIVE: 020_erase_me applied to prod (one txn; bots 120, players 48, sc 23), dist 72f0122 deployed LIVE OK (md5 MATCH, add-on v5 kept), raid-check redeployed (401), merged main fb7da93. Fresh skeptic SHIP + verifier PASS. Drafts in village/ship-kit/ (TESTER-GUIDE, INVITE, SCREENER, EXIT-SURVEY) for owner to read.
 - 12-07 OWNER: keep the ANKI chat's test player f17a6694 in the game (don't delete).
-- 12-07 NOTES chat: correction: f17a6694 had already been deleted by the ANKI chat (~17:35) before the owner's keep decision; prod has 48 players/48 logins and no such account. Asked owner whether to recreate it. Header refreshed for ship kit live (main fb7da93, 020 on prod, add-on v5).
+- 12-07 NOTES chat: correction: f17a6694 had already been deleted by the ANKI chat (~17:35) before the owner's keep decision; prod has 48 players/48 logins and no such account. Owner then said leave it deleted. Header refreshed for ship kit live (main fb7da93, 020 on prod, add-on v5).
 - 12-07 ~19:20 OWNER: 'a lot is wrong' → full QA sweep started: 3 inspectors (village / fight / menus+onboarding) on local copy of live dist 72f0122 + vfyship-local stack, ports 8991-3. Brief scratchpad/qa/BRIEF.md; findings → scratchpad/qa/<area>/FINDINGS.md. Then: one ranked report artifact for owner, then fix in priority order.
+- 12-07 ART chat: owner rejected the taste quiz; COMPLETE RESTART (any approach: hire / Gemini / free kit / paid kit / other; any theme, not only medieval). Research running → village/artifacts/art-chat/restart/{kits,hire,ai,engine}; output = one options page. No purchases/contact.
+- 12-07 OWNER: test player f17a6694 stays deleted (no recreate).
