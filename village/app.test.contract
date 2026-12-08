@@ -2343,6 +2343,18 @@ test "The study panel shows level, XP, Lore and today's card chests"
   clock +500
   expect state hud.lore == 60
   expect state hud.xp == 340
+  // M-05: the two card chests open one after the other; Collect each.
+  expect tree has "chest-moment"
+  tap "chest"
+  clock +100
+  tap "chest-collect"
+  clock +300
+  expect tree has "chest-moment"
+  tap "chest"
+  clock +100
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
   tap "study"
   clock +300
   clock data

@@ -486,9 +486,6 @@ fn whyText(reason: string, short: number): string = grainShort(reason) ? `Need $
 // Style B ("polished classic mobile", owner 2026-12-03 #17): cream cards in
 // stone frames, a wood title bar, Baloo 2 with soft shadows, one amber
 // button family. The Research and Army windows use these.
-// V-23: the HUD's type. If Lilita One is late, the fallback is a heavy rounded
-// face at the same weight, so the HUD never flips between bold and thin.
-fn hudFont(): string = "'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', 'Segoe UI Black', system-ui, sans-serif"
 fn bTitle(): string = "'Baloo 2', 'Lilita One', system-ui, sans-serif"
 fn bBody(): string = "Nunito, system-ui, sans-serif"
 fn bAmber(on: bool): string = on ? "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" : "none"
@@ -1387,7 +1384,7 @@ component Village
     postMessage("researchcancel", "world")
 
   view
-    main viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family=hudFont() font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
+    main viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
       if playing
         canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" overflow="hidden" touch-action="none"
           // Distance haze: the top quarter lifts a little toward the sky blue.
