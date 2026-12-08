@@ -1680,6 +1680,10 @@ pub fn command(w: &mut World, cmd: &str) {
                 ui.move_x = x;
                 ui.move_z = z;
                 ui.move_turn = 0;
+                drop(ui);
+                // V-02: a building lifted under the HUD (or off screen) comes into view.
+                let half = w.resource::<Town>().get(selected).map_or(1.0, |b| b.kind.size() as f32 / 2.0);
+                show_tile(w, x as f32 + half, z as f32 + half);
             }
         }
         // Rotate while a lifted wall row floats (owner 2026-12-03 #11): a
@@ -2054,10 +2058,18 @@ fn lift_new(w: &mut World, kind: Kind) {
     if let Err(why) = can {
         return toast(w, why);
     }
-    let (x, z) = w
-        .resource::<Town>()
-        .free_spot(kind)
-        .unwrap_or(((GRID - kind.size()) / 2, 0));
+    // V-02: the free spot nearest where the screen's middle looks (the grid's
+    // middle when there is no screen yet), then the camera brings it into view.
+    let near = view_focus(w);
+    let town = w.resource::<Town>();
+    let spot = match near {
+        Some((cx, cz)) => town.free_spot_near(kind, cx, cz),
+        None => town.free_spot(kind),
+    };
+    let (x, z) = spot.unwrap_or(((GRID - kind.size()) / 2, 0));
+    drop(town);
+    let half = kind.size() as f32 / 2.0;
+    show_tile(w, x as f32 + half, z as f32 + half);
     let mut ui = w.resource_mut::<Ui>();
     ui.placing = kind.key().into();
     ui.ghost_x = x;
@@ -2890,6 +2902,46 @@ pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
         }
     }
     None
+}
+
+/// Where on the screen a new or moved building should sit: the middle, a little
+/// low (the HUD's bars take the top), in CSS pixels.
+fn focus_px(view: Vec2) -> Vec2 {
+    Vec2::new(view.x / 2.0, view.y * 0.55)
+}
+
+/// The tile point (in tiles from the grid's corner) at the screen's focus, if
+/// there is a screen and it looks at the ground.
+fn view_focus(w: &World) -> Option<(f32, f32)> {
+    let v = w.resource::<CamView>();
+    let g = ground_at(v.view, focus_px(v.view), &v)?;
+    let half = GRID as f32 / 2.0;
+    Some(((g.x + half).clamp(0.0, GRID as f32), (g.z + half).clamp(0.0, GRID as f32)))
+}
+
+/// V-02: brings the tile point (`tx`, `tz`) into view: when it shows under the
+/// HUD's bands or off screen, the camera pans so it sits at the screen's focus.
+fn show_tile(w: &mut World, tx: f32, tz: f32) {
+    let half = GRID as f32 / 2.0;
+    let target = Vec3::new(tx - half, 0.0, tz - half);
+    let mut v = w.resource_mut::<CamView>();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return;
+    }
+    // The safe part of the screen: clear of the top bars (and the ✓/✗ pair above
+    // the piece), the side buttons and the bottom row.
+    let safe = [view.x * 0.18, view.y * 0.38, view.x * 0.82, view.y * 0.78];
+    if let Some(p) = screen_at(view, target, &v) {
+        if p.x >= safe[0] && p.x <= safe[2] && p.y >= safe[1] && p.y <= safe[3] {
+            return;
+        }
+    }
+    let Some(g) = ground_at(view, focus_px(view), &v) else { return };
+    v.pan_x += target.x - g.x;
+    v.pan_z += target.z - g.z;
+    v.vel = Vec2::ZERO;
+    v.trail.clear();
 }
 
 /// The grid tile under a point on the screen (CSS pixels), if any.
