@@ -1530,8 +1530,9 @@ component Village
                         text "Edit"
                       button class=Press press=send(`layout copy ${l.slot}`) testId=`layout-copy-${l.slot}` aria-label=`Copy current base into ${l.name}` flex=2 height=(big ? 44 : 28) padding=0 border-radius=(big ? 12 : 9) background-color="#e9dcc2" background-image="linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)" border-width=0 box-shadow="0 0 0 2px #a8855a, 0 3px 0 #7b5a3a" color="#4a2e17" font-family=bTitle() font-size=(big ? 17 : 12) white-space="nowrap"
                         text "Copy current base"
+          // Above any open window (V-11: a reason said while the Upgrade card is open).
           if hud.toast != ""
-            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=4 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
+            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
           // Settings (style B, owner 2026-12-03 #14): cream window in a stone frame, wood
           // title bar, amber buttons. Landscape: the account side and the restore side as
           // two cards next to each other.
