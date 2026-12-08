@@ -22,7 +22,7 @@ PANEL_AFTER_SYNC_S = 2  # debounce: a sync burst redraws the home-screen panel o
 
 _state = {"busy": False, "next_ok": 0.0, "timer": None, "tick": None, "menu": None, "window": None, "update": None,
           "report": None, "report_action": None, "update_ready": None,
-          "panel_hooked": False, "panel_busy": False, "send_gen": 0, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
+          "panel_hooked": False, "panel_busy": False, "panel_retry": False, "send_gen": 0, "panel_timer": None, "panel_action": None, "village": None, "game_profiles": {}}
 
 
 # ---------------------------------------------------------------- config (the add-on's own, never the collection)
@@ -162,6 +162,21 @@ def _panel_fetch():
                 lk["device_key"] = None
                 lk["unpaired_reason"] = (resp or {}).get("error") if isinstance(resp, dict) else None
                 _save_link(lk, prof)
+            elif status == 429 and isinstance(resp, dict) and not _state["panel_retry"]:
+                # Refused by the one-a-minute limiter (e.g. right after linking, which stamps the same clock):
+                # try once more when it allows, instead of showing "Loading" until the 5-minute tick.
+                try:
+                    wait_ms = int(resp.get("retry_ms") or 60_000)
+                except Exception:
+                    wait_ms = 60_000
+                wait_ms = min(max(wait_ms, 1_000), 60_000) + 1_000
+                _state["panel_retry"] = True
+
+                def again():
+                    _state["panel_retry"] = False
+                    _panel_fetch()
+                QTimer.singleShot(wait_ms, again)
+                return
             elif status == 200 and _state["send_gen"] == gen and lk.get("device_key") == body["key"]:
                 cache = panel.cache_from_reply(resp, day, off, roll, time.time())
                 if cache is None:

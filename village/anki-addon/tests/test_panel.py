@@ -451,6 +451,20 @@ class GlueV6(unittest.TestCase):
         self.assertEqual(store["c"]["profiles"]["User 1"], {"device_key": "k"})
         self.assertFalse(a._state["panel_busy"])
 
+    def test_refresh_retries_once_after_a_429(self):
+        a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
+        timers = []
+        a.QTimer.singleShot = lambda ms, fn: timers.append((ms, fn))
+        r = reply(time.time(), cards=7)
+        with mock.patch.object(a.core, "post", side_effect=[(429, {"error": "slow down", "retry_ms": 55_000}),
+                                                         (429, {"error": "slow down", "retry_ms": 55_000}), (200, r)]):
+            a._panel_fetch()
+            a._panel_fetch()  # a second refusal while a retry is pending adds no second timer
+            self.assertEqual([t[0] for t in timers], [56_000])
+            timers[0][1]()  # the retry fires and fills the panel
+        self.assertEqual(store["c"]["profiles"]["User 1"]["panel"]["cards"], 7)
+        self.assertFalse(a._state["panel_retry"])
+
     def test_refresh_401_unlinks_like_a_send(self):
         a, mw, store = self.load({"profiles": {"User 1": {"device_key": "k"}}, "panel_v6_opened": True})
         with mock.patch.object(a.core, "post", return_value=(401, {"error": "this add-on isn't paired any more"})):
