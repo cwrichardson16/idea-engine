@@ -1760,44 +1760,47 @@ component Village
           // moved, the Attack panel is open, or an Are-you-sure is up, so it never
           // covers check/cross/Rotate or a spend confirm.
           if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen and not hud.editing
-            column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" max-height="calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=(low ? 6 : 10) padding=(low ? 12 : 16) border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
-              row align-items="center" justify-content="space-between"
+            column testId="guide" aria-label=`Guide, step ${guideStep + 1} of 5` animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" max-height="calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)" width="min(26rem, calc(100% - 24px))" box-sizing="border-box" overflow="hidden" gap=(low ? 6 : 10) padding=(low ? 12 : 16) border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=8
+              row align-items="center" justify-content="space-between" flex-shrink=0
                 text `Step ${guideStep + 1} of 5` testId="guide-step" font-size=14 color="#c9d6e3"
                 button class=Press press=guideSkip testId="guide-skip" aria-label="Skip the guide" min-height=40 padding="4px 12px" border-radius=10 background-color="#455a64" border-width=0
                   text "Skip" font-size=15
-              row gap=6 justify-content="center" aria-hidden=true
+              row gap=6 justify-content="center" aria-hidden=true flex-shrink=0
                 for i in range(5) key=i
                   box width=(i == guideStep ? 22 : 10) height=10 border-radius=5 background-color=(i == guideStep ? "#ffd54f" : "#5d6b80")
-              if guideStep == 0
-                row justify-content="center"
-                  Icon(name="shield", size=(low ? 40 : 64))
-                text "Welcome to your village" testId="guide-title" font-size=22 text-align="center"
-                text "This is Stonehaven, your own keep. Mints make gold and Farms make grain over time: tap them to collect. Spend it to grow your village and your army." testId="guide-text" font-size=14 text-align="center"
-              if guideStep == 1
-                row justify-content="center"
-                  Icon(name="knowledge", size=(low ? 40 : 64))
-                text "Study in Anki, earn Knowledge" testId="guide-title" font-size=22 text-align="center"
-                text "Every minute you review in Anki earns 1 Knowledge (up to 90 a day), plus chests and power hours. Knowledge finishes timers early and buys what you're missing." testId="guide-text" font-size=14 text-align="center"
-              if guideStep == 2
-                row justify-content="center"
-                  Icon(name="book", size=(low ? 40 : 64))
-                text "Link your Anki" testId="guide-title" font-size=22 text-align="center"
-                text "Install the Stonehaven add-on in Anki on your computer, then link it here. The orange book tab on the left opens the Study panel, where Link Anki is." testId="guide-text" font-size=14 text-align="center"
-                button class=Press min-height=44 press=guideLink testId="guide-link" padding=10 border-radius=10 background-color="#1f7a4d"
-                  text "Open the Study panel"
-                link href="https://stonehaven-spike.vercel.app/install/" testId="guide-install" font-size=13 color="#9cffc4" text-align="center"
-                  text "How to install the add-on (step by step)"
-              if guideStep == 3
-                row justify-content="center"
-                  Icon(name="mason", size=(low ? 40 : 64))
-                text "Build and upgrade" testId="guide-title" font-size=22 text-align="center"
-                text "Tap Build (bottom right) to place new buildings. Tap any building to upgrade it. Masons take time to build; Knowledge or Crowns finish them now." testId="guide-text" font-size=14 text-align="center"
-              if guideStep == 4
-                row justify-content="center"
-                  Icon(name="swords", size=(low ? 40 : 64))
-                text "Raid for loot" testId="guide-title" font-size=22 text-align="center"
-                text "Build a Barracks and train troops. Then tap Attack! (bottom left) to raid camps on the map and other players' villages for gold and grain." testId="guide-text" font-size=14 text-align="center"
-              row gap=10 justify-content="center"
+              // V-05: the step's words scroll on a short phone; the header and
+              // Back/Next stay put, so they always show (667x375, 844x390).
+              column testId="guide-body" flex=1 min-height=0 overflow-y="auto" gap=(low ? 6 : 10)
+                if guideStep == 0
+                  row justify-content="center"
+                    Icon(name="shield", size=(low ? 40 : 64))
+                  text "Welcome to your village" testId="guide-title" font-size=22 text-align="center"
+                  text "This is Stonehaven, your own keep. Mints make gold and Farms make grain over time: tap them to collect. Spend it to grow your village and your army." testId="guide-text" font-size=14 text-align="center"
+                if guideStep == 1
+                  row justify-content="center"
+                    Icon(name="knowledge", size=(low ? 40 : 64))
+                  text "Study in Anki, earn Knowledge" testId="guide-title" font-size=22 text-align="center"
+                  text "Every minute you review in Anki earns 1 Knowledge (up to 90 a day), plus chests and power hours. Knowledge finishes timers early and buys what you're missing." testId="guide-text" font-size=14 text-align="center"
+                if guideStep == 2
+                  row justify-content="center"
+                    Icon(name="book", size=(low ? 40 : 64))
+                  text "Link your Anki" testId="guide-title" font-size=22 text-align="center"
+                  text "Install the Stonehaven add-on in Anki on your computer, then link it here. The orange book tab on the left opens the Study panel, where Link Anki is." testId="guide-text" font-size=14 text-align="center"
+                  button class=Press min-height=44 press=guideLink testId="guide-link" padding=10 border-radius=10 background-color="#1f7a4d"
+                    text "Open the Study panel"
+                  link href="https://stonehaven-spike.vercel.app/install/" testId="guide-install" font-size=13 color="#9cffc4" text-align="center"
+                    text "How to install the add-on (step by step)"
+                if guideStep == 3
+                  row justify-content="center"
+                    Icon(name="mason", size=(low ? 40 : 64))
+                  text "Build and upgrade" testId="guide-title" font-size=22 text-align="center"
+                  text "Tap Build (bottom right) to place new buildings. Tap any building to upgrade it. Masons take time to build; Knowledge or Crowns finish them now." testId="guide-text" font-size=14 text-align="center"
+                if guideStep == 4
+                  row justify-content="center"
+                    Icon(name="swords", size=(low ? 40 : 64))
+                  text "Raid for loot" testId="guide-title" font-size=22 text-align="center"
+                  text "Build a Barracks and train troops. Then tap Attack! (bottom left) to raid camps on the map and other players' villages for gold and grain." testId="guide-text" font-size=14 text-align="center"
+              row gap=10 justify-content="center" flex-shrink=0
                 if guideStep > 0
                   button class=Press press=guideBack testId="guide-back" aria-label="Back" min-height=48 min-width=100 padding="6px 12px" border-radius=12 background-color="#455a64" border-width=2 border-style="solid" border-color="#ffffff"
                     text "Back"
