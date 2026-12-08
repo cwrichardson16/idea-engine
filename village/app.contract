@@ -2789,11 +2789,16 @@ component Village
                   for i in range(3) key=i
                     text "★" font-size=(low ? 38 : 50) line-height=1 color=(i < hud.result_stars ? "#f2a516" : "#dccbaa") text-shadow=(i < hud.result_stars ? "0 3px 0 #a8550a" : "0 2px 0 #b9a47e") animation=(i < hud.result_stars ? `StarPop 450ms ease-out ${300 + i * 400}ms both` : "none")
                 text `⭐ ${hud.result_stars} / 3 · ${hud.result_percent_shown}% destroyed` testId="result-stars" font-family=bTitle() font-size=(big ? 19 : 15) color="#3d220c"
+                // QA wave 3: loot comes from damage to storages and Mints, so a battle can take
+                // loot with 0% destroyed (% counts buildings brought down): the row says it's loot.
                 row gap=8 align-items="center" testId="result-loot-row" padding=(big ? "4px 16px" : "2px 12px") border-radius=12 background-color="#f3e6cb"
+                  text "Loot" testId="result-loot-label" font-family=bTitle() font-size=(big ? 17 : 14) color="#8a6a4a"
                   Icon(name="gold", size=(big ? 32 : 26))
                   text fmt(hud.result_gold_shown) testId="result-gold" font-family=bTitle() font-size=(big ? 22 : 18) font-variant-numeric="tabular-nums" color="#3d220c"
                   Icon(name="grain", size=(big ? 32 : 26))
                   text fmt(hud.result_elixir_shown) testId="result-grain" font-family=bTitle() font-size=(big ? 22 : 18) font-variant-numeric="tabular-nums" color="#3d220c"
+                if hud.result_percent == 0 and hud.result_gold + hud.result_elixir > 0
+                  text "Damaged buildings gave up loot, though none fell" testId="result-loot-why" font-size=12 color="#8a6a4a" text-align="center"
                 if hud.pvp
                   if hud.pvp_waiting
                     text "Sending the result…" testId="result-trophies" font-size=15 color="#8a6a4a"
