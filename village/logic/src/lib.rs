@@ -756,6 +756,8 @@ pub struct Hud {
     pub raid_ability_reason: String,
     pub builders_free: u32,
     pub builders: u32,
+    /// Every Mason's Lodge there can be is built (wave 4: no "build one more" then).
+    pub lodges_all: bool,
     pub town_hall: u32,
     /// The name of what is being placed; empty when not placing.
     pub placing: String,
@@ -3095,9 +3097,13 @@ pub fn card_at(w: &World, p: Vec2) -> Option<(u32, f32)> {
     best
 }
 
+/// The least a collect bubble's tap target is, each way, in CSS px (wave 4).
+pub const BUBBLE_HIT_PX: f32 = 44.0;
+
 /// The building whose collect bubble is under screen point `p` (CSS
 /// pixels), if any: the bubble's drawn box (as `place_labels` measures it)
-/// with a few pixels' slack for a finger.
+/// with a few pixels' slack for a finger, and never less than
+/// `BUBBLE_HIT_PX` square round its middle.
 pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
     const SLACK: f32 = 8.0;
     let v = w.resource::<CamView>();
@@ -3116,7 +3122,12 @@ pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
             let Some(at) = w.get::<Transform>(e).map(|t| t.position) else { continue };
             let (Some(a), Some(b)) = (screen_at(view, at, &v), screen_at(view, at + right * placed.width, &v)) else { continue };
             let wpx = a.distance(b);
-            let r = [a.x - wpx / 2.0 - SLACK, a.y - wpx * 1.15 - SLACK, a.x + wpx / 2.0 + SLACK, a.y + SLACK];
+            // Wave 4: at least 44 x 44 px round the bubble's middle, however far
+            // out the camera is (a finger's size).
+            let (cx, cy) = (a.x, a.y - wpx * 0.575);
+            let half_w = (wpx / 2.0 + SLACK).max(BUBBLE_HIT_PX / 2.0);
+            let half_h = (wpx * 0.575 + SLACK).max(BUBBLE_HIT_PX / 2.0);
+            let r = [cx - half_w, cy - half_h, cx + half_w, cy + half_h];
             if (r[0]..=r[2]).contains(&p.x) && (r[1]..=r[3]).contains(&p.y) {
                 return Some(d.id);
             }
@@ -4401,7 +4412,10 @@ fn place_labels(w: &mut World) {
                 if let Some((_, wpx)) = px(above, placed.width) {
                     let per = wpx / placed.width.max(1e-3);
                     let min_px = if name == "sel-tag" { SEL_MIN_PX } else { SITE_MIN_PX };
-                    let want = (min_px / per.max(1e-3)).clamp(SITE_WIDTH, SITE_WIDTH * 2.5);
+                    // The name tag may grow further than a timer: zoomed far out it is the one
+                    // label left, and its text stays at 12 px or more (wave 4).
+                    let most = if name == "sel-tag" { SITE_WIDTH * 6.0 } else { SITE_WIDTH * 2.5 };
+                    let want = (min_px / per.max(1e-3)).clamp(SITE_WIDTH, most);
                     if (want - placed.width).abs() > 0.05 {
                         placed.width = want;
                         w.insert(e, placed.clone());
@@ -5391,6 +5405,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         power_secs: (town.study.power_until.saturating_sub(now) / 1000).min(u64::from(u32::MAX)) as u32,
         builders_free: town.builders_free() as u32,
         builders: town.builders() as u32,
+        lodges_all: town.count(Kind::BuilderHut) >= Kind::BuilderHut.max_count(th),
         town_hall: u32::from(th),
         placing: Kind::from_key(&ui.placing).map(|k| k.name().to_string()).unwrap_or_default(),
         // A lifted wall row: "N walls" (Select row, then Move).

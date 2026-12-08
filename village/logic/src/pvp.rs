@@ -598,6 +598,8 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
     let mut ids = Vec::new();
     let mut lost = (0u32, 0u32);
     let mut won = (0u32, 0u32);
+    // Wave 4: loot (a raid's or a revenge's) that full storage couldn't hold, said, not lost silently.
+    let mut spilled = (0u32, 0u32);
     // Group by (raid, kind): all of one raid's `trap` events are one pair.
     let mut groups: Vec<(String, String, Vec<u32>)> = Vec::new();
     for (id, kind, n, raid) in events {
@@ -609,11 +611,18 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
     }
     for (raid, kind, ns) in groups {
         let Some(moved) = w.resource_mut::<Town>().apply_raid(&raid, &kind, &ns) else { continue };
+        let total = ns.iter().fold(0u32, |a, &n| a.saturating_add(n));
         match kind.as_str() {
             "lost_gold" => lost.0 += moved,
             "lost_grain" => lost.1 += moved,
-            "loot_gold" => won.0 += moved,
-            "loot_grain" => won.1 += moved,
+            "loot_gold" => {
+                won.0 += moved;
+                spilled.0 += total.saturating_sub(moved);
+            }
+            "loot_grain" => {
+                won.1 += moved;
+                spilled.1 += total.saturating_sub(moved);
+            }
             _ => {}
         }
     }
@@ -622,8 +631,24 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
         t.raided_gold = t.raided_gold.saturating_add(lost.0);
         t.raided_grain = t.raided_grain.saturating_add(lost.1);
     }
-    if won != (0, 0) {
-        toast(w, format!("⚔️ Raid loot: +{} 🪙 +{} 🌾", won.0, won.1));
+    if won != (0, 0) || spilled != (0, 0) {
+        toast(w, loot_line(won, spilled));
     }
     ids
+}
+
+/// The raid-loot toast: what landed, and what full storage couldn't hold (wave 4).
+pub fn loot_line(won: (u32, u32), spilled: (u32, u32)) -> String {
+    let mut line = format!("⚔️ Raid loot: +{} 🪙 +{} 🌾", won.0, won.1);
+    let mut lost = Vec::new();
+    if spilled.0 > 0 {
+        lost.push(format!("{} gold", crate::screens::num(u64::from(spilled.0))));
+    }
+    if spilled.1 > 0 {
+        lost.push(format!("{} grain", crate::screens::num(u64::from(spilled.1))));
+    }
+    if !lost.is_empty() {
+        line.push_str(&format!(". Storage full: {} didn't fit", lost.join(" and ")));
+    }
+    line
 }

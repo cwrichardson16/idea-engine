@@ -311,6 +311,7 @@ shape Hud
   raid_ability_reason: string
   builders_free: number
   builders: number
+  lodges_all: bool
   town_hall: number
   placing: string
   moving: string
@@ -1933,27 +1934,27 @@ component Village
                       BPic(pic="keep", level=r.keep, size=(big ? 52 : 36), tid=`${r.tid}-keep`)
                       column flex=1 min-width=0 gap=0
                         text r.name testId=`${r.tid}-name` font-family=bTitle() font-size=(big ? 20 : 15) line-height=1.15 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                        text `Keep ${r.keep} · ${r.ago}` testId=`${r.tid}-when` font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a" white-space="nowrap"
+                        text `Keep ${r.keep} · ${r.ago}` testId=`${r.tid}-when` font-size=(big ? 13 : 12) line-height=1.2 color="#8a6a4a" white-space="nowrap"
                       column flex-shrink=0 align-items="center" gap=0
                         row gap=0
                           for i in range(3) key=i
                             text "★" font-size=(big ? 22 : 15) line-height=1 color=(i < r.stars ? "#f2a516" : "#dccbaa")
-                        text `${r.percent}%` testId=`${r.tid}-pct` font-family=bTitle() font-size=(big ? 15 : 11) color="#3d220c"
+                        text `${r.percent}%` testId=`${r.tid}-pct` font-family=bTitle() font-size=(big ? 15 : 12) color="#3d220c"
                       column flex-shrink=0 gap=0 align-items="flex-end" min-width=(big ? 96 : 66)
                         row gap=2 align-items="center"
                           Icon(name="gold", size=(big ? 20 : 15))
-                          text (r.gold > 0 ? `−${fmt(r.gold)}` : "0") testId=`${r.tid}-gold` font-family=bTitle() font-size=(big ? 15 : 11) color=(r.gold > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
+                          text (r.gold > 0 ? `−${fmt(r.gold)}` : "0") testId=`${r.tid}-gold` font-family=bTitle() font-size=(big ? 15 : 12) color=(r.gold > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
                         row gap=2 align-items="center"
                           Icon(name="grain", size=(big ? 20 : 15))
-                          text (r.grain > 0 ? `−${fmt(r.grain)}` : "0") testId=`${r.tid}-grain` font-family=bTitle() font-size=(big ? 15 : 11) color=(r.grain > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
+                          text (r.grain > 0 ? `−${fmt(r.grain)}` : "0") testId=`${r.tid}-grain` font-family=bTitle() font-size=(big ? 15 : 12) color=(r.grain > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
                       row flex-shrink=0 gap=1 align-items="center" min-width=(big ? 58 : 40)
                         Icon(name="trophy", size=(big ? 22 : 16))
                         text (r.trophies >= 0 ? `+${r.trophies}` : `−${0 - r.trophies}`) testId=`${r.tid}-trophies` font-family=bTitle() font-size=(big ? 16 : 12) color=(r.trophies >= 0 ? "#2e7d32" : "#c0392b")
                       column flex-shrink=0 gap=(big ? 6 : 4) align-items="center" width=(big ? 140 : 92) padding="2px 0"
                         BBtn(tid=`${r.tid}-revenge`, kind=(r.can ? (revengeAsk == r.raid ? "red" : "amber") : "off"), dis=(not r.can), big=big, h=(big ? 44 : 32), min=(big ? 120 : 82), label=(r.can ? `Revenge on ${r.name}` : `Revenge: ${r.why}`), press=revenge(r.raid))
                           text (revengeAsk == r.raid ? "Attack?" : "Revenge")
-                        text (revengeAsk == r.raid ? "Ends your shield" : r.why) testId=`${r.tid}-why` font-size=(big ? 12 : 9) line-height=1.15 color=(r.can ? "#a8550a" : "#8a6a4a") text-align="center"
-                  text "Revenge lasts 12 hours and attacks their village as it is now." testId="log-rule" flex-shrink=0 padding-top=2 font-size=(big ? 13 : 10) color="#8a6a4a" text-align="center"
+                        text (revengeAsk == r.raid ? "Ends your shield" : r.why) testId=`${r.tid}-why` font-size=(big ? 13 : 12) line-height=1.15 color=(r.can ? "#a8550a" : "#8a6a4a") text-align="center"
+                  text "Revenge lasts 12 hours and attacks their village as it is now." testId="log-rule" flex-shrink=0 padding-top=2 font-size=(big ? 13 : 12) color="#8a6a4a" text-align="center"
           // The Study panel (style B, QA wave 2 M-04): the wood bar with its ✕, your level
           // and today's study on the left, Anki's link on the right; the body scrolls and
           // Close stays on screen under it, even on a 667x375 phone.
@@ -2578,7 +2579,7 @@ component Village
                     text "Stop research"
           // All masons busy (style B): what each is doing, and finish the soonest now.
           if busyOpen and not hud.raiding
-            BDlg(tid="busy-window", label="All masons are busy", title="All masons are busy!", titleTid="busy-title", sub="Build a Mason's Lodge for one more", width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="busy-close", closeLabel="Close", close=closeBusy)
+            BDlg(tid="busy-window", label="All masons are busy", title="All masons are busy!", titleTid="busy-title", sub=(hud.lodges_all ? "Every Lodge is built: finish a job early to start this" : "Build a Mason's Lodge for one more"), width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="busy-close", closeLabel="Close", close=closeBusy)
               column flex=1 min-height=0 gap=(big ? 10 : 6) padding=(big ? "14px 20px 18px" : "7px 12px 9px")
                 // V-03: the jobs scroll in a capped list, so the question and its
                 // buttons below always show on a phone.

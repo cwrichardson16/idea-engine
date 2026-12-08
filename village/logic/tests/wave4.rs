@@ -216,3 +216,22 @@ fn a_pvp_surrender_with_nothing_sent_after_scouting_tells_the_server_no_drops() 
     net(&mut sim, &format!("{id}\tok\tvoid"));
     assert_eq!(sim.world().resource::<Pvp>().finish, "");
 }
+
+#[test]
+fn raid_loot_that_storage_cannot_hold_is_said() {
+    assert_eq!(pvp::loot_line((300, 200), (0, 0)), "⚔️ Raid loot: +300 🪙 +200 🌾");
+    assert_eq!(pvp::loot_line((300, 0), (0, 1500)), "⚔️ Raid loot: +300 🪙 +0 🌾. Storage full: 1 500 grain didn't fit");
+    assert_eq!(pvp::loot_line((0, 0), (40, 7)), "⚔️ Raid loot: +0 🪙 +0 🌾. Storage full: 40 gold and 7 grain didn't fit");
+}
+
+#[test]
+fn revenge_loot_into_full_storage_says_how_much_did_not_fit() {
+    let mut sim = new_sim();
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    let cap = sim.world().resource::<Town>().caps().0;
+    sim.world_mut().resource_mut::<Town>().gold = cap - 100;
+    pvp::apply_events(sim.world_mut(), &[(1, "loot_gold".into(), 400, RAID.into())]);
+    assert_eq!(sim.world().resource::<Town>().gold, cap);
+    assert_eq!(toast_now(&sim), "⚔️ Raid loot: +100 🪙 +0 🌾. Storage full: 300 gold didn't fit");
+}
