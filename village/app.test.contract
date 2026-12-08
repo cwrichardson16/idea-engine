@@ -81,6 +81,8 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "deploy"
   expect tree has "surrender"
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   expect tree has "result"
   expect text "result-stars" == "⭐ 0 / 3 · 0% destroyed"
@@ -119,7 +121,11 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   clock +500
   expect text "hud-knowledge" == "30"
   expect text "hud-gold" == "900"
-  expect text "toast" == "📚 +30 Knowledge from Anki · 🎁 10-minute chest: +150 🪙 +150 🌾"
+  expect text "toast" == "📚 +30 Knowledge from Anki"
+  // M-05: the chest opens on its own, not in the toast.
+  expect text "chest-name" == "10-minute chest"
+  expect text "chest-reward-0-n" == "+150"
+  expect text "chest-reward-1-n" == "+150"
 
 test "Link Anki shows an 8-letter code and the steps"
   stored guideSeen true
@@ -563,7 +569,7 @@ test "Upgrade opens a confirm window; Cancel spends nothing, Confirm starts the 
   tap "upgrade"
   expect tree has "upgrade-window"
   expect text "up-title" == "Upgrade Keep to level 2?"
-  expect state hud.selected.upgrade_rows.0.label == "Storage (each)"
+  expect state hud.selected.upgrade_rows.0.label == "Gold and grain storage"
   expect state hud.selected.unlocks.length >= 1
   tap "up-cancel"
   clock +300
@@ -1325,6 +1331,8 @@ test "Quick-fix: after a raid the army shows ! and Train last army refills it"
   tap "dev-drop"
   clock +200
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   tap "home"
   clock +1200
@@ -1368,6 +1376,8 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
   tap "dev-drop"
   clock +200
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   tap "home"
   clock +1200
@@ -2242,7 +2252,8 @@ test "Backlog: a result with full storage says Storage full"
   expect tree has "result"
   expect state hud.result_elixir == 0
   expect tree has "result-capped"
-  expect text "result-capped" == "Storage full: some loot didn't fit"
+  // It says how much didn't fit (verifier, wave 2).
+  expect state hud.result_lost_elixir >= 1
   screenshot "artifacts/camp-walls/result-storage-full-844.png"
   resize 1440x812
   clock +300
@@ -2311,10 +2322,11 @@ test "Backlog: after the last spell a stray tap drops nothing"
   clock +300
   expect state hud.raid_cast == 2
   expect text "deploy-hint" == "Pick a troop to drop"
-  expect disabled "spell-0"
+  // F-03 (verifier, wave 2): a used-up card leaves the bar.
+  expect tree missing "spell-0"
   tap "dev-drop"
   clock +300
-  // F-03: the card is two lines (name over count), read as one text.
+  // F-03: the card is a portrait with its name and count, read as one text.
   expect text "troop-6" == "Wizard×4"
   screenshot "artifacts/camp-walls/last-spell-844.png"
 
@@ -2339,6 +2351,18 @@ test "The study panel shows level, XP, Lore and today's card chests"
   clock +500
   expect state hud.lore == 60
   expect state hud.xp == 340
+  // M-05: the two card chests open one after the other; Collect each.
+  expect tree has "chest-moment"
+  tap "chest"
+  clock +100
+  tap "chest-collect"
+  clock +300
+  expect tree has "chest-moment"
+  tap "chest"
+  clock +100
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
   tap "study"
   clock +300
   clock data
@@ -2497,7 +2521,7 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   clock +800
   tap "camp-attack"
   clock +300
-  expect text "hero-dragonknight" == "🛡️ Dragon KnightHero"
+  expect text "hero-dragonknight" == "Dragon Knight"
   tap "hero-dragonknight"
   tap "dev-drop"
   clock +300

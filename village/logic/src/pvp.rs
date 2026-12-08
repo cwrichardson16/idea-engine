@@ -358,7 +358,7 @@ pub fn ended(w: &mut World) {
         p.waiting = true;
         p.trophies_won = 0;
     }
-    w.resource_mut::<Fight>().result = Some(RaidResult { camp: 0, stars, percent, gold: 0, elixir: 0, used, capped: false });
+    w.resource_mut::<Fight>().result = Some(RaidResult { camp: 0, stars, percent, gold: 0, elixir: 0, used, capped: false, lost_gold: 0, lost_elixir: 0 });
 }
 
 /// The next PvP request, if one is due: (kind, args).

@@ -1,0 +1,511 @@
+// QA wave 2: one window style (V-04/M-07/F-06), the Study panel's Close always
+// on screen (M-04), the chest moment (M-05), the troop cards (F-03) and the
+// village leftovers (V-17, V-21, V-25), at 667x375, 844x390 and 1440x900.
+
+test "Wave 2: Info, Upgrade and Finish fit the screen with a ✕ (667, 844, 1440)"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  tap "play"
+  clock +700
+  tap "dev-rich"
+  clock +300
+  tap "world" drag 2 0 from 330 198
+  clock +300
+  expect state hud.has_selected == true
+  tap "upgrade"
+  clock +300
+  expect tree has "upgrade-window"
+  expect tree has "up-close"
+  expect layout "upgrade-window" top >= 0
+  expect layout "upgrade-window" bottom <= 375
+  expect layout "upgrade-window" right <= 667
+  expect layout "up-confirm" bottom <= 375
+  expect layout "up-confirm" height >= 40
+  resize 844x390
+  clock +300
+  expect layout "upgrade-window" bottom <= 390
+  expect layout "upgrade-window" right <= 844
+  expect layout "up-confirm" bottom <= 390
+  resize 1440x900
+  clock +300
+  expect layout "upgrade-window" bottom <= 900
+  expect layout "up-confirm" height >= 44
+  tap "up-close"
+  clock +300
+  expect tree missing "upgrade-window"
+  tap "info"
+  clock +300
+  expect tree has "info-window"
+  expect layout "info-window" bottom <= 900
+  resize 667x375
+  clock +300
+  expect layout "info-window" top >= 0
+  expect layout "info-window" bottom <= 375
+  expect layout "info-window" right <= 667
+  tap "info-close"
+  clock +300
+  expect tree missing "info-window"
+
+test "Wave 2: the Study panel's Close is on screen without scrolling (667, 844, 1440)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "study"
+  clock +600
+  expect tree has "study-panel"
+  expect tree has "study-x"
+  expect layout "study-panel" bottom <= 375
+  expect layout "study-close" bottom <= 375
+  expect layout "study-close" bottom <= layout "study-panel" bottom
+  expect layout "study-x" top >= 0
+  expect layout "study-x" right <= 667
+  resize 844x390
+  clock +300
+  expect layout "study-close" bottom <= 390
+  expect layout "study-x" top >= 0
+  resize 1440x900
+  clock +300
+  expect layout "study-close" bottom <= 900
+  expect layout "study-x" height >= 44
+  tap "study-x"
+  clock +300
+  expect tree missing "study-panel"
+
+test "Wave 2: a study chest opens, a tap shows it all, Collect closes it"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":42,"kind":"chest","n":1,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +200
+  expect tree has "chest-moment"
+  expect text "chest-name" == "10-minute chest"
+  expect tree has "chest-reward-0"
+  expect layout "chest-moment" top >= 0
+  expect layout "chest-moment" bottom <= 390
+  tap "chest"
+  clock +100
+  expect tree has "chest-collect"
+  expect layout "chest-collect" bottom <= 390
+  expect layout "chest-collect" height >= 44
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
+  resize 667x375
+  clock +300
+  expect tree missing "chest"
+
+test "Wave 2: battle troop cards show counts, on a small phone too"
+  stored guideSeen true
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-node-3"
+  clock +200
+  tap "camp-attack"
+  clock +800
+  expect tree has "troop-0"
+  expect tree has "troop-0-count"
+  expect layout "troop-0" height >= 44
+  expect layout "troop-0-count" right <= layout "troop-0" right
+  expect layout "deploy" bottom <= 390
+  expect layout "deploy" right <= layout "surrender" left
+  resize 667x375
+  clock +300
+  expect layout "troop-0" height >= 44
+  expect layout "deploy" bottom <= 375
+  expect layout "deploy" right <= layout "surrender" left
+  resize 1440x900
+  clock +300
+  expect layout "troop-0" height >= 80
+
+test "Wave 2: no shield reads None, and a long Need line stays in its tile (667, 844)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  expect text "hud-shield" == "None"
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect tree has "upgrade"
+  expect layout "upgrade" right <= 844
+  resize 667x375
+  clock +300
+  expect text "hud-shield" == "None"
+  expect layout "upgrade" right <= 667
+
+test "Wave 2: window subtitles are big enough to read (V-25)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-clear"
+  clock +300
+  expect layout "edit-sub" height >= 16
+  expect layout "edit-sub" bottom <= layout "edit-bar" bottom
+  tap "edit-undo"
+  clock +300
+  tap "edit-cancel"
+  clock +500
+  expect state hud.editing == false
+
+test "Wave 2 verifier: the chest's name stays clear of its lid, and Collect is centred (667)"
+  stored guideSeen true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"chest","n":1,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +2600
+  expect tree has "chest-moment"
+  expect layout "chest-name" bottom <= layout "chest-lid" top
+  expect layout "chest-name" bottom <= layout "chest-art" top
+  expect layout "chest-name" top >= 0
+  expect text "chest-collect" == "Collect (1 more)"
+  expect layout "chest-collect" bottom <= 375
+  expect layout "chest-collect" left >= 203
+  expect layout "chest-collect" left <= 273
+  expect layout "chest-collect" right >= 393
+  expect layout "chest-collect" right <= 463
+  tap "chest-collect"
+  clock +2600
+  expect layout "chest-name" bottom <= layout "chest-lid" top
+  expect text "chest-collect" == "Collect"
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
+
+test "Wave 2 verifier: the chest's name stays clear of its lid, and Collect is centred (844)"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"chest","n":1,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +2600
+  expect tree has "chest-moment"
+  expect layout "chest-name" bottom <= layout "chest-lid" top
+  expect layout "chest-name" bottom <= layout "chest-art" top
+  expect layout "chest-name" top >= 0
+  expect text "chest-collect" == "Collect (1 more)"
+  expect layout "chest-collect" bottom <= 390
+  expect layout "chest-collect" left >= 292
+  expect layout "chest-collect" left <= 362
+  expect layout "chest-collect" right >= 482
+  expect layout "chest-collect" right <= 552
+  tap "chest-collect"
+  clock +2600
+  expect layout "chest-name" bottom <= layout "chest-lid" top
+  expect text "chest-collect" == "Collect"
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
+
+test "Wave 2 verifier: the chest's name stays clear of its lid, and Collect is centred (1440)"
+  stored guideSeen true
+  size 1440x900
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":41,"kind":"chest","n":1,"day":20454},{"id":42,"kind":"chest","n":1,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +2600
+  expect tree has "chest-moment"
+  expect layout "chest-name" bottom <= layout "chest-lid" top
+  expect layout "chest-name" bottom <= layout "chest-art" top
+  expect layout "chest-name" top >= 0
+  expect text "chest-collect" == "Collect (1 more)"
+  expect layout "chest-collect" bottom <= 900
+  expect layout "chest-collect" left >= 590
+  expect layout "chest-collect" left <= 660
+  expect layout "chest-collect" right >= 780
+  expect layout "chest-collect" right <= 850
+  tap "chest-collect"
+  clock +2600
+  expect layout "chest-name" bottom <= layout "chest-lid" top
+  expect text "chest-collect" == "Collect"
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
+
+test "Wave 2 verifier: All masons busy says how to get another, in full (667, 844)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "shop-open"
+  tap "buy-goldstorage"
+  clock +300
+  tap "place"
+  clock +500
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  tap "upgrade"
+  clock +300
+  tap "get-gems"
+  tap "sure-yes"
+  clock +300
+  expect tree has "busy-window"
+  expect text "busy-title-sub" == "Build a Mason's Lodge for one more"
+  expect layout "busy-title-sub" right <= layout "busy-close" left
+  resize 667x375
+  clock +300
+  expect layout "busy-title-sub" right <= layout "busy-close" left
+  expect layout "busy-window" right <= 667
+
+test "Wave 2 verifier: Feedback is a style-B window with a wood title bar and its ✕ (667, 844, 1440)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "feedback-open"
+  clock +300
+  expect text "feedback-title" == "Tell us"
+  expect layout "feedback-close" top >= layout "feedback" top
+  expect layout "feedback-close" bottom <= layout "feedback-kinds" top
+  expect layout "feedback-title" bottom <= layout "feedback-kinds" top
+  expect layout "feedback" bottom <= 390
+  expect layout "feedback-send" bottom <= 390
+  resize 667x375
+  clock +300
+  expect layout "feedback" bottom <= 375
+  expect layout "feedback" right <= 667
+  expect layout "feedback-send" bottom <= 375
+  resize 1440x900
+  clock +300
+  expect layout "feedback-close" height >= 44
+  tap "feedback-close"
+  clock +300
+  expect tree missing "feedback"
+
+test "Wave 2 verifier: the Store opens on Gold, with the coming-soon offers last"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "store-open"
+  clock +300
+  expect tree has "store-gold"
+  expect tree missing "store-offers"
+  expect layout "store-tab-offers" left >= layout "store-tab-shields" right
+  expect layout "store-tab-gold" right <= layout "store-tab-crowns" left
+  tap "store-tab-offers"
+  expect tree has "store-offers"
+  tap "store-close"
+  clock +200
+  tap "store-open"
+  clock +300
+  expect tree has "store-gold"
+
+test "Wave 2 verifier: Surrender asks first and says what it costs; Keep fighting carries on"
+  stored guideSeen true
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-node-3"
+  clock +200
+  tap "camp-attack"
+  clock +800
+  tap "surrender"
+  clock +200
+  expect tree has "surrender-window"
+  expect text "surrender-line" == "You'll lose this battle, and the troops you've sent don't come back."
+  expect state hud.raiding == true
+  expect layout "surrender-window" bottom <= 390
+  tap "surrender-no"
+  clock +200
+  expect tree missing "surrender-window"
+  expect state hud.raiding == true
+  expect state hud.has_result == false
+  tap "surrender"
+  clock +200
+  tap "surrender-yes"
+  clock +2500
+  expect tree missing "surrender-window"
+  expect state hud.has_result == true
+  expect text "result-title" == "Defeat"
+
+test "Wave 2 verifier: a troop used up mid-battle leaves the bar; the others stay"
+  stored guideSeen true
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-node-3"
+  clock +200
+  tap "camp-attack"
+  clock +800
+  expect tree has "troop-6"
+  expect text "troop-6-count" == "×4"
+  tap "troop-6"
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  expect text "troop-6-count" == "×1"
+  tap "dev-drop"
+  clock +300
+  expect tree missing "troop-6"
+  expect tree missing "troop-6-count"
+  expect tree has "troop-0"
+  expect tree has "troop-0-count"
+  resize 667x375
+  clock +300
+  expect tree missing "troop-6"
+
+test "Wave 2 verifier: a piece moved in edit mode is still there after Save and a reload"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "world" drag 52 34 from 408 206 over 400
+  clock +800
+  tap "edit-save"
+  clock +800
+  expect state hud.editing == false
+  clock +11000
+  reload
+  tap "play"
+  clock +800
+  tap "world" drag 2 0 from 408 206
+  clock +300
+  expect state hud.has_selected == false
+  tap "world" drag 2 0 from 462 220
+  clock +300
+  expect state hud.selected.name == "Keep"
+
+test "Wave 2 verifier: a surrender that won no loot says nothing about storage"
+  stored guideSeen true
+  stored devHarness true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-attack"
+  clock +800
+  expect state hud.raid_gold == 0
+  tap "surrender"
+  clock +200
+  tap "surrender-yes"
+  clock +2500
+  expect tree has "result"
+  expect state hud.result_gold == 0
+  expect state hud.result_lost_gold == 0
+  expect state hud.result_lost_elixir == 0
+  expect tree missing "result-capped"
+
+test "Wave 2 verifier: full storage says how much loot didn't fit, inside the card (844, 667, 1440)"
+  stored guideSeen true
+  stored devHarness true
+  stored village "v2|5000|3000,99999999,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  tap "play"
+  clock +700
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  clock +800
+  tap "camp-attack"
+  clock +300
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  tap "dev-drop"
+  clock +30000
+  expect tree has "result"
+  expect state hud.result_capped == true
+  expect state hud.result_lost_elixir >= 1
+  expect tree has "result-capped"
+  expect layout "result-capped" right <= layout "result" right
+  expect layout "result-capped" left >= layout "result" left
+  resize 667x375
+  clock +300
+  expect layout "result-capped" right <= layout "result" right
+  expect layout "result" bottom <= 375
+  resize 1440x900
+  clock +300
+  expect layout "result-capped" right <= layout "result" right
+
+test "Wave 2 verifier: Collect on a selected Mint takes its gold"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  // A tap on a ready producer collects it at once (Clash): select the Mint first,
+  // then let gold build up while its card is open.
+  tap "world" drag 2 0 from 345 165
+  clock +300
+  expect state hud.selected.name == "Mint"
+  clock +120000
+  expect state hud.selected.name == "Mint"
+  expect state hud.selected.waiting >= 1
+  expect tree has "collect"
+  tap "collect"
+  clock +300
+  expect state hud.selected.name == "Mint"
+  expect state hud.selected.waiting == 0

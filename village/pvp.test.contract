@@ -80,12 +80,15 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   clock data
   clock +200
   tap "surrender"
+  clock +200
+  tap "surrender-yes"
   clock +300
   expect tree has "result"
   clock data
   clock +2000
   expect text "result-trophies" == "+20"
-  expect text "result-loot" == "Loot: 300 gold · 200 grain"
+  expect state hud.result_gold == 300
+  expect state hud.result_elixir == 200
   expect state hud.gold == 740
   tap "home"
   clock +300

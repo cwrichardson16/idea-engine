@@ -377,6 +377,10 @@ pub fn frame_target(raid_fit: Option<f32>, home: f32, _view: Vec2) -> f32 {
     }
 }
 
+/// How far (in world units along each axis) a grown village's look point eases
+/// away from the camera so the village sits below the top HUD (V-16).
+pub const HUD_DROP: f32 = 2.5;
+
 pub const PAN_LIMIT: f32 = 12.0 * look::S;
 pub const ZOOM_MIN: f32 = 0.45;
 pub const ZOOM_MAX: f32 = 1.2 * look::S;
@@ -387,7 +391,11 @@ pub fn camera_pose(v: &CamView) -> Transform {
     // it, so the look point slides toward the camera in step with the zoom:
     // the plot (walls, near corner and all) then sits mid-screen at any zoom
     // (measured: tests/sim.rs, the_whole_village_fits_the_screen_at_home_zoom).
-    let slide = (9.5 * v.zoom - 3.7).max(0.0);
+    // V-16: a grown village drops a little further down the screen (the look
+    // point eases away from the camera), so its far corner clears the top HUD;
+    // the default zoom (1) and closer are framed as before.
+    let grown = ((v.zoom - 1.0) / (ZOOM_GROWN - 1.0)).clamp(0.0, 1.0);
+    let slide = (9.5 * v.zoom - 3.7).max(0.0) - HUD_DROP * grown;
     let look = Vec3::new(LOOK.x + slide + v.pan_x, 0.0, LOOK.z + slide + v.pan_z);
     let fit = if v.fit > 0.0 { v.fit } else { 1.0 };
     let eye = look + (EYE - LOOK) * v.zoom * fit;
@@ -834,6 +842,9 @@ pub struct Hud {
     pub result_used: u32,
     /// Storage had no room for some of the loot won (the result says why).
     pub result_capped: bool,
+    /// How much of the loot won didn't fit (0 when it all did).
+    pub result_lost_gold: u32,
+    pub result_lost_elixir: u32,
     /// `power_secs`, `training_left` and `raid_secs` for people.
     pub power_time: String,
     pub training_time: String,
@@ -2833,6 +2844,14 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             }
         }
         let hit = tile_at(view, e.position, &w.resource::<CamView>());
+        // V-15: a wall is one thin tile drawn standing up, so a tap on it often
+        // lands on the empty tile behind: an empty tap near a wall picks it.
+        if !fight::active(w) && !placing_or_moving && hit.map_or(true, |(x, z)| w.resource::<Town>().at(x, z).is_none()) {
+            if let Some(id) = wall_near(w, e.position) {
+                tap_building(w, id);
+                continue;
+            }
+        }
         if let Some((x, z)) = hit {
             if fight::active(w) {
                 // The second click of a double-click on a camp in the raid list
@@ -2850,6 +2869,20 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             }
         }
     }
+}
+
+/// The wall a tap at screen point `p` (CSS px) most likely meant, when the
+/// tile under it is empty (V-15): the nearest wall tile a few pixels below or
+/// beside the tap (a wall's drawing stands up from its tile, over the ones
+/// behind it), within about 20 px.
+pub fn wall_near(w: &World, p: Vec2) -> Option<u32> {
+    let v = w.resource::<CamView>();
+    let town = w.resource::<Town>();
+    const TRY: [(f32, f32); 11] = [(0.0, 7.0), (0.0, 13.0), (-7.0, 7.0), (7.0, 7.0), (0.0, 19.0), (-9.0, 0.0), (9.0, 0.0), (-8.0, 14.0), (8.0, 14.0), (0.0, -6.0), (0.0, 24.0)];
+    TRY.iter().find_map(|&(dx, dy)| {
+        let (x, z) = tile_at(v.view, p + Vec2::new(dx, dy), &v)?;
+        town.at(x, z).filter(|b| b.kind == Kind::Wall).map(|b| b.id)
+    })
 }
 
 /// A tap on building `id`, wherever it is: as tapping its tiles (collect
@@ -4105,6 +4138,10 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
 /// How tall the bottom buttons (Info, Move, Upgrade, Build) stand, in CSS px.
 const BOTTOM_BAND: f32 = 92.0;
 
+/// How wide the side buttons' columns are (Study tab and Attack's column on the
+/// left, Store/Edit/Settings on the right), in CSS px at the phone scale (V-09).
+const SIDE_BAND: f32 = 66.0;
+
 /// A building site's floating timer: its width in tiles, and the least it is
 /// drawn on screen (CSS px; the label is 170 wide with a 24 px time, so 78 px
 /// keeps the time at about 11 px).
@@ -4241,6 +4278,26 @@ fn place_labels(w: &mut World) {
             }
             if !found {
                 continue;
+            }
+            // V-09: a label near a side of the screen slides along (its point stays
+            // on the building) so it stays clear of the side buttons' columns.
+            {
+                let k = if view.x >= 1100.0 && view.y >= 700.0 { 1.55 } else { 1.0 };
+                let (lo, hi) = (SIDE_BAND * k, view.x - SIDE_BAND * k);
+                let wpx = (rect[2] - rect[0]).max(1.0);
+                let cx = rect[0] + wpx * anchor[0];
+                let ax = if rect[0] < lo {
+                    ((cx - lo) / wpx).clamp(0.0, 1.0)
+                } else if rect[2] > hi {
+                    (1.0 - (hi - cx) / wpx).clamp(0.0, 1.0)
+                } else {
+                    anchor[0]
+                };
+                if (ax - anchor[0]).abs() > 1e-4 {
+                    anchor[0] = ax;
+                    rect[0] = cx - ax * wpx;
+                    rect[2] = rect[0] + wpx;
+                }
             }
             // V-06: a site timer with no clear spot left (a crowded village, or
             // one pressed under the HUD) hides rather than draw over another;
@@ -4617,12 +4674,19 @@ fn draw(w: &mut World) {
             // pad, a little wider, so its rim glows round the pad).
             let (cx, cz) = centre(x, z, kind.size());
             let painted = paint::card(kind, level).is_some();
-            let s = kind.size() as f32 + if painted { 0.3 } else { 0.0 };
-            parts.push(w.spawn((
-                Transform::at(cx, if painted { 0.01 } else { 0.03 }, cz),
-                Mesh::plane(s, s),
-                Material::hex("#f5fff5").emissive(0.35, 0.4, 0.35),
-            )));
+            if kind == Kind::Wall {
+                // V-15: a wall is thin, so a pale pad hid under it: a selected wall
+                // (or the row picked with Select row) sits on a bright gold square
+                // a little wider than its tile, which joins along the row.
+                parts.push(w.spawn((Transform::at(cx, 0.04, cz), Mesh::plane(1.3, 1.3), Material::hex("#ffd34d").emissive(0.95, 0.72, 0.12))));
+            } else {
+                let s = kind.size() as f32 + if painted { 0.3 } else { 0.0 };
+                parts.push(w.spawn((
+                    Transform::at(cx, if painted { 0.01 } else { 0.03 }, cz),
+                    Mesh::plane(s, s),
+                    Material::hex("#f5fff5").emissive(0.35, 0.4, 0.35),
+                )));
+            }
         }
         if id < 1000 {
             // Floating labels (Contract children placed over it, step 5.3): a
@@ -5500,6 +5564,8 @@ fn raid_hud(w: &World) -> Hud {
         result_elixir: r.elixir,
         result_used: r.used,
         result_capped: r.capped,
+        result_lost_gold: r.lost_gold,
+        result_lost_elixir: r.lost_elixir,
         ..bar_probe(w)
     }
 }
