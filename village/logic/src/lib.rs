@@ -681,6 +681,8 @@ pub struct Hud {
     pub dev: bool,
     /// Cloud save status for the player.
     pub cloud: String,
+    /// This village moved to another device (M-03): the page blocks play with a card.
+    pub moved: bool,
     /// This account's one-time restore code, once asked for.
     pub restore_code: String,
     /// The erase window's line: "" (nothing yet), "Erasing…", or why nothing was erased.
@@ -1158,7 +1160,10 @@ impl Game for Village {
         }
         let (owned, dropped) = carry(w, input);
         steer(w, input, &owned);
-        taps(w, input, &dropped);
+        // A village that moved away takes no taps (M-03; the page blocks it too).
+        if !moved_away(w) {
+            taps(w, input, &dropped);
+        }
         fight::step(w);
         pvp::step(w);
         roll_counters(w);
@@ -1505,6 +1510,11 @@ fn clear_hands(w: &mut World) {
     *w.resource_mut::<Lift>() = Lift::default();
 }
 
+/// This device's village moved to another one by a restore code (`cloud::Step::Moved`).
+pub fn moved_away(w: &World) -> bool {
+    w.resource::<cloud::Cloud>().step == cloud::Step::Moved
+}
+
 /// One HUD command: `buy goldmine`, `place`, `cancel`, `upgrade`, `collect`,
 /// `collectall`, `skip gems`, `skip knowledge`, `review`, `away 60`, `tap 12 7`.
 pub fn command(w: &mut World, cmd: &str) {
@@ -1544,6 +1554,12 @@ pub fn command(w: &mut World, cmd: &str) {
     }
     if let Some(code) = cmd.strip_prefix("restore ") {
         return cloud::claim(w, code);
+    }
+    // M-03: this village moved to another device (a restore code). Play here would
+    // be lost, so nothing changes the village any more: the page shows a blocking
+    // card (Reload, or a restore code). Only the page's own messages still land.
+    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep") {
+        return;
     }
     if cmd == "anki link" {
         return cloud::ask_anki_code(w);
@@ -4929,6 +4945,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         feedback_refused_id: w.resource::<cloud::Cloud>().feedback_refused_id,
         feedback_refused: w.resource::<cloud::Cloud>().feedback_refused.clone(),
         cloud: if ui.load_failed { LOAD_FAILED.into() } else { w.resource::<cloud::Cloud>().status.clone() },
+        moved: moved_away(w),
         restore_code: w.resource::<cloud::Cloud>().code.clone(),
         erase_note: w.resource::<cloud::Cloud>().erase_note.clone(),
         streak: town.study.streak_on(today),

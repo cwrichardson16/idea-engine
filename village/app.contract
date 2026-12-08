@@ -268,6 +268,7 @@ shape Hud
   feedback_refused_id: number
   feedback_refused: string
   cloud: string
+  moved: bool
   restore_code: string
   erase_note: string
   streak: number
@@ -904,6 +905,10 @@ component Village
 
   action editClaim(v: string)
     claimDraft = v.toUpperCase().split("").filter(c => "ABCDEFGHJKMNPQRSTUVWXYZ23456789".includes(c)).join("").slice(0, 8)
+
+  // M-03: the village moved to another device; the blocking card's Reload.
+  action reloadPage
+    reload()
 
   action claimCode
     postMessage(`restore ${claimDraft}`, "world")
@@ -2398,6 +2403,22 @@ component Village
                   text "Settings, Erase my data: deletes all of it, from backups too, and your account." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
                   text "Raids you were in stay in the other player's history, without you in them. Feedback already e-mailed to Conner may stay in his inbox." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
                   text "Removing the Anki add-on stops anything new being sent." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
+          // M-03: this village moved to another device (a restore code). Play here would be
+          // lost, so a card covers everything (the world takes no taps either): Reload, or a code.
+          if hud.moved
+            box testId="moved-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190acc" z-index=39
+            column testId="moved" aria-label="Your village moved to another device" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 500 : "min(26rem, calc(100% - 24px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 16px)") overflow-y="auto" box-sizing="border-box" gap=(big ? 10 : 6) padding=(big ? "0px 0px 18px" : "0px 0px 10px") border-radius=(big ? 24 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 4px #e9dcc2, 0 0 0 6px #7b6a52, 0 16px 34px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 align-items="center" z-index=40 animation="Pop 160ms ease-out"
+              text "Your village moved to another device" testId="moved-title" flex-shrink=0 width="100%" box-sizing="border-box" padding=(big ? 12 : 6) text-align="center" font-family=bTitle() font-size=(big ? 24 : 16) color="#ffffff" text-shadow="0 2px 1px #5023058c" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)"
+              text "It is played there now, so nothing done here would be saved. Reload to continue." testId="moved-line" role="alert" font-size=(big ? 15 : 12) line-height=1.3 text-align="center" padding="0px 16px"
+              box width=(big ? 190 : 150) flex-shrink=0
+                BButton(tid="moved-reload", kind="amber", h=(big ? 50 : 36), big=big, label="Reload", press=reloadPage)
+                  text "Reload"
+              text "To play it here again, make a restore code on that device and type it:" font-size=(big ? 13 : 10) line-height=1.25 text-align="center" color="#8a6a4a" padding="0px 16px"
+              row gap=8 align-items="center" padding="0px 16px" width="100%" box-sizing="border-box" flex-shrink=0
+                input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="moved-claim-input" maxlength=8 flex=1 min-width=0 height=(big ? 48 : 34) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 16) letter-spacing=2 text-shadow="none"
+                box width=(big ? 130 : 96) flex-shrink=0
+                  BButton(tid="moved-claim", kind=(claimDraft.length == 8 ? "amber" : "off"), h=(big ? 48 : 34), big=big, label="Restore", press=claimCode)
+                    text "Restore"
           // "Erase my data": a clear warning, then type ERASE. Nothing goes before the word is right.
           if eraseOpen and not hud.raiding
             box testId="erase-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a80" z-index=9
