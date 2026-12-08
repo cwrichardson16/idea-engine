@@ -1127,6 +1127,7 @@ impl Game for Village {
         w.insert_resource(Ui::default());
         w.insert_resource(start);
         w.insert_resource(Shown::default());
+        w.insert_resource(SiteLabels::default());
         w.insert_resource(Lift::default());
         w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
@@ -4111,7 +4112,12 @@ const SITE_WIDTH: f32 = 7.0;
 const SITE_MIN_PX: f32 = 78.0;
 
 /// Screen rectangles (left, top, right, bottom) overlap.
-fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
+/// The site timers' screen boxes (CSS px) the last tick placed, and whether
+/// each shows (V-06: a crowded one hides instead of overlapping).
+#[derive(Clone, Debug, Default, Resource)]
+pub struct SiteLabels(pub Vec<(u32, [f32; 4], bool)>);
+
+pub fn overlaps(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
@@ -4136,7 +4142,12 @@ fn place_labels(w: &mut World) {
     let selected = w.resource::<Ui>().selected;
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
-    for d in &shown {
+    let mut sites: Vec<(u32, [f32; 4], bool)> = Vec::new();
+    // The selected building's label goes first: it always shows, and others
+    // make way for it (V-06).
+    let mut order: Vec<&_> = shown.iter().collect();
+    order.sort_by_key(|d| d.id != selected);
+    for d in order {
         let Some((kind, level)) = w.resource::<Town>().get(d.id).map(|b| (b.kind, b.level)) else { continue };
         let s = kind.size() as f32;
         let centre = Vec3::new(d.home.x, 0.0, d.home.y) + d.shift;
@@ -4231,6 +4242,22 @@ fn place_labels(w: &mut World) {
             if !found {
                 continue;
             }
+            // V-06: a site timer with no clear spot left (a crowded village, or
+            // one pressed under the HUD) hides rather than draw over another;
+            // the selected building's always shows.
+            let site = name.starts_with("site-");
+            let pad = 3.0;
+            let padded = [rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad];
+            let hide = site && d.id != selected && labels.iter().any(|l| overlaps(*l, padded));
+            if site {
+                sites.push((d.id, rect, !hide));
+                if w.get::<Visible>(e).map_or(hide, |v| v.0 == hide) {
+                    w.insert(e, Visible(!hide));
+                }
+            }
+            if hide {
+                continue;
+            }
             labels.push(rect);
             if w.get::<Transform>(e).is_some_and(|t| t.position.distance(at) > 1e-3) {
                 if let Some(mut t) = w.get_mut::<Transform>(e) {
@@ -4244,6 +4271,7 @@ fn place_labels(w: &mut World) {
             }
         }
     }
+    w.resource_mut::<SiteLabels>().0 = sites;
     for (e, r) in zs {
         let hide = labels.iter().any(|l| overlaps(*l, r));
         if w.get::<Visible>(e).map_or(true, |v| v.0 == hide) {
