@@ -507,6 +507,8 @@ fn whyText(reason: string, short: number): string = grainShort(reason) ? `Need $
 // Style B ("polished classic mobile", owner 2026-12-03 #17): cream cards in
 // stone frames, a wood title bar, Baloo 2 with soft shadows, one amber
 // button family. The Research and Army windows use these.
+// The Build list's tab for a building (V-13): resources, defenses, army or walls.
+fn shopCat(key: string): string = key == "wall" ? "walls" : (["goldmine", "collector", "goldstorage", "elixirstorage", "builderhut"].includes(key) ? "resources" : (["barracks", "armycamp", "scholarshall", "chapel", "dragonroost"].includes(key) ? "army" : "defenses"))
 fn bTitle(): string = "'Baloo 2', 'Lilita One', system-ui, sans-serif"
 fn bBody(): string = "Nunito, system-ui, sans-serif"
 fn bAmber(on: bool): string = on ? "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" : "none"
@@ -702,6 +704,8 @@ component Village
   // waits for "it ends your shield" to be confirmed ("" none).
   state logOpen = false
   state revengeAsk = ""
+  // The Build list's tab (V-13): resources, defenses, army or walls; the last one stays.
+  state shopTab = "resources" persist
   state heroesOpen = false
   state claimDraft = ""
   // "Your study data" (ship-kit/PRIVACY.md): the note's window, and "Erase my data"'s
@@ -960,6 +964,9 @@ component Village
 
   action revengeNo
     revengeAsk = ""
+
+  action shopTabTo(t: string)
+    shopTab = t
 
   // The first-run guide: Next, Back, Skip (any step), and Replay from Settings.
   action guideNext
@@ -2241,6 +2248,12 @@ component Village
           // the new building near the Keep, with ✓ and ✗.
           if shopOpen and hud.placing == "" and not hud.raiding
             BSide(tid="shop", title="Build", titleTid="shop-title", sub=`${hud.builders_free}/${hud.builders} ${hud.builders == 1 ? "mason" : "masons"} free`, left=false, width=(big ? "480px" : "min(350px, 100%)"), big=big, closeTid="shop-close", close=toggleShop)
+              // V-13: four tabs at the top of the list (the last one used stays).
+              row testId="shop-tabs" flex-shrink=0 gap=(big ? 6 : 4) padding-top=2
+                StoreTab(tid="shop-tab-resources", label="Resources", on=(shopTab == "resources"), big=big, press=shopTabTo("resources"))
+                StoreTab(tid="shop-tab-defenses", label="Defenses", on=(shopTab == "defenses"), big=big, press=shopTabTo("defenses"))
+                StoreTab(tid="shop-tab-army", label="Army", on=(shopTab == "army"), big=big, press=shopTabTo("army"))
+                StoreTab(tid="shop-tab-walls", label="Walls", on=(shopTab == "walls"), big=big, press=shopTabTo("walls"))
               if listJobs.length > 0
                 text "In progress" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
                 for id in listJobs key=id
@@ -2259,12 +2272,15 @@ component Village
                 text "Upgrades ready" testId="shop-ups" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
                 for u in hud.ups key=`${u.key}-${u.level}`
                   UpgradeRow(u=u, press=upgradeFrom(u.id))
-              text "Suggested" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-              for r in hud.shop.filter(r => listSugg.includes(r.key)) key=r.key
+              // V-13: the list for the tab chosen at the top: what can be built now,
+              // then the rest (at the limit, or "Needs Keep N", still shown).
+              if hud.shop.filter(r => shopCat(r.key) == shopTab and listSugg.includes(r.key)).length > 0
+                text "Suggested" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+              for r in hud.shop.filter(r => shopCat(r.key) == shopTab and listSugg.includes(r.key)) key=r.key
                 BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
-              if hud.shop.filter(r => not listSugg.includes(r.key)).length > 0
+              if hud.shop.filter(r => shopCat(r.key) == shopTab and not listSugg.includes(r.key)).length > 0
                 text "Other" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                for r in hud.shop.filter(r => not listSugg.includes(r.key)) key=r.key
+                for r in hud.shop.filter(r => shopCat(r.key) == shopTab and not listSugg.includes(r.key)) key=r.key
                   BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
           // Floating labels, placed over their buildings by Rust (Placed):
           // a building site's name, level, green timer bar and time left; the
