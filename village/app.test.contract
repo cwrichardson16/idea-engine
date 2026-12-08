@@ -80,6 +80,9 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "raid-top"
   expect tree has "deploy"
   expect tree has "surrender"
+  // Wave 4 F-09: a surrender with nothing sent only calls the attack off; send one troop first.
+  tap "dev-drop"
+  clock +200
   tap "surrender"
   clock +200
   tap "surrender-yes"
@@ -121,11 +124,14 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   clock +500
   expect text "hud-knowledge" == "30"
   expect text "hud-gold" == "900"
-  expect text "toast" == "📚 +30 Knowledge from Anki"
-  // M-05: the chest opens on its own, not in the toast.
+  // M-05: the chest opens on its own, not in the toast; wave 4: the toast waits under it.
+  expect tree missing "toast"
   expect text "chest-name" == "10-minute chest"
   expect text "chest-reward-0-n" == "+150"
   expect text "chest-reward-1-n" == "+150"
+  tap "chest-collect"
+  clock +300
+  expect text "toast" == "📚 +30 Knowledge from Anki"
 
 test "Link Anki shows an 8-letter code and the steps"
   stored guideSeen true

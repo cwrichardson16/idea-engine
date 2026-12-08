@@ -31,7 +31,7 @@ test "Wave 4: each Build tab shows only its own upgrades and jobs (667, 844, 144
   expect tree has "buy-barracks"
   tap "shop-tab-resources"
   clock +200
-  tap "upgrade-row-goldmine-1"
+  tap "upgrade-go-goldmine-1"
   clock +300
   tap "up-confirm"
   clock +300
