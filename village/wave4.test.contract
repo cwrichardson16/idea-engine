@@ -1,0 +1,55 @@
+// QA wave 4 (final re-sweep): Build tabs filter their jobs and upgrades, the chest moment
+// hides toasts, an empty surrender cancels, a far tap says why, offline board and trophies,
+// one Upgrade/Get flow, the erase message, notes that fade, and the re-sweep's minors,
+// at 667x375, 844x390 and 1440x900, against a stubbed server.
+
+test "Wave 4: each Build tab shows only its own upgrades and jobs (667, 844, 1440)"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "dev-rich"
+  clock +300
+  tap "shop-open"
+  clock +300
+  tap "shop-tab-resources"
+  clock +200
+  expect tree has "shop-ups"
+  expect tree has "upgrade-row-goldmine-1"
+  expect tree has "upgrade-row-townhall-1"
+  tap "shop-tab-walls"
+  clock +200
+  expect tree missing "upgrade-row-goldmine-1"
+  expect tree missing "upgrade-row-townhall-1"
+  expect tree missing "upgrade-row-collector-1"
+  expect tree has "buy-wall"
+  screenshot "artifacts/wave4/shop-walls-667.png"
+  tap "shop-tab-army"
+  clock +200
+  expect tree missing "upgrade-row-goldmine-1"
+  expect tree has "buy-barracks"
+  tap "shop-tab-resources"
+  clock +200
+  tap "upgrade-row-goldmine-1"
+  clock +300
+  tap "up-confirm"
+  clock +300
+  tap "shop-open"
+  clock +300
+  expect tree has "shop-jobs"
+  screenshot "artifacts/wave4/shop-resources-667.png"
+  tap "shop-tab-defenses"
+  clock +200
+  expect tree missing "shop-jobs"
+  expect tree missing "upgrade-row-goldmine-1"
+  resize 844x390
+  clock +300
+  screenshot "artifacts/wave4/shop-defenses-844.png"
+  tap "shop-tab-walls"
+  clock +200
+  expect tree missing "shop-jobs"
+  resize 1440x900
+  clock +300
+  expect tree missing "upgrade-row-goldmine-1"
+  screenshot "artifacts/wave4/shop-walls-1440.png"

@@ -509,7 +509,8 @@ fn whyText(reason: string, short: number): string = grainShort(reason) ? `Need $
 // stone frames, a wood title bar, Baloo 2 with soft shadows, one amber
 // button family. The Research and Army windows use these.
 // The Build list's tab for a building (V-13): resources, defenses, army or walls.
-fn shopCat(key: string): string = key == "wall" ? "walls" : (["goldmine", "collector", "goldstorage", "elixirstorage", "builderhut"].includes(key) ? "resources" : (["barracks", "armycamp", "scholarshall", "chapel", "dragonroost"].includes(key) ? "army" : "defenses"))
+// The Keep's upgrade sits under Resources (wave 4).
+fn shopCat(key: string): string = key == "wall" ? "walls" : (["townhall", "goldmine", "collector", "goldstorage", "elixirstorage", "builderhut"].includes(key) ? "resources" : (["barracks", "armycamp", "scholarshall", "chapel", "dragonroost"].includes(key) ? "army" : "defenses"))
 fn bTitle(): string = "'Baloo 2', 'Lilita One', system-ui, sans-serif"
 fn bBody(): string = "Nunito, system-ui, sans-serif"
 fn bAmber(on: bool): string = on ? "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" : "none"
@@ -679,6 +680,9 @@ component Village
   // The Build list keeps the rows it opened with while it is open (a timer
   // ending must not slide a row under a finger): jobs and Suggested keys.
   state listJobs: number[] = []
+  // The Build list's tab of each job in listJobs (same order), so a job that
+  // finishes while the list is open keeps its tab (wave 4: tabs filter jobs).
+  state listJobTabs: string[] = []
   state listSugg: string[] = []
   state armyOpen = false
   state campOpen = false
@@ -1103,6 +1107,7 @@ component Village
     note = ""
     attackOpen = false
     listJobs = hud.jobs.map(j => j.id)
+    listJobTabs = hud.jobs.map(j => shopCat(j.key))
     listSugg = hud.shop.filter(r => r.group == "suggested").map(r => r.key)
     shopOpen = not shopOpen
     armyOpen = false
@@ -2284,9 +2289,10 @@ component Village
                 StoreTab(tid="shop-tab-defenses", label="Defenses", on=(shopTab == "defenses"), big=big, press=shopTabTo("defenses"))
                 StoreTab(tid="shop-tab-army", label="Army", on=(shopTab == "army"), big=big, press=shopTabTo("army"))
                 StoreTab(tid="shop-tab-walls", label="Walls", on=(shopTab == "walls"), big=big, press=shopTabTo("walls"))
-              if listJobs.length > 0
-                text "In progress" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                for id in listJobs key=id
+              // Wave 4: each tab shows only its own jobs and upgrades.
+              if listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }).length > 0
+                text "In progress" testId="shop-jobs" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+                for id in listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }) key=id
                   for j in hud.jobs.filter(x => x.id == id) key=j.id
                     row testId=`job-${j.id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#fffaf0" box-shadow=bCard()
                       BPic(pic=j.pic, level=j.level, size=44, tid=`job-pic-${j.id}`)
@@ -2298,9 +2304,9 @@ component Village
                   if hud.jobs.filter(x => x.id == id).length == 0
                     row testId=`job-done-${id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#e3f2d0" box-shadow="0 0 0 2px #8bc56a"
                       text "✓ Done" font-family=bTitle() font-size=16 color="#2e6b1c"
-              if hud.ups.length > 0
+              if hud.ups.filter(u => shopCat(u.key) == shopTab).length > 0
                 text "Upgrades ready" testId="shop-ups" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                for u in hud.ups key=`${u.key}-${u.level}`
+                for u in hud.ups.filter(u => shopCat(u.key) == shopTab) key=`${u.key}-${u.level}`
                   UpgradeRow(u=u, press=upgradeFrom(u.id))
               // V-13: the list for the tab chosen at the top: what can be built now,
               // then the rest (at the limit, or "Needs Keep N", still shown).
