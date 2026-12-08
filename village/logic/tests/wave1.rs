@@ -200,11 +200,34 @@ fn crowded_build_timers_never_overlap_at_phone_sizes() {
         sim.post(format!("load 500003000 {K8}"));
         sim.run(300.0);
         assert!(!sim.world().resource::<Ui>().load_failed, "the Keep 8 village loads");
+        // All five masons busy, as the verifier had it: two more upgrades next
+        // to a site already building (the crowded middle).
+        let (first, mut near): (Building, Vec<Building>) = {
+            let t = sim.world().resource::<Town>();
+            let first = t.buildings.iter().find(|b| b.busy()).expect("a site building").clone();
+            let near = t.buildings.iter().filter(|b| !b.busy() && b.kind != Kind::Wall).cloned().collect();
+            (first, near)
+        };
+        near.sort_by_key(|b| (b.x - first.x).pow(2) + (b.z - first.z).pow(2));
+        for b in near {
+            if hud_of(&sim).jobs.len() >= 5 {
+                break;
+            }
+            sim.post(format!("upgrade {}", b.id));
+            sim.run(50.0);
+        }
+        sim.world_mut().resource_mut::<Ui>().selected = 0;
+        sim.run(100.0);
         let jobs = hud_of(&sim).jobs.len();
-        assert!(jobs >= 3, "{jobs} sites building");
+        assert!(jobs >= 5, "{jobs} sites building");
         let boxes = site_boxes(&sim);
         let at = format!("{wd}x{ht}");
         assert!(boxes.iter().any(|b| b.2), "{at}: no timer shows at all: {boxes:?}");
+        // On a phone this village is crowded: some timer had to make way (the
+        // verifier saw three stacked at 667 and 844 before the fix).
+        if wd < 1000.0 {
+            assert!(boxes.iter().any(|b| !b.2), "{at}: nothing crowded, so this test proves nothing: {boxes:?}");
+        }
         no_two_shown_overlap(&boxes, &at);
         // Selected, a site's timer always shows (and the rest still clear it).
         for (id, _, _) in boxes.clone() {

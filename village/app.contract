@@ -2418,7 +2418,8 @@ component Village
                   text "Raids you were in stay in the other player's history, without you in them. Feedback already e-mailed to Conner may stay in his inbox." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
                   text "Removing the Anki add-on stops anything new being sent." font-size=(big ? 14 : 10) line-height=1.3 color="#6b4a2e"
           // M-03: this village moved to another device (a restore code). Play here would be
-          // lost, so a card covers everything (the world takes no taps either): Reload, or a code.
+          // lost, so a card covers everything (the world takes no taps either): only a restore
+          // code from that device brings it back (a reload is refused the same way).
           if hud.moved
             box testId="moved-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190acc" z-index=39
             column testId="moved" aria-label="Your village moved to another device" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? 500 : "min(26rem, calc(100% - 24px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 16px)") overflow-y="auto" box-sizing="border-box" gap=(big ? 10 : 6) padding=(big ? "0px 0px 18px" : "0px 0px 10px") border-radius=(big ? 24 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 4px #e9dcc2, 0 0 0 6px #7b6a52, 0 16px 34px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 align-items="center" z-index=40 animation="Pop 160ms ease-out"
