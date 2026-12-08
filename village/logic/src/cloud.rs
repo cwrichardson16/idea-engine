@@ -96,6 +96,18 @@ pub struct Cloud {
     /// this account once the player said yes and the device is signed in.
     pub anki_claim: String,
     pub anki_claim_sent: String,
+    /// "Erase my data" (migration 020): asked for (sent once signed in), and what the
+    /// confirm window says ("" while nothing is wrong; ERASING while it is out).
+    pub want_erase: bool,
+    pub erase_note: String,
+    /// An erase went out and its answer never came back (or the page was closed while it
+    /// was out; the page keeps this as `erasePending`). If this account no longer signs
+    /// in, the erase finished: start fresh instead of saying "moved".
+    pub erase_sent: bool,
+    /// An earlier erase's answer was lost (offline, or the page was closed): it may have
+    /// finished. Only a successful sign-in (the account still exists) or a done answer
+    /// clears it; a refused erase later (e.g. a run-out token) does not.
+    pub erase_unsure: bool,
 }
 
 /// One feedback report: its kind (`broken`, `idea`, `better`), the player's
@@ -117,6 +129,14 @@ pub const FEEDBACK_QUEUE: usize = 5;
 /// A report the server keeps failing (HTTP 5xx) is dropped after this many tries (~10 minutes).
 const FEEDBACK_TRIES: u32 = 40;
 pub const FEEDBACK_WAITING: &str = "No connection right now: it will send by itself when you're back online.";
+/// What the erase window says while the erase is out.
+pub const ERASING: &str = "Erasing…";
+/// Said when this device's village moved away by a restore code: nothing was erased.
+pub const ERASE_MOVED: &str = "This village moved to another device: erase it from that one. Nothing was erased.";
+/// Said when the connection dropped after the erase went out: it may or may not have finished.
+pub const ERASE_UNSURE: &str = "The connection dropped before the answer came. Tap Erase everything again to finish.";
+/// Said when the erase can't go now: nothing was erased.
+pub const ERASE_OFFLINE: &str = "No connection right now. Nothing was erased: try again when you're online.";
 
 /// The server's view of today's studying (the anki function's `state`).
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -224,6 +244,17 @@ pub fn step(w: &mut World, net: &str) {
     if !c.claim.is_empty() && !raid {
         let code = std::mem::take(&mut c.claim);
         c.send("claim", "", &[&code]);
+        return;
+    }
+    // "Erase my data" goes ahead of everything else once signed in (never mid-raid).
+    if c.want_erase && !c.token.is_empty() && !raid {
+        c.want_erase = false;
+        c.erase_sent = true;
+        let t = c.token.clone();
+        c.send("erase", &t, &["ERASE"]);
+        drop(c);
+        // The page keeps it, so a closed tab still finishes the fresh start next time.
+        w.emit("erase sent".to_string());
         return;
     }
     // Feedback goes once signed in, one at a time; offline, it waits its own retry
@@ -359,6 +390,9 @@ fn answer(w: &mut World, line: &str, now: u64) {
     if kind == "mkcode" || kind == "claim" {
         return restore_answer(w, &kind, what, &rest);
     }
+    if kind == "erase" {
+        return erase_answer(w, what, &rest);
+    }
     if matches!(kind.as_str(), "fboard" | "fadd" | "faccept" | "fremove") {
         if friends::answer(w, &kind, what, &rest) {
             let mut c = w.resource_mut::<Cloud>();
@@ -402,6 +436,11 @@ fn answer(w: &mut World, line: &str, now: u64) {
         "offline" | "error" => {
             let mut c = w.resource_mut::<Cloud>();
             c.wait_until = now + RETRY_MS;
+            // An erase waiting for this sign-in never goes later by itself.
+            if c.want_erase {
+                c.want_erase = false;
+                c.erase_note = ERASE_OFFLINE.into();
+            }
             c.status = if what == "offline" { "📴 offline: saved on this device".into() } else { "☁️ retrying".into() };
         }
         "auth" => {
@@ -409,9 +448,18 @@ fn answer(w: &mut World, line: &str, now: u64) {
             c.token.clear();
             // The account's sign-in no longer works: the village moved to
             // another device. Never upload it into a new account (a copy).
+            // The account no longer signs in after an erase went out: the erase finished.
+            if step == Step::SignIn && c.erase_sent {
+                drop(c);
+                return fresh_start(w);
+            }
             if step == Step::SignIn {
                 c.step = Step::Moved;
                 c.status = "☁️ this village moved to another device".into();
+                if c.want_erase {
+                    c.want_erase = false;
+                    c.erase_note = ERASE_MOVED.into();
+                }
             } else {
                 c.step = Step::SignIn;
             }
@@ -431,6 +479,17 @@ fn answer(w: &mut World, line: &str, now: u64) {
                 let mut c = w.resource_mut::<Cloud>();
                 c.token = rest.first().unwrap_or(&"").to_string();
                 c.step = Step::Fetch;
+                // Still signs in: an erase that went out earlier never finished. Always
+                // settled here (the erase about to go out, if any, marks itself sent again).
+                if c.erase_sent || c.erase_unsure {
+                    c.erase_sent = false;
+                    c.erase_unsure = false;
+                    if !c.want_erase && (c.erase_note == ERASING || c.erase_note == ERASE_UNSURE) {
+                        c.erase_note = "Nothing was erased: try again.".into();
+                    }
+                    drop(c);
+                    w.emit("erase off".to_string());
+                }
             }
             Step::Fetch => fetched(w, &rest),
             Step::Ready => {
@@ -603,6 +662,105 @@ fn restore_answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
             toast(w, format!("Restore: {why}"));
         }
     }
+}
+
+/// `erase ERASE` (Settings' "Erase my data", after the typed confirm): erase every row of
+/// this player on the server and the sign-in, then start fresh here. Nothing is erased
+/// locally until the server says it's done.
+pub fn ask_erase(w: &mut World, word: &str) {
+    if word != "ERASE" || fight::active(w) {
+        return;
+    }
+    let mut c = w.resource_mut::<Cloud>();
+    if c.erase_note == ERASING {
+        return;
+    }
+    // No account was ever made for this device: nothing is on the server, so only the
+    // village here goes.
+    if c.email.is_empty() {
+        drop(c);
+        return fresh_start(w);
+    }
+    if c.step == Step::Moved {
+        // Moved because the erase already finished (its answer was lost): start fresh.
+        if c.erase_sent {
+            drop(c);
+            return fresh_start(w);
+        }
+        c.erase_note = ERASE_MOVED.into();
+        return;
+    }
+    if c.token.is_empty() && c.step != Step::SignIn {
+        c.erase_note = ERASE_OFFLINE.into();
+        return;
+    }
+    c.want_erase = true;
+    c.erase_note = ERASING.into();
+}
+
+fn erase_answer(w: &mut World, what: &str, rest: &[&str]) {
+    let note = match (what, rest.first().copied()) {
+        ("ok", Some("1")) => return fresh_start(w),
+        ("auth", _) => {
+            // The server refused it before erasing anything (a run-out sign-in, or a
+            // village moved by a restore code): not pending any more, so a refused
+            // sign-in after this is never taken as "it finished". Sign in again, then
+            // erase (a moved village then says so: ERASE_MOVED).
+            let mut c = w.resource_mut::<Cloud>();
+            // An earlier lost answer still counts: then the erase may already be done.
+            c.erase_sent = c.erase_unsure;
+            let off = !c.erase_unsure;
+            c.token.clear();
+            c.step = Step::SignIn;
+            c.want_erase = true;
+            drop(c);
+            if off {
+                w.emit("erase off".to_string());
+            }
+            return;
+        }
+        // It went out: it may have finished. `erase_sent` stays, so the next try (or the
+        // next sign-in) settles it.
+        ("offline", _) => {
+            let mut c = w.resource_mut::<Cloud>();
+            c.erase_note = ERASE_UNSURE.into();
+            c.erase_unsure = true;
+            return;
+        }
+        ("error", Some(why)) if why.starts_with("HTTP 404") => "Erasing isn't switched on yet. Nothing was erased.".to_string(),
+        _ => "Couldn't erase right now. Nothing was erased: try again.".to_string(),
+    };
+    // The server answered and erased nothing (one transaction): not pending any more.
+    let mut c = w.resource_mut::<Cloud>();
+    c.erase_note = note;
+    // Unless an earlier answer was lost (that one may have finished).
+    c.erase_sent = c.erase_unsure;
+    let off = !c.erase_unsure;
+    drop(c);
+    if off {
+        w.emit("erase off".to_string());
+    }
+}
+
+/// After an erase: a brand-new village and no account on this device. The page is told
+/// (`erased`) to forget its kept village, account and guide, and goes back to the title;
+/// Play then starts like a first visit (a new account, the first-run guide).
+pub fn fresh_start(w: &mut World) {
+    let now = now_ms(w);
+    let mut town = Town::new();
+    // The new village starts now: nothing banked from before.
+    for b in &mut town.buildings {
+        b.mark = now;
+    }
+    *w.resource_mut::<Lift>() = Lift::default();
+    edit::end(w);
+    w.insert_resource(town);
+    // `loaded` false: nothing is saved or sent until Play loads again.
+    w.insert_resource(Ui::default());
+    w.insert_resource(Cloud::default());
+    w.insert_resource(friends::Friends::default());
+    w.insert_resource(pvp::Pvp::default());
+    w.emit("erased".to_string());
 }
 
 /// The cloud save and the review events waiting for this player.
