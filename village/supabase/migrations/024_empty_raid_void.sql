@@ -5,7 +5,8 @@
 -- 'fighting'). 013's finish_raid_referee voided only a 'scouting' raid with no drops, so this one
 -- was scored: a 0-star loss for the attacker and a defense win, trophies and a log row for the
 -- defender. Now a 'fighting' raid whose result carries no troop, hero or spell drop at all is
--- void like End's: nothing changes for either player. Everything else is 013's function verbatim
+-- void like End's: nothing changes for either player, once per attacker in any 24 hours (a second
+-- is a defeat as before). Everything else is 013's function verbatim
 -- (same signature, so its service-role-only grants stay). An expired lease is unchanged.
 -- Rollback: rollback/024_empty_raid_void_down.sql. Checks: tests/024_empty_raid_void_check.sh.
 
@@ -67,9 +68,15 @@ begin
   -- 024 (F-09): a begun raid (scouting ran out) that the attacker ended with nothing sent at all
   -- (no troop, hero or spell in their own log, only a surrender or nothing) is called off too:
   -- void, no result, no trophies either way, no defense for the defender. Marked 'no_drops'.
+  -- At most one per attacker in any 24 hours (the drops are the client's word, so a hand-made
+  -- request could otherwise void every losing raid): past that it is scored as usual, a defeat.
   if r.status = 'fighting' and not exists (
        select 1 from jsonb_array_elements(case when jsonb_typeof(p_result -> 'drops') = 'array' then p_result -> 'drops' else '[]'::jsonb end) x
-       where not (jsonb_typeof(x) = 'object' and x ? 'surrender')) then
+       where not (jsonb_typeof(x) = 'object' and x ? 'surrender'))
+     and not exists (
+       select 1 from public.raids v
+       where v.attacker = r.attacker and v.id <> r.id and v.status = 'void'
+         and v.result ->> 'void' = 'no_drops' and v.ended_at > now() - interval '24 hours') then
     update public.raids set status = 'void', ended_at = now(), result = jsonb_build_object('void', 'no_drops') where id = r.id;
     return jsonb_build_object('ok', true, 'void', true);
   end if;

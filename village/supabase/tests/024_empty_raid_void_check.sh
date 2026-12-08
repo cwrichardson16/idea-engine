@@ -2,9 +2,12 @@
 # Checks migration 024_empty_raid_void.sql on a LOCAL Supabase stack with 023 applied and 024 not
 # (never production), and leaves the stack as it found it (024 rolled back, test rows gone):
 #   1. before: finish_raid_referee is 013's (production's md5); 024 applies; grants unchanged;
-#   2. a begun ('fighting') raid finished with only a surrender, or with no drops at all, is void:
-#      {ok, void}, status void (marked no_drops), both players' trophies and shields untouched,
-#      no defense for the defender (no done raid, no event);
+#   2. a begun ('fighting') raid finished with only a surrender is void: {ok, void}, status void
+#      (marked no_drops), both players' trophies and shields untouched, no defense for the defender
+#      (no done raid, no event); a repeat answer says void;
+#   2b. once a day: a second no-drop raid by the same attacker inside 24 hours is scored (a
+#      defeat: done, trophies taken); once the first void is over 24 hours old, one voids again;
+#      another player's void doesn't count against this one (their first voids);
 #   3. a begun raid with one troop drop is still scored (done), as before;
 #   4. a scouting raid with no drops is void, as before; a repeat answer is unchanged;
 #   5. rollback/024 restores 013's exact source and its grants.
@@ -82,13 +85,32 @@ out=$(finish "$R" "$A" '{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[
 [ "$(events "$D")" = "$e0" ] || fail "the defender got an event"
 [ "$(qp -c "select count(*) from public.raids where defender = '$D' and status = 'done'")" = 0 ] || fail "a defense was recorded"
 ok "surrender with nothing sent: void (no_drops), trophies and shields unchanged, no defense"
-R2=$(raid "$A" "$D" fighting)
-out=$(finish "$R2" "$A" '{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[],"drops":[],"sprung":[]}')
-[ "$(echo "$out" | jq -c .)" = '{"ok":true,"void":true}' ] || fail "empty drops answer: $out"
-out=$(finish "$R2" "$A" '{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[],"drops":[],"sprung":[]}')
+out=$(finish "$R" "$A" '{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[],"drops":[],"sprung":[]}')
 [ "$(echo "$out" | jq -r .reason)" = void ] || fail "a repeat after void: $out"
-[ "$(tro "$A")" = "$a0" ] && [ "$(tro "$D")" = "$d0" ] || fail "trophies moved (empty)"
-ok "no drops at all: void; a repeat says void"
+ok "a repeat answer after the void says void"
+
+echo "== 2b. once a day"
+EMPTY='{"stars":0,"percent":0,"steps":0,"destroyed":[],"loot":[],"drops":[],"sprung":[]}'
+R2=$(raid "$A" "$D" fighting)
+out=$(finish "$R2" "$A" "$EMPTY")
+[ "$(qp -c "select status from public.raids where id = '$R2'")" = done ] || fail "a second no-drop raid inside 24 h wasn't scored: $out $(state "$R2")"
+[ "$(qp -c "select trophies from public.players where id = '$A'")" -lt "${a0%%|*}" ] || fail "the second one took no trophies: $(tro "$A") vs $a0"
+ok "a second no-drop raid inside 24 hours is a defeat (scored, trophies taken)"
+qp -c "update public.raids set ended_at = now() - interval '25 hours' where attacker = '$A' and status = 'void'" >/dev/null
+R5=$(raid "$A" "$D" fighting)
+out=$(finish "$R5" "$A" "$EMPTY")
+[ "$(echo "$out" | jq -c .)" = '{"ok":true,"void":true}' ] || fail "a void after 24 h: $out"
+[ "$(state "$R5")" = "void|no_drops" ] || fail "status after 24 h: $(state "$R5")"
+ok "once the last void is over 24 hours old, a no-drop raid voids again"
+newp B; newp E
+RB=$(raid "$B" "$E" fighting)
+out=$(finish "$RB" "$B" "$EMPTY")
+[ "$(echo "$out" | jq -c .)" = '{"ok":true,"void":true}' ] || fail "B's void: $out"
+qp -c "update public.raids set ended_at = now() - interval '25 hours' where attacker = '$A' and status = 'void'" >/dev/null
+R6=$(raid "$A" "$D" fighting)
+out=$(finish "$R6" "$A" "$EMPTY")
+[ "$(echo "$out" | jq -c .)" = '{"ok":true,"void":true}' ] || fail "another player's void counted against A: $out"
+ok "another player's void doesn't count against this one"
 
 echo "== 3. begun with a troop: scored as before"
 R3=$(raid "$A" "$D" fighting)

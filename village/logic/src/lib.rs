@@ -840,6 +840,8 @@ pub struct Hud {
     pub raid_cast: u32,
     /// F-09: troops, heroes and spells sent so far (0: Surrender calls it off).
     pub raid_sent: u32,
+    /// F-09: a PvP raid under way and today's call-off already used: Surrender is a defeat.
+    pub raid_void_spent: bool,
     pub raid_bolts_drawn: u32,
     pub raid_sky_kegs: u32,
     /// The no-drop mask as drawn: tiles covered, strips, tiles covered more
@@ -1279,7 +1281,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 12] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies"];
+const NOT_ACTIONS: [&str; 13] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies", "pvpvoid"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1717,7 +1719,7 @@ pub fn command(w: &mut World, cmd: &str) {
     // M-03: this village moved to another device (a restore code). Play here would
     // be lost, so nothing changes the village any more: the page shows a blocking
     // card (Reload, or a restore code). Only the page's own messages still land.
-    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep" | "trophies") {
+    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep" | "trophies" | "pvpvoid") {
         return;
     }
     if cmd == "anki link" {
@@ -5780,6 +5782,7 @@ fn raid_hud(w: &World) -> Hud {
         raid_damage: b.targets.iter().filter(|t| t.kind.scores()).map(|t| ((t.max_hp - t.hp).max(0) / 10) as u32).sum(),
         raid_cast: b.cast,
         raid_sent: b.deployed + b.cast,
+        raid_void_spent: f.pvp && !b.scouting() && pvp::void_spent(w),
         raid_bolts_drawn: f.bolts_drawn,
         raid_sky_kegs: b.targets.iter().filter(|t| t.kind == economy::Kind::AirBomb && !t.alive()).count() as u32,
         raid_mask: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| m.iter().map(|s| s.2 as u32).sum()),

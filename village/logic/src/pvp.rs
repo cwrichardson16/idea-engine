@@ -103,6 +103,10 @@ pub struct Pvp {
     /// A finished raid not yet answered: its id and `finish_raid` result
     /// (kept by the page too, so a reload never loses it).
     pub finish_raid: String,
+    /// F-09: when this device last called off a begun raid (wall ms; the page keeps it), and
+    /// that raid's id until the server answers. The server voids one a day (024).
+    pub last_void: u64,
+    pub called_off: String,
     pub finish: String,
     /// The finish is out or waiting: the result screen says so.
     pub waiting: bool,
@@ -133,6 +137,8 @@ impl Default for Pvp {
             want_begin: false,
             begun: false,
             finish_raid: String::new(),
+            last_void: 0,
+            called_off: String::new(),
             finish: String::new(),
             waiting: false,
             trophies_won: 0,
@@ -227,6 +233,14 @@ pub fn can_attack(w: &World, cost: u32) -> Result<(), String> {
 /// `pvpkeep <raid> <json>` (the page's kept unanswered finish). Returns
 /// whether the command was one.
 pub fn command(w: &mut World, cmd: &str) -> bool {
+    // F-09: the page's kept time of this device's last call-off.
+    if let Some(n) = cmd.strip_prefix("pvpvoid ") {
+        if let Ok(t) = n.trim().parse::<u64>() {
+            let mut p = w.resource_mut::<Pvp>();
+            p.last_void = p.last_void.max(t);
+        }
+        return true;
+    }
     // M-21/F-16: the page's last known trophy count, shown until the server answers
     // (offline it never does, and 0 would be wrong).
     if let Some(n) = cmd.strip_prefix("trophies ") {
@@ -305,6 +319,17 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
 /// goes and the server is told it had no drops (it voids it).
 pub fn call_off(w: &mut World) {
     let raid = w.resource::<Pvp>().raid.clone();
+    // A begun raid (scouting over) uses the day's one call-off; End while scouting doesn't.
+    let begun = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
+    if begun && !raid.is_empty() {
+        let now = crate::wall_ms(w);
+        {
+            let mut p = w.resource_mut::<Pvp>();
+            p.last_void = now;
+            p.called_off = raid.clone();
+        }
+        w.emit(format!("pvpvoid {now}"));
+    }
     leave_raid(w);
     keep_finish(w, &raid, "{\"stars\":0,\"percent\":0,\"steps\":0,\"destroyed\":[],\"loot\":[],\"drops\":[],\"sprung\":[]}");
 }
@@ -565,6 +590,12 @@ fn finished(w: &mut World, rest: &[&str]) {
         std::mem::take(&mut p.finish_raid)
     };
     let shown = w.resource::<Fight>().pvp && w.resource::<Pvp>().raid == raid;
+    // A call-off the server scored after all (a call-off already used today, as another
+    // device may know): say so, honestly.
+    let was_called_off = !raid.is_empty() && std::mem::take(&mut w.resource_mut::<Pvp>().called_off) == raid;
+    if was_called_off && rest.first() == Some(&"1") {
+        toast(w, LOSS_TODAY);
+    }
     let n = |i: usize| rest.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
     if rest.first() == Some(&"1") {
         let trophies = n(5) as i32;
@@ -597,6 +628,18 @@ fn finished(w: &mut World, rest: &[&str]) {
         w.resource_mut::<Pvp>().trophies_won = 0;
         toast(w, NOTHING_SENT);
     }
+}
+
+/// F-09: the server voids at most one call-off per attacker in any 24 hours (024).
+pub const VOID_GAP_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// A second call-off inside the day is a surrender like any other.
+pub const LOSS_TODAY: &str = "Surrender counts as a loss: you already called off an attack today";
+
+/// This device called off a begun raid in the last 24 hours.
+pub fn void_spent(w: &World) -> bool {
+    let last = w.resource::<Pvp>().last_void;
+    last > 0 && crate::wall_ms(w).saturating_sub(last) < VOID_GAP_MS
 }
 
 /// A PvP raid the server voided because nothing was sent (024): no trophies either way.

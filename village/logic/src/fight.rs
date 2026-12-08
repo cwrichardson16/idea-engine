@@ -434,7 +434,9 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             // F-09: nothing sent yet (no troop, hero or spell): the attack is called
             // off, not lost; no result, no trophies or win for the defender.
             let nothing_sent = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.over && b.deployed == 0 && b.cast == 0);
-            if nothing_sent {
+            // PvP: one call-off a day once the battle has begun (024); a second is a defeat.
+            let begun_pvp = w.resource::<Fight>().pvp && w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
+            if nothing_sent && !(begun_pvp && crate::pvp::void_spent(w)) {
                 call_off(w);
                 return Ok(true);
             }

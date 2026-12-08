@@ -261,6 +261,85 @@ fn a_pvp_raid_that_times_out_with_nothing_sent_says_it_did_not_count() {
     assert_eq!(hud_now(&sim).toast, pvp::NOTHING_SENT);
 }
 
+/// Signed in with PvP, a match found and begun (scouting ran out), nothing sent.
+fn begun_pvp_raid() -> Sim<Village> {
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(&mut sim, "1\tok\tTOKEN");
+    net(&mut sim, "2\tok\t0\t\t100,0\t");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    begin_another(&mut sim);
+    sim
+}
+
+fn begin_another(sim: &mut Sim<Village>) {
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(sim, "match");
+    net(sim, &format!("{id}\tok\t1\t{RAID}\tBerry Hill\t1\t120\t24\t6\t5\t400\t400\t{PLAN}"));
+    let id = until(sim, "begin");
+    net(sim, &format!("{id}\tok\t1"));
+    assert!(hud_now(sim).raiding && !hud_now(sim).raid_scouting);
+}
+
+#[test]
+fn one_pvp_call_off_a_day_then_surrender_is_a_defeat_and_says_so() {
+    let mut sim = begun_pvp_raid();
+    assert!(!hud_now(&sim).raid_void_spent);
+    sim.post("surrender");
+    sim.run(200.0);
+    assert!(!hud_now(&sim).has_result, "the first is called off");
+    let kept = sim.take_messages();
+    assert!(kept.iter().any(|m| m.starts_with("pvpvoid ")), "the page keeps when: {kept:?}");
+    let id = until(&mut sim, "finish");
+    net(&mut sim, &format!("{id}\tok\tvoid"));
+    // The second, the same day: Surrender says it counts, and it is a defeat.
+    begin_another(&mut sim);
+    assert!(hud_now(&sim).raid_void_spent && hud_now(&sim).raid_sent == 0);
+    sim.post("surrender");
+    sim.run(2500.0);
+    assert!(hud_now(&sim).has_result, "a defeat this time");
+    let id = until(&mut sim, "finish");
+    assert!(ask(&sim).contains("\"surrender\":true"));
+    net(&mut sim, &format!("{id}\tok\t1\t0\t0\t0\t0\t-6\t0"));
+    assert_eq!(sim.world().resource::<Pvp>().trophies, 94);
+}
+
+#[test]
+fn the_page_kept_call_off_time_counts_after_a_reload() {
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.post(format!("pvpvoid {}", 1_795_850_000_000u64 - 3_600_000));
+    sim.run(100.0);
+    assert!(pvp::void_spent(sim.world()), "an hour ago: today's is used");
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.post(format!("pvpvoid {}", 1_795_850_000_000u64 - 25 * 3_600_000));
+    sim.run(100.0);
+    assert!(!pvp::void_spent(sim.world()), "25 hours ago: free again");
+}
+
+#[test]
+fn a_call_off_the_server_scored_anyway_says_it_counted() {
+    let mut sim = begun_pvp_raid();
+    sim.post("surrender");
+    sim.run(200.0);
+    let id = until(&mut sim, "finish");
+    // Another device used today's call-off: the server scores it (024).
+    net(&mut sim, &format!("{id}\tok\t1\t0\t0\t0\t0\t-6\t0"));
+    assert_eq!(hud_now(&sim).toast, pvp::LOSS_TODAY);
+}
+
 #[test]
 fn raid_loot_that_storage_cannot_hold_is_said() {
     assert_eq!(pvp::loot_line((300, 200), (0, 0)), "⚔️ Raid loot: +300 🪙 +200 🌾");
