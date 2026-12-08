@@ -1652,56 +1652,64 @@ component Village
                     text "Friends you accept see your name, Keep level, trophies and study minutes this week." testId="friends-privacy-line" font-size=(big ? 13 : 10) line-height=1.25 color="#8a6a4a" text-align="center"
                     button class=Press press=openPrivacy testId="friends-privacy-open" padding="2px 6px" border-width=0 background-color="transparent" color="#a8550a" font-family=bTitle() font-size=(big ? 14 : 11) text-decoration="underline"
                       text "Your study data"
+          // The Study panel (style B, QA wave 2 M-04): the wood bar with its ✕, your level
+          // and today's study on the left, Anki's link on the right; the body scrolls and
+          // Close stays on screen under it, even on a 667x375 phone.
           if studyOpen and not hud.raiding
-            column testId="study-panel" animation="Pop 180ms ease-out" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" bottom="calc(env(safe-area-inset-bottom) + 8px)" left="50%" transform="translateX(-50%)" width="min(22rem, calc(100% - 24px))" box-sizing="border-box" overflow-y="auto" gap=8 padding=14 border-radius=16 background-color="#26324af2" border-width=3 border-style="solid" border-color="#f3f6fa" z-index=5
-              text "Study with Anki" font-size=18
-              // Level and XP (1 counted card = 1 XP, uncapped) and Lore (from the card chests).
-              row testId="study-level" gap=10 align-items="center"
-                text `⭐ Level ${hud.player_level}` testId="player-level" font-size=16
-                text `📜 ${fmt(hud.lore)} Lore` testId="study-lore" font-size=15 color="#e1c6ff"
-              box testId="xp-bar" height=10 border-radius=5 background-color="#11192a" overflow="hidden"
-                box width=`${hud.level_pct}%` height=10 background-color="#ffd54f"
-              text `${fmt(hud.level_xp)} of ${fmt(hud.level_need)} XP to level ${hud.player_level + 1} (1 card = 1 XP)` testId="xp-text" font-size=12 color="#cfd8dc"
-              if hud.streak > 0
-                text `🔥 ${hud.streak}-day streak` font-size=13
-              if hud.power_secs > 0
-                text `⚡ Power hour: ${hud.power_time} left` font-size=13 color="#ffe082"
-              if not hud.anki_fetched
-                text "Checking Anki…" testId="anki-loading" font-size=13
-              if hud.anki_fetched and hud.anki_linked
-                text `Today: ${hud.anki_counted}` testId="anki-counted" font-variant-numeric="tabular-nums"
-                text hud.anki_queue testId="anki-queue" font-size=13
-                if hud.anki_gap != ""
-                  text hud.anki_gap testId="anki-gap" font-size=13 color="#ffcc80"
-                // Today's daily card chests: Lore comes only from these.
-                text `Cards today: ${fmt(hud.anki_cards)}` testId="anki-cards" font-variant-numeric="tabular-nums"
-                text hud.anki_card_next testId="anki-card-next" font-size=13 color="#e1c6ff"
-                row testId="card-chests" gap=4 flex-wrap="wrap"
-                  for c in hud.card_chests key=c.tid
-                    column testId=c.tid aria-label=`${c.name} chest at ${c.cards} ${c.cards == 1 ? "card" : "cards"}, ${c.lore} Lore${c.done ? ", opened" : ""}${c.pro ? ", Pro" : ""}` align-items="center" gap=0 padding="4px 6px" min-width=52 border-radius=8 background-color=(c.done ? "#4a3b7a" : "#1d2838") opacity=(c.pro ? 0.55 : 1) border-width=1.5 border-style="solid" border-color=(c.done ? "#e1c6ff" : "#5c6b80")
-                      text (c.done ? `✓ ${c.name}` : (c.pro ? `🔒 ${c.name}` : c.name)) font-size=12
-                      text fmt(c.cards) font-size=12 font-variant-numeric="tabular-nums"
-                      text `+${c.lore} 📜` font-size=12 color="#e1c6ff"
-                text "Every counted card is 1 XP, no limit. Chests at 100, 300 and 600 cards pay Lore for heroes; 1,000 and 1,200 are Pro. An honest Again counts." testId="card-rule" font-size=12 color="#b7f5c0"
-                text (hud.anki_cap > 0 ? `Every counted minute is 1 Knowledge, up to ${hud.anki_cap} ${hud.anki_cap == 1 ? "minute" : "minutes"} a day. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.` : "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.") testId="anki-rule" font-size=13 color="#b7f5c0"
-              if hud.anki_fetched and not hud.anki_linked
-                text "Anki isn't linked yet. Your Anki reviews earn Knowledge (1 per counted minute, up to 90 a day), chests and power hours. On your first link, today's earlier reviews count too." testId="anki-unlinked" font-size=13
-              if hud.anki_code == ""
-                button class=Press min-height=44 press=send("anki link") testId="link-anki" padding=10 border-radius=10 background-color="#1f7a4d"
-                  text (hud.anki_linked ? "Link Anki again (a new computer)" : "Link Anki")
-              else
-                text "Your code (works once, for 10 minutes):" font-size=13
-                text hud.anki_code testId="anki-code" font-size=28 letter-spacing=4 text-align="center"
-                text "1. Install the Stonehaven add-on in desktop Anki and restart Anki." font-size=13
-                text "2. Anki shows a Link Stonehaven window with a QR code: scan it with this phone. Or in Anki: Tools, Stonehaven, Link with a code, and type this code." font-size=13
-                text "3. Study as usual. Phone reviews count after your desktop syncs." font-size=13
-                text "Get the add-on (on a computer):" font-size=13
-                link href="https://stonehaven-spike.vercel.app/stonehaven.ankiaddon" testId="anki-addon-link" font-size=13 color="#9cffc4"
-                  text "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
-              if hud.anki_error != ""
-                text hud.anki_error testId="anki-error" font-size=13 color="#ff8a80"
-              button class=Press min-height=44 press=toggleStudy testId="study-close" padding=8 border-radius=10 background-color="#455a64"
-                text "Close"
+            BDlg(tid="study-panel", label="Study with Anki", title="Study with Anki", titleTid="study-title", sub=(hud.anki_linked ? "Anki is linked: your reviews pay here" : "Link Anki to earn from your reviews"), width=(big ? "min(980px, calc(100% - 72px))" : "calc(100% - 28px)"), big=big, z=6, dim=true, block=false, icon1="knowledge", n1=hud.knowledge, icon2="", n2=0, closeTid="study-x", closeLabel="Close", close=toggleStudy)
+              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 16 : 8) padding=(big ? "16px 20px 10px" : "6px 10px 4px") align-items="flex-start" flex-wrap="wrap"
+                // Level and XP (1 counted card = 1 XP, uncapped) and Lore (from the card chests).
+                column flex="1 1 260px" min-width=0 gap=(big ? 8 : 4) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
+                  row testId="study-level" gap=10 align-items="center" flex-wrap="wrap"
+                    text `⭐ Level ${hud.player_level}` testId="player-level" font-family=bTitle() font-size=(big ? 22 : 17) color="#3d220c"
+                    text `📜 ${fmt(hud.lore)} Lore` testId="study-lore" font-family=bTitle() font-size=(big ? 19 : 15) color="#7a4fb8"
+                  box testId="xp-bar" height=10 flex-shrink=0 border-radius=5 background-color="#e2d2b4" box-shadow="inset 0 1px 2px #6e502840" overflow="hidden"
+                    box width=`${hud.level_pct}%` height=10 background-color="#f7a42c"
+                  text `${fmt(hud.level_xp)} of ${fmt(hud.level_need)} XP to level ${hud.player_level + 1} (1 card = 1 XP)` testId="xp-text" font-size=(big ? 14 : 11) color="#8a6a4a"
+                  if hud.streak > 0
+                    text `🔥 ${hud.streak}-day streak` font-family=bTitle() font-size=(big ? 16 : 13) color="#a8550a"
+                  if hud.power_secs > 0
+                    text `⚡ Power hour: ${hud.power_time} left` font-family=bTitle() font-size=(big ? 16 : 13) color="#a8550a"
+                  if not hud.anki_fetched
+                    text "Checking Anki…" testId="anki-loading" font-size=13 color="#8a6a4a"
+                  if hud.anki_fetched and hud.anki_linked
+                    text `Today: ${hud.anki_counted}` testId="anki-counted" font-family=bTitle() font-size=(big ? 17 : 14) color="#3d220c" font-variant-numeric="tabular-nums"
+                    text hud.anki_queue testId="anki-queue" font-size=(big ? 14 : 12) color="#6b4a2e"
+                    if hud.anki_gap != ""
+                      text hud.anki_gap testId="anki-gap" font-size=(big ? 14 : 12) color="#a8550a"
+                    // Today's daily card chests: Lore comes only from these.
+                    text `Cards today: ${fmt(hud.anki_cards)}` testId="anki-cards" font-family=bTitle() font-size=(big ? 17 : 14) color="#3d220c" font-variant-numeric="tabular-nums"
+                    text hud.anki_card_next testId="anki-card-next" font-size=(big ? 14 : 12) color="#7a4fb8"
+                    row testId="card-chests" gap=5 flex-wrap="wrap"
+                      for c in hud.card_chests key=c.tid
+                        column testId=c.tid aria-label=`${c.name} chest at ${c.cards} ${c.cards == 1 ? "card" : "cards"}, ${c.lore} Lore${c.done ? ", opened" : ""}${c.pro ? ", Pro" : ""}` align-items="center" gap=0 padding="3px 7px" min-width=56 border-radius=10 background-color=(c.done ? "#efe4fb" : "#f3e6cb") box-shadow=(c.done ? "0 0 0 2px #b18ee0" : "0 0 0 1.5px #d6c3a0") opacity=(c.pro ? 0.6 : 1)
+                          text (c.done ? `✓ ${c.name}` : (c.pro ? `🔒 ${c.name}` : c.name)) font-family=bTitle() font-size=12 color="#3d220c" white-space="nowrap"
+                          text fmt(c.cards) font-size=11 font-variant-numeric="tabular-nums" color="#8a6a4a"
+                          text `+${c.lore} 📜` font-size=11 color="#7a4fb8"
+                    text "Every counted card is 1 XP, no limit. Chests at 100, 300 and 600 cards pay Lore for heroes; 1,000 and 1,200 are Pro. An honest Again counts." testId="card-rule" font-size=(big ? 13 : 11) color="#2e6b1c"
+                    text (hud.anki_cap > 0 ? `Every counted minute is 1 Knowledge, up to ${hud.anki_cap} ${hud.anki_cap == 1 ? "minute" : "minutes"} a day. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.` : "Every counted minute is 1 Knowledge. Chests at 10, 30, 60 and 90 minutes, and one for clearing your queue.") testId="anki-rule" font-size=(big ? 13 : 11) color="#2e6b1c"
+                // Linking Anki: the add-on, the one-time code, and any error.
+                column flex="1 1 260px" min-width=0 gap=(big ? 8 : 4) padding=(big ? 14 : 8) border-radius=(big ? 18 : 12) background-color="#fffaf0" box-shadow=bCard()
+                  text (hud.anki_linked ? "Your Anki" : "Link your Anki") font-family=bTitle() font-size=(big ? 20 : 15) color="#3d220c"
+                  if hud.anki_fetched and not hud.anki_linked
+                    text "Anki isn't linked yet. Your Anki reviews earn Knowledge (1 per counted minute, up to 90 a day), chests and power hours. On your first link, today's earlier reviews count too." testId="anki-unlinked" font-size=(big ? 14 : 12) line-height=1.3 color="#6b4a2e"
+                  if hud.anki_code == ""
+                    BBtn(tid="link-anki", kind="amber", dis=false, big=big, h=(big ? 50 : 40), min=0, label=(hud.anki_linked ? "Link Anki again (a new computer)" : "Link Anki"), press=send("anki link"))
+                      text (hud.anki_linked ? "Link Anki again (a new computer)" : "Link Anki")
+                  else
+                    text "Your code (works once, for 10 minutes):" font-size=(big ? 14 : 12) color="#8a6a4a"
+                    text hud.anki_code testId="anki-code" font-family=bTitle() font-size=(big ? 32 : 24) letter-spacing=4 text-align="center" color="#3d220c" padding="2px 8px" border-radius=12 background-color="#f3e6cb"
+                    text "1. Install the Stonehaven add-on in desktop Anki and restart Anki." font-size=(big ? 14 : 12) color="#6b4a2e"
+                    text "2. Anki shows a Link Stonehaven window with a QR code: scan it with this phone. Or in Anki: Tools, Stonehaven, Link with a code, and type this code." font-size=(big ? 14 : 12) color="#6b4a2e"
+                    text "3. Study as usual. Phone reviews count after your desktop syncs." font-size=(big ? 14 : 12) color="#6b4a2e"
+                    text "Get the add-on (on a computer):" font-size=(big ? 14 : 12) color="#8a6a4a"
+                    link href="https://stonehaven-spike.vercel.app/stonehaven.ankiaddon" testId="anki-addon-link" font-size=(big ? 14 : 12) color="#a8550a" text-decoration="underline"
+                      text "stonehaven-spike.vercel.app/stonehaven.ankiaddon"
+                  if hud.anki_error != ""
+                    text hud.anki_error testId="anki-error" font-size=13 color="#c0392b"
+              row flex-shrink=0 justify-content="flex-end" padding=(big ? "8px 20px 16px" : "4px 10px 8px")
+                BBtn(tid="study-close", kind="stone", dis=false, big=big, h=(big ? 50 : 40), min=110, label="Close", press=toggleStudy)
+                  text "Close"
           // Heroes (style B, owner 2026-12-03 #14): wood title bar with the Lore, a cream
           // card per hero side by side (landscape), its look (dk60: a new look every 10
           // levels), stats now → next, ability and one amber Level up button.
