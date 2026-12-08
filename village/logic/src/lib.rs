@@ -4340,6 +4340,10 @@ pub fn hud_zones(view: Vec2) -> Vec<[f32; 4]> {
 /// tag is 170 wide with a 16 px level line, so 130 px keeps it at ~12 px).
 const SEL_MIN_PX: f32 = 130.0;
 
+/// How far a collect bubble or a Z bobs up (app.contract's `Doze`), in CSS px:
+/// their boxes are counted that much taller when labels make way (wave 4).
+const DOZE_LIFT_PX: f32 = 6.0;
+
 /// How wide the side buttons' columns are (Study tab and Attack's column on the
 /// left, Store/Edit/Settings on the right), in CSS px at the phone scale (V-09).
 const SIDE_BAND: f32 = 66.0;
@@ -4402,14 +4406,15 @@ fn place_labels(w: &mut World) {
             if name.starts_with("bubble-") {
                 let at = w.get::<Transform>(e).map(|t| t.position).unwrap_or(centre);
                 if let Some((p, wpx)) = px(at, placed.width) {
-                    bubbles.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15, p.x + wpx / 2.0, p.y]));
+                    // Its box reaches DOZE_LIFT_PX higher: the bubble bobs up that far (app.contract's Doze).
+                    bubbles.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15 - DOZE_LIFT_PX, p.x + wpx / 2.0, p.y]));
                 }
                 continue;
             }
             if name.starts_with("z-") {
                 let at = centre + Vec3::new(0.6, label_height(kind, level) - 0.4, -0.6);
                 if let Some((p, wpx)) = px(at, placed.width) {
-                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2, p.x + wpx / 2.0, p.y]));
+                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2 - DOZE_LIFT_PX, p.x + wpx / 2.0, p.y]));
                 }
                 continue;
             }

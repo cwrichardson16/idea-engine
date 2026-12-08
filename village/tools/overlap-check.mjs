@@ -211,6 +211,9 @@ async function open(state, [w, h]) {
 
 async function check(state, page, [w, h]) {
   if (page.viewportSize().width !== w) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(600); }
+  // Measure the settled screen: wait (up to 4 s) for every finite animation (a window
+  // popping in, the chest's Collect sliding up) to end; looping ones (a dozing Z) don't count.
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity), null, { timeout: 4000 }).catch(() => {});
   const shot = join(OUT, `${state.name}-${w}.png`);
   await page.screenshot({ path: shot });
   const m = await page.evaluate(measure);
