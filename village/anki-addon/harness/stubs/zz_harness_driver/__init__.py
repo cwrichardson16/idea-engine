@@ -612,9 +612,9 @@ def night(_p=None):
     mw.deckBrowser.refresh()
 
     def after(p):
-        panel_shot("panel-night.png")
         check("night_mode_draw_ok", p["panel"] and p["decks"] >= 70, p["night"])
-        unlinked()
+        # the next steps change the panel, so they wait until the night picture is taken
+        panel_shot("panel-night.png", lambda n: unlinked())
 
     QTimer.singleShot(1200, lambda: wait_for(lambda p: p.get("panel") and p.get("decks", 0) >= 70, after, "night"))
 
