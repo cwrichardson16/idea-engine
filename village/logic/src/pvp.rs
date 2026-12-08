@@ -76,6 +76,8 @@ pub struct Pvp {
     /// PvP is on: `live` AND the server's `get_state` carries the `pvp` block.
     pub on: bool,
     pub trophies: u32,
+    /// The server has given `trophies` this session (until then it is the page's kept count).
+    pub trophies_known: bool,
     /// My shield's end in Unix ms (0: none), from `get_state`'s block.
     pub shield_until: u64,
     /// A search is out (Find a Match or Next): the HUD shows "Searching".
@@ -224,6 +226,17 @@ pub fn can_attack(w: &World, cost: u32) -> Result<(), String> {
 /// `pvpkeep <raid> <json>` (the page's kept unanswered finish). Returns
 /// whether the command was one.
 pub fn command(w: &mut World, cmd: &str) -> bool {
+    // M-21/F-16: the page's last known trophy count, shown until the server answers
+    // (offline it never does, and 0 would be wrong).
+    if let Some(n) = cmd.strip_prefix("trophies ") {
+        let mut p = w.resource_mut::<Pvp>();
+        if !p.trophies_known {
+            if let Ok(t) = n.trim().parse() {
+                p.trophies = t;
+            }
+        }
+        return true;
+    }
     if let Some(rest) = cmd.strip_prefix("pvpkeep") {
         // At load: a raid the server hasn't answered yet goes again.
         if let Some((raid, json)) = rest.trim().split_once(' ') {

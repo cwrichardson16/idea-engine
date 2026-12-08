@@ -745,6 +745,12 @@ component Village
   state cred = "" persist
   // A PvP raid's result the server hasn't answered yet (pvp.rs): sent again after a reload.
   state pvpKept = "" persist
+  // M-21/F-16: the last trophy count the server gave (the world says `trophies N`), shown
+  // until it answers again (offline, it never does).
+  state trophiesKept = "" persist
+  // M-22: an erase just finished: the title says so once (gone on Play or a reload).
+  state justErased = false
+  derive offline = hud.cloud.startsWith("📴")
   // First-run guide: shown once to a brand-new player (no village and no account on this
   // device when Play is pressed), remembered here on the device, not in the save.
   // Settings has "Replay guide". Steps 0-4.
@@ -841,6 +847,7 @@ component Village
     nav = replace(nav, "/")
 
   action play
+    justErased = false
     playing = true
     if village == "" and cred == "" and not guideSeen
       guideStep = 0
@@ -850,6 +857,8 @@ component Village
       postMessage(`cred ${cred}`, "world")
     if pvpKept != ""
       postMessage(`pvpkeep ${pvpKept}`, "world")
+    if trophiesKept != ""
+      postMessage(`trophies ${trophiesKept}`, "world")
     if erasePending
       postMessage("erase pending", "world")
     postMessage(`tz ${time.utcOffset}`, "world")
@@ -868,6 +877,8 @@ component Village
       village = t.slice(5)
     if t.startsWith("pvpkeep ")
       pvpKept = t.slice(8)
+    if t.startsWith("trophies ")
+      trophiesKept = t.slice(9)
     // Everything of this player was erased on the server: forget the kept village, the
     // account and the guide, and go back to the title; Play starts like a first visit.
     if t == "erase sent"
@@ -879,6 +890,8 @@ component Village
       village = ""
       cred = ""
       pvpKept = ""
+      trophiesKept = ""
+      justErased = true
       guideSeen = false
       eraseDraft = ""
       eraseOpen = false
@@ -1522,7 +1535,8 @@ component Village
                   box margin-left=-10 height=32 width=180 box-sizing="border-box" padding-left=18 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" position="relative" overflow="hidden"
                     box position="absolute" left=3 right=3 top=3 bottom=3 border-radius=6 background-color="#6cc0ee"
                     box position="absolute" left=3 right=3 top=3 height=9 border-radius=6 background-color="#ffffff40"
-                    text "My village" testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
+                    // M-21/F-16: offline, the name bar says so (the village still plays and saves here).
+                    text (offline ? "📴 Offline" : "My village") testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
               // The player's PvP trophies as the server holds them (players.trophies), the
               // same number as their row on the friends board; campaign stars are on the Campaign card.
               row testId="hud-trophies" gap=0 align-items="center"
@@ -1846,7 +1860,7 @@ component Village
                     FriendsTab(tid="friends-tab-study", label="Study this week", on=(friendsTab == "study"), big=big, press=friendsTabTo("study"))
                   column testId="friends-list" flex=1 min-height=0 overflow-y="auto" gap=(big ? 8 : 5) padding="3px 3px 4px"
                     if not hud.friends_fetched
-                      text (hud.friend_note != "" ? hud.friend_note : "Loading the board…") testId="friends-loading" padding=10 text-align="center" font-size=(big ? 16 : 12) color="#8a6a4a"
+                      text (hud.friend_note != "" ? hud.friend_note : (offline ? "You're offline. The board shows when you're connected again." : "Loading the board…")) testId="friends-loading" padding=10 text-align="center" font-size=(big ? 16 : 12) color="#8a6a4a"
                     else
                       for r in (friendsTab == "study" ? hud.friends_study : hud.friends) key=r.tid
                         FriendLine(r=r, study=(friendsTab == "study"), big=big, sure=(friendSure == r.id), remove=friendRemove(r.id))
@@ -1952,7 +1966,7 @@ component Village
                   if hud.power_secs > 0
                     text `⚡ Power hour: ${hud.power_time} left` font-family=bTitle() font-size=(big ? 16 : 13) color="#a8550a"
                   if not hud.anki_fetched
-                    text "Checking Anki…" testId="anki-loading" font-size=13 color="#8a6a4a"
+                    text (offline ? "You're offline. Your Anki progress shows when you're connected again." : "Checking Anki…") testId="anki-loading" font-size=13 color="#8a6a4a"
                   if hud.anki_fetched and hud.anki_linked
                     text `Today: ${hud.anki_counted}` testId="anki-counted" font-family=bTitle() font-size=(big ? 17 : 14) color="#3d220c" font-variant-numeric="tabular-nums"
                     text hud.anki_queue testId="anki-queue" font-size=(big ? 14 : 12) color="#6b4a2e"
@@ -2869,6 +2883,10 @@ component Village
         column width="100%" height="100%" box-sizing="border-box" padding=24 align-items="center" justify-content="center" gap=18 background-color="#b9dcf2" background-image="linear-gradient(180deg, #9fcdee 0%, #d6ecf7 100%)"
           text "Stonehaven" font-size=48 color="#ffffff" text-shadow="0 3px 2px #2c5a86"
           text "a base builder powered by your studying" font-size=15 color="#ffffff"
+          if justErased
+            column testId="erased-note" role="status" max-width="26rem" align-items="center" gap=4 padding="10px 16px" border-radius=14 background-color="#fffaf0" border-width=2 border-style="solid" border-color="#3d220c"
+              text "Account erased" testId="erased-title" font-size=18 color="#3d220c"
+              text "Your village, progress and account are gone from this device and our server. Play starts fresh." font-size=13 text-align="center" color="#6b4a2e"
           column width="100%" max-width="26rem" align-items="center" gap=8
             text "Build your keep. Mints and Farms fill over time: tap them to collect." width="100%" text-align="center" font-size=14
             text "Masons take time to build. Studying earns Knowledge, which finishes timers early." width="100%" text-align="center" font-size=14

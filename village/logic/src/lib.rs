@@ -1277,7 +1277,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 11] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest"];
+const NOT_ACTIONS: [&str; 12] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1706,7 +1706,7 @@ pub fn command(w: &mut World, cmd: &str) {
     // M-03: this village moved to another device (a restore code). Play here would
     // be lost, so nothing changes the village any more: the page shows a blocking
     // card (Reload, or a restore code). Only the page's own messages still land.
-    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep") {
+    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep" | "trophies") {
         return;
     }
     if cmd == "anki link" {

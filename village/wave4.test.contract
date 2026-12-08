@@ -123,3 +123,52 @@ test "Wave 4: a campaign surrender with nothing sent calls the attack off, with 
   expect tree missing "result-stars"
   expect text "toast" == "Attack called off: no troops were sent, so nothing is lost."
   screenshot "artifacts/wave4/surrender-called-off-667.png"
+
+test "Wave 4: offline, the board says so (not loading forever) and the trophies stay the last known (667, 844)"
+  stored guideSeen true
+  stored trophiesKept "120"
+  size 667x375
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +20000
+  clock data
+  clock +500
+  expect text "hud-trophy-count" == "120"
+  expect text "hud-name" == "📴 Offline"
+  tap "friends-open"
+  clock +500
+  clock data
+  clock +500
+  expect text "friends-loading" == "You're offline. The board shows when you're connected again."
+  screenshot "artifacts/wave4/offline-board-667.png"
+  tap "friends-close"
+  clock +300
+  resize 844x390
+  clock +300
+  expect text "hud-trophy-count" == "120"
+  screenshot "artifacts/wave4/offline-844.png"
+
+test "Wave 4: online, the server's trophy count wins and is kept for next time (844)"
+  stored guideSeen true
+  stored trophiesKept "120"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":133,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect text "hud-trophy-count" == "133"
+  expect state trophiesKept == "133"
+  expect text "hud-name" == "My village"

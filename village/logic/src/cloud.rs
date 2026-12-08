@@ -829,14 +829,20 @@ fn fetched(w: &mut World, rest: &[&str]) {
         0..=3 => ("", rest.get(2).copied().unwrap_or("")),
         _ => (rest[2], rest[3]),
     };
+    let mut told_trophies: Option<u32> = None;
     {
         let log_open = w.resource::<dlog::Log>().watch;
         let mut p = w.resource_mut::<pvp::Pvp>();
         // The ship switch AND the server's block (pvp.rs `PVP_LIVE`).
         p.on = p.live && !pvp_block.is_empty();
         let mut f = pvp_block.split(',');
-        if let Some(t) = f.next().and_then(|t| t.parse().ok()) {
+        if let Some(t) = f.next().and_then(|t| t.parse::<u32>().ok()) {
+            // M-21/F-16: the page keeps the count, shown before the server answers next time.
+            if !p.trophies_known || p.trophies != t {
+                told_trophies = Some(t);
+            }
             p.trophies = t;
+            p.trophies_known = true;
         }
         // The log button's badge: defenses not yet seen in the log (022 marks them as it reads).
         if !pvp_block.is_empty() {
@@ -847,6 +853,9 @@ fn fetched(w: &mut World, rest: &[&str]) {
         if !pvp_block.is_empty() {
             p.shield_until = f.nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
         }
+    }
+    if let Some(t) = told_trophies {
+        w.emit(format!("trophies {t}"));
     }
     let take = {
         let c = w.resource::<Cloud>();
