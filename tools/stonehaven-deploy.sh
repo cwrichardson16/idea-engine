@@ -7,7 +7,7 @@
 set -euo pipefail
 DIST="${1:?release-dist dir}"
 S=/private/tmp/claude-501/-Users-connerrichardson-Projects-idea-engine/2450836a-499e-482d-919d-4a3f50256f74/scratchpad
-D="${STONEHAVEN_SITE_DIR:-$S/stonehaven-spike}"
+D="${STONEHAVEN_SITE_DIR:-/Users/connerrichardson/Projects/stonehaven-site}"
 URL=https://stonehaven-spike.vercel.app
 FILES="app.wasm gpu_bg.wasm stonehaven.ankiaddon stonehaven-addon.json"
 B="$D-backup-$(date +%Y%m%d-%H%M%S)"; cp -a "$D" "$B"; echo "backup: $B"
