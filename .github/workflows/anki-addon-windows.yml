@@ -39,8 +39,6 @@ jobs:
         shell: bash
     env:
       PYTHONIOENCODING: utf-8
-      TMP: ${{ runner.temp }}
-      TEMP: ${{ runner.temp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +62,9 @@ jobs:
 
       - name: Real Anki harness (windowed)
         timeout-minutes: 8
+        env:
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: |
           mkdir -p out
           python village/anki-addon/harness/run.py --out out --window 2>&1 | tee out/run.log
