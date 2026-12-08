@@ -18,7 +18,7 @@ Stonehaven is a study game med students actually want: Anki study visibly powers
 4. Later: clans, more heroes (Plague Doctor K6, Huntress/Archmage K8), weekly card league.
 
 ## OWNER-ONLY / HELD
-- Real-phone check of load time. Live ≈7MB, ~10.5s measured on throttled desktop Chrome (qa/PERF-PLAN.md); ~9.3s only after the knight texture is sent compressed. Never measured on a phone.
+- Real-phone check of load time. 12-07 measure on the older build 72f0122 (local copy with live compression, throttled desktop Chrome; qa/PERF-PLAN.md): ≈7MB, ~10.5s, just over the 10s bar; ~9.3s only once the knight texture is sent compressed. The current live build is not measured; never measured on a phone.
 - Knight texture (1.4MB, sent uncompressed): build chat should first try PERF-PLAN option A (a vercel.json header in ~/Projects/stonehaven-site so the server compresses it; no look change; check with curl on a preview). Only if that fails is shrinking the texture an art call for the owner.
 - Email login: owner said LATER (needs a domain + Resend account).
 - AnkiWeb listing, payments/Pro: held.
