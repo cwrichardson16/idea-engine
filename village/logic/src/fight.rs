@@ -431,6 +431,13 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             Ok(true)
         }
         "surrender" => {
+            // F-09: nothing sent yet (no troop, hero or spell): the attack is called
+            // off, not lost; no result, no trophies or win for the defender.
+            let nothing_sent = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.over && b.deployed == 0 && b.cast == 0);
+            if nothing_sent {
+                call_off(w);
+                return Ok(true);
+            }
             let mut f = w.resource_mut::<Fight>();
             let at = f.battle.as_ref().filter(|b| !b.over).map(|b| b.scout + b.tick);
             if let (true, Some(at)) = (f.pvp, at) {
@@ -454,6 +461,24 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         _ => Ok(false),
     }
 }
+
+/// F-09: a raid surrendered before anything was sent goes home with no result.
+/// A campaign level simply closes; another player's village is left as End
+/// leaves it while scouting (the server voids it: migration 024 voids a begun
+/// raid with no drops too).
+pub fn call_off(w: &mut World) {
+    if w.resource::<Fight>().pvp {
+        crate::pvp::call_off(w);
+    } else {
+        let mut f = w.resource_mut::<Fight>();
+        f.battle = None;
+        f.result = None;
+        f.log.clear();
+    }
+    crate::toast(w, CALLED_OFF);
+}
+
+pub const CALLED_OFF: &str = "Attack called off: no troops were sent, so nothing is lost.";
 
 /// Dev drop's first choice: the map's middle (once beside level 1's Ballista).
 pub const DEV_DROP: (i32, i32) = (22, 21);

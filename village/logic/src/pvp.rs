@@ -287,6 +287,14 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
     }
 }
 
+/// F-09: Surrender with nothing sent, after scouting ran out: as End, the raid
+/// goes and the server is told it had no drops (it voids it).
+pub fn call_off(w: &mut World) {
+    let raid = w.resource::<Pvp>().raid.clone();
+    leave_raid(w);
+    keep_finish(w, &raid, "{\"stars\":0,\"percent\":0,\"steps\":0,\"destroyed\":[],\"loot\":[],\"drops\":[],\"sprung\":[]}");
+}
+
 /// The scouted battle goes (Next or End before the first drop).
 fn leave_raid(w: &mut World) {
     let mut f = w.resource_mut::<Fight>();

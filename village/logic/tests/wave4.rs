@@ -1,6 +1,14 @@
-//! QA wave 4: toasts wait under the chest moment.
+//! QA wave 4: toasts wait under the chest moment and queue in one lane; a
+//! surrender with nothing sent calls the attack off (F-09).
 use exact_game::*;
+use village_logic::cloud::Cloud;
+use village_logic::economy::*;
+use village_logic::fight::{self, Fight};
+use village_logic::pvp::{self, Pvp};
 use village_logic::*;
+
+const RAID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const PLAN: &str = "townhall.1.20.20.0.0.0,goldstorage.1.10.10.400.0.0,elixirstorage.1.30.10.0.400.0";
 
 fn new_sim() -> Sim<Village> {
     exact_game::sim_with_art!(Options::default()).unwrap()
@@ -74,4 +82,120 @@ fn without_a_chest_toasts_are_unchanged() {
     sim.post("chest done");
     sim.run(100.0);
     assert_eq!(toast_now(&sim), "", "no chest, nothing held");
+}
+
+fn net(sim: &mut Sim<Village>, line: &str) {
+    sim.bind(
+        &[Value::Number(7.0), Value::Bool(false), Value::Bool(false), Value::Number(1_795_850_000_000.0), Value::str(line)],
+        None,
+    )
+    .unwrap();
+    sim.run(100.0);
+}
+
+fn ask(sim: &Sim<Village>) -> String {
+    sim.world().resource::<Cloud>().ask.clone()
+}
+
+fn until(sim: &mut Sim<Village>, kind: &str) -> u64 {
+    for _ in 0..400 {
+        let a = ask(sim);
+        let mut f = a.split('\t');
+        let (id, k) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+        if k == kind {
+            return id.parse().unwrap();
+        }
+        match k {
+            "save" => net(sim, &format!("{id}\tok\t2")),
+            "state" => net(sim, &format!("{id}\tok\t2\t\t100,0\t")),
+            "" => {
+                sim.run(1000.0);
+            }
+            other => panic!("unexpected ask {other}: {a:?}"),
+        }
+    }
+    panic!("never asked for {kind}");
+}
+
+fn hud_now(sim: &Sim<Village>) -> Hud {
+    let w = sim.world();
+    hud(w, now_ms(w), String::new())
+}
+
+#[test]
+fn a_campaign_surrender_with_nothing_sent_is_called_off_not_lost() {
+    let mut sim = new_sim();
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.post("attack 0");
+    sim.run(500.0);
+    let h = hud_now(&sim);
+    assert!(h.raiding && h.raid_sent == 0);
+    sim.post("surrender");
+    sim.run(200.0);
+    let h = hud_now(&sim);
+    assert!(!h.raiding && !h.has_result, "no Defeat card: the attack is called off");
+    assert!(sim.world().resource::<Fight>().battle.is_none());
+    assert_eq!(sim.world().resource::<Town>().army[0], 10, "the army is all still home");
+    assert_eq!(h.toast, fight::CALLED_OFF);
+}
+
+#[test]
+fn a_campaign_surrender_after_a_drop_is_still_a_defeat() {
+    let mut sim = new_sim();
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.post("attack 0");
+    sim.run(500.0);
+    sim.post("tap 0 22");
+    sim.run(200.0);
+    assert_eq!(hud_now(&sim).raid_sent, 1);
+    sim.post("surrender");
+    sim.run(200.0);
+    assert!(hud_now(&sim).has_result, "a surrender after sending troops ends the battle as before");
+}
+
+#[test]
+fn a_pvp_surrender_with_nothing_sent_after_scouting_tells_the_server_no_drops() {
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(&mut sim, "1\tok\tTOKEN");
+    net(&mut sim, "2\tok\t0\t\t100,0\t");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match");
+    net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tBerry Hill\t1\t120\t24\t6\t5\t400\t400\t{PLAN}"));
+    // Scouting runs out with nothing dropped: the battle clock starts and begin_raid goes.
+    for _ in 0..40 {
+        sim.run(1000.0);
+        if !hud_now(&sim).raid_scouting {
+            break;
+        }
+    }
+    let id = until(&mut sim, "begin");
+    net(&mut sim, &format!("{id}\tok\t1"));
+    let _ = sim.take_messages();
+    let h = hud_now(&sim);
+    assert!(h.raiding && h.pvp && !h.raid_scouting && h.raid_sent == 0);
+    sim.post("surrender");
+    sim.run(200.0);
+    let h = hud_now(&sim);
+    assert!(!h.raiding && !h.has_result, "called off: no result card");
+    assert_eq!(sim.world().resource::<Town>().army[0], 10);
+    let kept = sim.take_messages();
+    assert!(kept.iter().any(|m| m.starts_with(&format!("pvpkeep {RAID} {{")) && m.contains("\"drops\":[]")), "{kept:?}");
+    let id = until(&mut sim, "finish");
+    let a = ask(&sim);
+    assert!(a.contains(&format!("\tfinish\tTOKEN\t{RAID}\t")) && a.contains("\"drops\":[]"), "{a}");
+    // The server voids it (024): nothing changes here either.
+    net(&mut sim, &format!("{id}\tok\tvoid"));
+    assert_eq!(sim.world().resource::<Pvp>().finish, "");
 }

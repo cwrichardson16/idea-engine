@@ -92,3 +92,34 @@ test "Wave 4: a toast waits under the chest moment and shows once it closes (667
   expect tree missing "chest-moment"
   expect tree has "toast"
   screenshot "artifacts/wave4/chest-after-844.png"
+
+test "Wave 4: a campaign surrender with nothing sent calls the attack off, with no Defeat (844, 667)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-node-0"
+  clock +200
+  tap "camp-attack"
+  clock +800
+  tap "surrender"
+  clock +200
+  expect text "surrender-title" == "Go home?"
+  expect text "surrender-line" == "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender."
+  resize 667x375
+  clock +200
+  expect layout "surrender-window" bottom <= 375
+  screenshot "artifacts/wave4/surrender-nothing-667.png"
+  tap "surrender-yes"
+  clock +600
+  expect tree missing "surrender"
+  expect tree missing "result-stars"
+  expect text "toast" == "Attack called off: no troops were sent, so nothing is lost."
+  screenshot "artifacts/wave4/surrender-called-off-667.png"

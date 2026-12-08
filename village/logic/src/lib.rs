@@ -836,6 +836,8 @@ pub struct Hud {
     /// cast, Thunderbolt bolts drawn, and Sky Kegs gone off.
     pub raid_damage: u32,
     pub raid_cast: u32,
+    /// F-09: troops, heroes and spells sent so far (0: Surrender calls it off).
+    pub raid_sent: u32,
     pub raid_bolts_drawn: u32,
     pub raid_sky_kegs: u32,
     /// The no-drop mask as drawn: tiles covered, strips, tiles covered more
@@ -5736,6 +5738,7 @@ fn raid_hud(w: &World) -> Hud {
             .collect(),
         raid_damage: b.targets.iter().filter(|t| t.kind.scores()).map(|t| ((t.max_hp - t.hp).max(0) / 10) as u32).sum(),
         raid_cast: b.cast,
+        raid_sent: b.deployed + b.cast,
         raid_bolts_drawn: f.bolts_drawn,
         raid_sky_kegs: b.targets.iter().filter(|t| t.kind == economy::Kind::AirBomb && !t.alive()).count() as u32,
         raid_mask: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| m.iter().map(|s| s.2 as u32).sum()),

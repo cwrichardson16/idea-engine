@@ -417,6 +417,7 @@ shape Hud
   spells_ready: number
   raid_damage: number
   raid_cast: number
+  raid_sent: number
   raid_bolts_drawn: number
   raid_sky_kegs: number
   raid_mask: number
@@ -2791,14 +2792,15 @@ component Village
           // the title bar says Victory or Defeat; the loot shows once (F-10); the button
           // says where it goes.
           if surrAsk and hud.raiding and not hud.has_result
-            BDlg(tid="surrender-window", label="Surrender?", title="Surrender?", titleTid="surrender-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="surrender-close", closeLabel="Keep fighting", close=keepFighting)
+            BDlg(tid="surrender-window", label="Surrender?", title=(hud.raid_sent == 0 ? "Go home?" : "Surrender?"), titleTid="surrender-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="surrender-close", closeLabel="Keep fighting", close=keepFighting)
               column gap=(big ? 10 : 6) align-items="center" padding=(big ? "14px 20px 18px" : "6px 14px 10px")
-                text (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back.")) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
+                // F-09: nothing sent yet: the attack is only called off.
+                text (hud.raid_sent == 0 ? "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender." : (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back."))) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
                 row gap=10
                   BBtn(tid="surrender-no", kind="stone", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 160 : 124), label="Keep fighting", press=keepFighting)
                     text "Keep fighting"
-                  BBtn(tid="surrender-yes", kind="red", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 140 : 110), label="Surrender now", press=doSurrender)
-                    text "Surrender"
+                  BBtn(tid="surrender-yes", kind="red", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 140 : 110), label=(hud.raid_sent == 0 ? "Call off the attack" : "Surrender now"), press=doSurrender)
+                    text (hud.raid_sent == 0 ? "Go home" : "Surrender")
           if hud.has_result
             box testId="result-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#0b1220a6" pointer-events="none" z-index=5
           if hud.has_result
