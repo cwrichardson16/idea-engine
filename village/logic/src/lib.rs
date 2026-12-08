@@ -1621,9 +1621,11 @@ pub fn command(w: &mut World, cmd: &str) {
         // lifts); `getclose` closes it.
         "getfor" => {
             let offer = offer_for(&w.resource::<Town>(), selected, &w.resource::<Ui>().row, arg);
+            // V-11: an offer that can't be bought (storage can't hold it) says why at
+            // once instead of opening a popup of greyed 0/0 buttons.
             match offer {
-                Some(o) if o.n > 0 => w.resource_mut::<Ui>().get_for = arg.into(),
                 Some(o) if !o.reason.is_empty() => toast(w, o.reason),
+                Some(o) if o.n > 0 => w.resource_mut::<Ui>().get_for = arg.into(),
                 _ => {}
             }
         }

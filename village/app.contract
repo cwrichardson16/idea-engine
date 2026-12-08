@@ -1035,11 +1035,16 @@ component Village
     attackOpen = false
 
   // "Are you sure?" before Crowns or Knowledge are spent (owner 2026-12-03 #7).
+  // V-10: never "Are you sure?" for what can't be paid: say what is short at once.
   action askSure(cmd: string, cost: number, cur: string, what: string)
-    sureCmd = cmd
-    sureCost = cost
-    sureCur = cur
-    sureWhat = what
+    let have = cur == "knowledge" ? hud.knowledge : hud.gems
+    if have < cost
+      note = `Not enough ${cur == "knowledge" ? "Knowledge" : "Crowns"}: you need ${fmt(cost - have)} more`
+    else
+      sureCmd = cmd
+      sureCost = cost
+      sureCur = cur
+      sureWhat = what
 
   action sureNo
     sureCmd = ""
@@ -1452,7 +1457,7 @@ component Village
               text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
           // A short note for buttons whose feature is still to come.
           if note != "" and not hud.raiding
-            button class=Press press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(22rem, calc(100% - 260px))" padding=14 border-radius=14 background-color="#26324af2" border-width=2.5 border-style="solid" border-color="#f3f6fa" box-shadow="0 4px 0 #1b243366" z-index=4
+            button class=Press press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(22rem, calc(100% - 260px))" padding=14 border-radius=14 background-color="#26324af2" border-width=2.5 border-style="solid" border-color="#f3f6fa" box-shadow="0 4px 0 #1b243366" z-index=12
               column gap=6 align-items="center"
                 text note testId="note-text" font-size=16 text-align="center" text-shadow="0 1.5px 0.5px #0b1220"
                 text "Tap to close" font-size=13 color="#c9d6e3"
