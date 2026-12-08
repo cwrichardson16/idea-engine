@@ -473,6 +473,9 @@ shape View
 
 // Whole numbers with a space between thousands, like the target ("935 660").
 fn fmt(n: number): string = formatNumber(n, "decimal").replaceAll(",", " ").replaceAll(".", " ").replaceAll(" ", " ")
+// The HUD's resource bars (V-01): whole numbers up to a million, then "6.0M"
+// (rounded down: never more than you have), so a bar's number never wraps.
+fn fmtBar(n: number): string = n >= 1000000 ? `${formatDecimal(floor(n / 100000), 1)}M` : fmt(n)
 // A troop, spell or research blocked only by Grain ("Need N grain"): buying the shortfall fixes it.
 fn grainShort(reason: string): bool = reason.startsWith("Need ") and not reason.startsWith("Needs")
 // A research card that is truly locked (not just waiting on Grain, the running study or the Hall's upgrade).
@@ -1362,16 +1365,16 @@ component Village
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
           column testId="hud-res" display=(hud.editing ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
             button class=Press press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
-              ResBar(tid="hud-gold", label=fmt(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
+              ResBar(tid="hud-gold", label=fmtBar(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
             button class=Press press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"
-              ResBar(tid="hud-elixir", label=fmt(hud.elixir_shown), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=144)
+              ResBar(tid="hud-elixir", label=fmtBar(hud.elixir_shown), fill=hud.elixir_pct, color="#f2d27a", icon="grain", wide=154)
             row gap=4 align-items="center"
               button class=Press press=storeAt("crowns") testId="gems-plus" aria-label="Store" width=26 height=26 padding=0 border-radius=7 background-color="#4caf50" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 -3px 0 #2e7d32" display="flex" align-items="center" justify-content="center"
                 text "+" font-size=20 margin-top=-2
               button class=Press press=storeAt("crowns") testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
-                ResBar(tid="hud-gems", label=fmt(hud.gems), fill=0, color="#f6a043", icon="crown", wide=120)
+                ResBar(tid="hud-gems", label=fmtBar(hud.gems), fill=0, color="#f6a043", icon="crown", wide=154)
             button class=Press press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
-              ResBar(tid="hud-knowledge", label=fmt(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=120)
+              ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=154)
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == "" and not hud.editing
             button class=Press press=toggleStudy testId="study" aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? "calc(env(safe-area-inset-top) + 300px)" : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
@@ -2926,7 +2929,7 @@ component ResBar
       box position="absolute" left=0 right=20 top=5 height=26 box-sizing="border-box" border-radius=9 background-color="#8fa2b5" border-width=3 border-style="solid" border-color="#e6e9ee" overflow="hidden" box-shadow="inset 0 2px 3px #2c3a4c55, 0 2px 3px #1b243344"
         box position="absolute" left=3 top=3 bottom=3 width=`calc(${max(0, min(100, fill))}% - 6px)` max-width="calc(100% - 6px)" border-radius=5 background-color=color opacity=0.85
         box position="absolute" left=3 right=3 top=3 height=6 border-radius=5 background-color="#ffffff22"
-      text label testId=tid position="absolute" right=58 top=7 font-size=18 font-variant-numeric="tabular-nums" color="#ffffff" text-shadow="0 1.5px 0.5px #0b1220"
+      text label testId=tid position="absolute" right=58 top=7 font-size=18 white-space="nowrap" font-variant-numeric="tabular-nums" color="#ffffff" text-shadow="0 1.5px 0.5px #0b1220"
       box position="absolute" right=0 top=-8 display="flex"
         Icon(name=icon, size=50)
 
