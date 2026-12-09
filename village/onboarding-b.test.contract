@@ -133,11 +133,12 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   expect state hud.elixir <= 760
   expect state hud.gems == 249
   screenshot "artifacts/onboardC/t3.2-844.png"
-  clock +3000
+  clock +2500
   expect state hud.defending == true
   expect tree missing "deploy"
   expect tree missing "result"
-  clock +3000
+  // The fight lasts about 5.6 s from the tap; Defended! shows for 2 s after it.
+  clock +2800
   expect state hud.defending == false
   expect state tutStep == "3.2"
   expect tree has "defended"
@@ -707,11 +708,12 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect state hud.elixir <= 760
   expect state hud.gems == 249
   screenshot "artifacts/onboardC/t3.2-667.png"
-  clock +3000
+  clock +2500
   expect state hud.defending == true
   expect tree missing "deploy"
   expect tree missing "result"
-  clock +3000
+  // The fight lasts about 5.6 s from the tap; Defended! shows for 2 s after it.
+  clock +2800
   expect state hud.defending == false
   expect state tutStep == "3.2"
   expect tree has "defended"
