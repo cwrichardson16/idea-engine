@@ -863,7 +863,8 @@ component Village
   // The tour (B1-B5): on while this session's tour runs; shown unless something it waits
   // behind is up (the QR link prompt, the feedback panel, the Study panel after Link Anki).
   derive tutLive = playing and tutRun and tutStep != "" and tutStep != "done" and not restoring
-  derive tutShow = tutLive and hud.town_hall > 0 and not askLink and not fbOpen and not studyOpen
+  // Not over the cloud wipe into or out of a raid: Bram waits until the village is in view.
+  derive tutShow = tutLive and hud.town_hall > 0 and not askLink and not fbOpen and not studyOpen and not hud.wipe
   // This step's target, building kind, speaker, pill and line (B3).
   derive tutT = tutLive ? tutCol(tutStep, 3) : ""
   derive tutK = tutLive ? tutCol(tutStep, 4) : ""
@@ -892,7 +893,7 @@ component Village
   derive tutDim = not ["barracks", "grass", "taunt", "home"].includes(tutTarget)
   // The bubble goes to the top while a big window fills the bottom (training); in the battle
   // it sits beside the deploy bar (bottom left), with no portrait.
-  derive tutUp = tutShow and (tutTarget == "train" or tutTarget == "trainfinish")
+  derive tutUp = false
   // Narrower beside the Build list (right) so it never covers the raised card.
   derive tutWidth = tutTarget == "grass" ? (big ? "calc(100% - 360px)" : "calc(100% - 250px)") : tutTarget == "card" ? (big ? "calc(100% - 520px)" : "calc(100% - min(360px, 46%) - 24px)") : (big ? "min(760px, calc(100% - 40px))" : (tutTarget == "place" ? "calc(50% - 120px)" : "min(560px, calc(100% - 20px))"))
   // The portrait: hidden on a short phone when the bubble must stay small (training).
@@ -1093,7 +1094,8 @@ component Village
     // The world says the selection changed, a raid started or a timer ended.
     if t == "close windows"
       upOpen = false
-      finishOpen = false
+      // The tour's Finish step keeps its window: the world reselects the building it shows.
+      finishOpen = tutLive and tutT == "finish"
       infoOpen = false
       busyOpen = false
       researchOpen = false
@@ -1226,21 +1228,9 @@ component Village
 
   // The tour moves to step `n`: kept on the device, and the world told what this step needs.
   action tutTo(n: string)
-    let target = tutCol(n, 3)
     tutStep = n
     tutNet = 0
-    // Each step shows its own window: the Build list (card), Finish now? (finish), the
-    // Train Army window (train, and its Finish for training); everything else closed.
-    shopOpen = false
-    finishOpen = target == "finish"
-    armyOpen = target == "train" or target == "trainfinish"
-    trainFinishOpen = target == "trainfinish"
-    attackOpen = false
-    infoOpen = false
-    upOpen = false
-    busyOpen = false
-    sureCmd = ""
-    note = ""
+    tutWindows(tutCol(n, 3))
     if n == "done"
       guideSeen = true
       tutRun = false
@@ -1254,6 +1244,20 @@ component Village
     // Home from the tour's raid: the village, not the campaign map.
     if n == "6.1" or n == "5.1"
       campOpen = false
+
+  // Each step shows its own window: the Build list (card), Finish now? (finish), the
+  // Train Army window (train, and its Finish for training); everything else closed.
+  action tutWindows(target: string)
+    shopOpen = false
+    finishOpen = target == "finish"
+    armyOpen = target == "train" or target == "trainfinish"
+    trainFinishOpen = target == "trainfinish"
+    attackOpen = false
+    infoOpen = false
+    upOpen = false
+    busyOpen = false
+    sureCmd = ""
+    note = ""
 
   // The world's part of step `n`: what a tap may reach, the world target, the Ballista's
   // tile, and (a Finish step) the building to finish selected again.
@@ -1303,6 +1307,7 @@ component Village
     if tutTarget != "pill" and tutResume != tutStep
       tutTo(tutResume)
     else
+      tutWindows(tutT)
       tutSync(tutStep)
 
   action endAttackPulse
@@ -2461,10 +2466,7 @@ component Village
             box testId="tut-ring" aria-hidden=true position="absolute" left=`${hud.tut.focus_x - 36}px` top=`${hud.tut.focus_y - 36}px` width=72 height=72 box-sizing="border-box" border-radius=36 border="5px solid #ffb43a" animation="TutRing 1.2s ease-out infinite" pointer-events="none" z-index=21
             box testId="tut-arrow-world" aria-hidden=true position="absolute" left=`${hud.tut.focus_x - 32}px` top=`${hud.tut.focus_y - 104}px` width=64 height=64 pointer-events="none" z-index=21
               TutArrow(at="above", big=big)
-          if tutShow and tutTarget == "home" and hud.has_result
-            box testId="tut-arrow-home" aria-hidden=true position="absolute" left="50%" bottom=(low ? 66 : 96) translate="-50% 0px" width=64 height=64 pointer-events="none" z-index=25
-              TutArrow(at="above", big=big)
-          if (tutShow and tutTarget != "taunt" and tutTarget != "home" and (tutLine != "" or tutPill != "")) or replayOn
+          if (tutShow and not ["taunt", "home", "train", "trainfinish"].includes(tutTarget) and (tutLine != "" or tutPill != "")) or replayOn
             row testId="tut-bubble" aria-live="polite" position="absolute" left=(tutWho == "nell" and not replayOn ? "auto" : (tutTarget == "grass" and not replayOn ? (big ? "calc(env(safe-area-inset-left) + 340px)" : "calc(env(safe-area-inset-left) + 232px)") : "calc(env(safe-area-inset-left) + 8px)")) right=(tutWho == "nell" and not replayOn ? "calc(env(safe-area-inset-right) + 8px)" : "auto") bottom=(tutUp ? "auto" : "calc(env(safe-area-inset-bottom) + 6px)") top=(tutUp ? "calc(env(safe-area-inset-top) + 6px)" : "auto") flex-direction=(tutWho == "nell" and not replayOn ? "row-reverse" : "row") align-items="flex-end" gap=(big ? 10 : 6) max-width=tutWidth z-index=25 pointer-events="none"
               if tutPortrait
                 box testId=(tutWho == "nell" and not replayOn ? "tut-nell" : "tut-bram") flex-shrink=0 width=(big ? 140 : (low ? 72 : 96)) height=(big ? 140 : (low ? 72 : 96)) border-radius="50%" overflow="hidden" box-sizing="border-box" border=(big ? "6px solid #8b8172" : "4px solid #8b8172") background-color="#cfc6b4" box-shadow="0 3px 0 #4d463c, 0 6px 14px #0007" animation=(tutWho == "nell" and not replayOn ? "TutSway 2.4s ease-in-out infinite" : "TutBob 1.8s ease-in-out infinite")
@@ -2488,11 +2490,12 @@ component Village
           // 12.1's hand-off: a 4 s arrow pulse on Attack (not forced).
           // Placing a new building or moving one: it floats where it is
           // dragged; ✓ places it (greyed while red), ✗ cancels (bottom centre).
-          if (hud.placing != "" or hud.moving != "") and not tutShow
-            column testId="placing" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="50%" transform="translateX(-50%)" width="min(24rem, calc(100% - 220px))" box-sizing="border-box" gap=4 align-items="center" padding=8 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
-              text (hud.moving != "" ? (hud.move_rotate ? `Moving ${hud.moving}: drag or rotate, then ✓` : `Moving ${hud.moving}: drag it, then ✓`) : (hud.placing == "Wall" ? "Placing walls: ✓ places one and offers the next, ✗ stops" : `Placing ${hud.placing}: drag it, then ✓`)) font-size=14 text-align="center"
-              if hud.place_reason != ""
-                text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
+          if hud.placing != "" or hud.moving != ""
+            if not tutShow
+              column testId="placing" position="absolute" bottom="calc(env(safe-area-inset-bottom) + 10px)" left="50%" transform="translateX(-50%)" width="min(24rem, calc(100% - 220px))" box-sizing="border-box" gap=4 align-items="center" padding=8 border-radius=14 background-color="#26324ae6" border-width=2 border-style="solid" border-color="#f3f6fa"
+                text (hud.moving != "" ? (hud.move_rotate ? `Moving ${hud.moving}: drag or rotate, then ✓` : `Moving ${hud.moving}: drag it, then ✓`) : (hud.placing == "Wall" ? "Placing walls: ✓ places one and offers the next, ✗ stops" : `Placing ${hud.placing}: drag it, then ✓`)) font-size=14 text-align="center"
+                if hud.place_reason != ""
+                  text hud.place_reason testId="place-reason" color="#ff8a80" font-size=13
             // ✓ and ✗ float just above the building being placed or moved,
             // and follow it (kept on screen). A new or lifted piece is panned
             // into the middle of the screen first (V-02), so they clear the bars.
@@ -2560,6 +2563,12 @@ component Village
           // now (Crowns or Knowledge, asked first).
           if armyOpen and hud.placing == "" and not hud.raiding
             BWin(z=(tutWin == "train" or tutWin == "trainfinish" ? 20 : 6), tid="army", title="Train Army", sub=(hud.has_chapel ? "Tap a troop or spell to train it" : "Tap a troop to train it"), big=big, grain=hud.elixir, gems=hud.gems, closeTid=(tutLive ? "" : "army-close"), close=toggleArmy)
+              // The tour's line (10.2, 10.3) inside the window, so nothing covers its title.
+              if tutWin == "train" or tutWin == "trainfinish"
+                row testId="tut-army-line" flex-shrink=0 align-items="center" gap=(big ? 12 : 8) margin=(big ? "12px 26px 0px" : "5px 12px 0px") padding=(big ? "8px 14px" : "4px 10px") border-radius=(big ? 16 : 10) background-color="#fff3d6" border="2px solid #c9a46a"
+                  box flex-shrink=0 width=(big ? 52 : 30) height=(big ? 52 : 30) border-radius="50%" overflow="hidden" border="2px solid #8b8172" background-color="#cfc6b4" animation="TutBob 1.8s ease-in-out infinite"
+                    image "assets/icons/builder.png" width="100%" height="100%" object-fit="cover" aria-hidden=true
+                  text tutLine testId="tut-line" flex=1 min-width=0 font-size=(big ? 18 : 13) line-height=1.2 color="#3d220c"
               row testId="army-camp" flex-shrink=0 align-items="center" gap=(big ? 20 : 10) margin=(big ? "16px 26px 14px" : "7px 12px 6px") padding=(big ? "10px 18px" : "4px 10px") border-radius=(big ? 20 : 12) background-color="#fffaf0" box-shadow="0 0 0 2.5px #e2d2b4, 0 4px 0 #d6c3a0"
                 row gap=(big ? 10 : 6) align-items="center" flex-shrink=0
                   image "assets/icons/b-muster.png" width=(big ? 44 : 26) height=(big ? 44 : 26) aria-hidden=true
@@ -3237,8 +3246,11 @@ component Village
                 if hud.result_capped and hud.result_lost_gold + hud.result_lost_elixir > 0
                   text (hud.result_lost_gold > 0 and hud.result_lost_elixir > 0 ? `Storage full: ${fmt(hud.result_lost_gold)} gold and ${fmt(hud.result_lost_elixir)} grain didn't fit` : (hud.result_lost_gold > 0 ? `Storage full: ${fmt(hud.result_lost_gold)} gold didn't fit` : `Storage full: ${fmt(hud.result_lost_elixir)} grain didn't fit`)) testId="result-capped" font-size=13 color="#c0392b" text-align="center"
                 text `Troops used: ${hud.result_used}` font-size=12 color="#8a6a4a"
-                BBtn(tid="home", kind="green", dis=false, big=big, h=(big ? 54 : 44), min=160, label=(hud.pvp ? "Return home" : "Back to the map"), press=goHome)
-                  text (hud.pvp ? "Return home" : "Back to the map")
+                box testId="tut-home" position="relative" animation=(tutWin == "home" ? "TutPulse 1.1s ease-in-out infinite" : "none")
+                  if tutWin == "home"
+                    TutArrow(at="above", big=big)
+                  BBtn(tid="home", kind="green", dis=false, big=big, h=(big ? 54 : 44), min=160, label=(hud.pvp or tutLive ? "Return home" : "Back to the map"), press=goHome)
+                    text (hud.pvp or tutLive ? "Return home" : "Back to the map")
           // Multiplayer: a search is out (find_match).
           if hud.pvp_searching
             column testId="pvp-searching" position="absolute" top=0 left=0 right=0 bottom=0 align-items="center" justify-content="center" gap=10 background-color="#b9dcf2e6" z-index=8

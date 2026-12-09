@@ -67,17 +67,22 @@ await page.route("**/*", async r => {
 const step = () => page.evaluate(() => JSON.parse(localStorage.getItem("exact.state.tutStep") ?? '""'));
 const sel = (t) => `[data-testid="${t}"]`;
 let failed = false;
-async function tap(t, pause = 1100) {
-  await page.click(sel(t), { timeout: 20000 });
+async function tap(t, pause = 1100, timeout = 20000) {
+  await page.click(sel(t), { timeout, force: true });
   await page.waitForTimeout(pause);
   console.log(`tapped ${t} -> step ${await step()}`);
 }
-const village = () => page.evaluate(() => JSON.parse(localStorage.getItem("exact.state.village") ?? '""').replace(/@\d+$/, ""));
+const savedVillage = () => page.evaluate(() => JSON.parse(localStorage.getItem("exact.state.village") ?? '""').replace(/@\d+$/, ""));
 async function tapRing(pause = 350) {
   const b = await page.locator(sel("tut-ring")).boundingBox({ timeout: 10000 });
   console.log(`ring ${W} ${Math.round(b.x + b.width / 2)} ${Math.round(b.y + b.height / 2)} at ${await step()}`);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   await page.waitForTimeout(pause);
+}
+// A Finish prompt: tapped while it is up (a short job may end first: the tour then moves on by
+// itself, without spending, and this says so).
+async function finish() {
+  try { await tap("finish-confirm", 2000, 4000); } catch { console.log(`finish went stale -> step ${await step()}`); }
 }
 async function waitStep(s, ms = 20000) {
   const end = Date.now() + ms;
@@ -95,16 +100,16 @@ try {
   const build = async (kind) => {
     await tap("shop-open", 1400);
     await tap(`buy-${kind}`, 1500);
-    await tap("place", 1500);
+    await tap("place", 700);
   };
   await build("cannon");
-  await tap("finish-confirm", 2000);          // 2.4
+  await finish();          // 2.4
   await tap("tut-pill", 500);                 // 3.1 → the taunt
   await waitStep("3.3", 15000);
   await page.waitForTimeout(1500);
   await tap("tut-pill", 1400);                // 3.3 What now?
   await build("goldstorage");
-  await tap("finish-confirm", 2000);          // 4.4
+  await finish();          // 4.4
   await tap("tut-pill", 2500);                // 5.1 Attack!
   await waitStep("5.2");
   for (let i = 0; i < 14 && (await page.locator(sel("tut-ring")).count()) > 0; i++) await tapRing(450);
@@ -114,23 +119,23 @@ try {
   await build("builderhut");                  // 6.x (no wait)
   await page.waitForTimeout(800);
   await build("elixirstorage");
-  await tap("finish-confirm", 2000);          // 7.4
+  await finish();          // 7.4
   await tap("tut-pill", 1400);                // 8.1 We'll be ready.
   await build("barracks");
-  await tap("finish-confirm", 2000);          // 8.5
+  await finish();          // 8.5
   await build("armycamp");
-  await tap("finish-confirm", 2000);          // 9.4
+  await finish();          // 9.4
   await waitStep("10.1");
   await page.waitForTimeout(1200);
   await tapRing(1500);                        // 10.1 the Barracks
   await waitStep("10.2");
-  console.log(`village10 ${await village()}`);
-  for (let i = 0; i < 5; i++) { await page.click(sel("tut-train"), { timeout: 10000 }); await page.waitForTimeout(450); }
+  console.log(`village10 ${await savedVillage()}`);
+  for (let i = 0; i < 5; i++) { await page.click(sel("tut-train"), { timeout: 10000, force: true }); await page.waitForTimeout(450); }
   await waitStep("10.3");
   await page.waitForTimeout(1200);
   await tap("train-finish-confirm", 2000);    // 10.3
   await waitStep("11.1");
-  console.log(`village11 ${await village()}`);
+  console.log(`village11 ${await savedVillage()}`);
   await tap("study", 2000);                   // 11.1
   await tap("tut-pill", 2500);                // 11.2 Later
   await tap("tut-pill", 3500);                // 12.1 Let's go!
