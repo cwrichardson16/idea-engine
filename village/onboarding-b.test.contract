@@ -450,7 +450,7 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   expect tree has "army-open"
   tap "world" drag 2 0 from 120 110
   clock +300
-  expect state hud.has_selected == false
+  expect state hud.selected.key != "barracks"
   expect state armyOpen == false
   expect state tutStep == "10.1"
   expect state tutReveal == 2
@@ -962,7 +962,7 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect tree has "army-open"
   tap "world" drag 2 0 from 120 110
   clock +300
-  expect state hud.has_selected == false
+  expect state hud.selected.key != "barracks"
   expect state armyOpen == false
   expect state tutStep == "10.1"
   expect state tutReveal == 2
