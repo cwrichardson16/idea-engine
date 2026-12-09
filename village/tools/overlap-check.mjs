@@ -62,11 +62,10 @@ function tour(taps) {
   };
 }
 // Onboarding B's tut-deploy and tut-training are the first screens here to show the raid's troop bar
-// and the Train Army window, which the tour leaves as they are on main. Their known findings (9-10 px
-// labels; the four-column card grid at 667) are main's design, a follow-up outside the tour, so on
-// those two screens only these elements are not counted. Everything the tour adds is still checked.
+// and the Train Army window. Their 9-10 px labels are main's sizes (a follow-up outside the tour), so on
+// those two screens only, small-text findings on these elements are not counted. Overlaps always count.
 const OLD_DEPLOY = [/^troop-\d+ /];
-const OLD_ARMY = [/^train-(level-)?[a-z]+ /, /^locked-[a-z]+ /, /^train-next(-line)? /, /^queue-empty /];
+const OLD_ARMY = [/^train-level-[a-z]+ /, /^locked-[a-z]+ /, /^train-next-line /, /^queue-empty /, /^train-[a-z]+ "(1|20s)"$/];
 const STATES = [
   // The moment between Play and the village's first frame, for a brand-new player (verifier, wave 4:
   // the Keep ring said "0", the Build tag "0/0", and the Welcome guide covered the loading line).
@@ -276,7 +275,7 @@ async function check(state, page, [w, h]) {
   await page.screenshot({ path: shot });
   const m = await page.evaluate(measure);
   const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a)))
-    && !(state.oldUi ?? []).some(r => r.test(p.a) && (p.b === undefined || r.test(p.b) || (state.oldUi ?? []).some(q => q.test(p.b)))));
+    && !(p.kind === "small-text" && (state.oldUi ?? []).some(r => r.test(p.a))));
   if (state.loading) {
     // Still loading (the first frame never came), and nothing that would read 0 or cover the line.
     const seen = await page.evaluate(ids => ids.filter(id => [...document.querySelectorAll(`[data-testid="${id}"]`)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })), LOADING_HIDDEN.concat(["load-bar"]));
