@@ -1644,7 +1644,7 @@ component Village
         // backdrop in the title's colours covers the empty sky: dusk to meadow, two soft hills,
         // and (once past the title) the name, small, above the bar. It fades as the village shows.
         if not barDone or restoring
-          column testId="load-cover" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" align-items="center" justify-content="flex-end" padding-bottom=(big ? "calc(env(safe-area-inset-bottom) + 40px)" : "calc(env(safe-area-inset-bottom) + 22px)") box-sizing="border-box" pointer-events=(coverOn ? "auto" : "none") opacity=(coverOn ? 1 : 0) transition="opacity 500ms ease-in" z-index=8 background-color="#1b2433" background-image="linear-gradient(180deg, #141d2b 0%, #1c2d40 34%, #27483f 66%, #356b3d 100%)"
+          column testId="load-cover" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" align-items="center" justify-content="flex-end" padding-bottom=(big ? "calc(env(safe-area-inset-bottom) + 40px)" : "calc(env(safe-area-inset-bottom) + 22px)") box-sizing="border-box" pointer-events="none" opacity=(coverOn ? 1 : 0) transition="opacity 500ms ease-in" z-index=8 background-color="#1b2433" background-image="linear-gradient(180deg, #141d2b 0%, #1c2d40 34%, #27483f 66%, #356b3d 100%)"
             box position="absolute" left="-20%" right="25%" bottom="-38%" height="70%" border-radius="50%" background-color="#2f5f38" opacity=0.55
             box position="absolute" left="35%" right="-25%" bottom="-44%" height="72%" border-radius="50%" background-color="#3b7540" opacity=0.5
             if playing or returning or titleGo
