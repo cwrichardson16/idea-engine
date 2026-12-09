@@ -919,8 +919,12 @@ component Village
       tutStep = "done"
       claimDraft = ""
       codeOpen = false
+      // Answered after Play (the sheet was closed while it checked): the guide a first
+      // visit opened goes, and the game is already entered.
+      guideOpen = false
       restoring = true
-      titleGo = true
+      if not playing
+        titleGo = true
     else if t.startsWith("claim failed ") and claimBusy
       claimBusy = false
       claimErr = t.slice(13)
@@ -950,6 +954,7 @@ component Village
       claimBusy = false
       claimErr = ""
       restoring = false
+      titleGo = false
       eraseDraft = ""
       eraseOpen = false
       privacyOpen = false

@@ -175,6 +175,28 @@ test "Onboarding A2: a wrong restore code shows its error on the sheet and chang
   clock +500
   expect tree has "guide"
 
+// Skeptic's case: the sheet closed while a right code was checking, then Play (a first
+// visit, so the guide opens); the answer lands after Play: no guide, and the account kept.
+test "Onboarding A2: a right code answered after Play closes the guide and keeps the account (844)"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/restore" with 200 {"email":"moved@players.grandrounds.invalid","password":"pw"}
+  tap "title-code"
+  clock +300
+  type "title-claim-input" "ABCD2345"
+  clock settle
+  tap "title-claim"
+  tap "title-code-close"
+  clock +300
+  tap "play"
+  clock +500
+  expect tree has "guide"
+  clock data
+  clock +500
+  expect state cred == "moved@players.grandrounds.invalid pw"
+  expect state guideSeen == true
+  expect state titleGo == false
+  expect tree missing "guide"
+
 test "Onboarding A2: Escape closes the restore sheet (1440)"
   size 1440x900
   tap "title-code"
