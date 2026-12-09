@@ -143,8 +143,10 @@ fn the_defence_is_the_village_with_no_loot_and_three_cutpurses() {
     let drops = tut::defence_drops(&b, mid, tut::DEFEND_SIDE, tut::DEFEND_RUN, tut::DEFEND_SPACING, tut::DEFEND_START);
     assert_eq!(drops.len(), 3);
     for &(_, x, z) in &drops {
-        assert!(x as f32 > mid.0 + 9.0, "the tour's thieves run in from the east, beyond the bolt's reach");
-        let d = ((x as f32 + 0.5 - mid.0).powi(2) + (z as f32 + 0.5 - mid.1).powi(2)).sqrt();
+        let (ex, ez) = (x as f32 + 0.5 - mid.0, z as f32 + 0.5 - mid.1);
+        let d = (ex * ex + ez * ez).sqrt();
+        assert!(ex > 0.0 && ez < 0.0, "the tour's thieves run in from +x, -z (the screen's right): drop {x},{z}");
+        assert!(d > 9.0 + 3.0, "drop {x},{z} is {d:.1} tiles out: not a few steps beyond the bolt's 9-tile reach");
         assert!(d <= tut::DEFEND_RUN as f32, "drop {x},{z} is {d:.1} tiles out");
     }
     // The generic ring (every side) lands inside the bolt's reach.
@@ -336,6 +338,56 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
     // Polish 5: the fight is framed closer than home, and the zoom comes back too.
     assert!(closest < zoom0 * 0.85, "the camera never closed in on the fight: {closest} vs {zoom0}");
     assert!((v.zoom - zoom0).abs() < 0.01, "the zoom did not come home: {} vs {zoom0}", v.zoom);
+}
+
+/// Polish 5: the camera frames the fight close. At both phone sizes, once
+/// it has glided in (1.5 s), the Ballista and every standing thief are on
+/// screen below the band and clear of the edges, and the Ballista and where
+/// the thieves land are at least 45% of the screen's width apart.
+#[test]
+fn the_camera_frames_the_fight_close_on_phones() {
+    for (vw, vh) in [(844.0, 390.0), (667.0, 375.0)] {
+        let mut sim = ballista_village();
+        sim.viewport(vw, vh);
+        sim.run(500.0);
+        let (mid, drops) = {
+            let town = sim.world().resource::<Town>();
+            let mid = tut::ballista_mid(&town).unwrap();
+            let b = tut::defence_battle(&town);
+            (mid, tut::defence_drops(&b, mid, tut::DEFEND_SIDE, tut::DEFEND_RUN, tut::DEFEND_SPACING, tut::DEFEND_START))
+        };
+        let half = GRID as f32 / 2.0;
+        let world = |x: f32, z: f32| Vec3::new(x - half, 0.3, z - half);
+        sim.post("tut defend");
+        let (mut ms, mut checked, mut apart) = (0.0, 0, f32::MAX);
+        while ms < 6_000.0 {
+            sim.run(1000.0 / 30.0);
+            ms += 1000.0 / 30.0;
+            if ms < 1_500.0 || !tut::defending(sim.world()) {
+                continue;
+            }
+            let w = sim.world();
+            let v = w.resource::<CamView>();
+            let view = Vec2::new(vw, vh);
+            let at = |p: Vec3| screen_at(view, p, &v).expect("in front of the camera");
+            let mut spots = vec![("Ballista", at(world(mid.0, mid.1)))];
+            if let Some(b) = w.resource::<Fight>().battle.as_ref() {
+                for u in b.units.iter().filter(|u| u.alive()) {
+                    spots.push(("thief", at(world(u.x as f32 / MILLI as f32, u.z as f32 / MILLI as f32))));
+                }
+            }
+            for (what, s) in &spots {
+                assert!(s.x >= 30.0 && s.x <= vw - 30.0 && s.y >= 56.0 && s.y <= vh - 20.0, "{vw}x{vh} at {ms:.0} ms: the {what} is drawn at {s:?}, off the framed fight");
+            }
+            let (_, x, z) = drops[drops.len() / 2];
+            let d = at(world(x as f32 + 0.5, z as f32 + 0.5)).distance(at(world(mid.0, mid.1)));
+            apart = apart.min(d / vw);
+            checked += 1;
+        }
+        assert!(checked > 60, "the defence was not checked long enough");
+        assert!(apart >= 0.45, "{vw}x{vh}: the Ballista and the thieves' landing are only {:.0}% of the screen apart (framed too far out)", apart * 100.0);
+        println!("{vw}x{vh}: Ballista to landing {:.0}% of the screen's width", apart * 100.0);
+    }
 }
 
 /// Polish 5: in the tour's own defence each thief runs a few tiles toward

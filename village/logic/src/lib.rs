@@ -2645,7 +2645,8 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         }
     }
     let defend_zoom = match (defend_aim.is_some(), cam_zoom) {
-        (true, Some(z)) => Some((z * tut::DEFEND_ZOOM).max(ZOOM_MIN)),
+        // A scripted shot (no pinch can reach it): it may come closer than a hand's ZOOM_MIN.
+        (true, Some(z)) => Some((z * tut::DEFEND_ZOOM).max(tut::DEFEND_ZOOM_MIN)),
         (false, Some(z)) if cam_home.is_some() => Some(z),
         _ => None,
     };
