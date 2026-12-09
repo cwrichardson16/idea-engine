@@ -273,6 +273,67 @@ fn a_reload_mid_defence_has_no_battle_and_the_same_village() {
     assert!(!again.world().resource::<Tut>().active, "the tour is off until the page says `tut on`");
 }
 
+/// What is drawn for buildings: each drawn building's id and its first part.
+fn drawn(sim: &Sim<Village>) -> Vec<(u32, Entity)> {
+    let mut d: Vec<(u32, Entity)> = sim.world().resource::<Shown>().buildings.iter().map(|d| (d.id, d.parts[0])).collect();
+    d.sort_by_key(|x| x.0);
+    d
+}
+
+/// The painted buildings' drawn parts (a painted one redrawn shows its 3D
+/// stand-in for a moment: the flash).
+fn painted(sim: &Sim<Village>) -> Vec<(u32, Entity)> {
+    let w = sim.world();
+    let town = w.resource::<Town>();
+    drawn(sim).into_iter().filter(|(id, _)| town.get(*id).is_some_and(|b| paint::card(b.kind, b.level.max(1)).is_some())).collect()
+}
+
+/// The frame check (a stand-in flash at the defence's end): sampled every
+/// frame from before the defence to well after it, the buildings drawn are
+/// exactly the player's own (never the battle's copies), no stand-in is ever
+/// waiting to swap, and every painted building is the very same drawing
+/// throughout; the Ballista is drawn turning (a turret) while it fights. The
+/// camera glides toward the fight and comes back to where it was.
+#[test]
+fn the_village_stays_drawn_every_frame_of_the_defence() {
+    let mut sim = ballista_village();
+    sim.run(1_000.0);
+    let own: Vec<u32> = {
+        let mut ids: Vec<u32> = sim.world().resource::<Town>().buildings.iter().map(|b| b.id).collect();
+        ids.sort();
+        ids
+    };
+    let before = drawn(&sim);
+    let cards = painted(&sim);
+    assert!(!cards.is_empty(), "no painted building to watch");
+    assert_eq!(before.iter().map(|d| d.0).collect::<Vec<_>>(), own, "the village isn't drawn before the defence");
+    let pan0 = {
+        let v = sim.world().resource::<CamView>();
+        (v.pan_x, v.pan_z)
+    };
+    sim.post("tut defend");
+    let (mut frames, mut turned, mut moved) = (0, false, false);
+    for _ in 0..(14 * 30) {
+        sim.run(1000.0 / 30.0);
+        frames += 1;
+        let ids: Vec<u32> = drawn(&sim).iter().map(|d| d.0).collect();
+        assert_eq!(ids, own, "frame {frames}: buildings other than the village's own are drawn");
+        assert!(sim.world().resource::<Shown>().swaps.is_empty(), "frame {frames}: a stand-in is drawn (waiting to swap)");
+        assert_eq!(painted(&sim), cards, "frame {frames}: a painted building was redrawn (its stand-in flashes)");
+        let w = sim.world();
+        if tut::defending(w) {
+            turned |= !w.resource::<Fight>().turrets.is_empty();
+            let v = w.resource::<CamView>();
+            moved |= (v.pan_x - pan0.0).abs() + (v.pan_z - pan0.1).abs() > 1.0;
+        }
+    }
+    assert!(!tut::defending(sim.world()), "the defence was still on after 14 s");
+    assert!(turned, "the village's Ballista was never a turret during the defence");
+    assert!(moved, "the camera never framed the fight");
+    let v = sim.world().resource::<CamView>();
+    assert!((v.pan_x - pan0.0).abs() + (v.pan_z - pan0.1).abs() < 0.05, "the camera did not come home: {:?} vs {pan0:?}", (v.pan_x, v.pan_z));
+}
+
 #[test]
 fn slice_c_keeps_the_save_contract_at_23() {
     assert_eq!(SAVE_CONTRACT, 23);

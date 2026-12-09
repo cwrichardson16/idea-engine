@@ -38,7 +38,7 @@ pub const DEFENCE: [u32; 7] = [0, 0, 0, 3, 0, 0, 0];
 /// `DEFEND_RUN` tiles out, `DEFEND_SPACING` apart), for every start.
 pub const DEFEND_SIDE: usize = 0;
 pub const DEFEND_REACH: i32 = 7;
-pub const DEFEND_RUN: i32 = 13;
+pub const DEFEND_RUN: i32 = 11;
 pub const DEFEND_SPACING: u32 = 60;
 pub const DEFEND_START: u32 = 20;
 
@@ -77,7 +77,14 @@ pub struct Tut {
     /// The tour's end (12.1): the home view eases a little wider for the
     /// full HUD's reveal; kept for the session (never saved).
     pub wide: bool,
+    /// The defence's camera (C1): the tile point it glides to (between the
+    /// Ballista and where the thieves land), and the pan it glides back to.
+    pub cam_aim: Option<(f32, f32)>,
+    pub cam_home: Option<(f32, f32)>,
 }
+
+/// How much of the way to the defence's framing the camera glides each tick.
+pub const DEFEND_GLIDE: f32 = 0.05;
 
 /// How much wider the home view is after the tour's reveal (12.1).
 pub const WIDE: f32 = 1.1;
@@ -355,11 +362,37 @@ pub fn defend(w: &mut World) -> Result<(), String> {
         f.booms_drawn = 0;
         f.aims.clear();
     }
+    // The camera glides to frame the Ballista and the thieves' way in, and
+    // back home after (`steer`).
+    let aim = {
+        let town = w.resource::<Town>();
+        let mid = ballista_mid(&town).unwrap_or((0.0, 0.0));
+        let f = w.resource::<Fight>();
+        let n = f.script.len().max(1) as f32;
+        let (sx, sz) = f.script.iter().fold((0.0, 0.0), |(a, b), &(_, x, z)| (a + x as f32 + 0.5, b + z as f32 + 0.5));
+        ((mid.0 + sx / n) / 2.0, (mid.1 + sz / n) / 2.0)
+    };
+    let home = {
+        let v = w.resource::<CamView>();
+        (v.pan_x, v.pan_z)
+    };
     // Nothing stays in hand (the Ballista selected at its Finish), and the
     // taunt (slice B's stand-in) never plays over it.
     crate::clear_hands(w);
-    w.resource_mut::<Tut>().taunt_from = 0;
+    let mut t = w.resource_mut::<Tut>();
+    t.taunt_from = 0;
+    t.cam_aim = Some(aim);
+    t.cam_home = Some(t.cam_home.unwrap_or(home));
     Ok(())
+}
+
+/// While the defence plays: the world point (x, z) the camera glides to.
+pub fn defence_aim(w: &World) -> Option<(f32, f32)> {
+    if !defending(w) {
+        return None;
+    }
+    let half = GRID as f32 / 2.0;
+    w.resource::<Tut>().cam_aim.map(|(x, z)| (x - half, z - half))
 }
 
 /// Whether the tour's defence is playing.

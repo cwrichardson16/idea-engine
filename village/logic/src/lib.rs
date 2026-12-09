@@ -2618,8 +2618,20 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let dt = 1.0 / HZ as f32;
     // A raid starts close, framed on the camp (Clash: it fills the screen);
     // home is the village's own framing.
-    // The tour's defence is at home: the camera stays where it is (C1).
+    // The tour's defence is at home: no raid framing (C1); the camera glides
+    // toward the fight and, once it's over, back to where it was.
     let raid = fight::active(w) && !tut::defending(w);
+    let defend_aim = tut::defence_aim(w);
+    let cam_home = if defend_aim.is_none() { w.resource::<tut::Tut>().cam_home } else { None };
+    if let Some(h) = cam_home {
+        let at = {
+            let v = w.resource::<CamView>();
+            (v.pan_x, v.pan_z)
+        };
+        if at == h {
+            w.resource_mut::<tut::Tut>().cam_home = None;
+        }
+    }
     let raid_fit = w.resource::<fight::Fight>().battle.as_ref().filter(|_| raid).map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
     // The tour's end (12.1) eases the home view a little wider.
     let wide = if w.resource::<tut::Tut>().wide { tut::WIDE } else { 1.0 };
@@ -2781,6 +2793,21 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
             // Ease (about a second) toward the village's own zoom.
             let d = target - v.zoom;
             v.zoom = if d.abs() < 0.002 { target } else { v.zoom + d * 0.08 };
+        }
+        // The tour's defence: glide to frame the fight, then back home.
+        if let Some((ax, az)) = defend_aim {
+            if let Some(g) = ground_at(view, focus_px(view), &v) {
+                v.pan_x += (ax - g.x) * tut::DEFEND_GLIDE;
+                v.pan_z += (az - g.z) * tut::DEFEND_GLIDE;
+            }
+        } else if let Some((hx, hz)) = cam_home {
+            let (dx, dz) = (hx - v.pan_x, hz - v.pan_z);
+            if dx.abs() + dz.abs() < 0.01 {
+                (v.pan_x, v.pan_z) = (hx, hz);
+            } else {
+                v.pan_x += dx * 0.08;
+                v.pan_z += dz * 0.08;
+            }
         }
         let (cx, cz) = (v.pan_x.clamp(-PAN_LIMIT, PAN_LIMIT), v.pan_z.clamp(-PAN_LIMIT, PAN_LIMIT));
         // A glide stops at the edge.
@@ -4744,6 +4771,26 @@ fn place_labels(w: &mut World) {
     w.resource_mut::<Shown>().buildings = shown;
 }
 
+/// The tour's defence (C1): the village's own finished Ballista turns to the
+/// thief it aims at, as a raid's does (`fight::add_turret`), registered once
+/// against its battle target. The model stays where the defence left it.
+fn defence_turret(w: &mut World, shown: &[Drawn]) {
+    let (index, at) = {
+        let f = w.resource::<fight::Fight>();
+        let Some(b) = f.battle.as_ref() else { return };
+        let Some(i) = b.targets.iter().position(|t| t.kind == Kind::Cannon) else { return };
+        if f.turrets.iter().any(|t| t.index == i as u32) {
+            return;
+        }
+        (i as u32, (b.targets[i].x, b.targets[i].z))
+    };
+    let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon && b.level > 0 && (b.x, b.z) == at).map(|b| b.id);
+    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(1).copied()) else { return };
+    let (cx, cz) = centre(at.0, at.1, Kind::Cannon.size());
+    let pivot = Vec3::new(cx, 0.012, cz);
+    fight::add_turret(w, index, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
+}
+
 /// How high a building's roof is (its model's or painting's top), for the collect bubble.
 fn roof(kind: Kind, level: u8) -> f32 {
     if let Some(top) = paint::top(kind, level) {
@@ -4903,10 +4950,15 @@ fn draw(w: &mut World) {
     }
     // Buildings: the village's, or during a raid the camp's (ids from 1000;
     // a destroyed one is rubble, and each sits on its red no-drop border).
+    // The tour's defence (C1) is the village itself: its own buildings stay
+    // drawn the whole time (never swapped for the battle's copies and back,
+    // which flashed their stand-ins), and its Ballista turns as a turret.
+    let defending = tut::defending(w);
     let raid: Option<Vec<(Kind, u8, i32, i32, bool)>> = w
         .resource::<fight::Fight>()
         .battle
         .as_ref()
+        .filter(|_| !defending)
         .map(|b| b.targets.iter().map(|t| (t.kind, t.level, t.x, t.z, t.alive())).collect());
     let idle = idle_lodges(w);
     // Where the walls stand (a raid's standing ones; the village's, less the
@@ -5131,6 +5183,9 @@ fn draw(w: &mut World) {
     let fade = raid.is_none() && (!placing.is_empty() || moving != 0);
     let faded: Vec<u32> = if fade { shown.iter().map(|d| d.id).filter(|&id| !is_lifted(id)).collect() } else { Vec::new() };
     w.resource_mut::<Shown>().faded = faded;
+    if defending {
+        defence_turret(w, &shown);
+    }
     w.resource_mut::<Shown>().buildings = shown;
     draw_mask(w, now);
 
