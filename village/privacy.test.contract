@@ -119,10 +119,10 @@ test "Erase with a stubbed server: done goes back to the title with nothing kept
   // M-22 (wave 4): the title says the account was erased.
   expect text "erased-title" == "Account erased"
   screenshot "artifacts/wave4/erased-844.png"
-  // Play again: a first visit (the guide shows; a new account is made).
+  // Play again: a first visit (the tour starts again; a new account is made).
   tap "play"
   clock +300
-  expect state guideOpen == true
+  expect state tutStep == "1.1"
   expect tree missing "erased-note"
 
 test "Settings, the note, the erase confirm and the friends line fit a small phone (667x375)"

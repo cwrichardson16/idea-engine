@@ -43,6 +43,22 @@ function browserPath() {
 const KEEP5 = "v2|5000|3000,90000,500,0,12;1,0,5,20,20,0,0,0,0;9,1,6,16,14,0,0,0,0;10,1,6,24,26,0,0,0,0;11,2,6,10,14,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1";
 const KEEP8 = readFileSync(join(village, "tools/fixtures/keep8-busy.txt"), "utf8").trim();
 const now = () => Date.now();
+// Onboarding B: villages kept mid-tour (from the tour's page test): all nine builds done, no
+// troops yet (TOUR10); and five Spearmen trained (TOUR11).
+const TOUR10 = readFileSync(join(village, "tools/fixtures/tour10.txt"), "utf8").trim();
+const TOUR11 = readFileSync(join(village, "tools/fixtures/tour11.txt"), "utf8").trim();
+// The tour's taps from Play (each waits for its target, then for the step to move on).
+const TOUR = ["tut-pill", "tut-pill", "shop-open", "buy-cannon", "place", "finish-confirm", "tut-pill", "WAIT8000", "tut-pill", "shop-open", "buy-goldstorage", "place", "finish-confirm", "tut-pill"];
+function tour(taps) {
+  return async (p) => {
+    for (const t of taps) {
+      if (t.startsWith("WAIT")) { await p.waitForTimeout(Number(t.slice(4))); continue; }
+      await p.click(`[data-testid="${t}"]`, { timeout: 15000 });
+      await p.waitForTimeout(700);
+    }
+    await p.waitForTimeout(1500);
+  };
+}
 const STATES = [
   // The moment between Play and the village's first frame, for a brand-new player (verifier, wave 4:
   // the Keep ring said "0", the Build tag "0/0", and the Welcome guide covered the loading line).
@@ -67,12 +83,23 @@ const STATES = [
   { name: "chest", kept: { village: () => `${KEEP5}@${now()}` }, events: [{ id: 42, kind: "chest", n: 1, day: 20454 }] },
   { name: "edit", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="edit-open"]'); } },
   { name: "shop", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="shop-open"]'); } },
+  // Onboarding B: the tour, a brand-new player's, at its main kinds of prompt (B8). Each taps
+  // the script's one allowed tap per step; the bubble and portrait must never cover the target.
+  { name: "tut-bubble-build", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 2)) },
+  { name: "tut-place", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 4)) },
+  { name: "tut-finish", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 5)) },
+  { name: "tut-shoplist", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 10)) },
+  { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 14)) },
+  // Later beats resume from a kept village at that point (B5 resume), with the step kept too.
+  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, wait: 2500 },
+  { name: "tut-study", kept: { guideSeen: false, tutStep: "11.2", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
+  { name: "tut-reveal", kept: { guideSeen: false, tutStep: "12.1", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
 ];
 const SIZES = [[667, 375], [844, 390], [1440, 900]];
 // Shown before the first frame they would read 0 (or, the guide, cover the loading line).
-// Onboarding: the old guide stays for new players in slice A; slice B's tour pieces are listed now;
+// Onboarding B: the tour's bubble, portraits and arrows wait for the village too;
 // the title and Play never show once Play was pressed or for a returning player.
-const LOADING_HIDDEN = ["hud-level", "hud-builders", "hud-trophy-count", "hud-shield", "hud-gold", "guide", "guide-step", "tut-bubble", "tut-portrait", "tut-arrow", "title", "play"];
+const LOADING_HIDDEN = ["hud-level", "hud-builders", "hud-trophy-count", "hud-shield", "hud-gold", "tut-bubble", "tut-bram", "tut-nell", "tut-arrow", "title", "play"];
 
 // ---- Intended overlays: keep this short, each entry says why it is fine. Matched on the two
 // elements' names (the nearest test id, then the text), either order.
@@ -225,6 +252,7 @@ async function open(state, [w, h]) {
   else if (!returning) await page.getByRole("button", { name: "Play" }).click({ timeout: 60000 });
   if (state.title) await page.waitForSelector('[data-testid="play"]', { timeout: 60000 });
   else if (state.loading) await page.waitForSelector('[data-testid="load-bar"]', { timeout: 60000 });
+  else if (state.tour) await page.waitForSelector('[data-testid="tut-bubble"]', { timeout: 60000 });
   else await page.waitForFunction(() => { const l = document.querySelector('[data-testid="hud-level"]'); return l && l.innerText.trim() !== "0"; }, null, { timeout: 60000 });
   await page.waitForTimeout(state.wait ?? 1500);
   if (state.after) { await state.after(page); await page.waitForTimeout(500); }

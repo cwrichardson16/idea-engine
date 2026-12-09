@@ -87,6 +87,12 @@
     "referee-wasm": [
       "bash",
       "tools/build-referee-wasm.sh"
+    ],
+    "tour-video": [
+      "bash",
+      "-c",
+      "bun exact.mjs web-build >/dev/null && for s in \"$@\"; do bun tools/tour-video.mjs target/web-dist --size \"$s\" || exit 1; done",
+      "tour-video"
     ]
   }
 }

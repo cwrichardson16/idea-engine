@@ -119,7 +119,7 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
         "off" => off(w),
         "lock" => w.resource_mut::<Tut>().lock = if arg == "none" { String::new() } else { arg.chars().filter(|c| c.is_ascii_lowercase()).take(20).collect() },
         "focus" => {
-            let key = if Kind::from_key(arg).is_some() { arg.to_string() } else { String::new() };
+            let key = if arg == "grass" || Kind::from_key(arg).is_some() { arg.to_string() } else { String::new() };
             w.resource_mut::<Tut>().focus = key.clone();
             // V-02: a world target under the HUD or off screen comes into view.
             if let Some(kind) = Kind::from_key(&key) {

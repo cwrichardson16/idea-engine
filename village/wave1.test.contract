@@ -132,36 +132,24 @@ test "Wave 1 V-03: the busy-masons window keeps its question and buttons on scre
   expect layout "busy-gems" bottom <= 900
   screenshot "artifacts/wave1/V03-busy-1440.png"
 
-// V-05: the guide's Back and Next on screen on every step, on both phones.
-test "Wave 1 V-05: the guide's Back and Next stay on screen at 667 and 844"
+// V-05 (now the tour, onboarding B): the tour's bubble and its pill on screen on both phones.
+test "Wave 1 V-05: the tour's bubble and pill stay on screen at 667 and 844"
   size 667x375
   tap "play"
-  clock +500
-  expect tree has "guide"
-  expect layout "guide-next" bottom <= 375
-  tap "guide-next"
-  expect layout "guide-next" bottom <= 375
-  expect layout "guide-back" bottom <= 375
-  tap "guide-next"
-  expect text "guide-title" == "Link your Anki"
-  expect layout "guide-next" bottom <= 375
-  expect layout "guide-back" bottom <= 375
-  expect layout "guide" bottom <= 375
-  screenshot "artifacts/wave1/V05-guide3-667.png"
+  clock +1500
+  expect tree has "tut-bubble"
+  expect layout "tut-pill" bottom <= 375
+  expect layout "tut-bubble" bottom <= 375
+  screenshot "artifacts/wave1/V05-tour-667.png"
   resize 844x390
   clock +300
-  expect layout "guide-next" bottom <= 390
-  expect layout "guide-back" bottom <= 390
-  expect layout "guide" bottom <= 390
-  screenshot "artifacts/wave1/V05-guide3-844.png"
-  tap "guide-next"
-  expect layout "guide-next" bottom <= 390
-  tap "guide-next"
-  expect layout "guide-next" bottom <= 390
+  expect layout "tut-pill" bottom <= 390
+  expect layout "tut-bubble" bottom <= 390
+  screenshot "artifacts/wave1/V05-tour-844.png"
   resize 1440x900
   clock +300
-  expect layout "guide-next" bottom <= 900
-  screenshot "artifacts/wave1/V05-guide5-1440.png"
+  expect layout "tut-pill" bottom <= 900
+  screenshot "artifacts/wave1/V05-tour-1440.png"
 
 // V-06: a building site's timer reads at a phone's size, and with all five masons
 // busy in the crowded middle no two timers draw over each other (a crowded one hides).

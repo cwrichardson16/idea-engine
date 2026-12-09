@@ -1,7 +1,7 @@
 // First-play time (ROADMAP step 2, ONBOARDING-SPEC A5): fresh profile, cache disabled,
 // DevTools "Fast 4G" + 4x CPU, every host but 127.0.0.1 blocked. Two flows:
 //   new:       navigation -> Play shown (play_button_ms); Play -> the village drawn (village_ms:
-//              the world is set up and the Keep's level ring is up).
+//              the world is set up and the tour's first prompt is tappable, onboarding B).
 //   returning: a kept village -> the village drawn, with no Play click (village_ms).
 // usage (from village/): bun tools/first_play.mjs http://127.0.0.1:8790/ [runs] [new|returning|both]
 import { existsSync, readdirSync } from 'node:fs';
@@ -24,7 +24,9 @@ function browserPath() {
   return undefined;
 }
 // The village is set up and its HUD is up (the same mark on builds before onboarding A).
-const drawn = () => { const l = document.querySelector('[data-testid="hud-level"]'); return Boolean(l && l.innerText.trim() !== '0'); };
+// The village is presented: the Keep's level ring (a returning player), or, for a new player
+// (onboarding B: the ring waits for the tour's last reveal), the tour's first prompt tappable.
+const drawn = () => { const l = document.querySelector('[data-testid="hud-level"]'); const t = document.querySelector('[data-testid="tut-pill"]'); return Boolean((l && l.innerText.trim() !== '0') || (t && t.getBoundingClientRect().width > 0)); };
 async function once(flow, r) {
   const browser = await chromium.launch({ executablePath: browserPath(), headless: true, args: ['--enable-unsafe-webgpu', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
   const context = await browser.newContext({ viewport: { width: 1054, height: 722 } }); // new context = fresh profile

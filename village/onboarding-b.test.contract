@@ -1,0 +1,52 @@
+// Onboarding slice B (ONBOARDING-SPEC B1-B8): the guided tour. Against a stubbed server.
+
+test "Onboarding B probe: the tour to the raid (844)"
+  size 844x390
+  tap "play"
+  clock +1500
+  expect state tutStep == "1.1"
+  screenshot "artifacts/onboardB/p-1.1.png"
+  tap "tut-pill"
+  clock +300
+  tap "tut-pill"
+  clock +300
+  expect state tutStep == "2.1"
+  screenshot "artifacts/onboardB/p-2.1.png"
+  tap "shop-open"
+  clock +400
+  expect state tutStep == "2.2"
+  screenshot "artifacts/onboardB/p-2.2.png"
+  tap "buy-cannon"
+  clock +400
+  expect state tutStep == "2.3"
+  screenshot "artifacts/onboardB/p-2.3.png"
+  tap "place"
+  clock +400
+  expect state tutStep == "2.4"
+  screenshot "artifacts/onboardB/p-2.4.png"
+  tap "finish-confirm"
+  clock +600
+  expect state tutStep == "3.1"
+  expect state hud.gems == 249
+  tap "tut-pill"
+  clock +3000
+  screenshot "artifacts/onboardB/p-3.2.png"
+  clock +5000
+  expect state tutStep == "3.3"
+  tap "tut-pill"
+  clock +300
+  tap "shop-open"
+  clock +400
+  tap "buy-goldstorage"
+  clock +400
+  tap "place"
+  clock +400
+  tap "finish-confirm"
+  clock +600
+  expect state tutStep == "5.1"
+  tap "tut-pill"
+  clock +2500
+  expect state tutStep == "5.2"
+  screenshot "artifacts/onboardB/p-5.2.png"
+  expect state hud.tut.focus_x == 1
+  expect state hud.tut.focus_y == 1

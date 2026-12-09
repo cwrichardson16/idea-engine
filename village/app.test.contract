@@ -2800,81 +2800,40 @@ test "Quick wins: a moving wall row has Rotate; it turns the row and check place
   clock +300
   expect state hud.moving == ""
 
-// First-run guide (day-1 onboarding): only a fresh save (no stored guideSeen) sees it.
-test "First-run guide: a fresh save shows five steps, Back works, Start playing closes it, and it stays closed"
+// The guided tour (ONBOARDING-SPEC B) replaced the five-step guide: only a fresh save
+// (no stored guideSeen) gets it. The tour's own tests are in onboarding-b.test.contract.
+test "Tour: a fresh save starts the tour, with no old guide and no skip"
   size 844x390
   tap "play"
-  clock +500
-  expect tree has "guide"
-  expect text "guide-step" == "Step 1 of 5"
-  expect text "guide-title" == "Welcome to your village"
-  expect tree missing "guide-back"
-  tap "guide-next"
-  expect text "guide-step" == "Step 2 of 5"
-  expect text "guide-title" == "Study in Anki, earn Knowledge"
-  tap "guide-back"
-  expect text "guide-step" == "Step 1 of 5"
-  tap "guide-next"
-  tap "guide-next"
-  expect text "guide-step" == "Step 3 of 5"
-  expect text "guide-title" == "Link your Anki"
-  expect tree has "guide-link"
-  expect tree has "guide-install"
-  tap "guide-next"
-  expect text "guide-title" == "Build and upgrade"
-  tap "guide-next"
-  expect text "guide-step" == "Step 5 of 5"
-  expect text "guide-title" == "Raid for loot"
-  tap "guide-next"
+  clock +1500
+  expect state tutStep == "1.1"
+  expect tree has "tut-bubble"
   expect tree missing "guide"
-  expect state guideSeen == true
-  tap "shop-open"
-  expect tree has "shop"
-  reload
-  clock +500
-  expect tree has "world"
-  expect tree missing "guide"
+  expect tree missing "guide-skip"
+  expect tree missing "tut-skip"
+  expect tree missing "feedback-open"
+  expect tree missing "cloud"
 
-test "First-run guide: Skip closes it at once and it is not shown again"
-  size 844x390
-  tap "play"
-  clock +500
-  expect tree has "guide"
-  tap "guide-next"
-  tap "guide-skip"
-  expect tree missing "guide"
-  expect state guideSeen == true
-  reload
-  clock +500
-  expect tree missing "guide"
-
-test "First-run guide: Open the Study panel goes to Link Anki"
-  size 844x390
-  tap "play"
-  clock +500
-  tap "guide-next"
-  tap "guide-next"
-  tap "guide-link"
-  expect tree missing "guide"
-  expect tree has "study-panel"
-  expect state guideSeen == true
-
-test "First-run guide: a player who has seen it doesn't get it, and Settings replays it"
+test "Tour: a player who has seen it doesn't get it, and Settings replays the tour (show-and-tell, ✕ closes it)"
   stored guideSeen true
   size 844x390
   tap "play"
-  clock +500
-  expect tree missing "guide"
+  clock +1500
+  expect tree missing "tut-bubble"
+  expect state tutStep == ""
   tap "cloud"
   expect tree has "account"
   tap "guide-replay"
   expect tree missing "account"
-  expect tree has "guide"
-  expect text "guide-step" == "Step 1 of 5"
-  tap "guide-skip"
-  expect tree missing "guide"
+  expect tree has "tut-bubble"
+  expect text "tut-who" == "Build"
+  tap "tour-replay-next"
+  expect text "tut-who" == "Attack"
+  tap "tour-replay-close"
+  expect tree missing "tut-bubble"
+  expect state tutStep == ""
 
-test "First-run guide: a brand-new player from Anki's QR code answers the link prompt first, then gets the guide"
+test "Tour: a brand-new player from Anki's QR code answers the link prompt first, then the tour starts"
   size 844x390
   at "/?link=AbCdEfGhIjKlMnOpQrStUv"
   answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
@@ -2883,39 +2842,14 @@ test "First-run guide: a brand-new player from Anki's QR code answers the link p
   answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
   answer fetch "https://stonehaven.invalid/functions/v1/anki?a=qr_claim" with 200 {"ok":true}
   tap "play"
-  clock +500
+  clock +1500
   expect tree has "link-ask"
-  expect tree missing "guide"
+  expect tree missing "tut-bubble"
   tap "link-yes"
+  clock +300
   expect tree missing "link-ask"
-  expect tree has "guide"
-  expect text "guide-step" == "Step 1 of 5"
-  tap "guide-skip"
-  expect tree missing "guide"
-  expect state guideSeen == true
-
-test "First-run guide: it steps aside for placing and the Attack panel, then comes back"
-  size 844x390
-  tap "play"
-  clock +500
-  expect tree has "guide"
-  tap "shop-open"
-  tap "buy-goldstorage"
-  clock +300
-  expect state hud.placing == "Treasury"
-  expect tree missing "guide"
-  tap "cancel"
-  clock +300
-  expect state hud.placing == ""
-  expect tree has "guide"
-  tap "raid-open"
-  clock +300
-  expect tree has "attack-panel"
-  expect tree missing "guide"
-  tap "attack-close"
-  clock +300
-  expect tree has "guide"
-  expect text "guide-step" == "Step 1 of 5"
+  expect tree has "tut-bubble"
+  expect state tutStep == "1.1"
 
 test "Quick wins: a Mason's Lodge bought with Crowns asks Are you sure; Cancel spends nothing"
   stored guideSeen true
@@ -3202,22 +3136,20 @@ test "Feedback: with five reports already waiting offline, Send keeps the words 
   type "feedback-text" "Six, again"
   expect tree missing "feedback-full"
 
-test "Feedback: over the first-run guide, the guide steps aside and a dim layer covers the rest, then it comes back"
+test "Feedback: a dim layer covers the rest while the panel is open"
+  stored guideSeen true
   size 844x390
   tap "play"
   clock +500
-  expect tree has "guide"
   tap "feedback-open"
   expect tree has "feedback"
   expect tree has "feedback-scrim"
-  expect tree missing "guide"
   expect layout "feedback-scrim" left <= 0
   expect layout "feedback-scrim" top <= 0
   expect layout "feedback-scrim" right >= 844
   expect layout "feedback-scrim" bottom >= 390
   tap "feedback-close"
   expect tree missing "feedback-scrim"
-  expect tree has "guide"
 
 test "Settings, style B: a wood title bar, two cards side by side, all on screen on a landscape phone and a desktop"
   stored guideSeen true
