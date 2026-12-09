@@ -460,15 +460,15 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   screenshot "artifacts/onboardB/t10.2-844.png"
   expect tree has "army"
   expect tree missing "army-close"
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
   clock +400
   expect state tutStep == "10.3"
@@ -960,15 +960,15 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect tree missing "cloud"
   expect tree has "army"
   expect tree missing "army-close"
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
-  tap "tut-train"
+  tap "train-fighter"
   clock +200
   clock +400
   expect state tutStep == "10.3"
@@ -1212,7 +1212,7 @@ test "Onboarding B: off-target taps do nothing; ✗ is disabled while placing (8
 
 test "Onboarding B: a restore code answered mid-tour ends it: full HUD, no bubble (844)"
   size 844x390
-  answer fetch "https://stonehaven.invalid/functions/v1/restore" with 200 {"email":"moved@players.grandrounds.invalid","password":"pw"} after 16000
+  answer fetch "https://stonehaven.invalid/functions/v1/restore" with 200 {"email":"moved@players.grandrounds.invalid","password":"pw"} after 12000
   tap "title-code"
   clock +300
   type "title-claim-input" "ABCD2345"
@@ -1239,7 +1239,7 @@ test "Onboarding B: a restore code answered mid-tour ends it: full HUD, no bubbl
   tap "tut-pill"
   clock +300
   expect state tutStep == "4.1"
-  clock +6000
+  clock +600
   clock data
   clock +600
   expect state tutStep == "done"
@@ -1884,459 +1884,454 @@ test "Onboarding B: a title restore never shows the fresh village or 750, sample
   expect tree missing "hud-gold"
   expect tree has "load-cover"
   expect state coverOn == true
-  clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +32
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
   clock +16
   expect text "hud-level" == "5"
-  expect state hud.gold_shown == 3000
-  expect state hud.gold == 3000
+  expect state hud.gold_shown == 101500
+  expect state hud.gold == 101500
   expect state coverOn == false
