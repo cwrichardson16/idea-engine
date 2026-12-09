@@ -56,7 +56,7 @@ function tour(taps) {
       // Onboarding C: beat 3.2's live defence plays out ("Defend the village!", then "Defended!").
       if (t === "DEFENCE") {
         await p.waitForSelector('[data-testid="defend-band"]', { state: "visible", timeout: 15000 });
-        await p.waitForSelector('[data-testid="defended"]', { state: "visible", timeout: 30000 });
+        await p.waitForSelector('[data-testid="defended-word"]', { state: "visible", timeout: 30000 }); // the pop itself is a 0x0 anchor
         await p.waitForSelector('[data-testid="defended"]', { state: "detached", timeout: 15000 });
         continue;
       }
