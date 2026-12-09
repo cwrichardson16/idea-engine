@@ -180,6 +180,7 @@ fn the_defence_leaves_the_village_byte_identical_whatever_is_tried() {
         let w = sim.world();
         let h = hud(w, now_ms(w), String::new());
         assert!(h.defending && !h.raiding && !h.has_result && h.deploy.is_empty() && !h.wipe);
+        assert_eq!(w.resource::<Ui>().selected, 0, "the Ballista stayed selected into the defence");
     }
     sim.run(900.0);
     control.run(900.0);

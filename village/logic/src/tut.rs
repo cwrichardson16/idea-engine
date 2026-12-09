@@ -295,7 +295,10 @@ pub fn defence_drops(b: &Battle, mid: (f32, f32), side: usize, reach: i32, spaci
             .flat_map(|z| (0..GRID).map(move |x| (x, z)))
             .filter(|&(x, z)| b.can_deploy(Troop::Looter, x, z).is_ok())
             // Never beyond `reach` of the Ballista.
-            .filter(|&(x, z)| (x as f32 + 0.5 - mid.0).powi(2) + (z as f32 + 0.5 - mid.1).powi(2) <= (reach * reach) as f32)
+            .filter(|&(x, z)| {
+                let (ex, ez) = (x as f32 + 0.5 - mid.0, z as f32 + 0.5 - mid.1);
+                ex * ex + ez * ez <= (reach * reach) as f32
+            })
             .min_by_key(|&(x, z)| {
                 let (ex, ez) = (x as f32 + 0.5 - px, z as f32 + 0.5 - pz);
                 (((ex * ex + ez * ez) * 100.0) as i64, z, x)
@@ -352,7 +355,9 @@ pub fn defend(w: &mut World) -> Result<(), String> {
         f.booms_drawn = 0;
         f.aims.clear();
     }
-    // The taunt (slice B's stand-in) never plays over it.
+    // Nothing stays in hand (the Ballista selected at its Finish), and the
+    // taunt (slice B's stand-in) never plays over it.
+    crate::clear_hands(w);
     w.resource_mut::<Tut>().taunt_from = 0;
     Ok(())
 }

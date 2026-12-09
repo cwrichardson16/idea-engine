@@ -1734,7 +1734,7 @@ pub fn raid_started(w: &mut World) {
     edit::end(w);
 }
 
-fn clear_hands(w: &mut World) {
+pub(crate) fn clear_hands(w: &mut World) {
     let mut ui = w.resource_mut::<Ui>();
     ui.placing.clear();
     ui.selected = 0;
