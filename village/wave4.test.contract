@@ -1,0 +1,271 @@
+// QA wave 4 (final re-sweep): Build tabs filter their jobs and upgrades, the chest moment
+// hides toasts, an empty surrender cancels, a far tap says why, offline board and trophies,
+// one Upgrade/Get flow, the erase message, notes that fade, and the re-sweep's minors,
+// at 667x375, 844x390 and 1440x900, against a stubbed server.
+
+test "Wave 4: each Build tab shows only its own upgrades and jobs (667, 844, 1440)"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "dev-rich"
+  clock +300
+  tap "shop-open"
+  clock +300
+  tap "shop-tab-resources"
+  clock +200
+  expect tree has "shop-ups"
+  expect tree has "upgrade-row-goldmine-1"
+  expect tree has "upgrade-row-townhall-1"
+  tap "shop-tab-walls"
+  clock +200
+  expect tree missing "upgrade-row-goldmine-1"
+  expect tree missing "upgrade-row-townhall-1"
+  expect tree missing "upgrade-row-collector-1"
+  expect tree has "buy-wall"
+  screenshot "artifacts/wave4/shop-walls-667.png"
+  tap "shop-tab-army"
+  clock +200
+  expect tree missing "upgrade-row-goldmine-1"
+  expect tree has "buy-barracks"
+  tap "shop-tab-resources"
+  clock +200
+  tap "upgrade-go-goldmine-1"
+  clock +300
+  tap "up-confirm"
+  clock +300
+  tap "shop-open"
+  clock +300
+  expect tree has "shop-jobs"
+  screenshot "artifacts/wave4/shop-resources-667.png"
+  tap "shop-tab-defenses"
+  clock +200
+  expect tree missing "shop-jobs"
+  expect tree missing "upgrade-row-goldmine-1"
+  resize 844x390
+  clock +300
+  screenshot "artifacts/wave4/shop-defenses-844.png"
+  tap "shop-tab-walls"
+  clock +200
+  expect tree missing "shop-jobs"
+  resize 1440x900
+  clock +300
+  expect tree missing "upgrade-row-goldmine-1"
+  screenshot "artifacts/wave4/shop-walls-1440.png"
+
+test "Wave 4: once the village is drawn the loading line goes and the bars show (667)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  expect tree missing "village-loading"
+  expect tree has "hud-gold"
+  expect text "hud-level" == "1"
+
+test "Wave 4: a toast waits under the chest moment and shows once it closes (667, 844)"
+  stored guideSeen true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[{"id":42,"kind":"chest","n":1,"day":20454},{"id":43,"kind":"knowledge","n":18,"day":20454}]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +200
+  expect tree has "chest-moment"
+  expect tree missing "toast"
+  screenshot "artifacts/wave4/chest-667.png"
+  resize 844x390
+  clock +300
+  expect tree missing "toast"
+  tap "chest"
+  clock +100
+  expect tree missing "toast"
+  tap "chest-collect"
+  clock +300
+  expect tree missing "chest-moment"
+  expect tree has "toast"
+  screenshot "artifacts/wave4/chest-after-844.png"
+
+test "Wave 4: a campaign surrender with nothing sent calls the attack off, with no Defeat (844, 667)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +400
+  tap "attack-campaign"
+  clock +800
+  tap "camp-node-0"
+  clock +200
+  tap "camp-attack"
+  clock +800
+  tap "surrender"
+  clock +200
+  expect text "surrender-title" == "Go home?"
+  expect text "surrender-line" == "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender."
+  resize 667x375
+  clock +200
+  expect layout "surrender-window" bottom <= 375
+  screenshot "artifacts/wave4/surrender-nothing-667.png"
+  tap "surrender-yes"
+  clock +600
+  expect tree missing "surrender"
+  expect tree missing "result-stars"
+  expect text "toast" == "Attack called off: no troops were sent, so nothing is lost."
+  screenshot "artifacts/wave4/surrender-called-off-667.png"
+
+test "Wave 4: offline, the board says so (not loading forever) and the trophies stay the last known (667, 844)"
+  stored guideSeen true
+  stored trophiesKept "120"
+  size 667x375
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +20000
+  clock data
+  clock +500
+  expect text "hud-trophy-count" == "120"
+  expect text "hud-name" == "📴 Offline"
+  tap "friends-open"
+  clock +500
+  clock data
+  clock +500
+  expect text "friends-loading" == "You're offline. The board shows when you're connected again."
+  screenshot "artifacts/wave4/offline-board-667.png"
+  tap "friends-close"
+  clock +300
+  resize 844x390
+  clock +300
+  expect text "hud-trophy-count" == "120"
+  screenshot "artifacts/wave4/offline-844.png"
+
+test "Wave 4: online, the server's trophy count wins and is kept for next time (844)"
+  stored guideSeen true
+  stored trophiesKept "120"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":133,"shield_until":null,"keep":3,"unseen_defenses":0}}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  expect text "hud-trophy-count" == "133"
+  expect state trophiesKept == "133"
+  expect text "hud-name" == "My village"
+
+test "Wave 4: a note says Build (not the Shop) and goes by itself after 6 s (667)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +700
+  tap "army-open"
+  clock +200
+  expect text "note-text" == "Build a Barracks first: tap Build, then pick the Barracks."
+  screenshot "artifacts/wave4/note-667.png"
+  clock +5000
+  expect tree has "note"
+  clock +1500
+  expect tree missing "note"
+
+test "Wave 4: a PvP raid begun with nothing sent: the day's first Surrender only calls it off (844)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Berry Hill","keep":1,"trophies":120,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":1,"x":20,"z":20,"gold":0,"grain":0},{"kind":"goldstorage","level":1,"x":14,"z":20,"gold":400,"grain":0},{"kind":"elixirstorage","level":1,"x":26,"z":20,"gold":0,"grain":400},{"kind":"goldmine","level":1,"x":20,"z":14,"gold":400,"grain":0},{"kind":"collector","level":1,"x":20,"z":26,"gold":0,"grain":400},{"kind":"wall","level":1,"x":18,"z":18,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  answer fetch "https://stonehaven.invalid/functions/v1/raid-check" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","stars":1,"percent":60,"gold":300,"grain":200,"trophies":20,"defender_trophies":-20,"shield_h":14,"destroyed":[1,2,3],"flags":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  tap "find-match"
+  clock +100
+  clock data
+  clock +300
+  // Scouting runs out with nothing dropped: the battle begins.
+  clock +31000
+  clock data
+  clock +300
+  expect state hud.raid_scouting == false
+  tap "surrender"
+  clock +200
+  expect text "surrender-title" == "Go home?"
+  expect text "surrender-line" == "No troops have been sent yet, so only the search cost is spent: no trophies lost, and no win for the defender."
+  screenshot "artifacts/wave4/pvp-calloff-844.png"
+
+test "Wave 4: a second PvP call-off the same day is a defeat, and Surrender says so (844)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Berry Hill","keep":1,"trophies":120,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":1,"x":20,"z":20,"gold":0,"grain":0},{"kind":"goldstorage","level":1,"x":14,"z":20,"gold":400,"grain":0},{"kind":"elixirstorage","level":1,"x":26,"z":20,"gold":0,"grain":400},{"kind":"goldmine","level":1,"x":20,"z":14,"gold":400,"grain":0},{"kind":"collector","level":1,"x":20,"z":26,"gold":0,"grain":400},{"kind":"wall","level":1,"x":18,"z":18,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  answer fetch "https://stonehaven.invalid/functions/v1/raid-check" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","stars":1,"percent":60,"gold":300,"grain":200,"trophies":20,"defender_trophies":-20,"shield_h":14,"destroyed":[1,2,3],"flags":[]}
+  // A call-off time later than the test clock counts as today's (wall time is the page's).
+  stored voidKept "99999999999999"
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  tap "find-match"
+  clock +100
+  clock data
+  clock +300
+  // Scouting runs out with nothing dropped: the battle begins.
+  clock +31000
+  clock data
+  clock +300
+  expect state hud.raid_scouting == false
+  tap "surrender"
+  clock +200
+  expect text "surrender-title" == "Surrender?"
+  expect text "surrender-line" == "Surrender counts as a loss: you already called off an attack today"
+  screenshot "artifacts/wave4/pvp-calloff-used-844.png"
+  tap "surrender-yes"
+  clock +2500
+  expect state hud.has_result == true

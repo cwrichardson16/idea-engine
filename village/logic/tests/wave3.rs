@@ -225,7 +225,7 @@ fn no_army_no_revenge() {
     sim.post(&format!("revenge {R1}"));
     sim.run(100.0);
     assert!(sim.world().resource::<Pvp>().want_revenge.is_empty());
-    assert!(sim.world().resource::<Ui>().toast.contains("Train some troops"));
+    assert!(sim.world().resource::<Ui>().toast.contains("Train troops first"));
     assert!(!sim.world().resource::<Log>().watch, "a refused Revenge stops the log's reads too");
 }
 

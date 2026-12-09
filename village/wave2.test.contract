@@ -354,6 +354,9 @@ test "Wave 2 verifier: Surrender asks first and says what it costs; Keep fightin
   clock +200
   tap "camp-attack"
   clock +800
+  // Wave 4 F-09: a surrender with nothing sent only calls the attack off; send one troop first.
+  tap "dev-drop"
+  clock +200
   tap "surrender"
   clock +200
   expect tree has "surrender-window"
@@ -449,6 +452,9 @@ test "Wave 2 verifier: a surrender that won no loot says nothing about storage"
   tap "camp-attack"
   clock +800
   expect state hud.raid_gold == 0
+  // Wave 4 F-09: a surrender with nothing sent only calls the attack off; send one troop first.
+  tap "dev-drop"
+  clock +200
   tap "surrender"
   clock +200
   tap "surrender-yes"

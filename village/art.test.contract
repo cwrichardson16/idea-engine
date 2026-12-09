@@ -41,8 +41,13 @@ test "Art: army cards, research, the Build list and upgrade windows show the pai
   clock +300
   tap "shop-open"
   clock +300
-  expect tree has "upgrade-row-chapel-1"
+  // Wave 4: each Build tab lists only its own upgrades (the Cannon under Defenses).
+  tap "shop-tab-defenses"
+  clock +200
   expect tree has "upgrade-row-cannon-9"
+  tap "shop-tab-army"
+  clock +200
+  expect tree has "upgrade-row-chapel-1"
   clock +400
   screenshot "artifacts/art-a/build-list-844.png"
   resize 1440x900
@@ -66,6 +71,8 @@ test "Art: army cards, research, the Build list and upgrade windows show the pai
   clock +300
   tap "shop-open"
   clock +300
+  tap "shop-tab-defenses"
+  clock +200
   tap "upgrade-go-cannon-9"
   clock +300
   expect text "up-title" == "Upgrade Ballista to level 10?"

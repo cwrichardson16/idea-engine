@@ -80,6 +80,9 @@ test "A raid: pick a camp, drop troops, see the result, go home"
   expect tree has "raid-top"
   expect tree has "deploy"
   expect tree has "surrender"
+  // Wave 4 F-09: a surrender with nothing sent only calls the attack off; send one troop first.
+  tap "dev-drop"
+  clock +200
   tap "surrender"
   clock +200
   tap "surrender-yes"
@@ -121,11 +124,14 @@ test "A study reward from Anki shows up as Knowledge and a chest"
   clock +500
   expect text "hud-knowledge" == "30"
   expect text "hud-gold" == "900"
-  expect text "toast" == "📚 +30 Knowledge from Anki"
-  // M-05: the chest opens on its own, not in the toast.
+  // M-05: the chest opens on its own, not in the toast; wave 4: the toast waits under it.
+  expect tree missing "toast"
   expect text "chest-name" == "10-minute chest"
   expect text "chest-reward-0-n" == "+150"
   expect text "chest-reward-1-n" == "+150"
+  tap "chest-collect"
+  clock +300
+  expect text "toast" == "📚 +30 Knowledge from Anki"
 
 test "Link Anki shows an 8-letter code and the steps"
   stored guideSeen true
@@ -327,7 +333,7 @@ test "Edge buttons open their panel or say a feature is coming, and the note clo
   tap "log-close"
   expect tree missing "log"
   tap "army-open"
-  expect text "note-text" == "Build a Barracks from the Shop to train troops."
+  expect text "note-text" == "Build a Barracks first: tap Build, then pick the Barracks."
   tap "note"
   tap "study"
   expect tree has "study-panel"
@@ -682,8 +688,9 @@ test "Confirm while short opens Get missing; paying starts the upgrade"
   expect state hud.selected.name == "Keep"
   tap "upgrade"
   clock +300
-  expect tree has "upgrade-window"
+  // Wave 4 V-11: one window at a time: Get takes the Upgrade window's place.
   expect tree has "get-window"
+  expect tree missing "upgrade-window"
   tap "get-close"
   clock +300
   expect tree missing "get-window"
@@ -692,6 +699,8 @@ test "Confirm while short opens Get missing; paying starts the upgrade"
   tap "up-need"
   clock +300
   expect tree has "get-window"
+  expect tree missing "upgrade-window"
+  screenshot "artifacts/wave4/get-alone-844.png"
   tap "get-close"
   clock +300
   tap "up-confirm"
@@ -1484,7 +1493,7 @@ test "The map: padlocks preview loot and the Keep, level 1 pays once, Return Hom
   tap "camp-node-0"
   expect text "camp-loot" == "All loot taken"
   // Every troop was used: no Attack until the army is trained again.
-  expect text "camp-reason" == "Train some troops first"
+  expect text "camp-reason" == "Train troops first: tap Army (the helmet)"
 
 // Keep 2-5 pack piece 1: troops unlock one per Barracks level (Clash), the
 // Cutpurse (Clash's Goblin) at Barracks level 4. The saves: Keep 1 with a

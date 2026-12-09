@@ -76,6 +76,8 @@ pub struct Pvp {
     /// PvP is on: `live` AND the server's `get_state` carries the `pvp` block.
     pub on: bool,
     pub trophies: u32,
+    /// The server has given `trophies` this session (until then it is the page's kept count).
+    pub trophies_known: bool,
     /// My shield's end in Unix ms (0: none), from `get_state`'s block.
     pub shield_until: u64,
     /// A search is out (Find a Match or Next): the HUD shows "Searching".
@@ -101,6 +103,15 @@ pub struct Pvp {
     /// A finished raid not yet answered: its id and `finish_raid` result
     /// (kept by the page too, so a reload never loses it).
     pub finish_raid: String,
+    /// F-09: when this device last called off a begun raid (wall ms; the page keeps it), and
+    /// that raid's id until the server answers. The server voids one a day (024).
+    pub last_void: u64,
+    pub called_off: String,
+    /// The finish waiting for an answer is of a raid that had begun (not a scouting End).
+    pub finish_begun: bool,
+    /// When find_match answered "no base" (wall ms; 0: it hasn't this search): the search goes
+    /// once more after the village's first save lands, waiting at most `FIRST_SAVE_WAIT_MS` (wave 4).
+    pub no_base_retry: u64,
     pub finish: String,
     /// The finish is out or waiting: the result screen says so.
     pub waiting: bool,
@@ -114,6 +125,7 @@ impl Default for Pvp {
             live: build_live(),
             on: false,
             trophies: 0,
+            trophies_known: false,
             shield_until: 0,
             want_match: false,
             want_revenge: String::new(),
@@ -130,6 +142,10 @@ impl Default for Pvp {
             want_begin: false,
             begun: false,
             finish_raid: String::new(),
+            last_void: 0,
+            called_off: String::new(),
+            finish_begun: false,
+            no_base_retry: 0,
             finish: String::new(),
             waiting: false,
             trophies_won: 0,
@@ -211,7 +227,7 @@ pub fn can_attack(w: &World, cost: u32) -> Result<(), String> {
     }
     let town = w.resource::<Town>();
     if town.army.iter().all(|&n| n == 0) {
-        return Err("Train some troops first".into());
+        return Err("Train troops first: tap Army (the helmet)".into());
     }
     if town.gold < cost {
         return Err(format!("A search costs {cost} gold"));
@@ -224,6 +240,25 @@ pub fn can_attack(w: &World, cost: u32) -> Result<(), String> {
 /// `pvpkeep <raid> <json>` (the page's kept unanswered finish). Returns
 /// whether the command was one.
 pub fn command(w: &mut World, cmd: &str) -> bool {
+    // F-09: the page's kept time of this device's last call-off.
+    if let Some(n) = cmd.strip_prefix("pvpvoid ") {
+        if let Ok(t) = n.trim().parse::<u64>() {
+            let mut p = w.resource_mut::<Pvp>();
+            p.last_void = p.last_void.max(t);
+        }
+        return true;
+    }
+    // M-21/F-16: the page's last known trophy count, shown until the server answers
+    // (offline it never does, and 0 would be wrong).
+    if let Some(n) = cmd.strip_prefix("trophies ") {
+        let mut p = w.resource_mut::<Pvp>();
+        if !p.trophies_known {
+            if let Ok(t) = n.trim().parse() {
+                p.trophies = t;
+            }
+        }
+        return true;
+    }
     if let Some(rest) = cmd.strip_prefix("pvpkeep") {
         // At load: a raid the server hasn't answered yet goes again.
         if let Some((raid, json)) = rest.trim().split_once(' ') {
@@ -243,6 +278,7 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
                 let mut p = w.resource_mut::<Pvp>();
                 p.want_match = true;
                 p.searching = true;
+                p.no_base_retry = 0;
             }
             true
         }
@@ -270,10 +306,10 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
                 (f.pvp, f.battle.as_ref().is_some_and(|b| b.scouting()))
             };
             if pvp && scouting {
-                // No drop yet: the server voids it, nothing is lost.
-                let raid = w.resource::<Pvp>().raid.clone();
+                // No drop yet: go home and tell the server nothing. The raid lapses with its
+                // lease (or the next search voids it): no trophies either way, and the day's
+                // one call-off (024 counts every no-drop finish) stays unused.
                 leave_raid(w);
-                keep_finish(w, &raid, "{\"stars\":0,\"percent\":0,\"steps\":0,\"destroyed\":[],\"loot\":[],\"drops\":[],\"sprung\":[]}");
             }
             true
         }
@@ -285,6 +321,30 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// F-09: Surrender with nothing sent, after scouting ran out: as End, the raid
+/// goes and the server is told it had no drops (it voids it).
+pub fn call_off(w: &mut World) {
+    let raid = w.resource::<Pvp>().raid.clone();
+    // A begun raid (scouting over) uses the day's one call-off; while scouting it goes as
+    // End does, with nothing sent to the server (024 counts every no-drop finish).
+    let begun = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
+    if !begun {
+        leave_raid(w);
+        return;
+    }
+    if !raid.is_empty() {
+        let now = crate::wall_ms(w);
+        {
+            let mut p = w.resource_mut::<Pvp>();
+            p.last_void = now;
+            p.called_off = raid.clone();
+        }
+        w.emit(format!("pvpvoid {now}"));
+    }
+    keep_finish(w, &raid, "{\"stars\":0,\"percent\":0,\"steps\":0,\"destroyed\":[],\"loot\":[],\"drops\":[],\"sprung\":[]}");
+    leave_raid(w);
 }
 
 /// The scouted battle goes (Next or End before the first drop).
@@ -302,10 +362,13 @@ fn keep_finish(w: &mut World, raid: &str, json: &str) {
     if raid.is_empty() {
         return;
     }
+    // Whether the battle had begun (scouting over): its no-drop void is the day's one (024).
+    let begun = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
     {
         let mut p = w.resource_mut::<Pvp>();
         p.finish_raid = raid.to_string();
         p.finish = json.to_string();
+        p.finish_begun = begun;
     }
     w.emit(format!("pvpkeep {raid} {json}"));
 }
@@ -389,6 +452,17 @@ pub fn next_ask(w: &World) -> Option<(&'static str, Vec<String>)> {
         return Some(("begin", vec![p.raid.clone()]));
     }
     if p.want_match {
+        // A brand-new village not yet on the server got "no base" (wave 4): the one retry
+        // waits (still "Searching") while its first save is due or out, but never more than
+        // FIRST_SAVE_WAIT_MS; a refused or offline save then gets the search's own answer
+        // (a toast), which closes the Searching layer.
+        if p.no_base_retry > 0 {
+            let c = w.resource::<cloud::Cloud>();
+            let first_save_due = !c.sending.is_empty() || (!c.dirty.is_empty() && c.dirty != c.sent);
+            if c.step == cloud::Step::Ready && c.version == 0 && first_save_due && crate::wall_ms(w).saturating_sub(p.no_base_retry) < FIRST_SAVE_WAIT_MS {
+                return None;
+            }
+        }
         return Some(("match", Vec::new()));
     }
     if !p.want_revenge.is_empty() {
@@ -449,10 +523,20 @@ fn matched(w: &mut World, rest: &[&str], revenge: bool) {
         }
     }
     if rest.first() != Some(&"1") {
+        // A new village the server hasn't got yet (its first save is on its way): search once
+        // more when that save lands, quietly (wave 4: before, a toast few saw, then nothing).
+        if !revenge && rest.get(1) == Some(&"no base") && w.resource::<Pvp>().no_base_retry == 0 {
+            let now = crate::wall_ms(w).max(1);
+            let mut p = w.resource_mut::<Pvp>();
+            p.no_base_retry = now;
+            p.want_match = true;
+            p.searching = true;
+            return;
+        }
         let why = match rest.get(1).copied().unwrap_or("") {
             "none" => "No one to raid right now: try again soon".to_string(),
             "soon" => "Raids between players open soon".to_string(),
-            "no base" => "Your village is still being saved: try again in a moment".to_string(),
+            "no base" => "Saving your village… try again in a moment".to_string(),
             // Revenge's reasons (migration 022): nothing was spent.
             "used" => "You already took revenge for that raid".to_string(),
             "expired" => "Revenge ended: it lasts 12 hours".to_string(),
@@ -542,7 +626,14 @@ fn finished(w: &mut World, rest: &[&str]) {
         p.waiting = false;
         std::mem::take(&mut p.finish_raid)
     };
+    let begun = std::mem::take(&mut w.resource_mut::<Pvp>().finish_begun);
     let shown = w.resource::<Fight>().pvp && w.resource::<Pvp>().raid == raid;
+    // A call-off the server scored after all (a call-off already used today, as another
+    // device may know): say so, honestly.
+    let was_called_off = !raid.is_empty() && std::mem::take(&mut w.resource_mut::<Pvp>().called_off) == raid;
+    if was_called_off && rest.first() == Some(&"1") {
+        toast(w, LOSS_TODAY);
+    }
     let n = |i: usize| rest.get(i).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
     if rest.first() == Some(&"1") {
         let trophies = n(5) as i32;
@@ -568,7 +659,40 @@ fn finished(w: &mut World, rest: &[&str]) {
         let why = rest.get(1).copied().unwrap_or("");
         toast(w, format!("The raid didn't count ({why})"));
     }
+    // Any void of a raid that had begun (its time ran out with nothing sent) used the
+    // server's one a day too (024): remember it, so the next Surrender tells the truth.
+    if rest.first() == Some(&"void") && begun {
+        let now = crate::wall_ms(w);
+        w.resource_mut::<Pvp>().last_void = now;
+        w.emit(format!("pvpvoid {now}"));
+    }
+    if shown && rest.first() == Some(&"void") {
+        // 024: a raid that ended with nothing sent (time ran out) is void on the server.
+        if let Some(r) = w.resource_mut::<Fight>().result.as_mut() {
+            r.stars = 0;
+        }
+        w.resource_mut::<Pvp>().trophies_won = 0;
+        toast(w, NOTHING_SENT);
+    }
 }
+
+/// How long a new village's search waits for its first save (wave 4).
+pub const FIRST_SAVE_WAIT_MS: u64 = 10_000;
+
+/// F-09: the server voids at most one call-off per attacker in any 24 hours (024).
+pub const VOID_GAP_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// A second call-off inside the day is a surrender like any other.
+pub const LOSS_TODAY: &str = "Surrender counts as a loss: you already called off an attack today";
+
+/// This device called off a begun raid in the last 24 hours.
+pub fn void_spent(w: &World) -> bool {
+    let last = w.resource::<Pvp>().last_void;
+    last > 0 && crate::wall_ms(w).saturating_sub(last) < VOID_GAP_MS
+}
+
+/// A PvP raid the server voided because nothing was sent (024): no trophies either way.
+pub const NOTHING_SENT: &str = "Nothing was sent, so this raid doesn't count: no trophies lost.";
 
 /// Raid events from `get_state` (`id:kind:n:day:raid`, oldest first), each
 /// (raid, kind) applied once (`Town::apply_raid`), however often they
@@ -577,6 +701,8 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
     let mut ids = Vec::new();
     let mut lost = (0u32, 0u32);
     let mut won = (0u32, 0u32);
+    // Wave 4: loot (a raid's or a revenge's) that full storage couldn't hold, said, not lost silently.
+    let mut spilled = (0u32, 0u32);
     // Group by (raid, kind): all of one raid's `trap` events are one pair.
     let mut groups: Vec<(String, String, Vec<u32>)> = Vec::new();
     for (id, kind, n, raid) in events {
@@ -588,11 +714,18 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
     }
     for (raid, kind, ns) in groups {
         let Some(moved) = w.resource_mut::<Town>().apply_raid(&raid, &kind, &ns) else { continue };
+        let total = ns.iter().fold(0u32, |a, &n| a.saturating_add(n));
         match kind.as_str() {
             "lost_gold" => lost.0 += moved,
             "lost_grain" => lost.1 += moved,
-            "loot_gold" => won.0 += moved,
-            "loot_grain" => won.1 += moved,
+            "loot_gold" => {
+                won.0 += moved;
+                spilled.0 += total.saturating_sub(moved);
+            }
+            "loot_grain" => {
+                won.1 += moved;
+                spilled.1 += total.saturating_sub(moved);
+            }
             _ => {}
         }
     }
@@ -601,8 +734,24 @@ pub fn apply_events(w: &mut World, events: &[(u64, String, u32, String)]) -> Vec
         t.raided_gold = t.raided_gold.saturating_add(lost.0);
         t.raided_grain = t.raided_grain.saturating_add(lost.1);
     }
-    if won != (0, 0) {
-        toast(w, format!("⚔️ Raid loot: +{} 🪙 +{} 🌾", won.0, won.1));
+    if won != (0, 0) || spilled != (0, 0) {
+        toast(w, loot_line(won, spilled));
     }
     ids
+}
+
+/// The raid-loot toast: what landed, and what full storage couldn't hold (wave 4).
+pub fn loot_line(won: (u32, u32), spilled: (u32, u32)) -> String {
+    let mut line = format!("⚔️ Raid loot: +{} 🪙 +{} 🌾", won.0, won.1);
+    let mut lost = Vec::new();
+    if spilled.0 > 0 {
+        lost.push(format!("{} gold", crate::screens::num(u64::from(spilled.0))));
+    }
+    if spilled.1 > 0 {
+        lost.push(format!("{} grain", crate::screens::num(u64::from(spilled.1))));
+    }
+    if !lost.is_empty() {
+        line.push_str(&format!(". Storage full: {} didn't fit", lost.join(" and ")));
+    }
+    line
 }

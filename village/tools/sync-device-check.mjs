@@ -1,6 +1,7 @@
-// Writes tools/device-check.js and tools/paint-fetch.js into app.json's host.web.head as inline
-// scripts, in that order. Run after editing either: `bun tools/sync-device-check.mjs` (the tests
-// tools/device-check.test.mjs and tools/paint-fetch.test.mjs check they match).
+// Writes tools/device-check.js, tools/paint-fetch.js and tools/warm-assets.js into app.json's
+// host.web.head as inline scripts, in that order. Run after editing any: `bun tools/sync-device-check.mjs`
+// (the tests tools/device-check.test.mjs, tools/paint-fetch.test.mjs and tools/warm-assets.test.mjs
+// check they match).
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,7 @@ const appPath = resolve(here, "../app.json");
 const SCRIPTS = [
   ["device-check.js", "Stonehaven's device check"],
   ["paint-fetch.js", "Stonehaven's patient paintings"],
+  ["warm-assets.js", "Stonehaven's early start"],
 ];
 const app = JSON.parse(readFileSync(appPath, "utf8"));
 app.host ??= {};

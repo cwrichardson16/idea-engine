@@ -311,6 +311,7 @@ shape Hud
   raid_ability_reason: string
   builders_free: number
   builders: number
+  lodges_all: bool
   town_hall: number
   placing: string
   moving: string
@@ -417,6 +418,8 @@ shape Hud
   spells_ready: number
   raid_damage: number
   raid_cast: number
+  raid_sent: number
+  raid_void_spent: bool
   raid_bolts_drawn: number
   raid_sky_kegs: number
   raid_mask: number
@@ -509,7 +512,8 @@ fn whyText(reason: string, short: number): string = grainShort(reason) ? `Need $
 // stone frames, a wood title bar, Baloo 2 with soft shadows, one amber
 // button family. The Research and Army windows use these.
 // The Build list's tab for a building (V-13): resources, defenses, army or walls.
-fn shopCat(key: string): string = key == "wall" ? "walls" : (["goldmine", "collector", "goldstorage", "elixirstorage", "builderhut"].includes(key) ? "resources" : (["barracks", "armycamp", "scholarshall", "chapel", "dragonroost"].includes(key) ? "army" : "defenses"))
+// The Keep's upgrade sits under Resources (wave 4).
+fn shopCat(key: string): string = key == "wall" ? "walls" : (["townhall", "goldmine", "collector", "goldstorage", "elixirstorage", "builderhut"].includes(key) ? "resources" : (["barracks", "armycamp", "scholarshall", "chapel", "dragonroost"].includes(key) ? "army" : "defenses"))
 fn bTitle(): string = "'Baloo 2', 'Lilita One', system-ui, sans-serif"
 fn bBody(): string = "Nunito, system-ui, sans-serif"
 fn bAmber(on: bool): string = on ? "linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" : "none"
@@ -679,6 +683,9 @@ component Village
   // The Build list keeps the rows it opened with while it is open (a timer
   // ending must not slide a row under a finger): jobs and Suggested keys.
   state listJobs: number[] = []
+  // The Build list's tab of each job in listJobs (same order), so a job that
+  // finishes while the list is open keeps its tab (wave 4: tabs filter jobs).
+  state listJobTabs: string[] = []
   state listSugg: string[] = []
   state armyOpen = false
   state campOpen = false
@@ -740,6 +747,15 @@ component Village
   state cred = "" persist
   // A PvP raid's result the server hasn't answered yet (pvp.rs): sent again after a reload.
   state pvpKept = "" persist
+  // M-21/F-16: the last trophy count the server gave (the world says `trophies N`), shown
+  // until it answers again (offline, it never does).
+  state trophiesKept = "" persist
+  // F-09: when this device last called off a begun PvP raid (the world says `pvpvoid N`).
+  state voidKept = "" persist
+  derive callOff = hud.raid_sent == 0 and not hud.raid_void_spent
+  // M-22: an erase just finished: the title says so once (gone on Play or a reload).
+  state justErased = false
+  derive offline = hud.cloud.startsWith("📴")
   // First-run guide: shown once to a brand-new player (no village and no account on this
   // device when Play is pressed), remembered here on the device, not in the save.
   // Settings has "Replay guide". Steps 0-4.
@@ -763,6 +779,8 @@ component Village
   resource perf = exactCanvasPerformance("world") as shape Perf
   // Narrow screens drop the name bar and move the masons under the level ring.
   derive compact = vp.width < 640
+  // Wave 4: a window or panel is open (the toast then takes the bottom lane, clear of its title).
+  derive anyWindow = shopOpen or storeOpen or infoOpen or upOpen or finishOpen or busyOpen or researchOpen or resFinishOpen or trainFinishOpen or brewFinishOpen or resCancelOpen or armyOpen or campOpen or attackOpen or accountOpen or friendsOpen or studyOpen or logOpen or heroesOpen or privacyOpen or eraseOpen or fbOpen or guideOpen or layoutsOpen
   // The chest being opened: "🎁 10-minute chest: +150 🪙 +150 🌾", its name and what it pays.
   derive chestLine = chestQ.slice(0, 1).join("")
   derive chestName = chestLine.split(": +").slice(0, 1).join("").split(" opened, but").slice(0, 1).join("").slice(3)
@@ -814,6 +832,9 @@ component Village
   action chestCollect
     if chestQ.length > 1
       postMessage("sfx chest", "world")
+    // Wave 4: the last chest closed: a toast that waited under it shows now.
+    if chestQ.length == 1
+      postMessage("chest done", "world")
     chestQ = chestQ.slice(1)
     chestSeq = chestSeq + 1
     chestSkip = false
@@ -831,6 +852,7 @@ component Village
     nav = replace(nav, "/")
 
   action play
+    justErased = false
     playing = true
     if village == "" and cred == "" and not guideSeen
       guideStep = 0
@@ -840,6 +862,10 @@ component Village
       postMessage(`cred ${cred}`, "world")
     if pvpKept != ""
       postMessage(`pvpkeep ${pvpKept}`, "world")
+    if trophiesKept != ""
+      postMessage(`trophies ${trophiesKept}`, "world")
+    if voidKept != ""
+      postMessage(`pvpvoid ${voidKept}`, "world")
     if erasePending
       postMessage("erase pending", "world")
     postMessage(`tz ${time.utcOffset}`, "world")
@@ -858,6 +884,10 @@ component Village
       village = t.slice(5)
     if t.startsWith("pvpkeep ")
       pvpKept = t.slice(8)
+    if t.startsWith("trophies ")
+      trophiesKept = t.slice(9)
+    if t.startsWith("pvpvoid ")
+      voidKept = t.slice(8)
     // Everything of this player was erased on the server: forget the kept village, the
     // account and the guide, and go back to the title; Play starts like a first visit.
     if t == "erase sent"
@@ -869,6 +899,9 @@ component Village
       village = ""
       cred = ""
       pvpKept = ""
+      trophiesKept = ""
+      voidKept = ""
+      justErased = true
       guideSeen = false
       eraseDraft = ""
       eraseOpen = false
@@ -1090,6 +1123,13 @@ component Village
   action showNote(t: string)
     note = t
 
+  // M-24 (wave 4): a note goes by itself after 6 s (a tap still closes it at once);
+  // a new note starts its own 6 s.
+  task noteFade when note != "" key=note
+    after(6000, clearNote)
+  action clearNote
+    note = ""
+
   action openTroops
     if hud.has_barracks
       note = ""
@@ -1097,12 +1137,13 @@ component Village
       shopOpen = false
       campOpen = false
     else
-      note = "Build a Barracks from the Shop to train troops."
+      note = "Build a Barracks first: tap Build, then pick the Barracks."
 
   action toggleShop
     note = ""
     attackOpen = false
     listJobs = hud.jobs.map(j => j.id)
+    listJobTabs = hud.jobs.map(j => shopCat(j.key))
     listSugg = hud.shop.filter(r => r.group == "suggested").map(r => r.key)
     shopOpen = not shopOpen
     armyOpen = false
@@ -1490,8 +1531,14 @@ component Village
         canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" overflow="hidden" touch-action="none"
           // Distance haze: the top quarter lifts a little toward the sky blue.
           column aria-hidden=true position="absolute" top=0 left=0 width="100%" height="25%" pointer-events="none" background-image="linear-gradient(180deg, #a7c9e366 0%, #a7c9e300 100%)"
-          // Top-left: the Keep's level ring, the village's name bar, the trophy tile.
-          if not hud.raiding and not hud.editing
+          // Wave 4: until the world's first frame (setup waits for the troop models and their
+          // texture), the field is bare: say so, and keep the resource bars' 0s off screen.
+          if hud.town_hall == 0
+            row testId="village-loading" role="status" position="absolute" left=0 right=0 bottom="calc(env(safe-area-inset-bottom) + 28px)" justify-content="center" pointer-events="none"
+              text "Building your village…" padding="8px 18px" border-radius=14 background-color="#1d2838cc" font-size=20
+          // Top-left: the Keep's level ring, the village's name bar, the trophy tile. Not before
+          // the first frame (wave 4: a bare "0" ring while the village loads).
+          if not hud.raiding and not hud.editing and hud.town_hall > 0
             column testId="hud-profile" position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
               row gap=0 align-items="center"
                 button class=Press pointerdown=tapSfx press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
@@ -1506,7 +1553,8 @@ component Village
                   box margin-left=-10 height=32 width=180 box-sizing="border-box" padding-left=18 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" position="relative" overflow="hidden"
                     box position="absolute" left=3 right=3 top=3 bottom=3 border-radius=6 background-color="#6cc0ee"
                     box position="absolute" left=3 right=3 top=3 height=9 border-radius=6 background-color="#ffffff40"
-                    text "My village" testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
+                    // M-21/F-16: offline, the name bar says so (the village still plays and saves here).
+                    text (offline ? "📴 Offline" : "My village") testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
               // The player's PvP trophies as the server holds them (players.trophies), the
               // same number as their row on the friends board; campaign stars are on the Campaign card.
               row testId="hud-trophies" gap=0 align-items="center"
@@ -1518,8 +1566,8 @@ component Village
                 button class=Press pointerdown=tapSfx press=toggleFriends testId="friends-open" aria-label="Friends leaderboard" aria-expanded=friendsOpen margin-left=8 height=36 box-sizing="border-box" padding="0 10px 0 5px" border-radius=10 background-color="#3a9be0" background-image="linear-gradient(180deg, #7cc4f4 0%, #3a9be0 55%, #2a7bc0 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #1f5f9866, 0 0 0 1px #1b3f6666, 0 3px 6px #1b243388" display="flex" align-items="center" gap=3
                   FriendsMark(size=26)
                   text "Friends" font-size=15 text-shadow="0 1.5px 0.5px #0b1220"
-          // Top-centre: masons free, and the raid shield (PvP, step 6).
-          if not hud.raiding and not hud.editing
+          // Top-centre: masons free, and the raid shield (PvP, step 6). Not before the first frame.
+          if not hud.raiding and not hud.editing and hud.town_hall > 0
             row testId="hud-centre" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 112px)" : "calc(env(safe-area-inset-top) + 8px)") left=(compact ? "calc(env(safe-area-inset-left) + 12px)" : "50%") translate=(compact ? "0px 0px" : "-50% 0px") scale=k transform-origin="top center" gap=14 align-items="center"
               // (The masons' count is on the Build button, as in the target.)
               if not compact
@@ -1529,7 +1577,7 @@ component Village
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                     text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "None") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
           // Top-right: Gold, Grain, Crowns and Knowledge, stacked.
-          column testId="hud-res" display=(hud.editing ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
+          column testId="hud-res" display=(hud.editing or hud.town_hall == 0 ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=4 align-items="flex-end" scale=k transform-origin="top right"
             button class=Press pointerdown=tapSfx press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-gold", label=fmtBar(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
             button class=Press pointerdown=tapSfx press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"
@@ -1604,7 +1652,8 @@ component Village
                   path d="M 7 4 L 13 10 L 7 16" fill="none" stroke="#c9a978" stroke-width=3.4 stroke-linecap="round" stroke-linejoin="round"
           // Right side, above Shop: Edit (base edit mode), the Store, feedback and settings.
           if hud.placing == "" and hud.moving == "" and not hud.raiding and not hud.editing
-            column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 156px)" : "calc(env(safe-area-inset-bottom) + 104px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
+            // Wave 4: clear of the Build button's masons badge (it stood 3-5 px into these).
+            column testId="hud-right" position="absolute" bottom=(big ? "calc(env(safe-area-inset-bottom) + 168px)" : "calc(env(safe-area-inset-bottom) + 112px)") right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
               button class=Press pointerdown=tapSfx press=toggleStore testId="store-open" aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
                 Icon(name="crown", size=36)
               // Feedback (the lightbulb) sits beside Settings.
@@ -1621,7 +1670,9 @@ component Village
             button class=Press pointerdown=tapSfx press=toggleShop testId="shop-open" aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
               Icon(name="mason", size=54)
               text (shopOpen ? "Close" : "Build") margin-top=-6 font-size=19 text-shadow="0 1.5px 0.5px #0b1220"
-              text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
+              // Not before the first frame (wave 4: "0/0" while the village loads).
+              if hud.town_hall > 0
+                text `${hud.builders_free}/${hud.builders}` testId="hud-builders" position="absolute" top=-13 left="50%" translate="-50% 0px" padding="1px 8px" border-radius=8 background-color="#1d2838e6" border-width=1.5 border-style="solid" border-color="#ffffffaa" font-size=15 font-variant-numeric="tabular-nums" text-shadow="0 1.5px 0.5px #0b1220"
           // A short note for buttons whose feature is still to come (a style-B card).
           if note != "" and not hud.raiding
             button class=Press pointerdown=tapSfx press=showNote("") testId="note" animation="Pop 160ms ease-out" aria-live="polite" position="absolute" top="40%" left="50%" transform="translate(-50%, -50%)" max-width="min(24rem, calc(100% - 260px))" min-width=200 padding="12px 18px" border-width=0 border-radius=16 background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 0 0 3px #e9dcc2, 0 0 0 5px #7b6a52, 0 12px 26px #1e0f0080" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=12
@@ -1664,7 +1715,7 @@ component Village
             column testId="edit-tray" position="absolute" left=0 right=0 bottom=0 height=(big ? 130 : 84) box-sizing="border-box" padding=(big ? "10px calc(env(safe-area-inset-right) + 18px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 18px)" : "5px calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 5px) calc(env(safe-area-inset-left) + 10px)") gap=(big ? 4 : 2) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow="0 -3px 0 #e9dcc2, 0 -5px 0 #a8977a, 0 -6px 0 #e9dcc2, 0 -7px 0 #7b6a52, 0 -10px 18px #1e0f0040" color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 z-index=3
               row gap=8 align-items="center"
                 text "Storage" font-family=bTitle() font-size=(big ? 18 : 12) color="#6b430b"
-                text `${hud.edit_stored} waiting · ${hud.edit_placed} placed` testId="edit-count" font-size=(big ? 13 : 10) color="#8a6a4a"
+                text `${hud.edit_stored} waiting · ${hud.edit_placed} placed` testId="edit-count" font-size=(big ? 14 : 12) color="#8a6a4a"
               if hud.edit_tray.length == 0
                 row flex=1 align-items="center" justify-content="center" border-radius=12 border="2px dashed #d6c3a0"
                   text "Storage is empty. Drag a piece here to store it." testId="edit-tray-empty" font-size=(big ? 15 : 11) color="#8a6a4a"
@@ -1752,7 +1803,10 @@ component Village
                     text (chestQ.length > 1 ? `Collect (${chestQ.length - 1} more)` : "Collect")
           // Above any open window (V-11: a reason said while the Upgrade card is open).
           if hud.toast != ""
-            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 84px)" : "calc(env(safe-area-inset-top) + 52px)")) left="50%" transform="translateX(-50%)" max-width="min(30rem, calc(100% - 400px))" text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
+            // Wave 4: the toast's own lane: under the top bar (clear of the shield) at home; with a
+            // window open, along the bottom, clear of its title (beside the Build list, which is on
+            // the right). One at a time: the world queues the rest.
+            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(anyWindow ? "auto" : (compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 96px)" : "calc(env(safe-area-inset-top) + 64px)"))) bottom=(anyWindow ? "calc(env(safe-area-inset-bottom) + 6px)" : "auto") left=(anyWindow and shopOpen ? "calc(env(safe-area-inset-left) + 12px)" : "50%") transform=(anyWindow and shopOpen ? "none" : "translateX(-50%)") max-width=(anyWindow ? (shopOpen ? (big ? "calc(100% - 516px)" : "calc(100% - 386px)") : "min(30rem, calc(100% - 40px))") : "min(30rem, calc(100% - 400px))") text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
           // Settings (style B, owner 2026-12-03 #14): cream window in a stone frame, wood
           // title bar, amber buttons. Landscape: the account side and the restore side as
           // two cards next to each other.
@@ -1826,7 +1880,7 @@ component Village
                     FriendsTab(tid="friends-tab-study", label="Study this week", on=(friendsTab == "study"), big=big, press=friendsTabTo("study"))
                   column testId="friends-list" flex=1 min-height=0 overflow-y="auto" gap=(big ? 8 : 5) padding="3px 3px 4px"
                     if not hud.friends_fetched
-                      text (hud.friend_note != "" ? hud.friend_note : "Loading the board…") testId="friends-loading" padding=10 text-align="center" font-size=(big ? 16 : 12) color="#8a6a4a"
+                      text (hud.friend_note != "" ? hud.friend_note : (offline ? "You're offline. The board shows when you're connected again." : "Loading the board…")) testId="friends-loading" padding=10 text-align="center" font-size=(big ? 16 : 12) color="#8a6a4a"
                     else
                       for r in (friendsTab == "study" ? hud.friends_study : hud.friends) key=r.tid
                         FriendLine(r=r, study=(friendsTab == "study"), big=big, sure=(friendSure == r.id), remove=friendRemove(r.id))
@@ -1892,27 +1946,27 @@ component Village
                       BPic(pic="keep", level=r.keep, size=(big ? 52 : 36), tid=`${r.tid}-keep`)
                       column flex=1 min-width=0 gap=0
                         text r.name testId=`${r.tid}-name` font-family=bTitle() font-size=(big ? 20 : 15) line-height=1.15 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                        text `Keep ${r.keep} · ${r.ago}` testId=`${r.tid}-when` font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a" white-space="nowrap"
+                        text `Keep ${r.keep} · ${r.ago}` testId=`${r.tid}-when` font-size=(big ? 13 : 12) line-height=1.2 color="#8a6a4a" white-space="nowrap"
                       column flex-shrink=0 align-items="center" gap=0
                         row gap=0
                           for i in range(3) key=i
                             text "★" font-size=(big ? 22 : 15) line-height=1 color=(i < r.stars ? "#f2a516" : "#dccbaa")
-                        text `${r.percent}%` testId=`${r.tid}-pct` font-family=bTitle() font-size=(big ? 15 : 11) color="#3d220c"
+                        text `${r.percent}%` testId=`${r.tid}-pct` font-family=bTitle() font-size=(big ? 15 : 12) color="#3d220c"
                       column flex-shrink=0 gap=0 align-items="flex-end" min-width=(big ? 96 : 66)
                         row gap=2 align-items="center"
                           Icon(name="gold", size=(big ? 20 : 15))
-                          text (r.gold > 0 ? `−${fmt(r.gold)}` : "0") testId=`${r.tid}-gold` font-family=bTitle() font-size=(big ? 15 : 11) color=(r.gold > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
+                          text (r.gold > 0 ? `−${fmt(r.gold)}` : "0") testId=`${r.tid}-gold` font-family=bTitle() font-size=(big ? 15 : 12) color=(r.gold > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
                         row gap=2 align-items="center"
                           Icon(name="grain", size=(big ? 20 : 15))
-                          text (r.grain > 0 ? `−${fmt(r.grain)}` : "0") testId=`${r.tid}-grain` font-family=bTitle() font-size=(big ? 15 : 11) color=(r.grain > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
+                          text (r.grain > 0 ? `−${fmt(r.grain)}` : "0") testId=`${r.tid}-grain` font-family=bTitle() font-size=(big ? 15 : 12) color=(r.grain > 0 ? "#c0392b" : "#8a6a4a") font-variant-numeric="tabular-nums"
                       row flex-shrink=0 gap=1 align-items="center" min-width=(big ? 58 : 40)
                         Icon(name="trophy", size=(big ? 22 : 16))
                         text (r.trophies >= 0 ? `+${r.trophies}` : `−${0 - r.trophies}`) testId=`${r.tid}-trophies` font-family=bTitle() font-size=(big ? 16 : 12) color=(r.trophies >= 0 ? "#2e7d32" : "#c0392b")
                       column flex-shrink=0 gap=(big ? 6 : 4) align-items="center" width=(big ? 140 : 92) padding="2px 0"
                         BBtn(tid=`${r.tid}-revenge`, kind=(r.can ? (revengeAsk == r.raid ? "red" : "amber") : "off"), dis=(not r.can), big=big, h=(big ? 44 : 32), min=(big ? 120 : 82), label=(r.can ? `Revenge on ${r.name}` : `Revenge: ${r.why}`), press=revenge(r.raid))
                           text (revengeAsk == r.raid ? "Attack?" : "Revenge")
-                        text (revengeAsk == r.raid ? "Ends your shield" : r.why) testId=`${r.tid}-why` font-size=(big ? 12 : 9) line-height=1.15 color=(r.can ? "#a8550a" : "#8a6a4a") text-align="center"
-                  text "Revenge lasts 12 hours and attacks their village as it is now." testId="log-rule" flex-shrink=0 padding-top=2 font-size=(big ? 13 : 10) color="#8a6a4a" text-align="center"
+                        text (revengeAsk == r.raid ? "Ends your shield" : r.why) testId=`${r.tid}-why` font-size=(big ? 13 : 12) line-height=1.15 color=(r.can ? "#a8550a" : "#8a6a4a") text-align="center"
+                  text "Revenge lasts 12 hours and attacks their village as it is now." testId="log-rule" flex-shrink=0 padding-top=2 font-size=(big ? 13 : 12) color="#8a6a4a" text-align="center"
           // The Study panel (style B, QA wave 2 M-04): the wood bar with its ✕, your level
           // and today's study on the left, Anki's link on the right; the body scrolls and
           // Close stays on screen under it, even on a 667x375 phone.
@@ -1932,7 +1986,7 @@ component Village
                   if hud.power_secs > 0
                     text `⚡ Power hour: ${hud.power_time} left` font-family=bTitle() font-size=(big ? 16 : 13) color="#a8550a"
                   if not hud.anki_fetched
-                    text "Checking Anki…" testId="anki-loading" font-size=13 color="#8a6a4a"
+                    text (offline ? "You're offline. Your Anki progress shows when you're connected again." : "Checking Anki…") testId="anki-loading" font-size=13 color="#8a6a4a"
                   if hud.anki_fetched and hud.anki_linked
                     text `Today: ${hud.anki_counted}` testId="anki-counted" font-family=bTitle() font-size=(big ? 17 : 14) color="#3d220c" font-variant-numeric="tabular-nums"
                     text hud.anki_queue testId="anki-queue" font-size=(big ? 14 : 12) color="#6b4a2e"
@@ -2033,7 +2087,8 @@ component Village
           // It steps aside (and comes back after) while a building is being placed or
           // moved, the Attack panel is open, or an Are-you-sure is up, so it never
           // covers check/cross/Rotate or a spend confirm. Style B; ✕ skips it.
-          if guideOpen and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen and not hud.editing
+          // Wave 4: not until the village has drawn (the "Building your village…" line stays clear).
+          if guideOpen and hud.town_hall > 0 and not hud.raiding and not askLink and hud.placing == "" and hud.moving == "" and not attackOpen and sureCmd == "" and not fbOpen and not hud.editing
             BDlg(tid="guide", label=`Guide, step ${guideStep + 1} of 5`, title=`Step ${guideStep + 1} of 5`, titleTid="guide-step", sub="", width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=7, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="guide-skip", closeLabel="Skip the guide", close=guideSkip)
               row gap=6 justify-content="center" aria-hidden=true flex-shrink=0 padding-top=(low ? 6 : 10)
                 for i in range(5) key=i
@@ -2284,9 +2339,10 @@ component Village
                 StoreTab(tid="shop-tab-defenses", label="Defenses", on=(shopTab == "defenses"), big=big, press=shopTabTo("defenses"))
                 StoreTab(tid="shop-tab-army", label="Army", on=(shopTab == "army"), big=big, press=shopTabTo("army"))
                 StoreTab(tid="shop-tab-walls", label="Walls", on=(shopTab == "walls"), big=big, press=shopTabTo("walls"))
-              if listJobs.length > 0
-                text "In progress" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                for id in listJobs key=id
+              // Wave 4: each tab shows only its own jobs and upgrades.
+              if listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }).length > 0
+                text "In progress" testId="shop-jobs" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+                for id in listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }) key=id
                   for j in hud.jobs.filter(x => x.id == id) key=j.id
                     row testId=`job-${j.id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#fffaf0" box-shadow=bCard()
                       BPic(pic=j.pic, level=j.level, size=44, tid=`job-pic-${j.id}`)
@@ -2298,9 +2354,9 @@ component Village
                   if hud.jobs.filter(x => x.id == id).length == 0
                     row testId=`job-done-${id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#e3f2d0" box-shadow="0 0 0 2px #8bc56a"
                       text "✓ Done" font-family=bTitle() font-size=16 color="#2e6b1c"
-              if hud.ups.length > 0
+              if hud.ups.filter(u => shopCat(u.key) == shopTab).length > 0
                 text "Upgrades ready" testId="shop-ups" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                for u in hud.ups key=`${u.key}-${u.level}`
+                for u in hud.ups.filter(u => shopCat(u.key) == shopTab) key=`${u.key}-${u.level}`
                   UpgradeRow(u=u, press=upgradeFrom(u.id))
               // V-13: the list for the tab chosen at the top: what can be built now,
               // then the rest (at the limit, or "Needs Keep N", still shown).
@@ -2362,7 +2418,9 @@ component Village
               box position="absolute" right="-10%" top="-10%" width="55%" height="70%" border-radius="50%" background-color="#e8f1f8"
               box position="absolute" left="15%" bottom="-25%" width="70%" height="75%" border-radius="50%" background-color="#ffffff"
           // The upgrade confirm (style B, QA wave 2 V-04): before → after, what it unlocks, cost and time.
-          if upOpen and hud.has_selected and (upFor == 0 or hud.selected.id == upFor) and not hud.raiding
+          // V-11 (wave 4): one window at a time: the "Get N" window takes the Upgrade window's place,
+          // which comes back if it is closed without buying.
+          if upOpen and hud.has_selected and (upFor == 0 or hud.selected.id == upFor) and not hud.raiding and hud.offer.n == 0
             BDlg(tid="upgrade-window", label="Upgrade", title=(rowUp ? `Upgrade ${hud.selected.row} ${hud.selected.row == 1 ? "wall" : "walls"} to level ${hud.selected.level + 1}?` : `Upgrade ${hud.selected.name} to level ${hud.selected.level + 1}?`), titleTid="up-title", sub="", width=(big ? "660px" : "min(36rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="up-close", closeLabel="Close", close=closeUpgrade)
               column flex=1 min-height=0 overflow-y="auto" gap=(big ? 12 : 6) padding=(big ? "16px 22px 20px" : "7px 12px 9px")
                 row gap=12 align-items="flex-start"
@@ -2534,7 +2592,7 @@ component Village
                     text "Stop research"
           // All masons busy (style B): what each is doing, and finish the soonest now.
           if busyOpen and not hud.raiding
-            BDlg(tid="busy-window", label="All masons are busy", title="All masons are busy!", titleTid="busy-title", sub="Build a Mason's Lodge for one more", width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="busy-close", closeLabel="Close", close=closeBusy)
+            BDlg(tid="busy-window", label="All masons are busy", title="All masons are busy!", titleTid="busy-title", sub=(hud.lodges_all ? "Every Lodge is built: finish a job early to start this" : "Build a Mason's Lodge for one more"), width=(big ? "540px" : "min(26rem, calc(100% - 28px))"), big=big, z=6, dim=true, block=false, icon1="", n1=0, icon2="", n2=0, closeTid="busy-close", closeLabel="Close", close=closeBusy)
               column flex=1 min-height=0 gap=(big ? 10 : 6) padding=(big ? "14px 20px 18px" : "7px 12px 9px")
                 // V-03: the jobs scroll in a capped list, so the question and its
                 // buttons below always show on a phone.
@@ -2771,14 +2829,15 @@ component Village
           // the title bar says Victory or Defeat; the loot shows once (F-10); the button
           // says where it goes.
           if surrAsk and hud.raiding and not hud.has_result
-            BDlg(tid="surrender-window", label="Surrender?", title="Surrender?", titleTid="surrender-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="surrender-close", closeLabel="Keep fighting", close=keepFighting)
+            BDlg(tid="surrender-window", label="Surrender?", title=(callOff ? "Go home?" : "Surrender?"), titleTid="surrender-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="surrender-close", closeLabel="Keep fighting", close=keepFighting)
               column gap=(big ? 10 : 6) align-items="center" padding=(big ? "14px 20px 18px" : "6px 14px 10px")
-                text (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back.")) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
+                // F-09: nothing sent yet: the attack is only called off.
+                text (callOff ? (hud.pvp and not hud.pvp_revenge ? "No troops have been sent yet, so only the search cost is spent: no trophies lost, and no win for the defender." : "No troops have been sent yet, so nothing is lost: no trophies, and no win for the defender.") : (hud.raid_sent == 0 ? "Surrender counts as a loss: you already called off an attack today" : (hud.pvp and hud.raid_stars == 0 and hud.pvp_lose > 0 ? `You'll lose ${hud.pvp_lose} ${hud.pvp_lose == 1 ? "trophy" : "trophies"}, and the troops you've sent don't come back.` : (hud.raid_stars == 0 ? "You'll lose this battle, and the troops you've sent don't come back." : "The battle ends now, and the troops you've sent don't come back.")))) testId="surrender-line" font-size=(big ? 17 : 13) text-align="center" line-height=1.3
                 row gap=10
                   BBtn(tid="surrender-no", kind="stone", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 160 : 124), label="Keep fighting", press=keepFighting)
                     text "Keep fighting"
-                  BBtn(tid="surrender-yes", kind="red", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 140 : 110), label="Surrender now", press=doSurrender)
-                    text "Surrender"
+                  BBtn(tid="surrender-yes", kind="red", dis=false, big=big, h=(big ? 54 : 44), min=(big ? 140 : 110), label=(callOff ? "Call off the attack" : "Surrender now"), press=doSurrender)
+                    text (callOff ? "Go home" : "Surrender")
           if hud.has_result
             box testId="result-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#0b1220a6" pointer-events="none" z-index=5
           if hud.has_result
@@ -2847,6 +2906,10 @@ component Village
         column width="100%" height="100%" box-sizing="border-box" padding=24 align-items="center" justify-content="center" gap=18 background-color="#b9dcf2" background-image="linear-gradient(180deg, #9fcdee 0%, #d6ecf7 100%)"
           text "Stonehaven" font-size=48 color="#ffffff" text-shadow="0 3px 2px #2c5a86"
           text "a base builder powered by your studying" font-size=15 color="#ffffff"
+          if justErased
+            column testId="erased-note" role="status" max-width="26rem" align-items="center" gap=4 padding="10px 16px" border-radius=14 background-color="#fffaf0" border-width=2 border-style="solid" border-color="#3d220c"
+              text "Account erased" testId="erased-title" font-size=18 color="#3d220c"
+              text "Your village, progress and account are gone from this device and our server. Play starts fresh." font-size=13 text-align="center" color="#6b4a2e"
           column width="100%" max-width="26rem" align-items="center" gap=8
             text "Build your keep. Mints and Farms fill over time: tap them to collect." width="100%" text-align="center" font-size=14
             text "Masons take time to build. Studying earns Knowledge, which finishes timers early." width="100%" text-align="center" font-size=14

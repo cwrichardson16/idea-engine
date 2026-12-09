@@ -28,3 +28,7 @@ tools/check-build-url.sh "$OUT"
 tools/check-release-dev.sh
 # Production accepts this build's save contract (017 save checks refuse a newer one; read-only).
 tools/check-save-contract.sh
+# No overlapping UI on the home screen (wave 4): ten states at 667, 844 and 1440, every button and
+# label measured; a collision, anything off screen or text under 11 px fails the build. All server
+# calls are answered in the browser by stubs (production is never contacted).
+bun tools/overlap-check.mjs "$OUT" --out target/overlap

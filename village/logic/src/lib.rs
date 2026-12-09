@@ -157,6 +157,15 @@ pub struct Ui {
     pub mask_flash_until: u64,
     pub toast: String,
     pub toast_until: u64,
+    /// Wave 4: a chest's opening moment is on screen (the world sent `chest …`,
+    /// the page sends `chest done` when the last one is collected). Toasts wait
+    /// under it (one said meanwhile shows in full once it closes): the chest's
+    /// name is never covered.
+    pub chest_open: bool,
+    pub toast_held: bool,
+    /// Wave 4: toasts said while another was fresh (on screen under
+    /// TOAST_MIN_MS) or waiting under the chest, shown one after another.
+    pub toast_queue: Vec<String>,
     /// The player's last actions, by name only (the first word of each HUD
     /// command: `buy`, `upgrade`, `attack`; never its arguments or any text),
     /// newest last, at most `ACTIONS_KEPT`. Feedback reports carry them.
@@ -223,10 +232,13 @@ pub fn roll(shown: u32, to: u32) -> u32 {
     }
 }
 
-/// One tick of a slower count toward `to` (an eighth of the way, at least 1).
+/// One tick of a slower count toward `to` (an eighth of the way, and at least a
+/// 30th of `to`, so a big number lands on its exact value in about half a second
+/// instead of crawling the last few units: wave 4, the result card read 17 992
+/// while the loot toast said 18 000).
 pub fn roll_slow(shown: u32, to: u32) -> u32 {
     if shown < to {
-        shown + (to - shown).div_ceil(8)
+        (shown + (to - shown).div_ceil(8).max(to.div_ceil(30))).min(to)
     } else {
         to
     }
@@ -747,6 +759,8 @@ pub struct Hud {
     pub raid_ability_reason: String,
     pub builders_free: u32,
     pub builders: u32,
+    /// Every Mason's Lodge there can be is built (wave 4: no "build one more" then).
+    pub lodges_all: bool,
     pub town_hall: u32,
     /// The name of what is being placed; empty when not placing.
     pub placing: String,
@@ -827,6 +841,10 @@ pub struct Hud {
     /// cast, Thunderbolt bolts drawn, and Sky Kegs gone off.
     pub raid_damage: u32,
     pub raid_cast: u32,
+    /// F-09: troops, heroes and spells sent so far (0: Surrender calls it off).
+    pub raid_sent: u32,
+    /// F-09: a PvP raid under way and today's call-off already used: Surrender is a defeat.
+    pub raid_void_spent: bool,
     pub raid_bolts_drawn: u32,
     pub raid_sky_kegs: u32,
     /// The no-drop mask as drawn: tiles covered, strips, tiles covered more
@@ -1202,6 +1220,7 @@ impl Game for Village {
         roll_counters(w);
         save(w);
         cloud::step(w, &args.net);
+        toasts_step(w);
         sfx::step(w);
         if w.resource::<Town>().builders_busy() > 0 {
             w.busy("builders at work");
@@ -1265,7 +1284,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 10] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music"];
+const NOT_ACTIONS: [&str; 13] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies", "pvpvoid"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1455,7 +1474,9 @@ fn observe_epoch(w: &mut World, epoch: f64) {
 /// A drop the battle refused: say why, and when it was too close to a
 /// building, flash the no-drop mask so the player sees where they can't.
 fn refused_drop(w: &mut World, why: String) {
-    if why.starts_with("Too close") {
+    // F-08: the battle's own word for a tile off its grid, said as the player needs it.
+    let why = if why == "Off the map" { TOO_FAR.to_string() } else { why };
+    if why.starts_with("Too close") || why.starts_with("Too far") {
         let now = now_ms(w);
         w.resource_mut::<Ui>().mask_flash_until = now + MASK_FLASH_MS;
     }
@@ -1551,11 +1572,73 @@ fn draw_mask(w: &mut World, now: u64) {
     shown.mask_sig = sig;
 }
 
-fn toast(w: &mut World, msg: impl Into<String>) {
-    let until = now_ms(w) + 2500;
+pub fn toast(w: &mut World, msg: impl Into<String>) {
+    let now = now_ms(w);
+    let msg = msg.into();
+    let raiding = fight::active(w);
     let mut ui = w.resource_mut::<Ui>();
-    ui.toast = msg.into();
-    ui.toast_until = until;
+    // Wave 4: one toast lane, a queue. Under the chest moment a different line
+    // waits its turn. Otherwise the newest line (the answer to what the player
+    // just did) shows at once, and one it cut short before its least time goes
+    // back to the head of the queue, so it still gets read. The same line just
+    // stays longer.
+    let fresh = !ui.toast.is_empty() && now < ui.toast_until && now < ui.toast_until.saturating_sub(TOAST_MS) + TOAST_MIN_MS;
+    let waiting = ui.toast_held && ui.chest_open && !raiding;
+    if waiting && ui.toast != msg {
+        if !ui.toast_queue.contains(&msg) && ui.toast_queue.len() < TOAST_QUEUE {
+            ui.toast_queue.push(msg);
+        }
+        return;
+    }
+    if fresh && ui.toast != msg {
+        let cut = std::mem::take(&mut ui.toast);
+        ui.toast_queue.retain(|m| *m != cut && *m != msg);
+        ui.toast_queue.insert(0, cut);
+        ui.toast_queue.truncate(TOAST_QUEUE);
+    }
+    ui.toast = msg;
+    ui.toast_until = now + TOAST_MS;
+    // The chest moment shows only at home; a toast said under it waits for it.
+    ui.toast_held = ui.chest_open && !raiding;
+}
+
+/// How long a toast shows, the least it shows before a queued one takes its
+/// place, and how many wait at most (wave 4).
+pub const TOAST_MS: u64 = 2500;
+pub const TOAST_MIN_MS: u64 = 1200;
+pub const TOAST_QUEUE: usize = 3;
+
+/// Each tick: the next queued toast, once the one showing has had its time
+/// (never while the chest moment holds them).
+fn toasts_step(w: &mut World) {
+    let now = now_ms(w);
+    let raiding = fight::active(w);
+    let mut ui = w.resource_mut::<Ui>();
+    if ui.toast_queue.is_empty() || (ui.chest_open && !raiding) {
+        return;
+    }
+    let shown_for = now.saturating_sub(ui.toast_until.saturating_sub(TOAST_MS));
+    if now >= ui.toast_until || shown_for >= TOAST_MIN_MS {
+        let next = ui.toast_queue.remove(0);
+        ui.toast = next;
+        ui.toast_until = now + TOAST_MS;
+        ui.toast_held = false;
+    }
+}
+
+/// The chest moment opened (the world told the page `chest …`) or closed (`chest done`).
+pub fn chest_moment(w: &mut World, open: bool) {
+    let now = now_ms(w);
+    let mut ui = w.resource_mut::<Ui>();
+    ui.chest_open = open;
+    // A toast still showing when the chest opens waits too.
+    if open && now < ui.toast_until {
+        ui.toast_held = true;
+    }
+    if !open && ui.toast_held {
+        ui.toast_held = false;
+        ui.toast_until = now + TOAST_MS;
+    }
 }
 
 /// A raid starts (a level or another player's village) with nothing
@@ -1605,6 +1688,9 @@ pub fn command(w: &mut World, cmd: &str) {
         cloud::queue_feedback(w, "broken", text, meta);
         return;
     }
+    if cmd == "chest done" {
+        return chest_moment(w, false);
+    }
     // Settings' "Erase my data": the confirm window opening clears its old line.
     if cmd == "erase clear" {
         let mut c = w.resource_mut::<cloud::Cloud>();
@@ -1636,7 +1722,7 @@ pub fn command(w: &mut World, cmd: &str) {
     // M-03: this village moved to another device (a restore code). Play here would
     // be lost, so nothing changes the village any more: the page shows a blocking
     // card (Reload, or a restore code). Only the page's own messages still land.
-    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep") {
+    if moved_away(w) && !matches!(cmd.split_whitespace().next().unwrap_or(""), "tz" | "devmode" | "kept" | "pvpkeep" | "trophies" | "pvpvoid") {
         return;
     }
     if cmd == "anki link" {
@@ -2940,9 +3026,19 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             } else {
                 tap_tile(w, x, z);
             }
+        } else if fight::active(w) {
+            // F-08: grass beyond the battlefield (off its grid) takes no drop: say so
+            // and show where troops can go, as Clash shows its no-deploy zone.
+            let live = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| !b.over && b.tick + b.scout >= 10);
+            if live {
+                refused_drop(w, TOO_FAR.into());
+            }
         }
     }
 }
+
+/// F-08: a raid tap that lands off the battlefield.
+pub const TOO_FAR: &str = "Too far: drop troops near the red line";
 
 /// The wall a tap at screen point `p` (CSS px) most likely meant, when the
 /// tile under it is empty (V-15): the nearest wall tile a few pixels below or
@@ -3015,9 +3111,13 @@ pub fn card_at(w: &World, p: Vec2) -> Option<(u32, f32)> {
     best
 }
 
+/// The least a collect bubble's tap target is, each way, in CSS px (wave 4).
+pub const BUBBLE_HIT_PX: f32 = 44.0;
+
 /// The building whose collect bubble is under screen point `p` (CSS
 /// pixels), if any: the bubble's drawn box (as `place_labels` measures it)
-/// with a few pixels' slack for a finger.
+/// with a few pixels' slack for a finger, and never less than
+/// `BUBBLE_HIT_PX` square round its middle.
 pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
     const SLACK: f32 = 8.0;
     let v = w.resource::<CamView>();
@@ -3036,7 +3136,12 @@ pub fn bubble_at(w: &World, p: Vec2) -> Option<u32> {
             let Some(at) = w.get::<Transform>(e).map(|t| t.position) else { continue };
             let (Some(a), Some(b)) = (screen_at(view, at, &v), screen_at(view, at + right * placed.width, &v)) else { continue };
             let wpx = a.distance(b);
-            let r = [a.x - wpx / 2.0 - SLACK, a.y - wpx * 1.15 - SLACK, a.x + wpx / 2.0 + SLACK, a.y + SLACK];
+            // Wave 4: at least 44 x 44 px round the bubble's middle, however far
+            // out the camera is (a finger's size).
+            let (cx, cy) = (a.x, a.y - wpx * 0.575);
+            let half_w = (wpx / 2.0 + SLACK).max(BUBBLE_HIT_PX / 2.0);
+            let half_h = (wpx * 0.575 + SLACK).max(BUBBLE_HIT_PX / 2.0);
+            let r = [cx - half_w, cy - half_h, cx + half_w, cy + half_h];
             if (r[0]..=r[2]).contains(&p.x) && (r[1]..=r[3]).contains(&p.y) {
                 return Some(d.id);
             }
@@ -4211,6 +4316,39 @@ fn hud_band(view: Vec2, x: f32) -> f32 {
 /// How tall the bottom buttons (Info, Move, Upgrade, Build) stand, in CSS px.
 const BOTTOM_BAND: f32 = 92.0;
 
+/// Wave 4 (owner: no overlapping UI): the HUD's lanes, as screen rectangles
+/// (left, top, right, bottom, CSS px) no world label may draw in: the top bar
+/// (profile and trophies, the shield, the resource bars), the left and right
+/// button columns, and the bottom bar (Attack, the selected building's
+/// buttons, Collect all, Build). app.contract lays the HUD out to these
+/// numbers; tools/overlap-check.mjs measures the real page against them.
+pub fn hud_zones(view: Vec2) -> Vec<[f32; 4]> {
+    let k = if view.x >= 1100.0 && view.y >= 700.0 { 1.55 } else { 1.0 };
+    let (w, h) = (view.x, view.y);
+    vec![
+        // Top bar: the profile ring, name and trophies / Friends; the shield; the bars.
+        [0.0, 0.0, 260.0 * k, 120.0 * k],
+        [260.0 * k, 0.0, w - 200.0 * k, 58.0 * k],
+        [w - 200.0 * k, 0.0, w, 160.0 * k],
+        // Left column: the Study tab, and the buttons over Attack.
+        [0.0, 110.0 * k, SIDE_BAND * k, h],
+        [0.0, h - 160.0 * k, 172.0 * k, h],
+        // Right column: Store, then Move / Feedback / Settings over Build.
+        [w - SIDE_BAND * k, 160.0 * k, w, h],
+        [w - 172.0 * k, h - 160.0 * k, w, h],
+        // Bottom bar.
+        [0.0, h - BOTTOM_BAND * k, w, h],
+    ]
+}
+
+/// The least a selected building's name tag is drawn on screen (CSS px; the
+/// tag is 170 wide with a 16 px level line, so 130 px keeps it at ~12 px).
+const SEL_MIN_PX: f32 = 130.0;
+
+/// How far a collect bubble or a Z bobs up (app.contract's `Doze`), in CSS px:
+/// their boxes are counted that much taller when labels make way (wave 4).
+const DOZE_LIFT_PX: f32 = 6.0;
+
 /// How wide the side buttons' columns are (Study tab and Attack's column on the
 /// left, Store/Edit/Settings on the right), in CSS px at the phone scale (V-09).
 const SIDE_BAND: f32 = 66.0;
@@ -4252,6 +4390,9 @@ fn place_labels(w: &mut World) {
     let selected = w.resource::<Ui>().selected;
     let mut labels: Vec<[f32; 4]> = Vec::new();
     let mut zs: Vec<(Entity, [f32; 4])> = Vec::new();
+    let mut bubbles: Vec<(Entity, [f32; 4])> = Vec::new();
+    let zones = hud_zones(view);
+    let in_zone = |r: [f32; 4]| zones.iter().any(|z| overlaps(*z, r));
     let mut sites: Vec<(u32, [f32; 4], bool)> = Vec::new();
     // The selected building's label goes first: it always shows, and others
     // make way for it (V-06).
@@ -4270,24 +4411,30 @@ fn place_labels(w: &mut World) {
             if name.starts_with("bubble-") {
                 let at = w.get::<Transform>(e).map(|t| t.position).unwrap_or(centre);
                 if let Some((p, wpx)) = px(at, placed.width) {
-                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15, p.x + wpx / 2.0, p.y]));
+                    // Its box reaches DOZE_LIFT_PX higher: the bubble bobs up that far (app.contract's Doze).
+                    bubbles.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.15 - DOZE_LIFT_PX, p.x + wpx / 2.0, p.y]));
                 }
                 continue;
             }
             if name.starts_with("z-") {
                 let at = centre + Vec3::new(0.6, label_height(kind, level) - 0.4, -0.6);
                 if let Some((p, wpx)) = px(at, placed.width) {
-                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2, p.x + wpx / 2.0, p.y]));
+                    zs.push((e, [p.x - wpx / 2.0, p.y - wpx * 1.2 - DOZE_LIFT_PX, p.x + wpx / 2.0, p.y]));
                 }
                 continue;
             }
             // V-06: a site's timer never shrinks below SITE_MIN_PX wide on screen
             // (its time then reads at ~11 px or more), however far out the camera is.
-            if name.starts_with("site-") {
+            // Wave 4: the selected name tag too (its level line at ~12 px or more).
+            if name.starts_with("site-") || name == "sel-tag" {
                 let above = centre + Vec3::new(0.0, label_height(kind, level), 0.0);
                 if let Some((_, wpx)) = px(above, placed.width) {
                     let per = wpx / placed.width.max(1e-3);
-                    let want = (SITE_MIN_PX / per.max(1e-3)).clamp(SITE_WIDTH, SITE_WIDTH * 2.5);
+                    let min_px = if name == "sel-tag" { SEL_MIN_PX } else { SITE_MIN_PX };
+                    // The name tag may grow further than a timer: zoomed far out it is the one
+                    // label left, and its text stays at 12 px or more (wave 4).
+                    let most = if name == "sel-tag" { SITE_WIDTH * 6.0 } else { SITE_WIDTH * 2.5 };
+                    let want = (min_px / per.max(1e-3)).clamp(SITE_WIDTH, most);
                     if (want - placed.width).abs() > 0.05 {
                         placed.width = want;
                         w.insert(e, placed.clone());
@@ -4378,7 +4525,11 @@ fn place_labels(w: &mut World) {
             let site = name.starts_with("site-");
             let pad = 3.0;
             let padded = [rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad];
-            let hide = site && d.id != selected && labels.iter().any(|l| overlaps(*l, padded));
+            // Wave 4: nor in a HUD lane, nor over a full Mint's or Farm's bubble
+            // (selected > ready to collect > timers).
+            let hide = site
+                && d.id != selected
+                && (labels.iter().any(|l| overlaps(*l, padded)) || in_zone(rect) || bubbles.iter().any(|(_, b)| overlaps(*b, padded)));
             if site {
                 sites.push((d.id, rect, !hide));
                 if w.get::<Visible>(e).map_or(hide, |v| v.0 == hide) {
@@ -4402,8 +4553,13 @@ fn place_labels(w: &mut World) {
         }
     }
     w.resource_mut::<SiteLabels>().0 = sites;
-    for (e, r) in zs {
-        let hide = labels.iter().any(|l| overlaps(*l, r));
+    // Wave 4: bubbles, then the sleeping masons' Zs, each hidden in a HUD lane
+    // or over anything already shown (labels, then each other).
+    for (e, r) in bubbles.into_iter().chain(zs) {
+        let hide = in_zone(r) || labels.iter().any(|l| overlaps(*l, r));
+        if !hide {
+            labels.push(r);
+        }
         if w.get::<Visible>(e).map_or(true, |v| v.0 == hide) {
             w.insert(e, Visible(!hide));
         }
@@ -5268,6 +5424,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         power_secs: (town.study.power_until.saturating_sub(now) / 1000).min(u64::from(u32::MAX)) as u32,
         builders_free: town.builders_free() as u32,
         builders: town.builders() as u32,
+        lodges_all: town.count(Kind::BuilderHut) >= Kind::BuilderHut.max_count(th),
         town_hall: u32::from(th),
         placing: Kind::from_key(&ui.placing).map(|k| k.name().to_string()).unwrap_or_default(),
         // A lifted wall row: "N walls" (Select row, then Move).
@@ -5285,7 +5442,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         move_rotate,
         has_selected: sel.is_some(),
         selected,
-        toast: if now < ui.toast_until { ui.toast.clone() } else { String::new() },
+        toast: if now < ui.toast_until && !(ui.chest_open && !fight::active(w)) { ui.toast.clone() } else { String::new() },
         has_barracks: town.barracks_level() > 0,
         army: TROOPS
             .iter()
@@ -5627,6 +5784,8 @@ fn raid_hud(w: &World) -> Hud {
             .collect(),
         raid_damage: b.targets.iter().filter(|t| t.kind.scores()).map(|t| ((t.max_hp - t.hp).max(0) / 10) as u32).sum(),
         raid_cast: b.cast,
+        raid_sent: b.deployed + b.cast,
+        raid_void_spent: f.pvp && !b.scouting() && pvp::void_spent(w),
         raid_bolts_drawn: f.bolts_drawn,
         raid_sky_kegs: b.targets.iter().filter(|t| t.kind == economy::Kind::AirBomb && !t.alive()).count() as u32,
         raid_mask: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| m.iter().map(|s| s.2 as u32).sum()),

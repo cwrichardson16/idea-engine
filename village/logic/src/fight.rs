@@ -338,7 +338,7 @@ pub fn can_attack(w: &World, camp: usize) -> Result<(), String> {
         return Err(format!("Win {} first", CAMPAIGN[camp - 1].name));
     }
     if w.resource::<Town>().army.iter().all(|&n| n == 0) {
-        return Err("Train some troops first".into());
+        return Err("Train troops first: tap Army (the helmet)".into());
     }
     Ok(())
 }
@@ -431,6 +431,15 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             Ok(true)
         }
         "surrender" => {
+            // F-09: nothing sent yet (no troop, hero or spell): the attack is called
+            // off, not lost; no result, no trophies or win for the defender.
+            let nothing_sent = w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.over && b.deployed == 0 && b.cast == 0);
+            // PvP: one call-off a day once the battle has begun (024); a second is a defeat.
+            let begun_pvp = w.resource::<Fight>().pvp && w.resource::<Fight>().battle.as_ref().is_some_and(|b| !b.scouting());
+            if nothing_sent && !(begun_pvp && crate::pvp::void_spent(w)) {
+                call_off(w);
+                return Ok(true);
+            }
             let mut f = w.resource_mut::<Fight>();
             let at = f.battle.as_ref().filter(|b| !b.over).map(|b| b.scout + b.tick);
             if let (true, Some(at)) = (f.pvp, at) {
@@ -454,6 +463,29 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         _ => Ok(false),
     }
 }
+
+/// F-09: a raid surrendered before anything was sent goes home with no result.
+/// A campaign level simply closes. Another player's village: while scouting it
+/// is left as End leaves it (nothing sent; the raid lapses); once begun, the
+/// server is told "no drops" and voids it, once per attacker a day (024).
+pub fn call_off(w: &mut World) {
+    // Find a Match charged the search cost, which isn't given back (a Revenge is free).
+    let searched = w.resource::<Fight>().pvp && !w.resource::<crate::pvp::Pvp>().revenge;
+    if w.resource::<Fight>().pvp {
+        crate::pvp::call_off(w);
+    } else {
+        let mut f = w.resource_mut::<Fight>();
+        f.battle = None;
+        f.result = None;
+        f.log.clear();
+    }
+    crate::toast(w, if searched { CALLED_OFF_SEARCHED } else { CALLED_OFF });
+}
+
+pub const CALLED_OFF: &str = "Attack called off: no troops were sent, so nothing is lost.";
+
+/// A searched-for raid called off: only the search cost is spent.
+pub const CALLED_OFF_SEARCHED: &str = "Attack called off: no troops were sent. Only the search cost is spent.";
 
 /// Dev drop's first choice: the map's middle (once beside level 1's Ballista).
 pub const DEV_DROP: (i32, i32) = (22, 21);

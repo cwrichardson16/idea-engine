@@ -1,0 +1,261 @@
+// Stonehaven's home-screen overlap check (QA wave 4, owner's priority item B).
+//   bun tools/overlap-check.mjs <dist> [--out <dir>] [--only <state>]
+// Serves a built dist (a dev web-dist or a release dist) on 127.0.0.1, opens it in headless Chrome
+// with every other host blocked (the game's server is answered here by stubs, or refused for the
+// offline state: production is never contacted), plays each home-screen STATE at 667x375, 844x390
+// and 1440x900, and for every visible button and text label checks that:
+//   - no two intersect (beyond ALLOW, each entry explained),
+//   - none extends off screen,
+//   - no text is under 11 px as drawn (font size times any scale).
+// Something under an open window (a full-screen dim, a panel) counts as hidden, not as an overlap.
+// It writes <out>/<state>-<w>.png and <out>/report.json, prints each problem, and exits 1 on any:
+// tools/release-build.sh runs it on the release dist, so a collision fails the build.
+// To add a state: one entry in STATES (what's kept, what the server says, the taps after Play).
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const village = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const args = process.argv.slice(2);
+const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
+const OUT = resolve(flag("--out") ?? join(village, "target/overlap"));
+const ONLY = flag("--only");
+const DIST = resolve(args[0] ?? join(village, "target/web-dist"));
+if (!existsSync(join(DIST, "index.html"))) { console.error(`overlap-check: no index.html in ${DIST}`); process.exit(2); }
+mkdirSync(OUT, { recursive: true });
+
+const pw = [join(village, ".exact/checkout/node_modules/playwright-core/index.mjs"), join(homedir(), "Projects/exact/node_modules/playwright-core/index.mjs")].find(existsSync);
+const { chromium } = await import(pw);
+// A real Chrome if there is one, else Playwright's Chromium (the mini has only that).
+function browserPath() {
+  const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  if (existsSync(chrome)) return chrome;
+  const cache = join(homedir(), "Library/Caches/ms-playwright");
+  const dirs = existsSync(cache) ? readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
+  for (const d of dirs) for (const p of ["chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing", "chrome-mac/Chromium.app/Contents/MacOS/Chromium", "chrome-linux/chrome"]) if (existsSync(join(cache, d, p))) return join(cache, d, p);
+  return undefined;
+}
+
+// ---- The states. `kept`: localStorage before Play (the page's persisted state). `server`:
+// "ok" (a fresh account), "offline" (every call refused), or extra get_state events. `after`: taps.
+const KEEP5 = "v2|5000|3000,90000,500,0,12;1,0,5,20,20,0,0,0,0;9,1,6,16,14,0,0,0,0;10,1,6,24,26,0,0,0,0;11,2,6,10,14,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1";
+const KEEP8 = readFileSync(join(village, "tools/fixtures/keep8-busy.txt"), "utf8").trim();
+const now = () => Date.now();
+const STATES = [
+  // The moment between Play and the village's first frame, for a brand-new player (verifier, wave 4:
+  // the Keep ring said "0", the Build tag "0/0", and the Welcome guide covered the loading line).
+  // The troop texture is held back, so the engine's setup (and the first frame) never comes; the
+  // page must show only the "Building your village…" line: no level, masons, trophies or shield,
+  // and no guide yet.
+  { name: "loading", kept: { guideSeen: false }, server: "ok", hold: /knight_texture/, loading: true, wait: 2500 },
+  { name: "new-keep1", kept: {}, server: "ok" },
+  { name: "keep5", kept: { village: () => `${KEEP5}@${now()}` } },
+  { name: "keep8-busy", kept: { village: () => `${KEEP8}@${now()}` } },
+  { name: "selected", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await tapWorld(p, 0.495, 0.36); } },
+  // A day away: every Mint and Farm is full.
+  { name: "collect-ready", kept: { village: () => `${KEEP5}@${now() - 86400000}` } },
+  { name: "offline", kept: { village: () => `${KEEP5}@${now()}` }, server: "offline", wait: 6000 },
+  { name: "toast", kept: { village: () => `${KEEP5}@${now()}` }, events: [{ id: 43, kind: "knowledge", n: 18, day: 20454 }], perSize: true, wait: 900 },
+  { name: "chest", kept: { village: () => `${KEEP5}@${now()}` }, events: [{ id: 42, kind: "chest", n: 1, day: 20454 }] },
+  { name: "edit", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="edit-open"]'); } },
+  { name: "shop", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="shop-open"]'); } },
+];
+const SIZES = [[667, 375], [844, 390], [1440, 900]];
+// Shown before the first frame they would read 0 (or, the guide, cover the loading line).
+const LOADING_HIDDEN = ["hud-level", "hud-builders", "hud-trophy-count", "hud-shield", "hud-gold", "guide", "guide-step"];
+
+// ---- Intended overlays: keep this short, each entry says why it is fine. Matched on the two
+// elements' names (the nearest test id, then the text), either order.
+const ALLOW = [
+  // The chest moment's name, rewards and Collect sit on its own full-screen "tap to see it all" layer.
+  { a: /^chest "/, b: /^chest-/ },
+  // A toast is a 2.5 s line in its own lane under the top bar: it may pass over a building's
+  // floating label (never the HUD, a window's title, or another toast).
+  { a: /^toast /, b: /^(site-\d+|sel-tag|bubble-\d+|z-\d+)( |$)/ },
+];
+// Text allowed under 11 px: none but the building-site timer's hammer (an icon in its 22 px green
+// dot, not words; the time beside it is kept at 11 px or more by SITE_MIN_PX).
+const SMALL_OK = [/^site-\d+ "⚒"$/];
+const allowed = (a, b) => ALLOW.some(r => (r.a.test(a) && r.b.test(b)) || (r.a.test(b) && r.b.test(a)));
+
+async function tapWorld(page, fx, fy) {
+  const v = page.viewportSize();
+  await page.mouse.click(Math.round(v.width * fx), Math.round(v.height * fy));
+  await page.waitForTimeout(400);
+}
+
+// ---- A tiny static server (the dist as it is: no compression needed here).
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".png": "image/png", ".ttf": "font/ttf", ".css": "text/css", ".svg": "image/svg+xml" };
+const server = createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (p.endsWith("/")) p += "index.html";
+  const f = join(DIST, p);
+  if (!f.startsWith(DIST) || !existsSync(f) || statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": TYPES[extname(f)] ?? "application/octet-stream" });
+  res.end(readFileSync(f));
+});
+await new Promise(r => server.listen(0, "127.0.0.1", r));
+const ORIGIN = `http://127.0.0.1:${server.address().port}/`;
+
+const stub = (path, events) => path.startsWith("/functions/v1/join") ? { email: "page@players.grandrounds.invalid", password: "pw" }
+  : path.startsWith("/auth/v1/token") ? { access_token: "TOKEN" }
+  : path.includes("/rpc/get_state") ? { save: null, events: events ?? [], pvp: { trophies: 120, shield_until: null, keep: 5, unseen_defenses: 0 } }
+  : path.includes("/rpc/put_save") ? { ok: true, version: 1 }
+  : path.includes("/rpc/defense_log") ? { ok: true, rows: [] }
+  : { ok: true };
+
+// ---- What the page shows, measured inside it.
+function measure() {
+  const WORLD = /^(site-\d+|sel-tag|bubble-\d+|z-\d+)$/;
+  const vw = innerWidth, vh = innerHeight;
+  const style = document.createElement("style");
+  style.textContent = "* { pointer-events: auto !important; }";
+  document.head.appendChild(style);
+  const all = [...document.body.querySelectorAll("*")].filter(e => !e.closest("#device-check"));
+  const own = e => [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+  const name = e => {
+    const t = e.closest("[data-testid]");
+    const txt = (e.innerText || e.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 30);
+    return `${t ? t.getAttribute("data-testid") : e.tagName.toLowerCase()}${txt ? ` "${txt}"` : ""}`;
+  };
+  const shown = e => {
+    for (let x = e; x && x !== document.body; x = x.parentElement) {
+      const c = getComputedStyle(x);
+      if (c.display === "none" || c.visibility === "hidden" || parseFloat(c.opacity) < 0.05) return false;
+    }
+    return true;
+  };
+  // Clip to scrollers and clipping boxes, but not to the page-sized root (off screen must show).
+  const clip = e => {
+    let r = e.getBoundingClientRect(), [l, t, rr, b] = [r.left, r.top, r.right, r.bottom];
+    for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) {
+      const c = getComputedStyle(x);
+      if (c.overflow === "visible" && c.overflowX === "visible" && c.overflowY === "visible") continue;
+      const q = x.getBoundingClientRect();
+      if (q.width >= vw - 1 && q.height >= vh - 1 && q.left <= 1 && q.top <= 1) continue;
+      l = Math.max(l, q.left); t = Math.max(t, q.top); rr = Math.min(rr, q.right); b = Math.min(b, q.bottom);
+    }
+    return { l, t, r: rr, b, w: rr - l, h: b - t };
+  };
+  const big = q => q.width * q.height >= 0.2 * vw * vh;
+  // Under a window: something large, not its own ancestor, painted above its middle.
+  const covered = (e, c) => {
+    const pts = [[(c.l + c.r) / 2, (c.t + c.b) / 2]];
+    return pts.every(([x, y]) => {
+      if (x < 0 || y < 0 || x >= vw || y >= vh) return false;
+      for (const s of document.elementsFromPoint(x, y)) {
+        if (s === e || e.contains(s)) return false;
+        if (s.contains(e)) return false;
+        if (big(s.getBoundingClientRect())) return true;
+      }
+      return false;
+    });
+  };
+  const items = [];
+  for (const e of all) {
+    const isButton = e.tagName === "BUTTON";
+    const isWorld = WORLD.test(e.getAttribute("data-testid") ?? "");
+    if (!isButton && !isWorld && !own(e)) continue;
+    if (!shown(e)) continue;
+    const c = clip(e);
+    if (c.w <= 1 || c.h <= 1) continue;
+    if (covered(e, c)) continue;
+    // A world label (placed over its building by Rust) is one item with all its lines.
+    const owner = e.closest("button") ?? [...document.querySelectorAll("[data-testid]")].find(x => WORLD.test(x.getAttribute("data-testid")) && x.contains(e)) ?? e;
+    const r = e.getBoundingClientRect();
+    const scale = e.offsetHeight > 0 ? r.height / e.offsetHeight : 1;
+    const px = own(e) ? parseFloat(getComputedStyle(e).fontSize) * scale : null;
+    items.push({ e, owner, c, name: name(owner), self: name(e), px });
+  }
+  const problems = [];
+  for (const it of items) {
+    if (it.c.l < -1 || it.c.t < -1 || it.c.r > vw + 1 || it.c.b > vh + 1) problems.push({ kind: "offscreen", a: it.self, box: [it.c.l, it.c.t, it.c.r, it.c.b].map(Math.round) });
+    if (it.px !== null && it.px < 10.95) problems.push({ kind: "small-text", a: it.self, px: Math.round(it.px * 10) / 10 });
+  }
+  const seen = new Set();
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+    const a = items[i], b = items[j];
+    if (a.owner === b.owner || a.owner.contains(b.owner) || b.owner.contains(a.owner)) continue;
+    const w = Math.min(a.c.r, b.c.r) - Math.max(a.c.l, b.c.l), h = Math.min(a.c.b, b.c.b) - Math.max(a.c.t, b.c.t);
+    if (w <= 2 || h <= 2) continue;
+    const key = [a.name, b.name].sort().join(" | ");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    problems.push({ kind: "overlap", a: a.name, b: b.name, area: Math.round(w * h), boxes: [a.c, b.c].map(c => [c.l, c.t, c.r, c.b].map(Math.round)) });
+  }
+  style.remove();
+  return { count: items.length, problems };
+}
+
+const exe = browserPath();
+const browser = await chromium.launch({ executablePath: exe, headless: true, args: ["--enable-unsafe-webgpu", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+const report = [];
+let failures = 0;
+
+async function open(state, [w, h]) {
+  const context = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await page.route("**/*", async r => {
+    const u = new URL(r.request().url());
+    if (u.hostname === "127.0.0.1") return state.hold?.test(u.pathname) ? undefined : r.continue();
+    if (u.hostname === "stonehaven.invalid" || u.hostname.endsWith(".supabase.co")) {
+      if (state.server === "offline") return r.abort();
+      if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
+      return r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: JSON.stringify(stub(u.pathname, state.events)) });
+    }
+    return r.abort();
+  });
+  const kept = { guideSeen: true, ...Object.fromEntries(Object.entries(state.kept ?? {}).map(([k, v]) => [k, typeof v === "function" ? v() : v])) };
+  await page.addInitScript(k => { if (sessionStorage.getItem("ov")) return; sessionStorage.setItem("ov", "1"); for (const [n, v] of Object.entries(k)) localStorage.setItem(`exact.state.${n}`, JSON.stringify(v)); }, kept);
+  await page.goto(ORIGIN);
+  await page.getByRole("button", { name: "Play" }).click({ timeout: 60000 });
+  if (state.loading) await page.waitForSelector('[data-testid="village-loading"]', { timeout: 60000 });
+  else await page.waitForFunction(() => { const l = document.querySelector('[data-testid="hud-level"]'); return l && l.innerText.trim() !== "0"; }, null, { timeout: 60000 });
+  await page.waitForTimeout(state.wait ?? 1500);
+  if (state.after) { await state.after(page); await page.waitForTimeout(500); }
+  return { context, page };
+}
+
+async function check(state, page, [w, h]) {
+  if (page.viewportSize().width !== w) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(600); }
+  // Measure the settled screen: wait (up to 4 s) for every finite animation (a window
+  // popping in, the chest's Collect sliding up) to end; looping ones (a dozing Z) don't count.
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity), null, { timeout: 4000 }).catch(() => {});
+  const shot = join(OUT, `${state.name}-${w}.png`);
+  await page.screenshot({ path: shot });
+  const m = await page.evaluate(measure);
+  const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))));
+  if (state.loading) {
+    // Still loading (the first frame never came), and nothing that would read 0 or cover the line.
+    const seen = await page.evaluate(ids => ids.filter(id => [...document.querySelectorAll(`[data-testid="${id}"]`)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })), LOADING_HIDDEN.concat(["village-loading"]));
+    if (!seen.includes("village-loading")) problems.push({ kind: "loading", a: "village-loading not shown (did the village draw?)" });
+    for (const id of seen.filter(id => id !== "village-loading")) problems.push({ kind: "loading", a: `${id} shown before the village has drawn` });
+  }
+  failures += problems.length;
+  report.push({ state: state.name, size: `${w}x${h}`, items: m.count, problems, shot });
+  for (const p of problems) console.log(`${state.name} ${w}x${h} ${p.kind}: ${p.a}${p.b ? ` ✕ ${p.b}` : ""}${p.px ? ` (${p.px}px)` : ""}${p.box ? ` [${p.box}]` : ""}${p.boxes ? ` [${p.boxes[0]}] [${p.boxes[1]}]` : ""}`);
+}
+
+for (const state of STATES.filter(s => !ONLY || s.name === ONLY)) {
+  try {
+    if (state.perSize) {
+      for (const size of SIZES) { const { context, page } = await open(state, size); await check(state, page, size); await context.close(); }
+    } else {
+      const { context, page } = await open(state, SIZES[0]);
+      for (const size of SIZES) await check(state, page, size);
+      await context.close();
+    }
+  } catch (e) {
+    failures++;
+    report.push({ state: state.name, error: String(e.message ?? e) });
+    console.log(`${state.name}: could not run: ${e.message}`);
+  }
+}
+await browser.close();
+server.close();
+writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 1));
+const n = report.reduce((s, r) => s + (r.problems?.length ?? 1), 0);
+console.log(`overlap-check: ${report.length} screens, ${n} problem(s); shots and report.json in ${OUT}`);
+process.exit(failures > 0 ? 1 : 0);
