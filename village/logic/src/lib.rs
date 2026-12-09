@@ -837,8 +837,11 @@ pub struct Hud {
     pub raid_level: u32,
     /// The raid has a clock (between players); single-player levels don't.
     pub raid_timed: bool,
-    /// In a raid (including its result screen).
+    /// In a raid (including its result screen). Never during the tour's
+    /// defence, which is `defending` instead (ONBOARDING-SPEC C1).
     pub raiding: bool,
+    /// The tour's live defence is playing: the page hides its HUD (a cinematic).
+    pub defending: bool,
     pub raid_camp: String,
     /// Scouting before the first drop: `raid_secs` counts the 30 s down.
     pub raid_scouting: bool,
@@ -1606,7 +1609,7 @@ pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
     let f = w.resource::<fight::Fight>();
     let b = f.battle.as_ref()?;
     let spell = (f.troop as usize) >= TROOPS.len() && (f.troop as usize) < TROOPS.len() + SPELLS.len();
-    if b.over || spell {
+    if b.over || spell || f.defend {
         return None;
     }
     let targets: Vec<(Kind, i32, i32)> = b.targets.iter().map(|t| (t.kind, t.x, t.z)).collect();
@@ -2615,9 +2618,12 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let dt = 1.0 / HZ as f32;
     // A raid starts close, framed on the camp (Clash: it fills the screen);
     // home is the village's own framing.
-    let raid = fight::active(w);
-    let raid_fit = w.resource::<fight::Fight>().battle.as_ref().map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
-    let target = frame_target(raid_fit, zoom_for(&w.resource::<Town>()), view);
+    // The tour's defence is at home: the camera stays where it is (C1).
+    let raid = fight::active(w) && !tut::defending(w);
+    let raid_fit = w.resource::<fight::Fight>().battle.as_ref().filter(|_| raid).map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
+    // The tour's end (12.1) eases the home view a little wider.
+    let wide = if w.resource::<tut::Tut>().wide { tut::WIDE } else { 1.0 };
+    let target = frame_target(raid_fit, (zoom_for(&w.resource::<Town>()) * wide).min(ZOOM_MAX), view);
     let pressed = input.pointers().iter().any(|p| p.down);
     let fingers: Vec<PointerContact> = if carrying || locked {
         Vec::new()
@@ -5281,7 +5287,8 @@ fn draw(w: &mut World) {
     // A window the page opened for one building (upgrade confirm, Finish
     // now?, Info, masons busy) closes when the selection changes, a raid
     // starts, or the selected building's timer ends.
-    let raiding = fight::active(w);
+    // The tour's defence (C1) is no raid here: no cloud wipe, star pop or closing windows.
+    let raiding = fight::active(w) && !tut::defending(w);
     let sel = w.resource::<Ui>().selected;
     let sel_busy = w.resource::<Town>().get(sel).is_some_and(|b| b.busy());
     let close = {
@@ -5836,6 +5843,10 @@ fn hero_row(town: &Town, h: heroes::Hero) -> HeroRow {
 fn raid_hud(w: &World) -> Hud {
     let f = w.resource::<fight::Fight>();
     let Some(b) = &f.battle else { return Hud::default() };
+    // The tour's defence is no raid: no deploy bar, End, clock, stars or result.
+    if f.defend {
+        return Hud { defending: true, ..Hud::default() };
+    }
     let r = f.result.clone().unwrap_or_default();
     let p = w.resource::<pvp::Pvp>();
     Hud {

@@ -113,12 +113,42 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   screenshot "artifacts/onboardB/t3.1-844.png"
   expect tree has "tut-nell"
   tap "tut-pill"
-  clock +2500
+  clock +1500
+  // Onboarding C (C1): the live defence. A cinematic: no HUD, no raid HUD, no loot.
   expect state tutStep == "3.2"
+  expect state hud.defending == true
+  expect state hud.raiding == false
+  expect state hud.wipe == false
+  expect tree has "defend-band"
   expect tree missing "tut-bubble"
-  expect state hud.tut.taunt == true
-  screenshot "artifacts/onboardB/t3.2-844.png"
-  clock +5500
+  expect tree missing "deploy"
+  expect tree missing "raid-top"
+  expect tree missing "surrender"
+  expect tree missing "result"
+  expect tree missing "shop-open"
+  expect tree missing "hud-gold"
+  expect state hud.gold >= 500
+  expect state hud.gold <= 510
+  expect state hud.elixir >= 750
+  expect state hud.elixir <= 760
+  expect state hud.gems == 249
+  screenshot "artifacts/onboardC/t3.2-844.png"
+  clock +3000
+  expect state hud.defending == true
+  expect tree missing "deploy"
+  expect tree missing "result"
+  clock +3000
+  expect state hud.defending == false
+  expect state tutStep == "3.2"
+  expect tree has "defended"
+  expect state hud.tut.camp0 == 0
+  expect state hud.gold >= 500
+  expect state hud.gold <= 510
+  expect state hud.elixir >= 750
+  expect state hud.elixir <= 760
+  expect state hud.gems == 249
+  screenshot "artifacts/onboardC/t3.2-defended-844.png"
+  clock +2000
   expect state tutStep == "3.3"
   expect state tutReveal == 1
   expect text "tut-line" == "Ha! But they'll be back with more."
@@ -526,6 +556,9 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   expect tree missing "tut-skip"
   expect tree missing "guide-skip"
   screenshot "artifacts/onboardB/t12.1-844.png"
+  // Onboarding C (12.1): the reveal's sparkle sweep, gone by itself.
+  expect tree has "tut-sweep"
+  expect state sweepOn == true
   expect text "tut-pill" == "Let's go!"
   expect tree has "hud-level"
   expect tree has "raid-open"
@@ -542,6 +575,8 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   expect state cred == "page@players.grandrounds.invalid pw"
   clock +4500
   expect state attackPulse == false
+  expect state sweepOn == false
+  expect tree missing "tut-sweep"
   reload
   clock +2000
   expect state tutStep == "done"
@@ -652,11 +687,42 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect tree missing "cloud"
   expect tree has "tut-nell"
   tap "tut-pill"
-  clock +2500
+  clock +1500
+  // Onboarding C (C1): the live defence. A cinematic: no HUD, no raid HUD, no loot.
   expect state tutStep == "3.2"
+  expect state hud.defending == true
+  expect state hud.raiding == false
+  expect state hud.wipe == false
+  expect tree has "defend-band"
   expect tree missing "tut-bubble"
-  expect state hud.tut.taunt == true
-  clock +5500
+  expect tree missing "deploy"
+  expect tree missing "raid-top"
+  expect tree missing "surrender"
+  expect tree missing "result"
+  expect tree missing "shop-open"
+  expect tree missing "hud-gold"
+  expect state hud.gold >= 500
+  expect state hud.gold <= 510
+  expect state hud.elixir >= 750
+  expect state hud.elixir <= 760
+  expect state hud.gems == 249
+  screenshot "artifacts/onboardC/t3.2-667.png"
+  clock +3000
+  expect state hud.defending == true
+  expect tree missing "deploy"
+  expect tree missing "result"
+  clock +3000
+  expect state hud.defending == false
+  expect state tutStep == "3.2"
+  expect tree has "defended"
+  expect state hud.tut.camp0 == 0
+  expect state hud.gold >= 500
+  expect state hud.gold <= 510
+  expect state hud.elixir >= 750
+  expect state hud.elixir <= 760
+  expect state hud.gems == 249
+  screenshot "artifacts/onboardC/t3.2-defended-667.png"
+  clock +2000
   expect state tutStep == "3.3"
   expect state tutReveal == 1
   expect text "tut-line" == "Ha! But they'll be back with more."
@@ -1112,7 +1178,7 @@ test "Onboarding B: a reload at 4.2 resumes at 4.2, with the Treasury card up (8
   tap "finish-confirm"
   clock +600
   tap "tut-pill"
-  clock +8000
+  clock +9000
   tap "tut-pill"
   clock +300
   tap "shop-open"
@@ -1145,7 +1211,7 @@ test "Onboarding B: a reload mid-Treasury resumes at its Finish prompt; past it 
   tap "finish-confirm"
   clock +600
   tap "tut-pill"
-  clock +8000
+  clock +9000
   tap "tut-pill"
   clock +300
   tap "shop-open"
@@ -1164,8 +1230,9 @@ test "Onboarding B: a reload mid-Treasury resumes at its Finish prompt; past it 
   clock +12000
   expect state tutStep == "5.1"
   expect state hud.gems == 249
-  // Beat 3 (the taunt) is never replayed.
+  // Beat 3 (the defence) is never replayed.
   expect state hud.tut.taunt == false
+  expect state hud.defending == false
 
 test "Onboarding B: a reload after the raid resumes at beat 6 and pays no second loot (844)"
   size 844x390
@@ -1188,7 +1255,7 @@ test "Onboarding B: a reload after the raid resumes at beat 6 and pays no second
   tap "finish-confirm"
   clock +600
   tap "tut-pill"
-  clock +8000
+  clock +9000
   tap "tut-pill"
   clock +300
   tap "shop-open"

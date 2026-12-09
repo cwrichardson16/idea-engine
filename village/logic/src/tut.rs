@@ -7,7 +7,7 @@
 //! the short thieves' taunt, and says when a tour job ends. Nothing here is
 //! saved: a reload starts with the tour off until the page says `tut on`.
 
-use crate::battle::{Battle, CAMPAIGN};
+use crate::battle::{plans_from_town, Battle, Plan, CAMPAIGN};
 use crate::economy::{Kind, Town, Troop, GRID, SPELLS};
 use crate::fight::{self, Fight};
 use crate::{now_ms, screen_at, CamView};
@@ -23,6 +23,33 @@ pub const BALLISTA_SPOT: (i32, i32) = (25, 21);
 
 /// The taunt (beat 3.2): how long it runs, and the thieves' lanes.
 pub const TAUNT_MS: u64 = 7000;
+
+/// The live defence (beat 3.2, ONBOARDING-SPEC C1): Nell's three Cutpurses
+/// (`TROOPS[3]`, the Looter) attack the village, per `TROOPS` index.
+pub const DEFENCE: [u32; 7] = [0, 0, 0, 3, 0, 0, 0];
+
+/// Where they land (C2 proof 1 tuning): on one side of the Ballista, at the
+/// legal tile nearest a spot that many tiles out from its middle, one every
+/// so many ticks from `DEFEND_START`. Side 0 east, 1 west, 2 south, 3 north.
+/// `logic/tests/onboarding_c.rs` proves, with no building lost and within
+/// `DEFEND_LIMIT_TICKS`: every side at `DEFEND_REACH` (inside the bolt's
+/// 9-tile reach) for every spacing and start; and the tour's own script, the
+/// thieves running in one by one from the hill to the east (`DEFEND_SIDE`,
+/// `DEFEND_RUN` tiles out, `DEFEND_SPACING` apart), for every start.
+pub const DEFEND_SIDE: usize = 0;
+pub const DEFEND_REACH: i32 = 7;
+pub const DEFEND_RUN: i32 = 13;
+pub const DEFEND_SPACING: u32 = 60;
+pub const DEFEND_START: u32 = 20;
+
+/// The thieves are scrawny (C2 proof 1 tuning, inside the defence only; the
+/// Ballista's own stats are never touched): each lands with this share of a
+/// Cutpurse's hit points, one Ballista bolt's worth, so the fight is short.
+pub const DEFEND_HP_PCT: i32 = 20;
+
+/// The defence's proven length (12 s) and its hard stop (never stuck: 20 s).
+pub const DEFEND_LIMIT_TICKS: u32 = 12 * 30;
+pub const DEFEND_MAX_TICKS: u32 = 20 * 30;
 
 /// The kinds a tour job builds, by key: the page names them in `tut` commands.
 pub const TOUR_KINDS: [Kind; 6] = [Kind::Cannon, Kind::GoldStorage, Kind::BuilderHut, Kind::ElixirStorage, Kind::Barracks, Kind::ArmyCamp];
@@ -47,7 +74,13 @@ pub struct Tut {
     pub thieves: Vec<Entity>,
     /// Whether each drawn thief is running (its clip changes when it stops or starts).
     pub running: Vec<bool>,
+    /// The tour's end (12.1): the home view eases a little wider for the
+    /// full HUD's reveal; kept for the session (never saved).
+    pub wide: bool,
 }
+
+/// How much wider the home view is after the tour's reveal (12.1).
+pub const WIDE: f32 = 1.1;
 
 /// Tour facts the page reads (`hud.tut`): read-only, never saved.
 #[derive(Clone, Debug, Default, PartialEq, Data)]
@@ -153,6 +186,18 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
                 crate::toast(w, why);
             }
         }
+        "defend" => {
+            if let Err(why) = defend(w) {
+                // The page waits on one of these to go on (it never sticks on 3.2).
+                w.emit(format!("tut defence_off {why}"));
+            }
+        }
+        "wide" => {
+            if active(w) {
+                w.resource_mut::<Tut>().wide = true;
+                w.resource_mut::<CamView>().auto = true;
+            }
+        }
         "taunt" => {
             if active(w) {
                 let now = now_ms(w);
@@ -211,6 +256,111 @@ pub fn raid(w: &mut World) -> Result<(), String> {
     }
     crate::raid_started(w);
     Ok(())
+}
+
+/// The village as the thieves see it: every finished building where it
+/// stands, with no gold or grain in any (C1: the defence loots nothing).
+pub fn home_plan(town: &Town) -> Vec<Plan> {
+    plans_from_town(town).into_iter().map(|p| Plan { gold: 0, elixir: 0, ..p }).collect()
+}
+
+/// The defence's battle on `town`: no clock, no scouting, three Cutpurses.
+pub fn defence_battle(town: &Town) -> Battle {
+    let mut b = Battle::on(&home_plan(town), DEFENCE.to_vec(), 0);
+    b.untimed = true;
+    b
+}
+
+/// The finished Ballista's middle (tile units), if the village has one.
+pub fn ballista_mid(town: &Town) -> Option<(f32, f32)> {
+    town.buildings.iter().find(|b| b.kind == Kind::Cannon && b.level > 0).map(|b| {
+        let s = Kind::Cannon.size() as f32 / 2.0;
+        (b.x as f32 + s, b.z as f32 + s)
+    })
+}
+
+/// The scripted drops: (battle tick, x, z) for each Cutpurse in `DEFENCE`,
+/// from `side` of the Ballista at `mid`, `spacing` ticks apart from `start`.
+/// Each lands on the legal tile nearest its spot (the three spots a tile
+/// apart across the line of approach) no further than `reach` tiles from
+/// the Ballista. Empty when no tile is legal.
+pub fn defence_drops(b: &Battle, mid: (f32, f32), side: usize, reach: i32, spacing: u32, start: u32) -> Vec<(u32, i32, i32)> {
+    let (dx, dz) = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)][side.min(3)];
+    let n = DEFENCE.iter().sum::<u32>();
+    let mut out = Vec::new();
+    for i in 0..n {
+        let across = i as f32 - (n as f32 - 1.0) / 2.0;
+        let (px, pz) = (mid.0 + dx * reach as f32 - dz * across, mid.1 + dz * reach as f32 + dx * across);
+        let near = (0..GRID)
+            .flat_map(|z| (0..GRID).map(move |x| (x, z)))
+            .filter(|&(x, z)| b.can_deploy(Troop::Looter, x, z).is_ok())
+            // Never beyond `reach` of the Ballista.
+            .filter(|&(x, z)| (x as f32 + 0.5 - mid.0).powi(2) + (z as f32 + 0.5 - mid.1).powi(2) <= (reach * reach) as f32)
+            .min_by_key(|&(x, z)| {
+                let (ex, ez) = (x as f32 + 0.5 - px, z as f32 + 0.5 - pz);
+                (((ex * ex + ez * ez) * 100.0) as i64, z, x)
+            });
+        if let Some((x, z)) = near {
+            out.push((start + i * spacing, x, z));
+        }
+    }
+    out
+}
+
+/// One scripted thief lands on tile (x, z) of the defence `b`, scrawny
+/// (`DEFEND_HP_PCT`). `fight::defend_step` and the proofs both drop this way.
+pub fn drop_thief(b: &mut Battle, x: i32, z: i32) -> Result<(), String> {
+    b.deploy(Troop::Looter, x, z)?;
+    if let Some(u) = b.units.last_mut() {
+        u.hp = (u.hp * DEFEND_HP_PCT / 100).max(1);
+    }
+    Ok(())
+}
+
+/// Beat 3.2: the live defence. Only in the tour, with a finished Ballista,
+/// and never on top of a raid. The village (`Town`) is not touched: the
+/// battle is its copy, with no loot, and its end settles nothing (fight.rs).
+pub fn defend(w: &mut World) -> Result<(), String> {
+    if !active(w) {
+        return Err("tour off".into());
+    }
+    if fight::active(w) {
+        return Err("busy".into());
+    }
+    let (b, script) = {
+        let town = w.resource::<Town>();
+        let Some(mid) = ballista_mid(&town) else { return Err("no ballista".into()) };
+        let b = defence_battle(&town);
+        let script = defence_drops(&b, mid, DEFEND_SIDE, DEFEND_RUN, DEFEND_SPACING, DEFEND_START);
+        (b, script)
+    };
+    if script.is_empty() {
+        return Err("no room".into());
+    }
+    {
+        let mut f = w.resource_mut::<Fight>();
+        f.battle = Some(b);
+        f.defend = true;
+        f.script = script;
+        f.pvp = false;
+        f.log.clear();
+        f.bolts_drawn = 0;
+        f.troop = Troop::Looter.index() as u32;
+        f.result = None;
+        f.shots_drawn = 0;
+        f.shots_tick = 0;
+        f.booms_drawn = 0;
+        f.aims.clear();
+    }
+    // The taunt (slice B's stand-in) never plays over it.
+    w.resource_mut::<Tut>().taunt_from = 0;
+    Ok(())
+}
+
+/// Whether the tour's defence is playing.
+pub fn defending(w: &World) -> bool {
+    let f = w.resource::<Fight>();
+    f.defend && f.battle.is_some()
 }
 
 /// Each tick: `tut done <key>` when a tour job ends (by Finish or by time),

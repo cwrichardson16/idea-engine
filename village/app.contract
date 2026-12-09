@@ -344,6 +344,7 @@ shape Hud
   raid_level: number
   raid_timed: bool
   raiding: bool
+  defending: bool
   dev: bool
   raid_camp: string
   raid_scouting: bool
@@ -540,20 +541,20 @@ fn bTitle(): string = "'Baloo 2', 'Lilita One', system-ui, sans-serif"
 // Onboarding B (ONBOARDING-SPEC B3): the tour's script, one row a step:
 // id|next|speaker|target|building|HUD reveal|pill|line. Targets: pill (the bubble's
 // button), build (the Build button), card (that building in the Build list), place (✓),
-// finish (Finish for 1 Crown), taunt, grass (drop troops), home (Return home), barracks
+// finish (Finish for 1 Crown), defend (the live defence, C1), grass (drop troops), home (Return home), barracks
 // (the Barracks, in the world), train (the Spearman card), trainfinish, study (the Study
 // tab), link (Link Anki or Later). Every line is a first draft.
-fn tutRows(): string[] = ["1.1|1.2|bram|pill||0|Thieves?|Welcome home, my lord! A fine little keep… if it weren't for the thieves in the hills.", "1.2|2.1|nell|pill||0|Not today!|Cosy place. Shame if someone… borrowed it.", "2.1|2.2|bram|build|cannon|1||Cutpurses! Quick, we need a Ballista. Tap Build!", "2.2|2.3|bram|card|cannon|1||There, one Ballista. Tap it.", "2.3|2.4|bram|place|cannon|1||Right beside the Keep. Tap ✓.", "2.4|3.1|bram|finish|cannon|1||Masons are slow, Crowns are quick. One Crown finishes it now.", "3.1|3.2|nell|pill||1|Let them come!|Lads, grab the gold!", "3.2|3.3||taunt||1||", "3.3|4.1|bram|pill||1|What now?|Ha! But they'll be back with more.", "4.1|4.2|bram|build|goldstorage|1||Before we pay them a visit, we need room for the loot. Build a Treasury.", "4.2|4.3|bram|card|goldstorage|1||Tap the Treasury.", "4.3|4.4|bram|place|goldstorage|1||Near the Keep will do. Tap ✓.", "4.4|5.1|bram|finish|goldstorage|1||One Crown and the masons finish it now.", "5.1|5.2|bram|pill||1|Attack!|Their camp's over the hill. Take the Keep's guard and teach them a lesson!", "5.2|5.4|bram|grass||1||Tap the grass outside the red line to send in your soldiers.", "5.4|6.1||home||1||", "6.1|6.2|bram|build|builderhut|1||Two masons build twice as fast. The second Lodge is free!", "6.2|6.3|bram|card|builderhut|1||Tap the Mason's Lodge.", "6.3|7.1|bram|place|builderhut|1||Tap ✓. This one needs no wait.", "7.1|7.2|bram|build|elixirstorage|1||Now somewhere for the grain, so none goes to waste.", "7.2|7.3|bram|card|elixirstorage|1||Tap the Granary.", "7.3|7.4|bram|place|elixirstorage|1||Tap ✓ to set it down.", "7.4|8.1|bram|finish|elixirstorage|1||One more Crown, and it's ready.", "8.1|8.2|nell|pill||1|We'll be ready.|Lucky. Next time I'm bringing friends.", "8.2|8.3|bram|build|barracks|1||Then we need soldiers of our own. Build a Barracks.", "8.3|8.4|bram|card|barracks|1||Tap the Barracks.", "8.4|8.5|bram|place|barracks|1||Tap ✓.", "8.5|9.1|bram|finish|barracks|1||A Crown to finish it now.", "9.1|9.2|bram|build|armycamp|1||Soldiers need a place to gather.", "9.2|9.3|bram|card|armycamp|1||Tap the Muster Ground.", "9.3|9.4|bram|place|armycamp|1||Tap ✓.", "9.4|10.1|bram|finish|armycamp|1||One Crown, and it's done.", "10.1|10.2|bram|barracks|barracks|2||Tap the Barracks.", "10.2|10.3|bram|train||2||Train five Spearmen: tap the card five times.", "10.3|11.1|bram|trainfinish||2||Training takes a moment… one Crown says otherwise.", "11.1|11.2|bram|study||3||Our secret: every minute you study in Anki earns Knowledge, and Knowledge finishes jobs too.", "11.2|12.1|bram|link||3|Later|Link Anki now, or later from this tab.", "12.1|done|bram|pill||4|Let's go!|Your Keep grows at 1,000 gold, and Raider Outpost has plenty. Good hunting, my lord!"]
+fn tutRows(): string[] = ["1.1|1.2|bram|pill||0|Thieves?|Welcome home, my lord! A fine little keep… if it weren't for the thieves in the hills.", "1.2|2.1|nell|pill||0|Not today!|Cosy place. Shame if someone… borrowed it.", "2.1|2.2|bram|build|cannon|1||Cutpurses! Quick, we need a Ballista. Tap Build!", "2.2|2.3|bram|card|cannon|1||There, one Ballista. Tap it.", "2.3|2.4|bram|place|cannon|1||Right beside the Keep. Tap ✓.", "2.4|3.1|bram|finish|cannon|1||Masons are slow, Crowns are quick. One Crown finishes it now.", "3.1|3.2|nell|pill||1|Let them come!|Lads, grab the gold!", "3.2|3.3||defend||1||", "3.3|4.1|bram|pill||1|What now?|Ha! But they'll be back with more.", "4.1|4.2|bram|build|goldstorage|1||Before we pay them a visit, we need room for the loot. Build a Treasury.", "4.2|4.3|bram|card|goldstorage|1||Tap the Treasury.", "4.3|4.4|bram|place|goldstorage|1||Near the Keep will do. Tap ✓.", "4.4|5.1|bram|finish|goldstorage|1||One Crown and the masons finish it now.", "5.1|5.2|bram|pill||1|Attack!|Their camp's over the hill. Take the Keep's guard and teach them a lesson!", "5.2|5.4|bram|grass||1||Tap the grass outside the red line to send in your soldiers.", "5.4|6.1||home||1||", "6.1|6.2|bram|build|builderhut|1||Two masons build twice as fast. The second Lodge is free!", "6.2|6.3|bram|card|builderhut|1||Tap the Mason's Lodge.", "6.3|7.1|bram|place|builderhut|1||Tap ✓. This one needs no wait.", "7.1|7.2|bram|build|elixirstorage|1||Now somewhere for the grain, so none goes to waste.", "7.2|7.3|bram|card|elixirstorage|1||Tap the Granary.", "7.3|7.4|bram|place|elixirstorage|1||Tap ✓ to set it down.", "7.4|8.1|bram|finish|elixirstorage|1||One more Crown, and it's ready.", "8.1|8.2|nell|pill||1|We'll be ready.|Lucky. Next time I'm bringing friends.", "8.2|8.3|bram|build|barracks|1||Then we need soldiers of our own. Build a Barracks.", "8.3|8.4|bram|card|barracks|1||Tap the Barracks.", "8.4|8.5|bram|place|barracks|1||Tap ✓.", "8.5|9.1|bram|finish|barracks|1||A Crown to finish it now.", "9.1|9.2|bram|build|armycamp|1||Soldiers need a place to gather.", "9.2|9.3|bram|card|armycamp|1||Tap the Muster Ground.", "9.3|9.4|bram|place|armycamp|1||Tap ✓.", "9.4|10.1|bram|finish|armycamp|1||One Crown, and it's done.", "10.1|10.2|bram|barracks|barracks|2||Tap the Barracks.", "10.2|10.3|bram|train||2||Train five Spearmen: tap the card five times.", "10.3|11.1|bram|trainfinish||2||Training takes a moment… one Crown says otherwise.", "11.1|11.2|bram|study||3||Our secret: every minute you study in Anki earns Knowledge, and Knowledge finishes jobs too.", "11.2|12.1|bram|link||3|Later|Link Anki now, or later from this tab.", "12.1|done|bram|pill||4|Let's go!|Your Keep grows at 1,000 gold, and Raider Outpost has plenty. Good hunting, my lord!"]
 // Column `i` of step `s`'s row ("" for a step not in the script).
 fn tutCol(s: string, i: number): string = tutRows().filter(r => r.startsWith(`${s}|`)).join("").split("|").slice(i, i + 1).join("")
 fn tutRevealOf(c: string): number = c == "0" ? 0 : (c == "1" ? 1 : (c == "2" ? 2 : (c == "3" ? 3 : 4)))
 // What a world tap may reach on a step: the Barracks, the battle's drops, or nothing.
-fn tutLockOf(target: string): string = target == "barracks" ? "barracks" : (target == "grass" or target == "home" or target == "taunt" ? "none" : (target == "place" ? "place" : "all"))
+fn tutLockOf(target: string): string = target == "barracks" ? "barracks" : (target == "grass" or target == "home" ? "none" : (target == "place" ? "place" : "all"))
 fn tutGrp(s: string): string = s.split(".").slice(0, 1).join("")
 // A build group on resume (B5): building (f 1) → its Finish; not placed → its Build or card
 // step as kept (✓ only with the building still in hand, else its card).
 fn tutB(s: string, f: number, first: string, card: string, place: string, fin: string, placing: bool): string = f == 1 ? fin : (s == first or s == card ? s : (s == place ? (placing ? place : card) : first))
-// Resume (B5): the first beat whose result is missing, in beat order. The taunt is never
+// Resume (B5): the first beat whose result is missing, in beat order. The defence is never
 // replayed once the Ballista stands; Link Anki is skipped once Anki is linked.
 fn tutResumeOf(s: string, ba: number, tr: number, cp: number, lo: number, gr: number, bk: number, mu: number, army: number, q: number, linked: bool, raiding: bool, result: bool, placing: bool): string = raiding ? (result ? "5.4" : "5.2") : (ba != 2 ? (tutGrp(s) == "1" and ba == 0 ? s : tutB(s, ba, "2.1", "2.2", "2.3", "2.4", placing)) : (["", "1", "2", "3"].includes(tutGrp(s)) ? "3.3" : (tr != 2 ? tutB(s, tr, "4.1", "4.2", "4.3", "4.4", placing) : (cp == 0 ? "5.1" : (lo < 2 ? (s == "6.2" or (s == "6.3" and placing) ? s : "6.1") : (gr != 2 ? tutB(s, gr, "7.1", "7.2", "7.3", "7.4", placing) : (bk != 2 ? (s == "8.1" and bk == 0 ? "8.1" : tutB(s, bk, "8.2", "8.3", "8.4", "8.5", placing)) : (mu != 2 ? tutB(s, mu, "9.1", "9.2", "9.3", "9.4", placing) : (q > 0 and army + q >= 5 ? "10.3" : (army < 5 ? (s == "10.2" ? "10.2" : "10.1") : (linked ? "12.1" : (s == "11.2" or s == "12.1" ? s : "11.1"))))))))))))
 fn bBody(): string = "Nunito, system-ui, sans-serif"
@@ -690,6 +691,12 @@ keyframes TutPulse
 keyframes TutRing
   from scale=0.6 opacity=1
   to scale=1.5 opacity=0
+// Onboarding C (12.1): the full HUD's reveal, a soft light sweeping across the screen.
+keyframes TutSweep
+  from translate="0% 0px" opacity=0
+  15% opacity=1
+  85% opacity=1
+  to translate="360% 0px" opacity=0
 keyframes Doze
   from translate="0px 0px" opacity=0.7
   50% translate="0px -6px" opacity=1
@@ -843,6 +850,10 @@ component Village
   state restoreSettle = false
   // 12.1's hand-off: Attack pulses for 4 s (not forced).
   state attackPulse = false
+  // Onboarding C: the live defence just held (the world's `tut defended`): "Defended!" pops.
+  state defendPop = false
+  // 12.1's reveal: a sparkle sweep over the screen (about 1.6 s).
+  state sweepOn = false
   // Onboarding A1: a returning player (a kept village or account) never sees the title;
   // the game enters by itself. `titleGo`: the title's restore code was sent, enter now.
   derive returning = village != "" or cred != ""
@@ -889,8 +900,8 @@ component Village
   // The window or list this step needs, shown by the tour (whatever was closed).
   derive tutWin = tutShow ? tutTarget : ""
   // The full dim: on for HUD and window targets and the pill; off for the world's (the
-  // Barracks: its hole; the battle; the taunt; Return home).
-  derive tutDim = not ["barracks", "grass", "taunt", "home"].includes(tutTarget)
+  // Barracks: its hole; the battle; the defence; Return home).
+  derive tutDim = not ["barracks", "grass", "defend", "home"].includes(tutTarget)
   // The bubble goes to the top while a big window fills the bottom (training); in the battle
   // it sits beside the deploy bar (bottom left), with no portrait.
   derive tutUp = false
@@ -1016,6 +1027,11 @@ component Village
       postMessage("devmode on", "world")
 
   action heard(t: string)
+    // The tour's live defence ended (C1): held, lost, or never started.
+    if t == "tut defended" and tutLive and tutStep == "3.2"
+      defendPop = true
+    if (t == "tut defence_lost" or t.startsWith("tut defence_off")) and tutLive and tutStep == "3.2"
+      tutTo("3.3")
     if t.startsWith("save ")
       village = `${t.slice(5)}@${time.epochAtZero + performanceNow()}`
     if t.startsWith("cred ")
@@ -1238,9 +1254,14 @@ component Village
       attackPulse = true
     else
       tutSync(n)
-    // The taunt plays as its step starts (B3 beat 3.2).
+    // The live defence starts with its step (C1, beat 3.2).
     if n == "3.2"
-      postMessage("tut taunt", "world")
+      defendPop = false
+      postMessage("tut defend", "world")
+    // 12.1: the full HUD shows with a sparkle sweep, and the view eases a little wider.
+    if n == "12.1"
+      sweepOn = true
+      postMessage("tut wide", "world")
     // Home from the tour's raid: the village, not the campaign map.
     if n == "6.1" or n == "5.1"
       campOpen = false
@@ -1306,7 +1327,8 @@ component Village
   // should be from the world's facts and tells the world again what this step needs.
   action tutCheck
     tutNet = tutNet + 1
-    if tutTarget != "pill" and tutResume != tutStep
+    // Never during the live defence or its "Defended!" (they end by themselves).
+    if not hud.defending and not defendPop and tutTarget != "pill" and tutResume != tutStep
       tutTo(tutResume)
     else
       tutWindows(tutT)
@@ -1315,8 +1337,12 @@ component Village
   action endAttackPulse
     attackPulse = false
 
+  action endSweep
+    sweepOn = false
+
   action tutAfterTaunt
-    if tutStep == "3.2"
+    defendPop = false
+    if tutStep == "3.2" and not hud.defending
       tutTo("3.3")
 
   // Heroes (levelled with Lore, from Anki's daily card chests).
@@ -1429,9 +1455,14 @@ component Village
   // A step whose result is in moves on by itself.
   task tutAuto when tutLive and tutMet key=tutStep
     after(1, tutAdvance)
-  // The taunt (beat 3.2) plays for about 7 s, then the script goes on.
-  task tutTaunt when tutLive and tutStep == "3.2"
-    after(7500, tutAfterTaunt)
+  // The defence (beat 3.2): "Defended!" shows a moment, then the script goes on.
+  task tutDefended when defendPop
+    after(2000, tutAfterTaunt)
+  // Never stuck on 3.2: past the defence's own 20 s stop, the script goes on.
+  task tutDefendNet when tutLive and tutStep == "3.2" and not hud.defending and not defendPop
+    after(3000, tutAfterTaunt)
+  task sweepEnd when sweepOn
+    after(1800, endSweep)
   task attackPulseEnd when attackPulse
     after(4000, endAttackPulse)
   // The safety net: every 15 s on one step.
@@ -1893,7 +1924,24 @@ component Village
           row position="absolute" left=0 right=0 bottom=0 padding-bottom="env(safe-area-inset-bottom)" pointer-events="none" z-index=(restoring ? 51 : 8)
             LoadBar(stage=(restoring ? 1 : loadStage), h=6, tid="load-bar")
         // A title restore: no HUD until the restored village is in (the fresh one would flash).
-        if playing and not restoring
+        // Onboarding C (C1): the tour's live defence is a cinematic. The HUD hides, a dark band
+        // says what is happening, and "Defended!" pops once the thieves are beaten.
+        if playing and not restoring and hud.defending
+          row testId="defend-band" role="status" position="absolute" left=0 right=0 top="calc(env(safe-area-inset-top) + 14px)" justify-content="center" pointer-events="none" z-index=30 padding=(big ? "12px 0" : "7px 0") background-color="#0b1220b8" animation="SlideIn 300ms ease-out both"
+            text "Defend the village!" font-size=(big ? 34 : 22) line-height=1.1 color="#ffffff" text-shadow="0 2px 0 #0b1220"
+        if playing and not restoring and defendPop
+          column testId="defended" role="status" position="absolute" left="50%" top="38%" width=0 height=0 align-items="center" pointer-events="none" z-index=30
+            column width=320 margin-left=-160 margin-top=-70 align-items="center" gap=0 animation="StarPop 450ms ease-out both"
+              text "🛡" font-size=(low ? 64 : 96) line-height=1 text-shadow="0 4px 0 #0b122088"
+              text "Defended!" testId="defended-word" font-size=(low ? 34 : 44) color="#ffd54f" text-shadow="0 3px 0 #0b1220"
+        if playing and not restoring and sweepOn
+          box testId="tut-sweep" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" pointer-events="none" z-index=22
+            box position="absolute" top=0 bottom=0 left="-40%" width="40%" background-image="linear-gradient(105deg, #fff7d000 20%, #fff7d066 50%, #fff7d000 80%)" animation="TutSweep 1400ms ease-in-out both"
+            for i in range(5) key=i
+              box position="absolute" left=`${12 + i * 18}%` top=`${(i % 2 == 0 ? 26 : 62) + i * 2}%` width=0 height=0
+                svg width=28 height=28 margin-left=-14 margin-top=-14 viewBox="0 0 24 24" aria-hidden=true animation=`StarPop 500ms ease-out ${i * 200}ms both`
+                  path d="M 12 1 L 14 10 L 23 12 L 14 14 L 12 23 L 10 14 L 1 12 L 10 10 Z" fill="#fff3b0" stroke="#ffb43a" stroke-width=1
+        if playing and not restoring and not hud.defending
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile. Not before
           // the first frame (wave 4: a bare "0" ring while the village loads).
           if not hud.raiding and not hud.editing and hud.town_hall > 0 and tutReveal >= 4
@@ -2459,7 +2507,7 @@ component Village
                     text "Link"
           // Onboarding B (ONBOARDING-SPEC B1): the tour's layer. A full dim (z 20) takes every
           // tap but the raised target's (z 21); a world target (the Barracks) gets a soft hole
-          // and the world's tap lock instead; the battle and the taunt get no dim. The bubble
+          // and the world's tap lock instead; the battle and the defence get no dim. The bubble
           // (z 25) sits in the bottom band with Bram on the left or Nell on the right.
           if (tutShow and tutDim) or replayOn
             box testId="tut-dim" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 background-color="#0b12208c" pointer-events="auto" z-index=20
@@ -2469,7 +2517,7 @@ component Village
             box testId="tut-ring" aria-hidden=true position="absolute" left=`${hud.tut.focus_x - 36}px` top=`${hud.tut.focus_y - 36}px` width=72 height=72 box-sizing="border-box" border-radius=36 border="5px solid #ffb43a" animation="TutRing 1.2s ease-out infinite" pointer-events="none" z-index=21
             box testId="tut-arrow-world" aria-hidden=true position="absolute" left=`${hud.tut.focus_x - 32}px` top=`${hud.tut.focus_y - 104}px` width=64 height=64 pointer-events="none" z-index=21
               TutArrow(at="above", big=big)
-          if (tutShow and not ["taunt", "home", "train", "trainfinish"].includes(tutTarget) and (tutLine != "" or tutPill != "")) or replayOn
+          if (tutShow and not ["defend", "home", "train", "trainfinish"].includes(tutTarget) and (tutLine != "" or tutPill != "")) or replayOn
             row testId="tut-bubble" aria-live="polite" position="absolute" left=(tutWho == "nell" and not replayOn ? "auto" : (tutTarget == "grass" and not replayOn ? (big ? "calc(env(safe-area-inset-left) + 340px)" : "calc(env(safe-area-inset-left) + 232px)") : "calc(env(safe-area-inset-left) + 8px)")) right=(tutWho == "nell" and not replayOn ? "calc(env(safe-area-inset-right) + 8px)" : "auto") bottom=(tutUp ? "auto" : "calc(env(safe-area-inset-bottom) + 6px)") top=(tutUp ? "calc(env(safe-area-inset-top) + 6px)" : "auto") flex-direction=(tutWho == "nell" and not replayOn ? "row-reverse" : "row") align-items="flex-end" gap=(big ? 10 : 6) max-width=tutWidth z-index=25 pointer-events="none"
               if tutPortrait
                 box testId=(tutWho == "nell" and not replayOn ? "tut-nell" : "tut-bram") flex-shrink=0 width=(big ? 140 : (low ? 72 : 96)) height=(big ? 140 : (low ? 72 : 96)) border-radius="50%" overflow="hidden" box-sizing="border-box" border=(big ? "6px solid #8b8172" : "4px solid #8b8172") background-color="#cfc6b4" box-shadow="0 3px 0 #4d463c, 0 6px 14px #0007" animation=(tutWho == "nell" and not replayOn ? "TutSway 2.4s ease-in-out infinite" : "TutBob 1.8s ease-in-out infinite")
@@ -3251,8 +3299,9 @@ component Village
                   text (hud.result_lost_gold > 0 and hud.result_lost_elixir > 0 ? `Storage full: ${fmt(hud.result_lost_gold)} gold and ${fmt(hud.result_lost_elixir)} grain didn't fit` : (hud.result_lost_gold > 0 ? `Storage full: ${fmt(hud.result_lost_gold)} gold didn't fit` : `Storage full: ${fmt(hud.result_lost_elixir)} grain didn't fit`)) testId="result-capped" font-size=13 color="#c0392b" text-align="center"
                 text `Troops used: ${hud.result_used}` font-size=12 color="#8a6a4a"
                 box testId="tut-home" position="relative" animation=(tutWin == "home" ? "TutPulse 1.1s ease-in-out infinite" : "none")
+                  // Beside the button, pointing at it: never over the loot and stars above (C leftover 1).
                   if tutWin == "home"
-                    TutArrow(at="above", big=big)
+                    TutArrow(at="right", big=big)
                   BBtn(tid="home", kind="green", dis=false, big=big, h=(big ? 54 : 44), min=160, label=(hud.pvp or tutLive ? "Return home" : "Back to the map"), press=goHome)
                     text (hud.pvp or tutLive ? "Return home" : "Back to the map")
           // Multiplayer: a search is out (find_match).

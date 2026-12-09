@@ -1,7 +1,8 @@
 // Onboarding B: plays the whole guided tour as a brand-new player, the way a person would (one
 // tap per prompt, troops dropped on the arrow's grass, the Barracks tapped in the world), and
 // records it as a video.
-//   bun tools/tour-video.mjs [dist] [--size 844x390] [--out artifacts/onboardB/tour-844.webm]
+//   bun tools/tour-video.mjs [dist] [--size 844x390] [--out artifacts/onboardB/tour-844.webm] [--until 3.3]
+// `--until 3.3` stops once the live defence (onboarding C, beat 3.2) is over and prints when it began.
 // Serves a built dist (a dev web-dist: it never names production) on 127.0.0.1, in headless
 // Chrome with every other host blocked; the game's server is answered here by stubs.
 // Prints each step as it goes, the Crowns at the end, and exits 1 if the tour stalls.
@@ -16,6 +17,7 @@ const args = process.argv.slice(2);
 const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
 const [W, H] = (flag("--size") ?? "844x390").split("x").map(Number);
 const OUT = resolve(flag("--out") ?? join(village, `artifacts/onboardB/tour-${W}.webm`));
+const UNTIL = flag("--until");
 const DIST = resolve(args[0] ?? join(village, "target/web-dist"));
 if (!existsSync(join(DIST, "index.html"))) { console.error(`tour-video: no index.html in ${DIST}`); process.exit(2); }
 if (readFileSync(join(DIST, "index.html"), "utf8").includes("lqcecndhhmbifrxbexne")) { console.error("tour-video: a production build; use a dev web-dist"); process.exit(2); }
@@ -90,6 +92,7 @@ async function waitStep(s, ms = 20000) {
   throw new Error(`stalled: wanted step ${s}, at ${await step()}`);
 }
 
+const t0 = Date.now();
 try {
   await page.goto(ORIGIN);
   await page.click(sel("play"), { timeout: 120000 });
@@ -104,9 +107,12 @@ try {
   };
   await build("cannon");
   await finish();          // 2.4
-  await tap("tut-pill", 500);                 // 3.1 → the taunt
-  await waitStep("3.3", 15000);
+  console.log(`defence starts at ${((Date.now() - t0) / 1000).toFixed(1)} s into the video`);
+  await tap("tut-pill", 500);                 // 3.1 → the live defence (C1)
+  await waitStep("3.3", 30000);
+  console.log(`defence over at ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await page.waitForTimeout(1500);
+  if (UNTIL === "3.3") throw Object.assign(new Error("stopped at 3.3 (--until)"), { until: true });
   await tap("tut-pill", 1400);                // 3.3 What now?
   await build("goldstorage");
   await finish();          // 4.4
@@ -141,7 +147,7 @@ try {
   await tap("tut-pill", 3500);                // 12.1 Let's go!
   console.log(`done: step ${await step()}, crowns ${await page.locator(sel("hud-gems")).innerText().catch(() => "?")}`);
 } catch (e) {
-  failed = true;
+  failed = !e.until;
   console.log(`tour-video: ${e.message}`);
   await page.screenshot({ path: join(dirname(OUT), `tour-${W}-stalled.png`) }).catch(() => {});
 }

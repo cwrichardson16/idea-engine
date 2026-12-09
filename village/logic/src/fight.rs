@@ -51,6 +51,14 @@ pub struct Fight {
     pub pvp: bool,
     /// Its drops, as the server's log (`finish_raid`'s `drops`).
     pub log: Vec<String>,
+    /// The tour's live defence (ONBOARDING-SPEC C1): Nell's Cutpurses attack
+    /// the player's own village. Nothing is looted, nothing is recorded, and
+    /// the player can't surrender, go home or drop troops; its end only says
+    /// `tut defended` (or `tut defence_lost`).
+    pub defend: bool,
+    /// The defence's scripted drops: (battle tick, x, z), in order; each lands
+    /// once its tick comes.
+    pub script: Vec<(u32, i32, i32)>,
 }
 
 /// A defence that turns to its target: the parts that turn (the whole
@@ -430,6 +438,8 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
             deploy_at(w, x, z)?;
             Ok(true)
         }
+        // The tour's defence (C1): no way out of it, and nothing to settle.
+        "surrender" | "home" if w.resource::<Fight>().defend => Ok(true),
         "surrender" => {
             // F-09: nothing sent yet (no troop, hero or spell): the attack is called
             // off, not lost; no result, no trophies or win for the defender.
@@ -511,6 +521,10 @@ fn dev_drop_any(b: &Battle, t: Troop) -> Option<(i32, i32)> {
 /// A tap on tile (x, z) during a raid drops the selected troop there.
 pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
     let mut f = w.resource_mut::<Fight>();
+    // The tour's defence: the thieves are the script's, never the player's army.
+    if f.defend {
+        return Ok(());
+    }
     // A hero picked: the tap drops it (once a battle), then the first troop left is picked.
     if let Some(&h) = (f.troop as usize).checked_sub(TROOPS.len() + SPELLS.len()).and_then(|i| HEROES.get(i)) {
         let Some(b) = f.battle.as_mut() else { return Ok(()) };
@@ -556,6 +570,9 @@ pub fn deploy_at(w: &mut World, x: i32, z: i32) -> Result<(), String> {
 
 /// One tick of the raid; settles the village once when it ends.
 pub fn step(w: &mut World) {
+    if w.resource::<Fight>().defend {
+        return defend_step(w);
+    }
     let mut f = w.resource_mut::<Fight>();
     if f.result.is_some() {
         return;
@@ -585,6 +602,52 @@ pub fn step(w: &mut World) {
     let (lost_gold, lost_elixir) = (won_gold.saturating_sub(gold), won_grain.saturating_sub(elixir));
     let capped = lost_gold > 0 || lost_elixir > 0;
     w.resource_mut::<Fight>().result = Some(RaidResult { camp, stars, percent, gold, elixir, used, capped, lost_gold, lost_elixir });
+}
+
+/// One tick of the tour's defence (ONBOARDING-SPEC C1): each scripted thief
+/// lands once its tick comes, then the battle steps. Its end is handled here,
+/// apart from a raid's (blocking issue 1): no `RaidResult`, no PvP branch, no
+/// `record_raid`, so no camp's stars or loot and nothing in the village change.
+fn defend_step(w: &mut World) {
+    let mut f = w.resource_mut::<Fight>();
+    let script = std::mem::take(&mut f.script);
+    let Some(b) = f.battle.as_mut() else {
+        f.defend = false;
+        return;
+    };
+    let mut left = Vec::new();
+    for (at, x, z) in script {
+        if at > b.tick {
+            left.push((at, x, z));
+        } else if crate::tut::drop_thief(b, x, z).is_err() {
+            // A drop that can't land (never on the tour's village) leaves the
+            // reserve anyway, so the battle can still end.
+            if let Some(n) = b.reserve.get_mut(Troop::Looter.index()) {
+                *n = n.saturating_sub(1);
+            }
+        }
+    }
+    if !b.over {
+        b.step();
+    }
+    // Never stuck: past its time limit the defence simply ends.
+    if !b.over && b.tick >= crate::tut::DEFEND_MAX_TICKS {
+        b.surrender();
+    }
+    let (over, held) = (b.over, b.destroyed() == 0);
+    f.script = left;
+    if !over {
+        drop(f);
+        w.busy("battle");
+        return;
+    }
+    f.battle = None;
+    f.result = None;
+    f.log.clear();
+    f.script.clear();
+    f.defend = false;
+    drop(f);
+    w.emit(if held { "tut defended" } else { "tut defence_lost" }.to_string());
 }
 
 /// An arrow (a Bowman's or a Watchtower's), pointing down +Z like the bolt:

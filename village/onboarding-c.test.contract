@@ -1,0 +1,101 @@
+// Onboarding slice C (ONBOARDING-SPEC C1, C2): the tour's live defence, against a stubbed server (never prod).
+// The whole tour with the defence is in onboarding-b.test.contract (844 and 667).
+
+test "Onboarding C: a reload during the live defence resumes at 3.3, with nothing lost or gained (844)"
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  tap "play"
+  clock +1500
+  tap "tut-pill"
+  clock +300
+  tap "tut-pill"
+  clock +300
+  tap "shop-open"
+  clock +400
+  tap "buy-cannon"
+  clock +400
+  tap "place"
+  clock +400
+  tap "finish-confirm"
+  clock +600
+  expect state tutStep == "3.1"
+  tap "tut-pill"
+  clock +2500
+  expect state tutStep == "3.2"
+  expect state hud.defending == true
+  expect tree has "defend-band"
+  expect state hud.gems == 249
+  reload
+  clock +1500
+  // The battle isn't saved: it is simply gone, and the tour goes on at 3.3 (C1).
+  expect state hud.defending == false
+  expect tree missing "defend-band"
+  expect state tutStep == "3.3"
+  expect text "tut-line" == "Ha! But they'll be back with more."
+  expect state hud.gems == 249
+  expect state hud.gold >= 500
+  expect state hud.gold <= 515
+  expect state hud.elixir >= 750
+  expect state hud.elixir <= 765
+  expect state hud.tut.camp0 == 0
+  expect state hud.tut.ballista == 2
+  screenshot "artifacts/onboardC/reload-3.3-844.png"
+  clock +10000
+  // No second defence, and Bram still waits on his pill.
+  expect state tutStep == "3.3"
+  expect state hud.defending == false
+  expect tree missing "defended"
+  tap "tut-pill"
+  clock +300
+  expect state tutStep == "4.1"
+
+test "Onboarding C: taps and drags during the defence do nothing; the defence ends by itself (667)"
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  tap "play"
+  clock +1500
+  tap "tut-pill"
+  clock +300
+  tap "tut-pill"
+  clock +300
+  tap "shop-open"
+  clock +400
+  tap "buy-cannon"
+  clock +400
+  tap "place"
+  clock +400
+  tap "finish-confirm"
+  clock +600
+  expect state tutStep == "3.1"
+  tap "tut-pill"
+  clock +1500
+  expect state hud.defending == true
+  expect tree missing "surrender"
+  expect tree missing "shop-open"
+  tap "world" drag 2 0 from 520 190
+  clock +200
+  tap "world" drag 2 0 from 300 120
+  clock +200
+  tap "world" drag 120 40 from 300 200
+  clock +300
+  expect state hud.defending == true
+  expect state hud.has_selected == false
+  expect state hud.raiding == false
+  expect state hud.gems == 249
+  screenshot "artifacts/onboardC/t3.2-667.png"
+  clock +7500
+  expect state hud.defending == false
+  expect state tutStep == "3.3"
+  expect state hud.has_result == false
+  expect state hud.tut.camp0 == 0
+  expect state hud.gems == 249
+  expect state hud.gold >= 500
+  expect state hud.gold <= 515
+  expect state hud.elixir >= 750
+  expect state hud.elixir <= 765
