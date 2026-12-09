@@ -908,6 +908,10 @@ component Village
       village = `${t.slice(5)}@${time.epochAtZero + performanceNow()}`
     if t.startsWith("cred ")
       cred = t.slice(5)
+      // A title claim's account: the game enters at once (a kept account), so the
+      // restore wait starts here, before its `claimed` (no fresh Keep 1 between them).
+      if claimBusy
+        restoring = true
     if t.startsWith("kept ")
       village = t.slice(5)
       restoring = false
@@ -1636,7 +1640,8 @@ component Village
     postMessage("researchcancel", "world")
 
   view
-    main viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
+    // key: Escape closes the title's restore sheet wherever the focus is (the canvas, often).
+    main key=titleKey viewport-fit="cover" width="100%" height="100%" overflow="hidden" background-color="#b9dcf2" color="#ffffff" font-family="'Lilita One', 'Arial Rounded MT Bold', 'Arial Black', system-ui, sans-serif" font-weight=400 text-shadow="0 1.5px 0.5px #0b1220"
       // Onboarding A2: the world is always there (a new player's village draws behind the
       // title); `if playing` gates only the HUD. Nothing is loaded, saved or sent until Play.
       canvas surface=world(seed=7, restart=again, epoch=time.epochAtZero, net=reply, dpr=dpr, tier=vp.gpuTier) message=heard testId="world" width="100%" height="100%" position="relative" overflow="hidden" touch-action="none"
@@ -1649,15 +1654,16 @@ component Village
         // backdrop in the title's colours covers the empty sky: dusk to meadow, two soft hills,
         // and (once past the title) the name, small, above the bar. It fades as the village shows.
         if not barDone or restoring
-          column testId="load-cover" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" align-items="center" justify-content="flex-end" padding-bottom=(big ? "calc(env(safe-area-inset-bottom) + 40px)" : "calc(env(safe-area-inset-bottom) + 22px)") box-sizing="border-box" pointer-events="none" opacity=(coverOn ? 1 : 0) transition="opacity 500ms ease-in" z-index=8 background-color="#1b2433" background-image="linear-gradient(180deg, #141d2b 0%, #1c2d40 34%, #27483f 66%, #356b3d 100%)"
+          column testId="load-cover" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" align-items="center" justify-content="flex-end" padding-bottom=(big ? "calc(env(safe-area-inset-bottom) + 40px)" : "calc(env(safe-area-inset-bottom) + 22px)") box-sizing="border-box" pointer-events="none" opacity=(coverOn ? 1 : 0) transition="opacity 500ms ease-in" z-index=(restoring ? 50 : 8) background-color="#1b2433" background-image="linear-gradient(180deg, #141d2b 0%, #1c2d40 34%, #27483f 66%, #356b3d 100%)"
             box position="absolute" left="-20%" right="25%" bottom="-38%" height="70%" border-radius="50%" background-color="#2f5f38" opacity=0.55
             box position="absolute" left="35%" right="-25%" bottom="-44%" height="72%" border-radius="50%" background-color="#3b7540" opacity=0.5
             if playing or returning or titleGo
               text "Stonehaven" testId="load-name" position="relative" font-size=(big ? 44 : 30) line-height=1 color="#ffffff" text-shadow="0 3px 5px #0b1220cc" white-space="nowrap"
         if (playing or returning or titleGo) and (not barDone or restoring)
-          row position="absolute" left=0 right=0 bottom=0 padding-bottom="env(safe-area-inset-bottom)" pointer-events="none" z-index=8
+          row position="absolute" left=0 right=0 bottom=0 padding-bottom="env(safe-area-inset-bottom)" pointer-events="none" z-index=(restoring ? 51 : 8)
             LoadBar(stage=(restoring ? 1 : loadStage), h=6, tid="load-bar")
-        if playing
+        // A title restore: no HUD until the restored village is in (the fresh one would flash).
+        if playing and not restoring
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile. Not before
           // the first frame (wave 4: a bare "0" ring while the village loads).
           if not hud.raiding and not hud.editing and hud.town_hall > 0
@@ -3017,7 +3023,7 @@ component Village
         else if not returning and not titleGo
           // Onboarding A2: the title, over the new player's own village (drifting slowly).
           // It covers the whole canvas, so no tap reaches the world before Play.
-          column testId="title" position="absolute" top=0 left=0 right=0 bottom=0 box-sizing="border-box" padding=(big ? "calc(env(safe-area-inset-top) + 9vh) 16px calc(env(safe-area-inset-bottom) + 7vh)" : "calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 8px)") align-items="center" justify-content="space-between" z-index=8 key=titleKey background-image="linear-gradient(180deg, #0b1220a6 0%, #0b122026 26%, #0b122000 42%, #0b122000 58%, #0b122033 74%, #0b1220b3 100%)"
+          column testId="title" position="absolute" top=0 left=0 right=0 bottom=0 box-sizing="border-box" padding=(big ? "calc(env(safe-area-inset-top) + 9vh) 16px calc(env(safe-area-inset-bottom) + 7vh)" : "calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 8px)") align-items="center" justify-content="space-between" z-index=8 background-image="linear-gradient(180deg, #0b1220a6 0%, #0b122026 26%, #0b122000 42%, #0b122000 58%, #0b122033 74%, #0b1220b3 100%)"
             // The name up top and Play below, so the village shows between them (together under 60% of the height).
             column testId="title-block" align-items="center" gap=(big ? 14 : 4)
               text "Stonehaven" testId="title-name" font-size=(big ? 96 : 64) line-height=1 color="#ffffff" text-shadow="0 4px 6px #0b1220cc" white-space="nowrap"
