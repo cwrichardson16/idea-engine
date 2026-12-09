@@ -22,6 +22,7 @@ pub mod paint;
 mod paint_cards;
 mod paint_masks;
 pub mod screens;
+pub mod tut;
 
 /// Dev shortcuts (`dev …`, the test `review`) only work after a `devmode on`
 /// message, which only page tests and local agents send (the page has no
@@ -1033,6 +1034,8 @@ pub struct Hud {
     pub pvp_revenge: bool,
     /// This build's stamp (Settings): the commit of a release build, else "dev".
     pub build: String,
+    /// Onboarding B: the tour's facts (tut.rs).
+    pub tut: tut::TutHud,
 }
 
 /// A producer's collect bubble: which building, and gold or grain.
@@ -1210,6 +1213,7 @@ impl Game for Village {
         w.insert_resource(pvp::Pvp::default());
         w.insert_resource(dlog::Log::default());
         w.insert_resource(sfx::Sfx::default());
+        w.insert_resource(tut::Tut::default());
         sfx::define(w);
         draw(w);
     }
@@ -1245,6 +1249,7 @@ impl Game for Village {
         }
         fight::step(w);
         pvp::step(w);
+        tut::step(w);
         if !loaded {
             sounds_for(w, before, sound_marks(w), finished);
         }
@@ -1315,7 +1320,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 14] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies", "pvpvoid", "drift"];
+const NOT_ACTIONS: [&str; 15] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies", "pvpvoid", "drift", "tut"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1456,6 +1461,9 @@ pub fn load(w: &mut World, text: &str) -> bool {
     ui.moving = 0;
     ui.move_row.clear();
     ui.placing.clear();
+    // The HUD's Gold and Grain show the loaded village's at once: no count up
+    // from the fresh village's 750 (onboarding B: a title restore's flash).
+    ui.shown_set = false;
     drop(ui);
     // A village that arrives mid-carry (the cloud's copy adopted) drops
     // nothing: what was carried may not exist in it. An edit in hand ends
@@ -1806,6 +1814,10 @@ pub fn command(w: &mut World, cmd: &str) {
     if let Some(token) = cmd.strip_prefix("anki claim ") {
         return cloud::claim_anki(w, token);
     }
+    // Onboarding B: the guided tour's world pieces (tut.rs).
+    if tut::command(w, cmd) {
+        return;
+    }
     if friends::command(w, cmd) {
         return;
     }
@@ -1986,6 +1998,7 @@ pub fn command(w: &mut World, cmd: &str) {
                 (ui.placing.clone(), ui.ghost_x, ui.ghost_z)
             };
             let Some(kind) = Kind::from_key(&key) else { return };
+            let tour = tut::active(w);
             let placed = w.resource_mut::<Town>().place(kind, x, z, now);
             match placed {
                 // Walls keep chaining (Clash): the next piece waits lifted
@@ -2039,9 +2052,9 @@ pub fn command(w: &mut World, cmd: &str) {
                     let mut ui = w.resource_mut::<Ui>();
                     ui.placing.clear();
                     // Nothing is selected after placing, so a double-click on
-                    // Place can't land on "Finish now" and spend gems.
-                    let _ = id;
-                    ui.selected = 0;
+                    // Place can't land on "Finish now" and spend gems. The tour
+                    // (onboarding B) selects it: its next step is that Finish window.
+                    ui.selected = if tour { id } else { 0 };
                     drop(ui);
                     *w.resource_mut::<Lift>() = Lift::default();
                 }
@@ -2065,6 +2078,8 @@ pub fn command(w: &mut World, cmd: &str) {
             w.resource_mut::<Ui>().move_row.clear();
             *w.resource_mut::<Lift>() = Lift::default();
         }
+        // The tour's ✓ step: ✗ is refused (the page dims and disables it too).
+        "cancel" if tut::locked(w) && !w.resource::<Ui>().placing.is_empty() => {}
         "cancel" => {
             let mut ui = w.resource_mut::<Ui>();
             ui.placing.clear();
@@ -2337,6 +2352,11 @@ fn lift_new(w: &mut World, kind: Kind) {
     // V-02: the free spot nearest where the screen's middle looks (the grid's
     // middle when there is no screen yet), then the camera brings it into view.
     let near = view_focus(w);
+    // The tour's first Ballista lifts on its preset tile (the free spot nearest it).
+    let near = match w.resource::<tut::Tut>().spot {
+        Some((x, z)) if tut::active(w) => Some((x as f32 + kind.size() as f32 / 2.0, z as f32 + kind.size() as f32 / 2.0)),
+        _ => near,
+    };
     let town = w.resource::<Town>();
     let spot = match near {
         Some((cx, cz)) => town.free_spot_near(kind, cx, cz),
@@ -2521,6 +2541,13 @@ pub fn collect_like(w: &mut World, id: u32, now: u64) -> u32 {
 /// A tap on tile (x, z): move the ghost there while placing; otherwise
 /// select what's there and collect from it.
 pub fn tap_tile(w: &mut World, x: i32, z: i32) {
+    // Onboarding B: while the tour locks the world, only its target building answers.
+    if tut::locked(w) {
+        let kind = w.resource::<Town>().at(x, z).map(|b| b.kind);
+        if tut::refuses(w, kind) {
+            return;
+        }
+    }
     let now = now_ms(w);
     let placing = Kind::from_key(&w.resource::<Ui>().placing);
     if let Some(kind) = placing {
@@ -2581,7 +2608,9 @@ const GLIDE_STOP: f32 = 0.4;
 fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let carrying = !owned.is_empty();
     let view = input.viewport();
-    let wheel = input.wheel().y;
+    // The tour's locked world (onboarding B): no pans or zooms by hand.
+    let locked = tut::locked(w);
+    let wheel = if locked { 0.0 } else { input.wheel().y };
     let tick = w.tick();
     let dt = 1.0 / HZ as f32;
     // A raid starts close, framed on the camp (Clash: it fills the screen);
@@ -2590,7 +2619,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let raid_fit = w.resource::<fight::Fight>().battle.as_ref().map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
     let target = frame_target(raid_fit, zoom_for(&w.resource::<Town>()), view);
     let pressed = input.pointers().iter().any(|p| p.down);
-    let fingers: Vec<PointerContact> = if carrying {
+    let fingers: Vec<PointerContact> = if carrying || locked {
         Vec::new()
     } else {
         input.pointers().iter().filter(|p| p.down).cloned().collect()
@@ -2798,7 +2827,8 @@ pub fn pointer_pan(v: &CamView) -> Option<PointerPan> {
 /// those that dropped a carried building (they are not taps either).
 fn carry(w: &mut World, input: &Input) -> (Vec<u64>, Vec<u64>) {
     let view = input.viewport();
-    if fight::active(w) {
+    // The tour's locked world (onboarding B): nothing is carried.
+    if fight::active(w) || tut::locked(w) {
         *w.resource_mut::<Lift>() = Lift::default();
         return (Vec::new(), Vec::new());
     }
@@ -3246,6 +3276,21 @@ fn view_focus(w: &World) -> Option<(f32, f32)> {
     let g = ground_at(v.view, focus_px(v.view), &v)?;
     let half = GRID as f32 / 2.0;
     Some(((g.x + half).clamp(0.0, GRID as f32), (g.z + half).clamp(0.0, GRID as f32)))
+}
+
+/// `show_tile` for the tour (tut.rs).
+pub fn show_tile_pub(w: &mut World, tx: f32, tz: f32) {
+    show_tile(w, tx, tz);
+}
+
+/// Selects building `id` as the Build list's `select` does (tut.rs: resume's Finish window).
+pub fn select_pub(w: &mut World, id: u32) {
+    let busy = w.resource::<Town>().get(id).is_some_and(|b| b.busy());
+    let mut ui = w.resource_mut::<Ui>();
+    ui.selected = id;
+    ui.row.clear();
+    ui.last_sel = id;
+    ui.last_sel_busy = busy;
 }
 
 /// V-02: brings the tile point (`tx`, `tz`) into view: when it shows under the
@@ -5227,6 +5272,7 @@ fn draw(w: &mut World) {
     }
     draw_masons(w, now, raid.is_some() || editing);
     draw_home_hero(w, now, raid.is_some() || editing);
+    tut::draw_taunt(w);
     fight::draw_units(w);
     let facing = w.require::<Transform>("camera").rotation;
     fight::draw_fx(w, facing);
@@ -5736,6 +5782,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         log_unseen: if w.resource::<pvp::Pvp>().on { w.resource::<pvp::Pvp>().unseen } else { 0 },
         pvp_revenge: w.resource::<pvp::Pvp>().revenge,
         build: BUILD.to_string(),
+        tut: tut::hud(w),
         ..raid_hud(w)
     }
 }

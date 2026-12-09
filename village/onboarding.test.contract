@@ -32,13 +32,13 @@ test "Onboarding A2: a new player sees the title over the village, the bar and t
   clock +300
   expect layout "play" bottom <= 900
   screenshot "artifacts/onboard/title-1440.png"
-  // Play: the old guide (slice A keeps it for brand-new players), and the HUD.
+  // Play: the tour starts for a brand-new player (slice B).
   tap "play"
-  clock +500
+  clock +1500
   expect state playing == true
   expect tree missing "title"
-  expect tree has "guide"
-  expect text "hud-level" == "1"
+  expect state tutStep == "1.1"
+  expect tree has "tut-bubble"
 
 test "Onboarding A1: a kept village enters by itself: no title, no guide, the village intact (844)"
   stored guideSeen true
@@ -64,7 +64,8 @@ test "Onboarding A1: a kept village with guideSeen false never shows the guide (
   expect tree missing "play"
   clock +500
   expect state playing == true
-  expect state guideOpen == false
+  expect state tutStep == ""
+  expect tree missing "tut-bubble"
   expect tree missing "guide"
   expect text "hud-level" == "5"
   clock +3000
@@ -172,12 +173,13 @@ test "Onboarding A2: a wrong restore code shows its error on the sheet and chang
   tap "title-code-close"
   clock +300
   tap "play"
-  clock +500
-  expect tree has "guide"
+  clock +1500
+  expect state tutStep == "1.1"
+  expect tree has "tut-bubble"
 
 // Skeptic's case: the sheet closed while a right code was checking, then Play (a first
-// visit, so the guide opens); the answer lands after Play: no guide, and the account kept.
-test "Onboarding A2: a right code answered after Play closes the guide and keeps the account (844)"
+// visit, so the tour starts); the answer lands after Play: the tour ends, the account kept.
+test "Onboarding A2: a right code answered after Play ends the tour and keeps the account (844)"
   size 844x390
   answer fetch "https://stonehaven.invalid/functions/v1/restore" with 200 {"email":"moved@players.grandrounds.invalid","password":"pw"} after 3000
   tap "title-code"
@@ -189,15 +191,16 @@ test "Onboarding A2: a right code answered after Play closes the guide and keeps
   clock +300
   expect state claimBusy == true
   tap "play"
-  clock +500
-  expect tree has "guide"
-  clock +2500
+  clock +1500
+  expect state tutStep == "1.1"
+  clock +1500
   clock data
   clock +500
   expect state cred == "moved@players.grandrounds.invalid pw"
   expect state guideSeen == true
+  expect state tutStep == "done"
   expect state titleGo == false
-  expect tree missing "guide"
+  expect tree missing "tut-bubble"
 
 test "Onboarding A2: Escape closes the restore sheet (1440)"
   size 1440x900

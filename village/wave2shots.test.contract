@@ -133,29 +133,17 @@ test "Wave 2 shots: Get missing, Are you sure, All masons busy"
   clock +300
   screenshot "artifacts/wave2/busy-1440.png"
 
-test "Wave 2 shots: the first-run guide"
+test "Wave 2 shots: the tour's first prompt"
   size 844x390
   tap "play"
-  clock +500
-  screenshot "artifacts/wave2/guide1-844.png"
+  clock +1500
+  screenshot "artifacts/wave2/tour1-844.png"
   resize 667x375
   clock +300
-  screenshot "artifacts/wave2/guide1-667.png"
+  screenshot "artifacts/wave2/tour1-667.png"
   resize 1440x900
   clock +300
-  screenshot "artifacts/wave2/guide1-1440.png"
-  resize 844x390
-  clock +300
-  tap "guide-next"
-  tap "guide-next"
-  clock +300
-  screenshot "artifacts/wave2/guide3-844.png"
-  resize 667x375
-  clock +300
-  screenshot "artifacts/wave2/guide3-667.png"
-  resize 1440x900
-  clock +300
-  screenshot "artifacts/wave2/guide3-1440.png"
+  screenshot "artifacts/wave2/tour1-1440.png"
 
 test "Wave 2 shots: Attack panel, campaign map, battle and result"
   stored guideSeen true
