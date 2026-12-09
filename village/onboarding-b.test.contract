@@ -448,11 +448,22 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   screenshot "artifacts/onboardB/t10.1-844.png"
   expect tree has "tut-hole"
   expect tree has "army-open"
+  tap "world" drag 2 0 from 120 110
+  clock +300
+  expect state hud.has_selected == false
+  expect state armyOpen == false
+  expect state tutStep == "10.1"
+  expect state tutReveal == 2
+  expect text "tut-line" == "Tap the Barracks."
+  expect tree missing "tut-skip"
+  expect tree missing "guide-skip"
+  expect tree missing "feedback-open"
+  expect tree missing "cloud"
   tap "world" drag 2 0 from 422 171
   clock +600
   expect state tutStep == "10.2"
   expect state tutReveal == 2
-  expect text "tut-line" == "Train five Spearmen. Hold the card to train fast."
+  expect text "tut-line" == "Train five Spearmen: tap the card five times."
   expect tree missing "tut-skip"
   expect tree missing "guide-skip"
   expect tree missing "feedback-open"
@@ -949,11 +960,22 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect tree missing "cloud"
   expect tree has "tut-hole"
   expect tree has "army-open"
+  tap "world" drag 2 0 from 120 110
+  clock +300
+  expect state hud.has_selected == false
+  expect state armyOpen == false
+  expect state tutStep == "10.1"
+  expect state tutReveal == 2
+  expect text "tut-line" == "Tap the Barracks."
+  expect tree missing "tut-skip"
+  expect tree missing "guide-skip"
+  expect tree missing "feedback-open"
+  expect tree missing "cloud"
   tap "world" drag 2 0 from 333 165
   clock +600
   expect state tutStep == "10.2"
   expect state tutReveal == 2
-  expect text "tut-line" == "Train five Spearmen. Hold the card to train fast."
+  expect text "tut-line" == "Train five Spearmen: tap the card five times."
   expect tree missing "tut-skip"
   expect tree missing "guide-skip"
   expect tree missing "feedback-open"
@@ -1031,6 +1053,43 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   clock +2000
   expect state tutStep == "done"
   expect tree missing "tut-bubble"
+
+test "Onboarding B: the tour's prompts fit a desktop (1440)"
+  size 1440x900
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  tap "play"
+  clock +1500
+  expect state tutStep == "1.1"
+  expect layout "tut-bubble" bottom <= 900
+  expect layout "tut-bram" bottom <= 900
+  screenshot "artifacts/onboardB/t1.1-1440.png"
+  tap "tut-pill"
+  clock +300
+  tap "tut-pill"
+  clock +300
+  expect state tutStep == "2.1"
+  tap "shop-open"
+  clock +400
+  expect state tutStep == "2.2"
+  expect layout "tut-bubble" right <= layout "shop" left
+  screenshot "artifacts/onboardB/t2.2-1440.png"
+  tap "buy-cannon"
+  clock +400
+  expect layout "place" bottom <= 900
+  tap "place"
+  clock +400
+  expect state tutStep == "2.4"
+  expect layout "finish-confirm" bottom <= 900
+  screenshot "artifacts/onboardB/t2.4-1440.png"
+  tap "finish-confirm"
+  clock +600
+  expect state tutStep == "3.1"
+  expect state hud.gems == 249
+  expect tree has "tut-nell"
+  expect layout "tut-nell" right <= 1440
 
 test "Onboarding B: a reload at 4.2 resumes at 4.2, with the Treasury card up (844)"
   size 844x390
@@ -1210,9 +1269,9 @@ test "Onboarding B: off-target taps do nothing; ✗ is disabled while placing (8
   expect state tutStep == "2.3"
   expect state hud.placing != ""
 
-test "Onboarding B: a restore code answered mid-tour ends it: full HUD, no bubble (844)"
+test "Onboarding B: a restore code still checking holds the tour; claimed ends it before any prompt (844)"
   size 844x390
-  answer fetch "https://stonehaven.invalid/functions/v1/restore" with 200 {"email":"moved@players.grandrounds.invalid","password":"pw"} after 12000
+  answer fetch "https://stonehaven.invalid/functions/v1/restore" with 200 {"email":"moved@players.grandrounds.invalid","password":"pw"} after 6000
   tap "title-code"
   clock +300
   type "title-claim-input" "ABCD2345"
@@ -1222,24 +1281,12 @@ test "Onboarding B: a restore code answered mid-tour ends it: full HUD, no bubbl
   clock +300
   tap "play"
   clock +1500
-  tap "tut-pill"
-  clock +300
-  tap "tut-pill"
-  clock +300
-  tap "shop-open"
-  clock +400
-  tap "buy-cannon"
-  clock +400
-  tap "place"
-  clock +400
-  tap "finish-confirm"
-  clock +600
-  tap "tut-pill"
-  clock +8000
-  tap "tut-pill"
-  clock +300
-  expect state tutStep == "4.1"
-  clock +600
+  expect state claimBusy == true
+  expect state tutRun == false
+  expect tree missing "tut-bubble"
+  clock +3000
+  expect tree missing "tut-bubble"
+  clock +1500
   clock data
   clock +600
   expect state tutStep == "done"
@@ -1247,10 +1294,6 @@ test "Onboarding B: a restore code answered mid-tour ends it: full HUD, no bubbl
   expect state tutReveal == 4
   expect tree missing "tut-bubble"
   expect tree missing "tut-dim"
-  clock +3000
-  expect tree has "hud-level"
-  expect tree has "raid-open"
-  expect tree has "cloud"
 
 test "Onboarding B: a returning player never tours (a kept village) (844)"
   stored guideSeen true
