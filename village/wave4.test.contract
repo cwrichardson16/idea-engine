@@ -59,7 +59,9 @@ test "Wave 4: once the village is drawn the loading line goes and the bars show 
   size 667x375
   tap "play"
   clock +500
-  expect tree missing "village-loading"
+  // Onboarding A3: the slim loading bar goes once the village has drawn.
+  clock +3500
+  expect tree missing "load-bar"
   expect tree has "hud-gold"
   expect text "hud-level" == "1"
 

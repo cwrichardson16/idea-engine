@@ -49,7 +49,13 @@ const STATES = [
   // The troop texture is held back, so the engine's setup (and the first frame) never comes; the
   // page must show only the "Building your village…" line: no level, masons, trophies or shield,
   // and no guide yet.
+  // Onboarding A3: only the loading bar (load-bar) shows then.
   { name: "loading", kept: { guideSeen: false }, server: "ok", hold: /knight_texture/, loading: true, wait: 2500 },
+  // Onboarding A1: a returning player (a kept village) enters by itself, with the slim bar; no Play click.
+  { name: "returning-loading", kept: { village: () => `${KEEP5}@${now()}` }, server: "ok", hold: /knight_texture/, loading: true, wait: 2500 },
+  // Onboarding A2: the title over a new player's drifting village, and its restore-code sheet (no Play click).
+  { name: "title-new", kept: { guideSeen: false }, server: "ok", title: true, wait: 2500 },
+  { name: "title-code", kept: { guideSeen: false }, server: "ok", title: true, wait: 1500, after: async (p) => { await p.click('[data-testid="title-code"]'); } },
   { name: "new-keep1", kept: {}, server: "ok" },
   { name: "keep5", kept: { village: () => `${KEEP5}@${now()}` } },
   { name: "keep8-busy", kept: { village: () => `${KEEP8}@${now()}` } },
@@ -64,7 +70,9 @@ const STATES = [
 ];
 const SIZES = [[667, 375], [844, 390], [1440, 900]];
 // Shown before the first frame they would read 0 (or, the guide, cover the loading line).
-const LOADING_HIDDEN = ["hud-level", "hud-builders", "hud-trophy-count", "hud-shield", "hud-gold", "guide", "guide-step"];
+// Onboarding: the old guide stays for new players in slice A; slice B's tour pieces are listed now;
+// the title and Play never show once Play was pressed or for a returning player.
+const LOADING_HIDDEN = ["hud-level", "hud-builders", "hud-trophy-count", "hud-shield", "hud-gold", "guide", "guide-step", "tut-bubble", "tut-portrait", "tut-arrow", "title", "play"];
 
 // ---- Intended overlays: keep this short, each entry says why it is fine. Matched on the two
 // elements' names (the nearest test id, then the text), either order.
@@ -210,8 +218,13 @@ async function open(state, [w, h]) {
   const kept = { guideSeen: true, ...Object.fromEntries(Object.entries(state.kept ?? {}).map(([k, v]) => [k, typeof v === "function" ? v() : v])) };
   await page.addInitScript(k => { if (sessionStorage.getItem("ov")) return; sessionStorage.setItem("ov", "1"); for (const [n, v] of Object.entries(k)) localStorage.setItem(`exact.state.${n}`, JSON.stringify(v)); }, kept);
   await page.goto(ORIGIN);
-  await page.getByRole("button", { name: "Play" }).click({ timeout: 60000 });
-  if (state.loading) await page.waitForSelector('[data-testid="village-loading"]', { timeout: 60000 });
+  // Onboarding A1: a kept village or account enters by itself (Play is never drawn); only a new
+  // player clicks Play, and a title state stays on the title.
+  const returning = Boolean(kept.village || kept.cred);
+  if (state.title) await page.waitForSelector('[data-testid="title"]', { timeout: 60000 });
+  else if (!returning) await page.getByRole("button", { name: "Play" }).click({ timeout: 60000 });
+  if (state.title) await page.waitForSelector('[data-testid="play"]', { timeout: 60000 });
+  else if (state.loading) await page.waitForSelector('[data-testid="load-bar"]', { timeout: 60000 });
   else await page.waitForFunction(() => { const l = document.querySelector('[data-testid="hud-level"]'); return l && l.innerText.trim() !== "0"; }, null, { timeout: 60000 });
   await page.waitForTimeout(state.wait ?? 1500);
   if (state.after) { await state.after(page); await page.waitForTimeout(500); }
@@ -229,9 +242,9 @@ async function check(state, page, [w, h]) {
   const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))));
   if (state.loading) {
     // Still loading (the first frame never came), and nothing that would read 0 or cover the line.
-    const seen = await page.evaluate(ids => ids.filter(id => [...document.querySelectorAll(`[data-testid="${id}"]`)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })), LOADING_HIDDEN.concat(["village-loading"]));
-    if (!seen.includes("village-loading")) problems.push({ kind: "loading", a: "village-loading not shown (did the village draw?)" });
-    for (const id of seen.filter(id => id !== "village-loading")) problems.push({ kind: "loading", a: `${id} shown before the village has drawn` });
+    const seen = await page.evaluate(ids => ids.filter(id => [...document.querySelectorAll(`[data-testid="${id}"]`)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })), LOADING_HIDDEN.concat(["load-bar"]));
+    if (!seen.includes("load-bar")) problems.push({ kind: "loading", a: "load-bar not shown (did the village draw?)" });
+    for (const id of seen.filter(id => id !== "load-bar")) problems.push({ kind: "loading", a: `${id} shown before the village has drawn` });
   }
   failures += problems.length;
   report.push({ state: state.name, size: `${w}x${h}`, items: m.count, problems, shot });

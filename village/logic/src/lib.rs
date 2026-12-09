@@ -311,13 +311,43 @@ pub struct CamView {
     /// In a raid at the last tick: going in or coming home the view jumps
     /// (behind the clouds) to the new place's own framing.
     pub raid_was: bool,
+    /// The title's slow drift (onboarding A2, `drift on|off`): on while a new
+    /// player's village shows behind the title. Never saved.
+    pub drift_on: bool,
+    /// How much of the drift shows (0 to 1): it eases in over DRIFT_IN_S and
+    /// home over DRIFT_OUT_S once off, so the camera never jumps.
+    pub drift_w: f32,
+    /// Seconds of drift so far (the drift's own clock, from the world's ticks).
+    pub drift_t: f32,
 }
 
 impl CamView {
     pub fn home() -> Self {
         CamView { pan_x: 0.0, pan_z: 0.0, zoom: 1.0, fit: 1.0, auto: true, ..CamView::default() }
     }
+    /// The drift's offset now: pan (tiles, x and z) and a zoom factor. Zero
+    /// pan and a factor of 1 when the drift is off and home.
+    pub fn drift(&self) -> (f32, f32, f32) {
+        if self.drift_w <= 0.0 {
+            return (0.0, 0.0, 1.0);
+        }
+        // Smoothstep, so it eases in and settles home without a jolt.
+        let k = self.drift_w.clamp(0.0, 1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        let a = self.drift_t * std::f32::consts::TAU / DRIFT_PERIOD_S;
+        // About a 3-tile ellipse around home, and a slight breathe of the zoom.
+        let (sin, cos) = (exact_game::math::sin, exact_game::math::cos);
+        (k * 1.5 * sin(a), k * 1.0 * (1.0 - cos(a)), 1.0 + k * (TITLE_PULL + 0.035 * sin(2.0 * a)))
+    }
 }
+
+/// The title's drift: one loop of its ellipse (seconds), and how long it takes
+/// to fade in and to ease home after `drift off`.
+pub const DRIFT_PERIOD_S: f32 = 40.0;
+/// The title pulls the camera back this much (so the trees and river round the plot show).
+pub const TITLE_PULL: f32 = 0.25;
+pub const DRIFT_IN_S: f32 = 3.0;
+pub const DRIFT_OUT_S: f32 = 0.6;
 
 /// A press that stays within this of where it went down (CSS pixels) is a
 /// tap; past it, the press is decided once: a carry if it began on a
@@ -410,9 +440,10 @@ pub fn camera_pose(v: &CamView) -> Transform {
     // the default zoom (1) and closer are framed as before.
     let grown = ((v.zoom - 1.0) / (ZOOM_GROWN - 1.0)).clamp(0.0, 1.0);
     let slide = (9.5 * v.zoom - 3.7).max(0.0) - HUD_DROP * grown;
-    let look = Vec3::new(LOOK.x + slide + v.pan_x, 0.0, LOOK.z + slide + v.pan_z);
+    let (dx, dz, dzoom) = v.drift();
+    let look = Vec3::new(LOOK.x + slide + v.pan_x + dx, 0.0, LOOK.z + slide + v.pan_z + dz);
     let fit = if v.fit > 0.0 { v.fit } else { 1.0 };
-    let eye = look + (EYE - LOOK) * v.zoom * fit;
+    let eye = look + (EYE - LOOK) * v.zoom * fit * dzoom;
     Transform::at(eye.x, eye.y, eye.z).looking_at(look, Vec3::Y)
 }
 
@@ -1284,7 +1315,7 @@ pub const BUILD: &str = match option_env!("STONEHAVEN_BUILD") {
 /// How many recent actions a feedback report carries.
 pub const ACTIONS_KEPT: usize = 20;
 /// Messages the page sends by itself (not the player's doing), left out of the action log.
-const NOT_ACTIONS: [&str; 13] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies", "pvpvoid"];
+const NOT_ACTIONS: [&str; 14] = ["load", "cred", "tz", "pvpkeep", "devmode", "kept", "feedback", "sfx", "sound", "music", "chest", "trophies", "pvpvoid", "drift"];
 
 /// The single spot every HUD command passes (the tick's message loop): keeps
 /// its name, only the first word, letters, digits, `_` and `-`, at most 20.
@@ -1400,6 +1431,7 @@ pub fn load(w: &mut World, text: &str) -> bool {
     let wall_now: f64 = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0.0);
     let kept = parts.next().unwrap_or("").trim();
     if kept.is_empty() {
+        fresh_from_now(w);
         return false;
     }
     let Some((then, wall_then, town)) = read_kept(kept) else {
@@ -1431,6 +1463,43 @@ pub fn load(w: &mut World, text: &str) -> bool {
     *w.resource_mut::<Lift>() = Lift::default();
     edit::end(w);
     true
+}
+
+/// Onboarding A4: a new player's village ran behind the title before Play
+/// (its Keep trickling into storage, its Mint and Farm filling). Nothing was
+/// kept, so the village starts now: a village still as `Town::new` made it
+/// (whatever time ran) is made again with every clock marked now; any other
+/// (a test's) keeps its buildings, with every idle production clock marked now
+/// and nothing banked. Only the nothing-kept `load` comes here, never the
+/// unreadable-kept path. The save format is unchanged.
+pub fn fresh_from_now(w: &mut World) {
+    let now = now_ms(w);
+    let untouched = {
+        let t = w.resource::<Town>();
+        let mut a = t.clone();
+        let mut b = Town::new();
+        for x in a.buildings.iter_mut().chain(b.buildings.iter_mut()) {
+            x.mark = 0;
+            x.banked_milli = 0;
+        }
+        (a.gold, a.elixir) = (b.gold, b.elixir);
+        a == b
+    };
+    if untouched {
+        let mut town = Town::new();
+        for b in &mut town.buildings {
+            b.mark = now;
+        }
+        w.insert_resource(town);
+        return;
+    }
+    let mut t = w.resource_mut::<Town>();
+    for b in &mut t.buildings {
+        if !b.busy() && b.mark < now && b.mark != economy::TRICKLE_PAUSED {
+            b.mark = now;
+            b.banked_milli = 0;
+        }
+    }
 }
 
 /// A kept save `v1|<village ms>|<town>@<wall ms>` (or v2) read back: the
@@ -1690,6 +1759,12 @@ pub fn command(w: &mut World, cmd: &str) {
     }
     if cmd == "chest done" {
         return chest_moment(w, false);
+    }
+    // Onboarding A2: the title's slow camera drift behind a new player's
+    // village (`drift on`), and home again at Play (`drift off`).
+    if cmd == "drift on" || cmd == "drift off" {
+        w.resource_mut::<CamView>().drift_on = cmd == "drift on";
+        return;
     }
     // Settings' "Erase my data": the confirm window opening clears its old line.
     if cmd == "erase clear" {
@@ -2522,8 +2597,16 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     };
     let pose = {
         let mut v = w.resource_mut::<CamView>();
-        let before = (v.pan_x, v.pan_z, v.zoom, v.fit);
+        let before = (v.pan_x, v.pan_z, v.zoom, v.fit, v.drift_w, v.drift_t);
         v.follow = None;
+        // The title's drift (onboarding A2): eases in, loops, and eases home once off.
+        if v.drift_on {
+            v.drift_w = (v.drift_w + dt / DRIFT_IN_S).min(1.0);
+            v.drift_t += dt;
+        } else if v.drift_w > 0.0 {
+            v.drift_w = (v.drift_w - dt / DRIFT_OUT_S).max(0.0);
+            v.drift_t += dt;
+        }
         if !pressed && input.pointer_events().is_empty() {
             v.pinched = false;
         }
@@ -2674,7 +2757,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         }
         v.pan_x = cx;
         v.pan_z = cz;
-        if before == (v.pan_x, v.pan_z, v.zoom, v.fit) {
+        if before == (v.pan_x, v.pan_z, v.zoom, v.fit, v.drift_w, v.drift_t) {
             return;
         }
         (camera_pose(&v), (before.3 != v.fit).then_some(v.fit))
