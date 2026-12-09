@@ -109,6 +109,9 @@ pub struct Pvp {
     pub called_off: String,
     /// The finish waiting for an answer is of a raid that had begun (not a scouting End).
     pub finish_begun: bool,
+    /// When Find a Match was pressed (wall ms): a new village's search waits for its first
+    /// save at most `FIRST_SAVE_WAIT_MS` (wave 4).
+    pub match_asked: u64,
     pub finish: String,
     /// The finish is out or waiting: the result screen says so.
     pub waiting: bool,
@@ -142,6 +145,7 @@ impl Default for Pvp {
             last_void: 0,
             called_off: String::new(),
             finish_begun: false,
+            match_asked: 0,
             finish: String::new(),
             waiting: false,
             trophies_won: 0,
@@ -271,9 +275,11 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
             if let Err(why) = can_search(w) {
                 toast(w, why);
             } else {
+                let now = crate::wall_ms(w);
                 let mut p = w.resource_mut::<Pvp>();
                 p.want_match = true;
                 p.searching = true;
+                p.match_asked = now;
             }
             true
         }
@@ -448,9 +454,13 @@ pub fn next_ask(w: &World) -> Option<(&'static str, Vec<String>)> {
     }
     if p.want_match {
         // A brand-new village not yet on the server: find_match would answer "no base"
-        // (wave 4). The search waits (still "Searching") until the first save lands.
+        // (wave 4). The search waits (still "Searching") for the first save to land, but
+        // never more than FIRST_SAVE_WAIT_MS: a refused or offline save then gets the
+        // search's own answer (a toast), which closes the Searching layer.
+        // Only while that first save is due or out: with none to send, the search goes now.
         let c = w.resource::<cloud::Cloud>();
-        if c.step == cloud::Step::Ready && c.version == 0 {
+        let first_save_due = !c.sending.is_empty() || (!c.dirty.is_empty() && c.dirty != c.sent);
+        if c.step == cloud::Step::Ready && c.version == 0 && first_save_due && crate::wall_ms(w).saturating_sub(p.match_asked) < FIRST_SAVE_WAIT_MS {
             return None;
         }
         return Some(("match", Vec::new()));
@@ -655,6 +665,9 @@ fn finished(w: &mut World, rest: &[&str]) {
         toast(w, NOTHING_SENT);
     }
 }
+
+/// How long a new village's search waits for its first save (wave 4).
+pub const FIRST_SAVE_WAIT_MS: u64 = 10_000;
 
 /// F-09: the server voids at most one call-off per attacker in any 24 hours (024).
 pub const VOID_GAP_MS: u64 = 24 * 60 * 60 * 1000;

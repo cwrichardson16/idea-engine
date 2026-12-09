@@ -9,7 +9,10 @@
 -- scouting or begun, whose result carries no troop, hero or spell drop at all is void: nothing
 -- changes for either player, once per attacker in any 24 hours; a second is scored, a defeat.
 -- (The game's End while scouting sends no finish at all: the raid lapses with its lease, or the
--- next search voids it, as before.) Everything else is 013's function verbatim
+-- next search voids it, as before.) Not closed here: a client can still walk away from a scouting
+-- raid without finishing (lease lapse or Next), paying the search cost, as an honest End does; the
+-- base plan comes with the match, so a modified client could simulate first and only begin raids
+-- it wins. That needs a design change (e.g. charging an abandoned scouting raid), not this void rule. Everything else is 013's function verbatim
 -- (same signature, so its service-role-only grants stay). An expired lease is unchanged.
 -- Rollback: rollback/024_empty_raid_void_down.sql. Checks: tests/024_empty_raid_void_check.sh.
 

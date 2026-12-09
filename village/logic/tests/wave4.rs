@@ -454,6 +454,43 @@ fn a_new_village_searches_only_once_its_first_save_is_on_the_server() {
 }
 
 #[test]
+fn a_new_village_whose_first_save_is_refused_still_gets_an_answer() {
+    // Skeptic: a refused first save (HTTP 422) must not leave Searching up for good.
+    pvp::live_for_tests_on_this_thread(true);
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("cred p@players.invalid secret");
+    sim.post("load 1795850000000 ");
+    sim.run(100.0);
+    net(&mut sim, "1\tok\tTOKEN");
+    net(&mut sim, "2\tok\t0\t\t100,0\t");
+    sim.world_mut().resource_mut::<Town>().army[0] = 10;
+    sim.world_mut().resource_mut::<Town>().gold = 600;
+    sim.post("findmatch");
+    sim.run(100.0);
+    let mut matched = None;
+    for _ in 0..90 {
+        let a = ask(&sim);
+        let mut f = a.split('\t');
+        let (id, k) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+        match k {
+            "save" => net(&mut sim, &format!("{id}\terror\tHTTP 422")),
+            "match" => {
+                matched = Some(id.to_string());
+                break;
+            }
+            _ => {
+                sim.run(1000.0);
+            }
+        }
+    }
+    let id = matched.expect("the search goes after the wait");
+    net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
+    assert_eq!(hud_now(&sim).toast, "Saving your village… try again in a moment");
+    assert!(!hud_now(&sim).pvp_searching, "Searching closes");
+}
+
+#[test]
 fn a_no_base_answer_says_the_village_is_saving() {
     let mut sim = begun_pvp_raid();
     sim.post("surrender");
