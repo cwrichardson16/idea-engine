@@ -207,7 +207,6 @@ test "Edit mode is gone in a reload, and the saved layouts are not"
   tap "edit-cancel"
   clock +11000
   reload
-  tap "play"
   clock +800
   expect state hud.editing == false
   expect state hud.layouts.2.spots == 4
