@@ -53,6 +53,8 @@ pub struct Tut {
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct TutHud {
     pub on: bool,
+    /// The page's `load` has landed (a kept village is in, or a new one started).
+    pub loaded: bool,
     /// Per tour building: 0 none, 1 placed and building, 2 built.
     pub ballista: u32,
     pub treasury: u32,
@@ -251,6 +253,7 @@ pub fn hud(w: &World) -> TutHud {
     let (focus_on, focus_x, focus_y) = focus_point(w).map_or((false, 0, 0), |(x, y)| (true, x, y));
     TutHud {
         on: t.active,
+        loaded: w.resource::<crate::Ui>().loaded,
         ballista: state_of(&town, Kind::Cannon),
         treasury: state_of(&town, Kind::GoldStorage),
         granary: state_of(&town, Kind::ElixirStorage),
@@ -270,19 +273,32 @@ pub fn hud(w: &World) -> TutHud {
 /// Where the focused building's middle (a little above the ground) is on screen.
 fn focus_point(w: &World) -> Option<(u32, u32)> {
     let t = w.resource::<Tut>();
-    if !t.active || fight::active(w) {
+    if !t.active {
         return None;
     }
-    let kind = Kind::from_key(&t.focus)?;
-    let b = w.resource::<Town>().buildings.iter().find(|b| b.kind == kind).map(|b| (b.x, b.z))?;
+    let half = GRID as f32 / 2.0;
+    // "grass": in the tour's raid, the legal drop tile nearest the middle (just outside
+    // the red line); a building: its centre, in the village.
+    let at = if t.focus == "grass" {
+        let f = w.resource::<Fight>();
+        let b = f.battle.as_ref()?;
+        let (x, z) = fight::dev_drop_tile(b, Troop::Fighter)?;
+        Vec3::new(x as f32 + 0.5 - half, 0.0, z as f32 + 0.5 - half)
+    } else {
+        if fight::active(w) {
+            return None;
+        }
+        let kind = Kind::from_key(&t.focus)?;
+        let b = w.resource::<Town>().buildings.iter().find(|b| b.kind == kind).map(|b| (b.x, b.z))?;
+        let s = kind.size() as f32;
+        Vec3::new(b.0 as f32 + s / 2.0 - half, 0.6, b.1 as f32 + s / 2.0 - half)
+    };
     let v = w.resource::<CamView>();
     let view = v.view;
     if view.x <= 0.0 || view.y <= 0.0 {
         return None;
     }
-    let half = GRID as f32 / 2.0;
-    let s = kind.size() as f32;
-    let p = screen_at(view, Vec3::new(b.0 as f32 + s / 2.0 - half, 0.6, b.1 as f32 + s / 2.0 - half), &v)?;
+    let p = screen_at(view, at, &v)?;
     if p.x < 0.0 || p.y < 0.0 || p.x > view.x || p.y > view.y {
         return None;
     }

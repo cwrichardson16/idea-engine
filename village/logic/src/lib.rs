@@ -1461,6 +1461,9 @@ pub fn load(w: &mut World, text: &str) -> bool {
     ui.moving = 0;
     ui.move_row.clear();
     ui.placing.clear();
+    // The HUD's Gold and Grain show the loaded village's at once: no count up
+    // from the fresh village's 750 (onboarding B: a title restore's flash).
+    ui.shown_set = false;
     drop(ui);
     // A village that arrives mid-carry (the cloud's copy adopted) drops
     // nothing: what was carried may not exist in it. An edit in hand ends
