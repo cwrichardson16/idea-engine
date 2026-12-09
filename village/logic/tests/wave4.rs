@@ -420,9 +420,8 @@ fn the_result_card_lands_on_the_exact_loot_in_about_half_a_second() {
     }
 }
 
-#[test]
-fn a_new_village_searches_only_once_its_first_save_is_on_the_server() {
-    // The verifier's case: Multiplayer before the first upload got "no base" and showed nothing.
+/// A brand-new village signed in, not yet saved to the server, with troops and gold.
+fn fresh_pvp() -> Sim<Village> {
     pvp::live_for_tests_on_this_thread(true);
     let mut sim = new_sim();
     net(&mut sim, "");
@@ -433,65 +432,82 @@ fn a_new_village_searches_only_once_its_first_save_is_on_the_server() {
     net(&mut sim, "2\tok\t0\t\t100,0\t");
     sim.world_mut().resource_mut::<Town>().army[0] = 10;
     sim.world_mut().resource_mut::<Town>().gold = 600;
-    sim.post("findmatch");
-    sim.run(100.0);
-    let mut save = None;
-    for _ in 0..60 {
-        let a = ask(&sim);
+    sim
+}
+
+/// The next request out: (id, kind), waiting up to `secs` seconds for one.
+fn next_ask(sim: &mut Sim<Village>, secs: u32) -> (String, String) {
+    for _ in 0..secs {
+        let a = ask(sim);
         let mut f = a.split('\t');
-        let (id, k) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
-        assert_ne!(k, "match", "no search before the first save lands");
-        if k == "save" {
-            save = Some(id.to_string());
-            break;
+        let (id, k) = (f.next().unwrap_or("").to_string(), f.next().unwrap_or("").to_string());
+        if !k.is_empty() {
+            return (id, k);
         }
         sim.run(1000.0);
     }
-    let id = save.expect("the first save goes");
+    (String::new(), String::new())
+}
+
+const SAVING: &str = "Saving your village… try again in a moment";
+
+#[test]
+fn a_new_villages_no_base_search_goes_again_once_its_first_save_lands() {
+    // The verifier's case: Multiplayer before the first upload got "no base" and showed nothing.
+    let mut sim = fresh_pvp();
+    sim.post("findmatch");
+    sim.run(100.0);
+    let id = until(&mut sim, "match");
+    net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
+    assert_ne!(hud_now(&sim).toast, SAVING, "quiet: the search goes again");
     assert!(hud_now(&sim).pvp_searching, "still searching meanwhile");
-    net(&mut sim, &format!("{id}\tok\t1"));
-    let _ = until(&mut sim, "match");
+    let mut saved = false;
+    for _ in 0..30 {
+        let (id, k) = next_ask(&mut sim, 30);
+        match k.as_str() {
+            "save" => {
+                net(&mut sim, &format!("{id}\tok\t1"));
+                saved = true;
+            }
+            "match" => {
+                assert!(saved, "the retry waits for the first save");
+                net(&mut sim, &format!("{id}\tok\t1\t{RAID}\tBerry Hill\t1\t120\t24\t6\t5\t400\t400\t{PLAN}"));
+                assert!(hud_now(&sim).raiding && hud_now(&sim).raid_scouting, "the match came");
+                return;
+            }
+            "state" => net(&mut sim, &format!("{id}\tok\t2\t\t100,0\t")),
+            other => panic!("unexpected ask {other:?}"),
+        }
+    }
+    panic!("no second search");
 }
 
 #[test]
 fn a_new_village_whose_first_save_is_refused_still_gets_an_answer() {
     // Skeptic: a refused first save (HTTP 422) must not leave Searching up for good.
-    pvp::live_for_tests_on_this_thread(true);
-    let mut sim = new_sim();
-    net(&mut sim, "");
-    sim.post("cred p@players.invalid secret");
-    sim.post("load 1795850000000 ");
-    sim.run(100.0);
-    net(&mut sim, "1\tok\tTOKEN");
-    net(&mut sim, "2\tok\t0\t\t100,0\t");
-    sim.world_mut().resource_mut::<Town>().army[0] = 10;
-    sim.world_mut().resource_mut::<Town>().gold = 600;
+    let mut sim = fresh_pvp();
     sim.post("findmatch");
     sim.run(100.0);
-    let mut matched = None;
-    for _ in 0..90 {
-        let a = ask(&sim);
-        let mut f = a.split('\t');
-        let (id, k) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
-        match k {
+    let id = until(&mut sim, "match");
+    net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
+    for _ in 0..60 {
+        let (id, k) = next_ask(&mut sim, 30);
+        match k.as_str() {
             "save" => net(&mut sim, &format!("{id}\terror\tHTTP 422")),
             "match" => {
-                matched = Some(id.to_string());
-                break;
+                net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
+                assert_eq!(hud_now(&sim).toast, SAVING);
+                assert!(!hud_now(&sim).pvp_searching, "Searching closes");
+                return;
             }
-            _ => {
-                sim.run(1000.0);
-            }
+            other => panic!("unexpected ask {other:?}"),
         }
     }
-    let id = matched.expect("the search goes after the wait");
-    net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
-    assert_eq!(hud_now(&sim).toast, "Saving your village… try again in a moment");
-    assert!(!hud_now(&sim).pvp_searching, "Searching closes");
+    panic!("the search never went again");
 }
 
 #[test]
-fn a_no_base_answer_says_the_village_is_saving() {
+fn a_second_no_base_answer_says_the_village_is_saving() {
     let mut sim = begun_pvp_raid();
     sim.post("surrender");
     sim.run(200.0);
@@ -501,5 +517,9 @@ fn a_no_base_answer_says_the_village_is_saving() {
     sim.run(100.0);
     let id = until(&mut sim, "match");
     net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
-    assert_eq!(hud_now(&sim).toast, "Saving your village… try again in a moment");
+    // Saved already (version 2): the one retry goes at once, and a second "no base" is said.
+    let id = until(&mut sim, "match");
+    net(&mut sim, &format!("{id}\tok\t0\tno base\t0"));
+    assert_eq!(hud_now(&sim).toast, SAVING);
+    assert!(!hud_now(&sim).pvp_searching);
 }

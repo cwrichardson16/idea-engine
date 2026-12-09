@@ -109,9 +109,9 @@ pub struct Pvp {
     pub called_off: String,
     /// The finish waiting for an answer is of a raid that had begun (not a scouting End).
     pub finish_begun: bool,
-    /// When Find a Match was pressed (wall ms): a new village's search waits for its first
-    /// save at most `FIRST_SAVE_WAIT_MS` (wave 4).
-    pub match_asked: u64,
+    /// When find_match answered "no base" (wall ms; 0: it hasn't this search): the search goes
+    /// once more after the village's first save lands, waiting at most `FIRST_SAVE_WAIT_MS` (wave 4).
+    pub no_base_retry: u64,
     pub finish: String,
     /// The finish is out or waiting: the result screen says so.
     pub waiting: bool,
@@ -145,7 +145,7 @@ impl Default for Pvp {
             last_void: 0,
             called_off: String::new(),
             finish_begun: false,
-            match_asked: 0,
+            no_base_retry: 0,
             finish: String::new(),
             waiting: false,
             trophies_won: 0,
@@ -275,11 +275,10 @@ pub fn command(w: &mut World, cmd: &str) -> bool {
             if let Err(why) = can_search(w) {
                 toast(w, why);
             } else {
-                let now = crate::wall_ms(w);
                 let mut p = w.resource_mut::<Pvp>();
                 p.want_match = true;
                 p.searching = true;
-                p.match_asked = now;
+                p.no_base_retry = 0;
             }
             true
         }
@@ -453,15 +452,16 @@ pub fn next_ask(w: &World) -> Option<(&'static str, Vec<String>)> {
         return Some(("begin", vec![p.raid.clone()]));
     }
     if p.want_match {
-        // A brand-new village not yet on the server: find_match would answer "no base"
-        // (wave 4). The search waits (still "Searching") for the first save to land, but
-        // never more than FIRST_SAVE_WAIT_MS: a refused or offline save then gets the
-        // search's own answer (a toast), which closes the Searching layer.
-        // Only while that first save is due or out: with none to send, the search goes now.
-        let c = w.resource::<cloud::Cloud>();
-        let first_save_due = !c.sending.is_empty() || (!c.dirty.is_empty() && c.dirty != c.sent);
-        if c.step == cloud::Step::Ready && c.version == 0 && first_save_due && crate::wall_ms(w).saturating_sub(p.match_asked) < FIRST_SAVE_WAIT_MS {
-            return None;
+        // A brand-new village not yet on the server got "no base" (wave 4): the one retry
+        // waits (still "Searching") while its first save is due or out, but never more than
+        // FIRST_SAVE_WAIT_MS; a refused or offline save then gets the search's own answer
+        // (a toast), which closes the Searching layer.
+        if p.no_base_retry > 0 {
+            let c = w.resource::<cloud::Cloud>();
+            let first_save_due = !c.sending.is_empty() || (!c.dirty.is_empty() && c.dirty != c.sent);
+            if c.step == cloud::Step::Ready && c.version == 0 && first_save_due && crate::wall_ms(w).saturating_sub(p.no_base_retry) < FIRST_SAVE_WAIT_MS {
+                return None;
+            }
         }
         return Some(("match", Vec::new()));
     }
@@ -523,6 +523,16 @@ fn matched(w: &mut World, rest: &[&str], revenge: bool) {
         }
     }
     if rest.first() != Some(&"1") {
+        // A new village the server hasn't got yet (its first save is on its way): search once
+        // more when that save lands, quietly (wave 4: before, a toast few saw, then nothing).
+        if !revenge && rest.get(1) == Some(&"no base") && w.resource::<Pvp>().no_base_retry == 0 {
+            let now = crate::wall_ms(w).max(1);
+            let mut p = w.resource_mut::<Pvp>();
+            p.no_base_retry = now;
+            p.want_match = true;
+            p.searching = true;
+            return;
+        }
         let why = match rest.get(1).copied().unwrap_or("") {
             "none" => "No one to raid right now: try again soon".to_string(),
             "soon" => "Raids between players open soon".to_string(),
