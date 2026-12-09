@@ -707,6 +707,8 @@ fn restore_answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
             w.emit(format!("cred {e} {p}"));
             // The title waits for this before it enters (and marks the player as not new).
             w.emit("claimed".to_string());
+            // Onboarding B6: a restored player is not new: the tour ends here.
+            crate::tut::off(w);
         }
         (_, "offline") => {
             w.resource_mut::<Cloud>().status = "📴 offline: try again when connected".into();

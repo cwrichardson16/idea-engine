@@ -1,0 +1,370 @@
+//! Onboarding slice B (ONBOARDING-SPEC B4): the guided tour's world pieces.
+//! The page runs the script (its step is kept on the device, `tutStep`); the
+//! world only does what the page asks while the tour is on: it locks taps to
+//! the one target, says where a world target is on screen, puts the first
+//! Ballista beside the Keep, selects what was just placed (so the page's
+//! Finish window opens on it), starts the gift raid on Bandit Camp once, plays
+//! the short thieves' taunt, and says when a tour job ends. Nothing here is
+//! saved: a reload starts with the tour off until the page says `tut on`.
+
+use crate::battle::{Battle, CAMPAIGN};
+use crate::economy::{Kind, Town, Troop, GRID, SPELLS};
+use crate::fight::{self, Fight};
+use crate::{now_ms, screen_at, CamView};
+use exact_game::*;
+
+/// The gift army the tour's raid on Bandit Camp gets (B3 beat 5, C2 proof 2):
+/// per `TROOPS` index. `logic/tests/onboarding_b.rs` proves it 3-stars the
+/// camp from every edge tile, in every drop pattern, within 45 s.
+pub const GIFT: [u32; 7] = [8, 0, 0, 0, 0, 0, 0];
+
+/// The first Ballista's preset tile (beat 2.3), just east of a new village's Keep.
+pub const BALLISTA_SPOT: (i32, i32) = (25, 21);
+
+/// The taunt (beat 3.2): how long it runs, and the thieves' lanes.
+pub const TAUNT_MS: u64 = 7000;
+
+/// The kinds a tour job builds, by key: the page names them in `tut` commands.
+pub const TOUR_KINDS: [Kind; 6] = [Kind::Cannon, Kind::GoldStorage, Kind::BuilderHut, Kind::ElixirStorage, Kind::Barracks, Kind::ArmyCamp];
+
+#[derive(Default, Resource)]
+pub struct Tut {
+    /// The page's tour is running (`tut on|off`).
+    pub active: bool,
+    /// What a world tap may reach: "" anything (no tour), a kind's key (only a
+    /// building of that kind), anything else ("all", "place", "grass") nothing.
+    pub lock: String,
+    /// The world target whose screen spot the HUD carries: a kind's key, or "".
+    pub focus: String,
+    /// Where the next new building lifts (beat 2.3's preset tile).
+    pub spot: Option<(i32, i32)>,
+    /// The tour jobs busy last tick (building ids) and whether troops were
+    /// training, for `tut done <key>` when one ends.
+    pub busy: Vec<(u32, Kind)>,
+    pub training: bool,
+    /// The taunt's start (village ms); 0 when none runs. Its drawn thieves.
+    pub taunt_from: u64,
+    pub thieves: Vec<Entity>,
+    /// Whether each drawn thief is running (its clip changes when it stops or starts).
+    pub running: Vec<bool>,
+}
+
+/// Tour facts the page reads (`hud.tut`): read-only, never saved.
+#[derive(Clone, Debug, Default, PartialEq, Data)]
+pub struct TutHud {
+    pub on: bool,
+    /// Per tour building: 0 none, 1 placed and building, 2 built.
+    pub ballista: u32,
+    pub treasury: u32,
+    pub granary: u32,
+    pub barracks: u32,
+    pub muster: u32,
+    pub lodges: u32,
+    /// Bandit Camp's best stars (`stars[0]`).
+    pub camp0: u32,
+    /// Spearmen trained, and troops waiting in the training queue.
+    pub army: u32,
+    pub queued: u32,
+    /// The world target's spot on screen (CSS px), when `tut focus` names one
+    /// that is drawn and on screen.
+    pub focus_on: bool,
+    pub focus_x: u32,
+    pub focus_y: u32,
+    /// The taunt is playing.
+    pub taunt: bool,
+}
+
+pub fn active(w: &World) -> bool {
+    w.resource::<Tut>().active
+}
+
+/// A world tap, drag or pan is refused: the tour is on and locked to
+/// something else. `building` is the kind under the tap (None: empty ground).
+pub fn refuses(w: &World, building: Option<Kind>) -> bool {
+    let t = w.resource::<Tut>();
+    if !t.active || t.lock.is_empty() {
+        return false;
+    }
+    match (Kind::from_key(&t.lock), building) {
+        (Some(want), Some(got)) => want != got,
+        _ => true,
+    }
+}
+
+/// Drags and pans: refused whenever the tour locks the world at all.
+pub fn locked(w: &World) -> bool {
+    let t = w.resource::<Tut>();
+    t.active && !t.lock.is_empty()
+}
+
+/// Per kind: 0 none, 1 placed and building (level 0), 2 built (a level).
+pub fn state_of(town: &Town, kind: Kind) -> u32 {
+    let mut s = 0;
+    for b in town.buildings.iter().filter(|b| b.kind == kind) {
+        s = s.max(if b.level > 0 { 2 } else { 1 });
+    }
+    s
+}
+
+/// `tut <verb> …` from the page. Returns whether it was one.
+pub fn command(w: &mut World, cmd: &str) -> bool {
+    let Some(rest) = cmd.strip_prefix("tut ") else { return false };
+    let mut words = rest.split_whitespace();
+    let verb = words.next().unwrap_or("");
+    let arg = words.next().unwrap_or("");
+    match verb {
+        "on" => w.resource_mut::<Tut>().active = true,
+        "off" => off(w),
+        "lock" => w.resource_mut::<Tut>().lock = if arg == "none" { String::new() } else { arg.chars().filter(|c| c.is_ascii_lowercase()).take(20).collect() },
+        "focus" => {
+            let key = if Kind::from_key(arg).is_some() { arg.to_string() } else { String::new() };
+            w.resource_mut::<Tut>().focus = key.clone();
+            // V-02: a world target under the HUD or off screen comes into view.
+            if let Some(kind) = Kind::from_key(&key) {
+                let at = w.resource::<Town>().buildings.iter().find(|b| b.kind == kind).map(|b| (b.x, b.z, kind.size()));
+                if let Some((x, z, s)) = at {
+                    crate::show_tile_pub(w, x as f32 + s as f32 / 2.0, z as f32 + s as f32 / 2.0);
+                }
+            }
+        }
+        "spot" => {
+            let z = words.next().and_then(|s| s.parse::<i32>().ok());
+            w.resource_mut::<Tut>().spot = match (arg.parse::<i32>().ok(), z) {
+                (Some(x), Some(z)) if (0..GRID).contains(&x) && (0..GRID).contains(&z) => Some((x, z)),
+                _ => None,
+            };
+        }
+        // Resume and the safety net: select the tour building of this kind
+        // that is still building, so the Finish window shows it again.
+        "select" => {
+            if !active(w) {
+                return true;
+            }
+            let Some(kind) = Kind::from_key(arg) else { return true };
+            let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == kind && b.busy()).map(|b| b.id);
+            if let Some(id) = id {
+                crate::select_pub(w, id);
+            }
+        }
+        "raid" => {
+            if let Err(why) = raid(w) {
+                crate::toast(w, why);
+            }
+        }
+        "taunt" => {
+            if active(w) {
+                let now = now_ms(w);
+                w.resource_mut::<Tut>().taunt_from = now.max(1);
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+/// The tour ends (done, or a restore code claimed): every lock and focus goes.
+pub fn off(w: &mut World) {
+    let mut t = w.resource_mut::<Tut>();
+    t.active = false;
+    t.lock.clear();
+    t.focus.clear();
+    t.spot = None;
+    t.taunt_from = 0;
+}
+
+/// Beat 5: the gift raid on Bandit Camp. Only while the tour is on, only
+/// before the camp has a star (its loot pays once anyway), and never on top
+/// of a raid already running. The army check is skipped: the troops are the
+/// gift, not the village's (none are trained yet).
+pub fn raid(w: &mut World) -> Result<(), String> {
+    if !active(w) {
+        return Err("The tour's raid is only for the tour".into());
+    }
+    if fight::active(w) {
+        return Err("Already raiding".into());
+    }
+    let (taken, levels, stars) = {
+        let town = w.resource::<Town>();
+        (
+            (town.taken_gold.first().copied().unwrap_or(0), town.taken_grain.first().copied().unwrap_or(0)),
+            town.army_levels(),
+            town.stars.first().copied().unwrap_or(0),
+        )
+    };
+    if stars > 0 {
+        return Err(format!("{} is already won", CAMPAIGN[0].name));
+    }
+    {
+        let mut f = w.resource_mut::<Fight>();
+        f.battle = Some(Battle::level(0, taken, levels, GIFT.to_vec()).with_spells(vec![0; SPELLS.len()], vec![1; SPELLS.len()]));
+        f.pvp = false;
+        f.log.clear();
+        f.bolts_drawn = 0;
+        f.troop = 0;
+        f.result = None;
+        f.shots_drawn = 0;
+        f.shots_tick = 0;
+        f.booms_drawn = 0;
+        f.aims.clear();
+    }
+    crate::raid_started(w);
+    Ok(())
+}
+
+/// Each tick: `tut done <key>` when a tour job ends (by Finish or by time),
+/// `tut done training` when the training queue empties.
+pub fn step(w: &mut World) {
+    if !active(w) {
+        let mut t = w.resource_mut::<Tut>();
+        t.busy.clear();
+        t.training = false;
+        return;
+    }
+    let (busy, training): (Vec<(u32, Kind)>, bool) = {
+        let town = w.resource::<Town>();
+        (
+            town.buildings.iter().filter(|b| b.busy() && TOUR_KINDS.contains(&b.kind)).map(|b| (b.id, b.kind)).collect(),
+            !town.queue.is_empty(),
+        )
+    };
+    let (was, was_training) = {
+        let t = w.resource::<Tut>();
+        (t.busy.clone(), t.training)
+    };
+    for (id, kind) in &was {
+        if !busy.iter().any(|(b, _)| b == id) {
+            w.emit(format!("tut done {}", kind.key()));
+        }
+    }
+    if was_training && !training {
+        w.emit("tut done training".to_string());
+    }
+    let mut t = w.resource_mut::<Tut>();
+    t.busy = busy;
+    t.training = training;
+}
+
+/// The facts for `hud.tut`.
+pub fn hud(w: &World) -> TutHud {
+    let town = w.resource::<Town>();
+    let t = w.resource::<Tut>();
+    let (focus_on, focus_x, focus_y) = focus_point(w).map_or((false, 0, 0), |(x, y)| (true, x, y));
+    TutHud {
+        on: t.active,
+        ballista: state_of(&town, Kind::Cannon),
+        treasury: state_of(&town, Kind::GoldStorage),
+        granary: state_of(&town, Kind::ElixirStorage),
+        barracks: state_of(&town, Kind::Barracks),
+        muster: state_of(&town, Kind::ArmyCamp),
+        lodges: town.count(Kind::BuilderHut) as u32,
+        camp0: u32::from(town.stars.first().copied().unwrap_or(0)),
+        army: town.trained(Troop::Fighter),
+        queued: town.queue.len() as u32,
+        focus_on,
+        focus_x,
+        focus_y,
+        taunt: t.taunt_from > 0,
+    }
+}
+
+/// Where the focused building's middle (a little above the ground) is on screen.
+fn focus_point(w: &World) -> Option<(u32, u32)> {
+    let t = w.resource::<Tut>();
+    if !t.active || fight::active(w) {
+        return None;
+    }
+    let kind = Kind::from_key(&t.focus)?;
+    let b = w.resource::<Town>().buildings.iter().find(|b| b.kind == kind).map(|b| (b.x, b.z))?;
+    let v = w.resource::<CamView>();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    let half = GRID as f32 / 2.0;
+    let s = kind.size() as f32;
+    let p = screen_at(view, Vec3::new(b.0 as f32 + s / 2.0 - half, 0.6, b.1 as f32 + s / 2.0 - half), &v)?;
+    if p.x < 0.0 || p.y < 0.0 || p.x > view.x || p.y > view.y {
+        return None;
+    }
+    Some((p.x as u32, p.y as u32))
+}
+
+/// Where each thief stands at `ms` into the taunt (tile x, z) and its facing:
+/// they run in from the east edge toward the Ballista, stop short (its bolt
+/// swings their way), then turn and flee off the edge.
+pub fn thief_at(i: usize, ms: u64, aim: (f32, f32)) -> (f32, f32, f32, bool) {
+    let lane = [-2.5f32, 0.0, 2.5][i.min(2)];
+    let (start, stop) = (GRID as f32 + 1.0, aim.0 + 5.5 + (i as f32 - 1.0).abs());
+    let z = aim.1 + lane;
+    let t = ms as f32 / 1000.0 - i as f32 * 0.25;
+    let (run_in, wait, run_out) = (2.2f32, 1.4f32, 2.4f32);
+    if t <= 0.0 {
+        return (start, z, -std::f32::consts::FRAC_PI_2, true);
+    }
+    if t < run_in {
+        let k = t / run_in;
+        return (start + (stop - start) * k, z, -std::f32::consts::FRAC_PI_2, true);
+    }
+    if t < run_in + wait {
+        return (stop, z, -std::f32::consts::FRAC_PI_2, false);
+    }
+    let k = ((t - run_in - wait) / run_out).min(1.0);
+    (stop + (start + 3.0 - stop) * k, z, std::f32::consts::FRAC_PI_2, true)
+}
+
+/// The taunt's own draw path (not a battle): three Cutpurses run in, stop
+/// short of the Ballista, and flee. Despawned when it ends or the tour stops.
+pub fn draw_taunt(w: &mut World) {
+    let now = now_ms(w);
+    let from = w.resource::<Tut>().taunt_from;
+    let over = from == 0 || now >= from + TAUNT_MS || fight::active(w) || !active(w);
+    if over {
+        let old = std::mem::take(&mut w.resource_mut::<Tut>().thieves);
+        for e in old {
+            w.despawn(e);
+        }
+        if from > 0 && now >= from + TAUNT_MS {
+            w.resource_mut::<Tut>().taunt_from = 0;
+        }
+        return;
+    }
+    w.busy("tour taunt");
+    let aim = w
+        .resource::<Town>()
+        .buildings
+        .iter()
+        .find(|b| b.kind == Kind::Cannon)
+        .map(|b| (b.x as f32 + 1.5, b.z as f32 + 1.5))
+        .unwrap_or((BALLISTA_SPOT.0 as f32 + 1.5, BALLISTA_SPOT.1 as f32 + 1.5));
+    let (model, scale, [idle, run, ..]) = fight::troop_look(Troop::Looter);
+    let half = GRID as f32 / 2.0;
+    let (had, was) = {
+        let t = w.resource::<Tut>();
+        (t.thieves.clone(), t.running.clone())
+    };
+    let mut ents = Vec::new();
+    let mut running = Vec::new();
+    for i in 0..3 {
+        let (x, z, yaw, moving) = thief_at(i, now - from, aim);
+        let mut t = Transform::at(x - half, 0.0, z - half).with_scale(scale);
+        t.rotation = Quat::from_rotation_y(yaw);
+        let clip = if moving { Animation::play(run) } else { Animation::play(idle) };
+        let e = match had.get(i) {
+            Some(&e) if w.get::<Transform>(e).is_some() => {
+                if let Some(mut tr) = w.get_mut::<Transform>(e) {
+                    *tr = t;
+                }
+                if was.get(i).copied() != Some(moving) {
+                    w.insert(e, clip);
+                }
+                e
+            }
+            _ => w.spawn((t, Mesh::asset(model), clip)),
+        };
+        ents.push(e);
+        running.push(moving);
+    }
+    let mut t = w.resource_mut::<Tut>();
+    t.thieves = ents;
+    t.running = running;
+}
