@@ -4,7 +4,7 @@
 //              the world is set up and the Keep's level ring is up).
 //   returning: a kept village -> the village drawn, with no Play click (village_ms).
 // usage (from village/): bun tools/first_play.mjs http://127.0.0.1:8790/ [runs] [new|returning|both]
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 const pw = ['.exact/checkout/node_modules/playwright-core/index.mjs', join(homedir(), 'Projects/exact/node_modules/playwright-core/index.mjs')].find(existsSync);
@@ -14,11 +14,19 @@ const url = process.argv[2], runs = Number(process.argv[3] ?? 3), which = proces
 const FAST_4G = { offline: false, latency: 60 * 2.75, downloadThroughput: 9e6 / 8 * 0.9, uploadThroughput: 1.5e6 / 8 * 0.9 };
 // A Keep 5 village (the overlap check's), kept as the page keeps it.
 const KEEP5 = 'v2|5000|3000,90000,500,0,12;1,0,5,20,20,0,0,0,0;9,1,6,16,14,0,0,0,0;10,1,6,24,26,0,0,0,0;11,2,6,10,14,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1';
-const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// A real Chrome if there is one, else Playwright's Chromium (the mini has only that).
+function browserPath() {
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  if (existsSync(chrome)) return chrome;
+  const cache = join(homedir(), 'Library/Caches/ms-playwright');
+  const dirs = existsSync(cache) ? readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
+  for (const d of dirs) for (const p of ['chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux/chrome']) if (existsSync(join(cache, d, p))) return join(cache, d, p);
+  return undefined;
+}
 // The village is set up and its HUD is up (the same mark on builds before onboarding A).
 const drawn = () => { const l = document.querySelector('[data-testid="hud-level"]'); return Boolean(l && l.innerText.trim() !== '0'); };
 async function once(flow, r) {
-  const browser = await chromium.launch({ executablePath: existsSync(chrome) ? chrome : undefined, headless: true, args: ['--enable-unsafe-webgpu', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+  const browser = await chromium.launch({ executablePath: browserPath(), headless: true, args: ['--enable-unsafe-webgpu', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
   const context = await browser.newContext({ viewport: { width: 1054, height: 722 } }); // new context = fresh profile
   const page = await context.newPage();
   await page.route('**/*', q => new URL(q.request().url()).hostname === '127.0.0.1' ? q.continue() : q.abort());
