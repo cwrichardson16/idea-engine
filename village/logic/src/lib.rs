@@ -336,7 +336,8 @@ impl CamView {
         let k = k * k * (3.0 - 2.0 * k);
         let a = self.drift_t * std::f32::consts::TAU / DRIFT_PERIOD_S;
         // About a 3-tile ellipse around home, and a slight breathe of the zoom.
-        (k * 1.5 * a.sin(), k * 1.0 * (1.0 - a.cos()), 1.0 + k * 0.035 * (2.0 * a).sin())
+        let (sin, cos) = (exact_game::math::sin, exact_game::math::cos);
+        (k * 1.5 * sin(a), k * 1.0 * (1.0 - cos(a)), 1.0 + k * 0.035 * sin(2.0 * a))
     }
 }
 
