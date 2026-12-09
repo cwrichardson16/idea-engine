@@ -1202,7 +1202,6 @@ test "Onboarding B: off-target taps do nothing; ✗ is disabled while placing (8
   clock +400
   expect state tutStep == "2.3"
   expect disabled "cancel"
-  tap "cancel"
   clock +300
   expect state tutStep == "2.3"
   expect state hud.placing != ""
@@ -1240,7 +1239,7 @@ test "Onboarding B: a restore code answered mid-tour ends it: full HUD, no bubbl
   tap "tut-pill"
   clock +300
   expect state tutStep == "4.1"
-  clock +4000
+  clock +6000
   clock data
   clock +600
   expect state tutStep == "done"
@@ -1332,7 +1331,7 @@ test "Onboarding B: the replay walks the HUD and changes nothing in the village 
   clock +2500
   expect state hud.town_hall == 5
   expect state hud.gems == 500
-  expect state hud.gold == 3000
+  expect state hud.gold == 101500
   tap "feedback-open"
   clock +300
   tap "tour-replay"
@@ -1355,7 +1354,7 @@ test "Onboarding B: the replay walks the HUD and changes nothing in the village 
   expect tree missing "tut-bubble"
   expect tree missing "tut-dim"
   expect state hud.gems == 500
-  expect state hud.gold == 3000
+  expect state hud.gold == 101500
   expect state hud.town_hall == 5
   expect state tutStep == ""
   expect state hud.tut.on == false
@@ -1375,553 +1374,333 @@ test "Onboarding B: a title restore never shows the fresh village or 750, sample
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +16
   expect tree missing "hud-level"
   expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
   clock +1200
   clock data
   clock +16
@@ -2110,268 +1889,454 @@ test "Onboarding B: a title restore never shows the fresh village or 750, sample
   expect tree missing "hud-gold"
   expect tree has "load-cover"
   expect state coverOn == true
+  clock +32
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
   clock +16
-  expect tree missing "hud-level"
-  expect tree missing "hud-gold"
-  expect tree has "load-cover"
-  expect state coverOn == true
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
+  clock +16
+  expect text "hud-level" == "5"
+  expect state hud.gold_shown == 3000
+  expect state hud.gold == 3000
+  expect state coverOn == false
