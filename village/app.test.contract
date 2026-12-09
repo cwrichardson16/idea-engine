@@ -341,10 +341,13 @@ test "Edge buttons open their panel or say a feature is coming, and the note clo
 test "An upright phone is asked to turn sideways, and can play on"
   stored guideSeen true
   size 390x844
+  // Onboarding A2: the card covers the title too; Play is under it until "play upright".
+  expect tree has "turn-phone"
+  expect tree has "title"
+  tap "play-upright"
+  expect tree missing "turn-phone"
   tap "play"
   clock +500
-  expect tree has "turn-phone"
-  tap "play-upright"
   expect tree missing "turn-phone"
   expect layout "hud-res" right <= 390
   expect layout "hud-profile" right <= layout "hud-res" left
@@ -455,9 +458,9 @@ test "The mouse moves the Keep to open ground, and a short press selects it ther
 test "An upright phone shows every edge control on screen and finger-sized"
   stored guideSeen true
   size 390x844
+  tap "play-upright"
   tap "play"
   clock +500
-  tap "play-upright"
   expect layout "hud-res" right <= 390
   expect layout "hud-res" top >= 0
   expect layout "hud-profile" left >= 0

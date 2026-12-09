@@ -13,14 +13,18 @@ test "Onboarding A2: a new player sees the title over the village, the bar and t
   expect tree has "load-bar"
   expect tree missing "hud-level"
   expect tree missing "guide"
-  expect layout "title-block" height <= 225
+  // The name block and the Play block together stay under 60% of the height (225 of 375).
+  expect layout "title-block" height <= 110
+  expect layout "title-actions" height <= 110
+  expect layout "title-block" bottom <= layout "title-actions" top
   clock +1500
   expect state playing == false
   expect tree has "title"
   screenshot "artifacts/onboard/title-667.png"
   resize 844x390
   clock +300
-  expect layout "title-block" height <= 234
+  expect layout "title-block" height <= 115
+  expect layout "title-actions" height <= 115
   expect layout "play" bottom <= 390
   expect layout "title-code" bottom <= 390
   screenshot "artifacts/onboard/title-844.png"

@@ -2961,14 +2961,16 @@ component Village
         else if not returning and not titleGo
           // Onboarding A2: the title, over the new player's own village (drifting slowly).
           // It covers the whole canvas, so no tap reaches the world before Play.
-          column testId="title" position="absolute" top=0 left=0 right=0 bottom=0 box-sizing="border-box" padding="calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 8px)" align-items="center" justify-content="center" z-index=8 background-image="linear-gradient(180deg, #0b1220a6 0%, #0b122026 26%, #0b122000 42%, #0b122000 58%, #0b122033 74%, #0b1220b3 100%)"
-            column testId="title-block" max-height="60%" align-items="center" justify-content="center" gap=(big ? 18 : 6)
+          column testId="title" position="absolute" top=0 left=0 right=0 bottom=0 box-sizing="border-box" padding=(big ? "calc(env(safe-area-inset-top) + 9vh) 16px calc(env(safe-area-inset-bottom) + 7vh)" : "calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 8px)") align-items="center" justify-content="space-between" z-index=8 background-image="linear-gradient(180deg, #0b1220a6 0%, #0b122026 26%, #0b122000 42%, #0b122000 58%, #0b122033 74%, #0b1220b3 100%)"
+            // The name up top and Play below, so the village shows between them (together under 60% of the height).
+            column testId="title-block" align-items="center" gap=(big ? 14 : 4)
               text "Stonehaven" testId="title-name" font-size=(big ? 96 : 64) line-height=1 color="#ffffff" text-shadow="0 4px 6px #0b1220cc" white-space="nowrap"
               text "Build a kingdom. Power it with your studying." testId="title-tagline" font-size=(big ? 26 : 17) text-align="center" text-shadow="0 2px 6px #0b1220"
               if justErased
                 column testId="erased-note" role="status" max-width=(big ? "40rem" : "30rem") align-items="center" gap=2 padding=(big ? "8px 16px" : "3px 12px") border-radius=12 background-color="#fffaf0" color="#3d220c" text-shadow="none"
                   text "Account erased" testId="erased-title" font-size=(big ? 20 : 14)
                   text "Your village, progress and account are gone from this device and our server. Play starts fresh." font-family=bBody() font-weight=800 font-size=(big ? 15 : 11) text-align="center" color="#6b4a2e"
+            column testId="title-actions" align-items="center" gap=(big ? 8 : 2)
               column align-items="stretch" gap=(big ? 10 : 6) margin-top=(big ? 8 : 4)
                 BBtn(tid="play", kind="green", dis=false, big=big, h=(big ? 80 : 52), min=(big ? 300 : 210), label="Play", press=play)
                   text "Play" font-family="'Lilita One', 'Arial Rounded MT Bold', sans-serif" font-weight=400 font-size=(big ? 40 : 28) letter-spacing=1
