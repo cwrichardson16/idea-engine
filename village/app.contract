@@ -4074,7 +4074,7 @@ component TroopCard
       text `Lv ${r.level}` testId=`train-level-${r.key}` position="absolute" top=(big ? 9 : 4) left=(big ? 10 : 5) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#8a6a4a" color="#ffffff" font-size=(big ? 13 : 12)
       if r.count > 0
         text `×${r.count}` testId=`train-count-${r.key}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12) text-shadow="0 1px 0 #78320073"
-      image troopPic(r.key, r.level) width=(big ? 104 : 42) height=(big ? 130 : 52) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(r.locked ? "grayscale(0.85)" : "none") opacity=(r.locked ? 0.55 : 1)
+      image troopPic(r.key, r.level) width=(big ? 104 : (r.reason != "" ? 34 : 42)) height=(big ? 130 : (r.reason != "" ? 40 : 52)) object-fit="contain" flex-shrink=0 aria-hidden=true filter=(r.locked ? "grayscale(0.85)" : "none") opacity=(r.locked ? 0.55 : 1)
       text r.name testId=`train-name-${r.key}` font-family=bTitle() font-size=(big ? 21 : 14) line-height=1.1 white-space="nowrap"
       if r.locked
         row gap=4 align-items="center" margin-top=(big ? 6 : 2) padding=(big ? "3px 12px" : "1px 6px") border-radius=12 background-color="#f3e6cb"
@@ -4110,7 +4110,7 @@ component SpellCard
       text `Lv ${sp.level}` position="absolute" top=(big ? 9 : 4) left=(big ? 10 : 5) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#6a5a8a" color="#ffffff" font-size=(big ? 13 : 12)
       if sp.count > 0
         text `×${sp.count}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12)
-      image portrait(sp.key) width=(big ? 104 : 42) height=(big ? 130 : 52) object-fit="contain" flex-shrink=0 aria-hidden=true
+      image portrait(sp.key) width=(big ? 104 : (sp.reason != "" ? 34 : 42)) height=(big ? 130 : (sp.reason != "" ? 40 : 52)) object-fit="contain" flex-shrink=0 aria-hidden=true
       text sp.name font-family=bTitle() font-size=(big ? 21 : 14) line-height=1.1 white-space="nowrap"
       // On a phone a spell that can't brew shows why in place of its space and time.
       if big or sp.reason == ""
