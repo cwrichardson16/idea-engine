@@ -48,11 +48,18 @@ const now = () => Date.now();
 const TOUR10 = readFileSync(join(village, "tools/fixtures/tour10.txt"), "utf8").trim();
 const TOUR11 = readFileSync(join(village, "tools/fixtures/tour11.txt"), "utf8").trim();
 // The tour's taps from Play (each waits for its target, then for the step to move on).
-const TOUR = ["tut-pill", "tut-pill", "shop-open", "buy-cannon", "place", "finish-confirm", "tut-pill", "WAIT8000", "tut-pill", "shop-open", "buy-goldstorage", "place", "finish-confirm", "tut-pill"];
+const TOUR = ["tut-pill", "tut-pill", "shop-open", "buy-cannon", "place", "finish-confirm", "tut-pill", "DEFENCE", "tut-pill", "shop-open", "buy-goldstorage", "place", "finish-confirm", "tut-pill"];
 function tour(taps) {
   return async (p) => {
     for (const t of taps) {
       if (t.startsWith("WAIT")) { await p.waitForTimeout(Number(t.slice(4))); continue; }
+      // Onboarding C: beat 3.2's live defence plays out ("Defend the village!", then "Defended!").
+      if (t === "DEFENCE") {
+        await p.waitForSelector('[data-testid="defend-band"]', { state: "visible", timeout: 15000 });
+        await p.waitForSelector('[data-testid="defended-word"]', { state: "visible", timeout: 30000 }); // the pop itself is a 0x0 anchor
+        await p.waitForSelector('[data-testid="defended"]', { state: "detached", timeout: 15000 });
+        continue;
+      }
       // Forced: the tour's targets pulse, so they are never "stable" to Playwright.
       await p.waitForSelector(`[data-testid="${t}"]`, { state: "visible", timeout: 15000 });
       await p.click(`[data-testid="${t}"]`, { timeout: 15000, force: true });
@@ -96,6 +103,8 @@ const STATES = [
   { name: "tut-place", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 4)) },
   { name: "tut-finish", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 5)) },
   { name: "tut-shoplist", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 10)) },
+  // Onboarding C: the live defence (C2 proof 5), opened afresh at each size so the band is up.
+  { name: "tut-defence", kept: { guideSeen: false }, server: "ok", tour: true, perSize: true, mustShow: ["defend-band"], after: tour(TOUR.slice(0, 7)) },
   { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 14)), oldUi: OLD_DEPLOY },
   // Later beats resume from a kept village at that point (B5 resume), with the step kept too.
   { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500, oldUi: OLD_ARMY },
@@ -276,6 +285,11 @@ async function check(state, page, [w, h]) {
   const m = await page.evaluate(measure);
   const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a)))
     && !(p.kind === "small-text" && (state.oldUi ?? []).some(r => r.test(p.a))));
+  // A state that must show something (the defence's band): it is there, or the screen is wrong.
+  for (const id of state.mustShow ?? []) {
+    const on = await page.evaluate(i => [...document.querySelectorAll(`[data-testid="${i}"]`)].some(e => e.getBoundingClientRect().width > 0), id);
+    if (!on) problems.push({ kind: "missing", a: `${id} not shown` });
+  }
   if (state.loading) {
     // Still loading (the first frame never came), and nothing that would read 0 or cover the line.
     const seen = await page.evaluate(ids => ids.filter(id => [...document.querySelectorAll(`[data-testid="${id}"]`)].some(e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; })), LOADING_HIDDEN.concat(["load-bar"]));
