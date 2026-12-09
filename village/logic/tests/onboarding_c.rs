@@ -307,12 +307,12 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
     let cards = painted(&sim);
     assert!(!cards.is_empty(), "no painted building to watch");
     assert_eq!(before.iter().map(|d| d.0).collect::<Vec<_>>(), own, "the village isn't drawn before the defence");
-    let pan0 = {
+    let (pan0, zoom0) = {
         let v = sim.world().resource::<CamView>();
-        (v.pan_x, v.pan_z)
+        ((v.pan_x, v.pan_z), v.zoom)
     };
     sim.post("tut defend");
-    let (mut frames, mut turned, mut moved) = (0, false, false);
+    let (mut frames, mut turned, mut moved, mut closest) = (0, false, false, zoom0);
     for _ in 0..(14 * 30) {
         sim.run(1000.0 / 30.0);
         frames += 1;
@@ -325,6 +325,7 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
             turned |= !w.resource::<Fight>().turrets.is_empty();
             let v = w.resource::<CamView>();
             moved |= (v.pan_x - pan0.0).abs() + (v.pan_z - pan0.1).abs() > 1.0;
+            closest = closest.min(v.zoom);
         }
     }
     assert!(!tut::defending(sim.world()), "the defence was still on after 14 s");
@@ -332,6 +333,67 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
     assert!(moved, "the camera never framed the fight");
     let v = sim.world().resource::<CamView>();
     assert!((v.pan_x - pan0.0).abs() + (v.pan_z - pan0.1).abs() < 0.05, "the camera did not come home: {:?} vs {pan0:?}", (v.pan_x, v.pan_z));
+    // Polish 5: the fight is framed closer than home, and the zoom comes back too.
+    assert!(closest < zoom0 * 0.85, "the camera never closed in on the fight: {closest} vs {zoom0}");
+    assert!((v.zoom - zoom0).abs() < 0.01, "the zoom did not come home: {} vs {zoom0}", v.zoom);
+}
+
+/// Polish 5: in the tour's own defence each thief runs a few tiles toward
+/// the village before it falls (never shot where it lands), every fallen
+/// thief fades out before the defence ends (bodies never wait for the end),
+/// and the whole fight, fade included, is over in under 8 s.
+#[test]
+fn the_thieves_run_in_then_fall_and_fade_and_the_fight_is_short() {
+    let mut sim = ballista_village();
+    sim.run(500.0);
+    let _ = sim.take_messages();
+    sim.post("tut defend");
+    // Per battle unit: where it landed (milli-tiles) and where it fell.
+    let mut landed: Vec<(i64, i64)> = Vec::new();
+    let mut fell: Vec<Option<(i64, i64)>> = Vec::new();
+    let mut faded_out = vec![false; 3];
+    let mut faded_before_end = 0;
+    let mut ms = 0.0;
+    let mut over_at = None;
+    while ms < 12_000.0 {
+        sim.run(1000.0 / 30.0);
+        ms += 1000.0 / 30.0;
+        {
+            let w = sim.world();
+            let f = w.resource::<Fight>();
+            if let Some(b) = f.battle.as_ref() {
+                for (i, u) in b.units.iter().enumerate() {
+                    if i >= landed.len() {
+                        landed.push((u.x, u.z));
+                        fell.push(None);
+                    }
+                    if !u.alive() && fell[i].is_none() {
+                        fell[i] = Some((u.x, u.z));
+                    }
+                }
+                for (i, k) in f.fade.iter().enumerate().take(3) {
+                    if *k <= 0.0 && !faded_out[i] {
+                        faded_out[i] = true;
+                        faded_before_end += 1;
+                    }
+                }
+            }
+        }
+        if over_at.is_none() && sim.take_messages().iter().any(|m| m == "tut defended") {
+            over_at = Some(ms);
+        }
+    }
+    let over_at = over_at.expect("the defence never said `tut defended`");
+    assert_eq!(landed.len(), 3, "three thieves land");
+    for (i, (&(x0, z0), at)) in landed.iter().zip(&fell).enumerate() {
+        let (x1, z1) = at.unwrap_or_else(|| panic!("thief {i} never fell"));
+        let run = (((x1 - x0) as f64).powi(2) + ((z1 - z0) as f64).powi(2)).sqrt() / MILLI as f64;
+        assert!(run >= 3.0, "thief {i} ran only {run:.1} tiles before falling (shot where it landed)");
+        println!("thief {i} ran {run:.1} tiles");
+    }
+    assert_eq!(faded_before_end, 3, "a fallen thief stayed on the grass until the end: {faded_out:?}");
+    assert!(over_at < 8_000.0, "the defence took {:.1} s", over_at / 1000.0);
+    println!("defence: over at {:.1} s", over_at / 1000.0);
 }
 
 #[test]

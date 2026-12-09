@@ -59,6 +59,14 @@ pub struct Fight {
     /// The defence's scripted drops: (battle tick, x, z), in order; each lands
     /// once its tick comes.
     pub script: Vec<(u32, i32, i32)>,
+    /// Ticks the defence has run on since its battle ended (the last thief
+    /// fading out, polish 5).
+    pub held: u32,
+    /// Per drawn troop in the defence: the ticks since it fell (0: standing),
+    /// and its opacity (1 solid; a fallen thief fades out, polish 5). Drawing
+    /// only; `Village::present` writes the opacity.
+    pub fell: Vec<u32>,
+    pub fade: Vec<f32>,
 }
 
 /// A defence that turns to its target: the parts that turn (the whole
@@ -636,7 +644,14 @@ fn defend_step(w: &mut World) {
     }
     let (over, held) = (b.over, b.destroyed() == 0);
     f.script = left;
-    if !over {
+    // Polish 5: once it is over, the last thief still fades out before the
+    // defence ends (the battle itself no longer steps).
+    if over && f.held < crate::tut::DEFEND_FADE_FROM + crate::tut::DEFEND_FADE_TICKS {
+        f.held += 1;
+    } else if over {
+        f.held = 0;
+    }
+    if !over || f.held > 0 {
         drop(f);
         w.busy("battle");
         return;
@@ -775,6 +790,27 @@ pub fn draw_units(w: &mut World) {
     }
     flyers = units_fly;
     let mut f = w.resource_mut::<Fight>();
+    // The tour's defence (polish 5): a fallen thief lies a moment, then fades
+    // out; a raid's fallen stay as they are.
+    let defend = f.defend;
+    let mut fell = std::mem::take(&mut f.fell);
+    fell.resize(acts.len(), 0);
+    let fade: Vec<f32> = acts
+        .iter()
+        .zip(fell.iter_mut())
+        .map(|(a, n)| {
+            if !defend || a.0 != Act::Dead {
+                *n = 0;
+                return 1.0;
+            }
+            *n = n.saturating_add(1);
+            let from = crate::tut::DEFEND_FADE_FROM;
+            let k = n.saturating_sub(from) as f32 / crate::tut::DEFEND_FADE_TICKS as f32;
+            (1.0 - k).clamp(0.0, 1.0)
+        })
+        .collect();
+    f.fell = fell;
+    f.fade = fade;
     f.units = drawn;
     f.acts = acts;
     f.flyers = flyers;

@@ -7,6 +7,7 @@
 //   - no two intersect (beyond ALLOW, each entry explained),
 //   - none extends off screen,
 //   - no text is under 11 px as drawn (font size times any scale).
+//   - on the raid's troop bar and the Train Army window (noClip), no label is cut off.
 // Something under an open window (a full-screen dim, a panel) counts as hidden, not as an overlap.
 // It writes <out>/<state>-<w>.png and <out>/report.json, prints each problem, and exits 1 on any:
 // tools/release-build.sh runs it on the release dist, so a collision fails the build.
@@ -68,11 +69,6 @@ function tour(taps) {
     await p.waitForTimeout(1500);
   };
 }
-// Onboarding B's tut-deploy and tut-training are the first screens here to show the raid's troop bar
-// and the Train Army window. Their 9-10 px labels are main's sizes (a follow-up outside the tour), so on
-// those two screens only, small-text findings on these elements are not counted. Overlaps always count.
-const OLD_DEPLOY = [/^troop-\d+ /];
-const OLD_ARMY = [/^train-level-[a-z]+ /, /^locked-[a-z]+ /, /^train-next-line /, /^queue-empty /, /^train-[a-z]+ "(1|20s)"$/];
 const STATES = [
   // The moment between Play and the village's first frame, for a brand-new player (verifier, wave 4:
   // the Keep ring said "0", the Build tag "0/0", and the Welcome guide covered the loading line).
@@ -105,9 +101,9 @@ const STATES = [
   { name: "tut-shoplist", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 10)) },
   // Onboarding C: the live defence (C2 proof 5), opened afresh at each size so the band is up.
   { name: "tut-defence", kept: { guideSeen: false }, server: "ok", tour: true, perSize: true, mustShow: ["defend-band"], after: tour(TOUR.slice(0, 7)) },
-  { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 14)), oldUi: OLD_DEPLOY },
+  { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, noClip: true, after: tour(TOUR.slice(0, 14)) },
   // Later beats resume from a kept village at that point (B5 resume), with the step kept too.
-  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500, oldUi: OLD_ARMY },
+  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500, noClip: true },
   { name: "tut-study", kept: { guideSeen: false, tutStep: "11.2", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
   { name: "tut-reveal", kept: { guideSeen: false, tutStep: "12.1", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
 ];
@@ -283,8 +279,20 @@ async function check(state, page, [w, h]) {
   const shot = join(OUT, `${state.name}-${w}.png`);
   await page.screenshot({ path: shot });
   const m = await page.evaluate(measure);
-  const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a)))
-    && !(p.kind === "small-text" && (state.oldUi ?? []).some(r => r.test(p.a))));
+  const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))));
+  // Polish 5: on the raid's troop bar and the Train Army window no label is cut off (its text
+  // wider or taller than its box while the box hides the rest).
+  if (state.noClip) {
+    const cut = await page.evaluate(() => [...document.querySelectorAll("#exact-root *")].filter(e => {
+      if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) return false;
+      const r = e.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return false;
+      const s = getComputedStyle(e);
+      const hides = s.overflow !== "visible" || s.textOverflow === "ellipsis";
+      return hides && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+    }).map(e => `${e.closest("[data-testid]")?.getAttribute("data-testid") ?? "?"} "${e.textContent.trim().slice(0, 40)}"`));
+    for (const a of cut) problems.push({ kind: "clipped", a });
+  }
   // A state that must show something (the defence's band): it is there, or the screen is wrong.
   for (const id of state.mustShow ?? []) {
     const on = await page.evaluate(i => [...document.querySelectorAll(`[data-testid="${i}"]`)].some(e => e.getBoundingClientRect().width > 0), id);

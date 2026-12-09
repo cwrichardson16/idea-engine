@@ -36,11 +36,23 @@ pub const DEFENCE: [u32; 7] = [0, 0, 0, 3, 0, 0, 0];
 /// 9-tile reach) for every spacing and start; and the tour's own script, the
 /// thieves running in one by one from the hill to the east (`DEFEND_SIDE`,
 /// `DEFEND_RUN` tiles out, `DEFEND_SPACING` apart), for every start.
+/// Polish 5: they land 15 tiles out, six beyond the bolt's 9-tile reach, so
+/// each runs a few visible steps (about 1.5 s) toward the village before it
+/// falls; 45 ticks apart keeps the whole fight under 8 s.
 pub const DEFEND_SIDE: usize = 0;
 pub const DEFEND_REACH: i32 = 7;
-pub const DEFEND_RUN: i32 = 11;
-pub const DEFEND_SPACING: u32 = 60;
+pub const DEFEND_RUN: i32 = 15;
+pub const DEFEND_SPACING: u32 = 45;
 pub const DEFEND_START: u32 = 20;
+
+/// Polish 5: a fallen thief lies still for `DEFEND_FADE_FROM` ticks, then
+/// fades out over `DEFEND_FADE_TICKS` (drawing only); the defence ends once
+/// the last one is gone (`fight::defend_step` holds that long after the battle).
+pub const DEFEND_FADE_FROM: u32 = 15;
+pub const DEFEND_FADE_TICKS: u32 = 21;
+
+/// Polish 5: the camera frames the fight this much closer than the home view.
+pub const DEFEND_ZOOM: f32 = 0.78;
 
 /// The thieves are scrawny (C2 proof 1 tuning, inside the defence only; the
 /// Ballista's own stats are never touched): each lands with this share of a
@@ -81,6 +93,8 @@ pub struct Tut {
     /// Ballista and where the thieves land), and the pan it glides back to.
     pub cam_aim: Option<(f32, f32)>,
     pub cam_home: Option<(f32, f32)>,
+    /// Polish 5: the zoom it eases back to (the fight is framed closer).
+    pub cam_zoom: Option<f32>,
 }
 
 /// How much of the way to the defence's framing the camera glides each tick.
@@ -351,6 +365,7 @@ pub fn defend(w: &mut World) -> Result<(), String> {
         let mut f = w.resource_mut::<Fight>();
         f.battle = Some(b);
         f.defend = true;
+        f.held = 0;
         f.script = script;
         f.pvp = false;
         f.log.clear();
@@ -372,9 +387,9 @@ pub fn defend(w: &mut World) -> Result<(), String> {
         let (sx, sz) = f.script.iter().fold((0.0, 0.0), |(a, b), &(_, x, z)| (a + x as f32 + 0.5, b + z as f32 + 0.5));
         ((mid.0 + sx / n) / 2.0, (mid.1 + sz / n) / 2.0)
     };
-    let home = {
+    let (home, zoom) = {
         let v = w.resource::<CamView>();
-        (v.pan_x, v.pan_z)
+        ((v.pan_x, v.pan_z), v.zoom)
     };
     // Nothing stays in hand (the Ballista selected at its Finish), and the
     // taunt (slice B's stand-in) never plays over it.
@@ -383,6 +398,7 @@ pub fn defend(w: &mut World) -> Result<(), String> {
     t.taunt_from = 0;
     t.cam_aim = Some(aim);
     t.cam_home = Some(t.cam_home.unwrap_or(home));
+    t.cam_zoom = Some(t.cam_zoom.unwrap_or(zoom));
     Ok(())
 }
 

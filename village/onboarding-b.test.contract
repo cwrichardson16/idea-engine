@@ -137,8 +137,9 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   expect state hud.defending == true
   expect tree missing "deploy"
   expect tree missing "result"
-  // The fight lasts about 5.6 s from the tap; Defended! shows for 2 s after it.
-  clock +2800
+  // The fight lasts about 6.4 s from the tap (polish 5: the thieves run in, fall and fade out);
+  // Defended! shows for 2 s after it.
+  clock +3200
   expect state hud.defending == false
   expect state tutStep == "3.2"
   expect tree has "defended"
@@ -712,8 +713,9 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect state hud.defending == true
   expect tree missing "deploy"
   expect tree missing "result"
-  // The fight lasts about 5.6 s from the tap; Defended! shows for 2 s after it.
-  clock +2800
+  // The fight lasts about 6.4 s from the tap (polish 5: the thieves run in, fall and fade out);
+  // Defended! shows for 2 s after it.
+  clock +3200
   expect state hud.defending == false
   expect state tutStep == "3.2"
   expect tree has "defended"

@@ -1130,6 +1130,13 @@ impl Game for Village {
         for e in heroes {
             p.insert(e, fight::hero_skin());
         }
+        // The tour's defence (polish 5): a fallen thief fades out.
+        let fading: Vec<(Entity, f32)> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| {
+            f.units.iter().zip(&f.fade).filter(|(_, k)| **k < 1.0).map(|(e, k)| (*e, *k)).collect()
+        });
+        for (e, k) in fading {
+            p.insert(e, Opacity(k));
+        }
         // Placing or moving (owner 2026-12-03 #10): everything else goes
         // see-through, so the piece in hand can go exactly where it is wanted.
         let faded: Vec<Entity> = p.resource::<Shown>().map_or_else(Vec::new, |s| {
@@ -2623,15 +2630,25 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let raid = fight::active(w) && !tut::defending(w);
     let defend_aim = tut::defence_aim(w);
     let cam_home = if defend_aim.is_none() { w.resource::<tut::Tut>().cam_home } else { None };
+    // Polish 5: the zoom it had before the defence (the fight is framed
+    // closer, `DEFEND_ZOOM`, and eases back to it after).
+    let cam_zoom = w.resource::<tut::Tut>().cam_zoom;
     if let Some(h) = cam_home {
         let at = {
             let v = w.resource::<CamView>();
-            (v.pan_x, v.pan_z)
+            (v.pan_x, v.pan_z, v.zoom)
         };
-        if at == h {
-            w.resource_mut::<tut::Tut>().cam_home = None;
+        if (at.0, at.1) == h && cam_zoom.is_none_or(|z| at.2 == z) {
+            let mut t = w.resource_mut::<tut::Tut>();
+            t.cam_home = None;
+            t.cam_zoom = None;
         }
     }
+    let defend_zoom = match (defend_aim.is_some(), cam_zoom) {
+        (true, Some(z)) => Some((z * tut::DEFEND_ZOOM).max(ZOOM_MIN)),
+        (false, Some(z)) if cam_home.is_some() => Some(z),
+        _ => None,
+    };
     let raid_fit = w.resource::<fight::Fight>().battle.as_ref().filter(|_| raid).map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
     // The tour's end (12.1) eases the home view a little wider.
     let wide = if w.resource::<tut::Tut>().wide { tut::WIDE } else { 1.0 };
@@ -2677,7 +2694,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
             v.trail.clear();
             v.zoom = target;
         }
-        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target);
+        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target) || defend_zoom.is_some_and(|z| v.zoom != z);
         // Two fingers: zoom by how far apart they are, about their midpoint.
         if fingers.len() >= 2 {
             let (a, b) = (fingers[0].position, fingers[1].position);
@@ -2789,6 +2806,10 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         if wheel != 0.0 {
             v.zoom = (v.zoom * (1.0 + wheel * 0.0015)).clamp(ZOOM_MIN, ZOOM_MAX);
             v.auto = false;
+        } else if let Some(z) = defend_zoom {
+            // The tour's defence: ease in on the fight, then back out.
+            let d = z - v.zoom;
+            v.zoom = if d.abs() < 0.002 { z } else { v.zoom + d * 0.06 };
         } else if v.auto && !pressed && v.grab.is_none() && v.zoom != target {
             // Ease (about a second) toward the village's own zoom.
             let d = target - v.zoom;
