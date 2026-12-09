@@ -337,13 +337,15 @@ impl CamView {
         let a = self.drift_t * std::f32::consts::TAU / DRIFT_PERIOD_S;
         // About a 3-tile ellipse around home, and a slight breathe of the zoom.
         let (sin, cos) = (exact_game::math::sin, exact_game::math::cos);
-        (k * 1.5 * sin(a), k * 1.0 * (1.0 - cos(a)), 1.0 + k * 0.035 * sin(2.0 * a))
+        (k * 1.5 * sin(a), k * 1.0 * (1.0 - cos(a)), 1.0 + k * (TITLE_PULL + 0.035 * sin(2.0 * a)))
     }
 }
 
 /// The title's drift: one loop of its ellipse (seconds), and how long it takes
 /// to fade in and to ease home after `drift off`.
 pub const DRIFT_PERIOD_S: f32 = 40.0;
+/// The title pulls the camera back this much (so the trees and river round the plot show).
+pub const TITLE_PULL: f32 = 0.25;
 pub const DRIFT_IN_S: f32 = 3.0;
 pub const DRIFT_OUT_S: f32 = 0.6;
 

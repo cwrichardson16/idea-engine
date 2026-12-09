@@ -146,3 +146,49 @@ fn the_title_drift_moves_the_camera_and_play_brings_it_home() {
 fn the_save_contract_is_still_23() {
     assert_eq!(SAVE_CONTRACT, 23);
 }
+
+/// The title's restore code (fix round): it goes out before Play, and nothing else
+/// does. A wrong code says why (`claim failed …`) and the world stays unentered, with
+/// no account and nothing saved; a right one says `cred …` then `claimed`.
+#[test]
+fn the_title_restore_code_is_checked_before_play_and_a_wrong_one_changes_nothing() {
+    let mut sim = new_sim();
+    net(&mut sim, "");
+    sim.post("drift on");
+    sim.post("restore ZZZZ2222");
+    sim.run(100.0);
+    let a = ask(&sim);
+    let id = a.split('\t').next().unwrap().to_string();
+    assert_eq!(a, format!("{id}\tclaim\t\tZZZZ2222"), "the claim did not go out from the title");
+    net(&mut sim, &format!("{id}\terror\tno account has that code"));
+    let said = sim.take_messages();
+    assert!(said.iter().any(|m| m == "claim failed no account has that code"), "no failure for the page: {said:?}");
+    assert!(!said.iter().any(|m| m.starts_with("cred ") || m == "claimed"), "a wrong code said {said:?}");
+    {
+        let w = sim.world();
+        let c = w.resource::<Cloud>();
+        assert!(!w.resource::<Ui>().loaded, "a wrong code entered the game");
+        assert!(c.email.is_empty() && c.token.is_empty() && !c.take_cloud, "a wrong code made or took an account");
+    }
+    // Still nothing goes out from the title (no join, no save).
+    for _ in 0..30 {
+        sim.run(1_000.0);
+        assert_eq!(ask(&sim), "", "a server call went out from the title after a wrong code");
+    }
+    // A right code: the account comes back, and only then the page enters.
+    sim.post("restore ABCD2345");
+    sim.run(100.0);
+    let a = ask(&sim);
+    let id = a.split('\t').next().unwrap().to_string();
+    assert_eq!(a, format!("{id}\tclaim\t\tABCD2345"));
+    net(&mut sim, &format!("{id}\tok\tme@players.invalid\tpw"));
+    let said = sim.take_messages();
+    let cred = said.iter().position(|m| m == "cred me@players.invalid pw").expect("no cred");
+    let claimed = said.iter().position(|m| m == "claimed").expect("no claimed");
+    assert!(cred < claimed, "the page must keep the account before it enters: {said:?}");
+    assert!(sim.world().resource::<Cloud>().take_cloud, "the claimed village must replace this one");
+    for _ in 0..10 {
+        sim.run(1_000.0);
+        assert_eq!(ask(&sim), "", "a server call went out before Play");
+    }
+}

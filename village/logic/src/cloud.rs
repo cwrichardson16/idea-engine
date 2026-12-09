@@ -255,10 +255,21 @@ fn town_of(text: &str) -> &str {
 
 /// One tick: read an answer, then send the next request if one is due.
 pub fn step(w: &mut World, net: &str) {
+    let now = now_ms(w);
     if !w.resource::<Ui>().loaded {
+        // Onboarding A: before the game is entered only the title's restore code goes
+        // out (and its answer comes back). No account is made and nothing is saved here.
+        if !net.is_empty() && w.resource::<Cloud>().seen != net && w.resource::<Cloud>().pending_kind == "claim" {
+            w.resource_mut::<Cloud>().seen = net.to_string();
+            answer(w, net, now);
+        }
+        let mut c = w.resource_mut::<Cloud>();
+        if c.pending == 0 && !c.claim.is_empty() {
+            let code = std::mem::take(&mut c.claim);
+            c.send("claim", "", &[&code]);
+        }
         return;
     }
-    let now = now_ms(w);
     if !net.is_empty() && w.resource::<Cloud>().seen != net {
         w.resource_mut::<Cloud>().seen = net.to_string();
         answer(w, net, now);
@@ -694,13 +705,21 @@ fn restore_answer(w: &mut World, kind: &str, what: &str, rest: &[&str]) {
                 c.status = "☁️ loading your village".into();
             }
             w.emit(format!("cred {e} {p}"));
+            // The title waits for this before it enters (and marks the player as not new).
+            w.emit("claimed".to_string());
         }
         (_, "offline") => {
             w.resource_mut::<Cloud>().status = "📴 offline: try again when connected".into();
+            if kind == "claim" {
+                w.emit("claim failed you're offline, try again when connected".to_string());
+            }
         }
         _ => {
             let why = rest.first().copied().unwrap_or("try again");
             w.resource_mut::<Cloud>().status = "☁️ saved".into();
+            if kind == "claim" {
+                w.emit(format!("claim failed {why}"));
+            }
             toast(w, format!("Restore: {why}"));
         }
     }

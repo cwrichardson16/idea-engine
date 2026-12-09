@@ -773,12 +773,19 @@ component Village
   // the game enters by itself. `titleGo`: the title's restore code was sent, enter now.
   derive returning = village != "" or cred != ""
   state titleGo = false
-  // The title's "Have a restore code?" sheet.
+  // The title's "Have a restore code?" sheet. `claimBusy`: its code went out and the
+  // title waits for the answer; `claimErr`: why the code didn't work (shown on the sheet).
+  // `restoring`: the code worked; the backdrop stays until the claimed village arrives.
   state codeOpen = false
+  state claimBusy = false
+  state claimErr = ""
+  state restoring = false
   // Onboarding A3: the loading bar's milestones: 0 the app is drawn (the bar creeps),
   // 1 the world is set up (its first HUD), 2 a frame of the village is on screen.
   derive loadStage = hud.town_hall == 0 ? 0 : (hud.presented ? 2 : 1)
   state barDone = false
+  // The loading backdrop shows until a frame of the village is on screen.
+  derive coverOn = loadStage < 2 or restoring
   // Edit mode (BASE-EDIT-PLAN.md): the Layouts window, and the slot being renamed with its draft name.
   state layoutsOpen = false
   state renameSlot = 0
@@ -903,6 +910,20 @@ component Village
       cred = t.slice(5)
     if t.startsWith("kept ")
       village = t.slice(5)
+      restoring = false
+    // The title's restore code worked: this player is not new, so no guide and no tour
+    // (B5); the game enters and the backdrop waits for the claimed village.
+    if t == "claimed" and claimBusy
+      claimBusy = false
+      guideSeen = true
+      tutStep = "done"
+      claimDraft = ""
+      codeOpen = false
+      restoring = true
+      titleGo = true
+    else if t.startsWith("claim failed ") and claimBusy
+      claimBusy = false
+      claimErr = t.slice(13)
     if t.startsWith("pvpkeep ")
       pvpKept = t.slice(8)
     if t.startsWith("trophies ")
@@ -926,6 +947,9 @@ component Village
       guideSeen = false
       tutStep = ""
       codeOpen = false
+      claimBusy = false
+      claimErr = ""
+      restoring = false
       eraseDraft = ""
       eraseOpen = false
       privacyOpen = false
@@ -1172,24 +1196,42 @@ component Village
   action endBar
     barDone = true
 
+  // The claimed village normally arrives in a second or two; never hold the backdrop longer.
+  task restoreLate when restoring
+    after(12000, endRestore)
+
   action openTitleCode
     claimDraft = ""
+    claimErr = ""
     codeOpen = true
 
   action closeTitleCode
     codeOpen = false
     claimDraft = ""
+    claimErr = ""
 
-  // The title's restore code: this player is not new, so no guide and no tour (B5),
-  // then the claim goes out and the game enters (the world sends it after `load`).
-  action titleClaim
-    if claimDraft.length == 8
-      guideSeen = true
-      tutStep = "done"
-      postMessage(`restore ${claimDraft}`, "world")
-      claimDraft = ""
+  // Escape anywhere on the title closes the restore sheet.
+  action titleKey(k: string)
+    if k == "Escape" and codeOpen
       codeOpen = false
-      titleGo = true
+      claimDraft = ""
+      claimErr = ""
+
+  action editTitleClaim(v: string)
+    claimErr = ""
+    claimDraft = v.toUpperCase().split("").filter(c => "ABCDEFGHJKMNPQRSTUVWXYZ23456789".includes(c)).join("").slice(0, 8)
+
+  // The title's restore code goes out from the title (the world sends it before `load`,
+  // and nothing else). Nothing is marked and the game is not entered until the world
+  // says `claimed`; `claim failed <why>` shows on the sheet and the title stays.
+  action titleClaim
+    if claimDraft.length == 8 and not claimBusy
+      claimErr = ""
+      claimBusy = true
+      postMessage(`restore ${claimDraft}`, "world")
+
+  action endRestore
+    restoring = false
   action clearNote
     note = ""
 
@@ -1598,9 +1640,18 @@ component Village
         // Onboarding A1/A3: until the village's first frame the slim bar runs along the
         // bottom (it replaced wave 4's "Building your village…" line); the HUD waits too.
         // A returning player has it from the first frame: the title is never drawn for them.
-        if (playing or returning or titleGo) and not barDone
+        // Until the village's first frame (and while a restored village is on its way) a
+        // backdrop in the title's colours covers the empty sky: dusk to meadow, two soft hills,
+        // and (once past the title) the name, small, above the bar. It fades as the village shows.
+        if not barDone or restoring
+          column testId="load-cover" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" align-items="center" justify-content="flex-end" padding-bottom=(big ? "calc(env(safe-area-inset-bottom) + 40px)" : "calc(env(safe-area-inset-bottom) + 22px)") box-sizing="border-box" pointer-events=(coverOn ? "auto" : "none") opacity=(coverOn ? 1 : 0) transition="opacity 500ms ease-in" z-index=8 background-color="#1b2433" background-image="linear-gradient(180deg, #141d2b 0%, #1c2d40 34%, #27483f 66%, #356b3d 100%)"
+            box position="absolute" left="-20%" right="25%" bottom="-38%" height="70%" border-radius="50%" background-color="#2f5f38" opacity=0.55
+            box position="absolute" left="35%" right="-25%" bottom="-44%" height="72%" border-radius="50%" background-color="#3b7540" opacity=0.5
+            if playing or returning or titleGo
+              text "Stonehaven" testId="load-name" position="relative" font-size=(big ? 44 : 30) line-height=1 color="#ffffff" text-shadow="0 3px 5px #0b1220cc" white-space="nowrap"
+        if (playing or returning or titleGo) and (not barDone or restoring)
           row position="absolute" left=0 right=0 bottom=0 padding-bottom="env(safe-area-inset-bottom)" pointer-events="none" z-index=8
-            LoadBar(stage=loadStage, h=6, tid="load-bar")
+            LoadBar(stage=(restoring ? 1 : loadStage), h=6, tid="load-bar")
         if playing
           // Top-left: the Keep's level ring, the village's name bar, the trophy tile. Not before
           // the first frame (wave 4: a bare "0" ring while the village loads).
@@ -2961,7 +3012,7 @@ component Village
         else if not returning and not titleGo
           // Onboarding A2: the title, over the new player's own village (drifting slowly).
           // It covers the whole canvas, so no tap reaches the world before Play.
-          column testId="title" position="absolute" top=0 left=0 right=0 bottom=0 box-sizing="border-box" padding=(big ? "calc(env(safe-area-inset-top) + 9vh) 16px calc(env(safe-area-inset-bottom) + 7vh)" : "calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 8px)") align-items="center" justify-content="space-between" z-index=8 background-image="linear-gradient(180deg, #0b1220a6 0%, #0b122026 26%, #0b122000 42%, #0b122000 58%, #0b122033 74%, #0b1220b3 100%)"
+          column testId="title" position="absolute" top=0 left=0 right=0 bottom=0 box-sizing="border-box" padding=(big ? "calc(env(safe-area-inset-top) + 9vh) 16px calc(env(safe-area-inset-bottom) + 7vh)" : "calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 8px)") align-items="center" justify-content="space-between" z-index=8 key=titleKey background-image="linear-gradient(180deg, #0b1220a6 0%, #0b122026 26%, #0b122000 42%, #0b122000 58%, #0b122033 74%, #0b1220b3 100%)"
             // The name up top and Play below, so the village shows between them (together under 60% of the height).
             column testId="title-block" align-items="center" gap=(big ? 14 : 4)
               text "Stonehaven" testId="title-name" font-size=(big ? 96 : 64) line-height=1 color="#ffffff" text-shadow="0 4px 6px #0b1220cc" white-space="nowrap"
@@ -2986,10 +3037,12 @@ component Village
                 column gap=(big ? 12 : 6) padding=(big ? "14px 20px 20px" : "8px 14px 12px")
                   text "Type the 8-letter code from Settings on your other device." font-size=(big ? 16 : 12) color="#6b4a2e"
                   row gap=8 align-items="center"
-                    input value=claimDraft input=editClaim submit=titleClaim aria-label="Restore code" testId="title-claim-input" maxlength=8 flex=1 min-width=0 height=(big ? 50 : 36) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 16) letter-spacing=2 text-shadow="none"
+                    input value=claimDraft input=editTitleClaim submit=titleClaim aria-label="Restore code" testId="title-claim-input" maxlength=8 flex=1 min-width=0 height=(big ? 50 : 36) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 16) letter-spacing=2 text-shadow="none"
                     row width=(big ? 140 : 100) flex-shrink=0
-                      BButton(tid="title-claim", kind=(claimDraft.length == 8 ? "amber" : "off"), h=(big ? 50 : 36), big=big, label="Restore", press=titleClaim)
-                        text "Restore"
+                      BButton(tid="title-claim", kind=(claimDraft.length == 8 and not claimBusy ? "amber" : "off"), h=(big ? 50 : 36), big=big, label=(claimBusy ? "Checking" : "Restore"), press=titleClaim)
+                        text (claimBusy ? "Checking…" : "Restore")
+                  if claimErr != ""
+                    text `That code didn't work: ${claimErr}.` testId="title-claim-error" role="alert" font-size=(big ? 15 : 12) color="#b3261e"
         // Phones held upright: the game is landscape; say so (and allow playing on).
         if portrait and not portraitOk
           column testId="turn-phone" position="absolute" top=0 left=0 right=0 bottom=0 align-items="center" justify-content="center" gap=16 padding=24 background-color="#1b2433e6" z-index=9
@@ -3872,9 +3925,11 @@ component BPay
 
 // Onboarding A3: the loading bar's creep between "the app is drawn" (15%) and
 // "the world is set up" (90%): it eases toward 70% and never passes it.
+// 6 s to 70%, then on, ever slower, toward 93% (a slow connection never sees it park).
 keyframes LoadCreep
   from scale="0.15 1"
-  to scale="0.7 1"
+  15% scale="0.7 1"
+  to scale="0.93 1"
 
 // Onboarding A3: a real loading bar, amber on dark. It moves on milestones (`stage`:
 // 0 creeping, 1 set up at 90%, 2 the first frame at 100%, then it fades).
@@ -3885,4 +3940,4 @@ component LoadBar
     tid: string
   view
     box testId=tid role="progressbar" aria-label="Loading your village" width="100%" height=h border-radius=h background-color="#1b2433cc" box-shadow="0 0 0 1px #0b122066" overflow="hidden" opacity=(stage == 2 ? 0 : 1) transition="opacity 450ms ease-in 200ms"
-      box width="100%" height="100%" border-radius=h background-color="#f6b13a" background-image="linear-gradient(180deg, #ffd36b 0%, #f0a32c 100%)" transform-origin="left center" scale=(stage == 0 ? "0.15 1" : (stage == 1 ? "0.9 1" : "1 1")) animation=(stage == 0 ? "LoadCreep 6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards" : "none") transition="scale 400ms ease-out"
+      box width="100%" height="100%" border-radius=h background-color="#f6b13a" background-image="linear-gradient(180deg, #ffd36b 0%, #f0a32c 100%)" transform-origin="left center" scale=(stage == 0 ? "0.15 1" : (stage == 1 ? "0.9 1" : "1 1")) animation=(stage == 0 ? "LoadCreep 40s cubic-bezier(0.2, 0.7, 0.3, 1) forwards" : "none") transition="scale 400ms ease-out"
