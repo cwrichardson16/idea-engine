@@ -53,7 +53,9 @@ function tour(taps) {
   return async (p) => {
     for (const t of taps) {
       if (t.startsWith("WAIT")) { await p.waitForTimeout(Number(t.slice(4))); continue; }
-      await p.click(`[data-testid="${t}"]`, { timeout: 15000 });
+      // Forced: the tour's targets pulse, so they are never "stable" to Playwright.
+      await p.waitForSelector(`[data-testid="${t}"]`, { state: "visible", timeout: 15000 });
+      await p.click(`[data-testid="${t}"]`, { timeout: 15000, force: true });
       await p.waitForTimeout(700);
     }
     await p.waitForTimeout(1500);
@@ -91,7 +93,7 @@ const STATES = [
   { name: "tut-shoplist", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 10)) },
   { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 14)) },
   // Later beats resume from a kept village at that point (B5 resume), with the step kept too.
-  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, wait: 2500 },
+  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500 },
   { name: "tut-study", kept: { guideSeen: false, tutStep: "11.2", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
   { name: "tut-reveal", kept: { guideSeen: false, tutStep: "12.1", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
 ];
@@ -252,7 +254,7 @@ async function open(state, [w, h]) {
   else if (!returning) await page.getByRole("button", { name: "Play" }).click({ timeout: 60000 });
   if (state.title) await page.waitForSelector('[data-testid="play"]', { timeout: 60000 });
   else if (state.loading) await page.waitForSelector('[data-testid="load-bar"]', { timeout: 60000 });
-  else if (state.tour) await page.waitForSelector('[data-testid="tut-bubble"]', { timeout: 60000 });
+  else if (state.tour) await page.waitForSelector(`[data-testid="${state.tourWait ?? "tut-bubble"}"]`, { timeout: 60000 });
   else await page.waitForFunction(() => { const l = document.querySelector('[data-testid="hud-level"]'); return l && l.innerText.trim() !== "0"; }, null, { timeout: 60000 });
   await page.waitForTimeout(state.wait ?? 1500);
   if (state.after) { await state.after(page); await page.waitForTimeout(500); }
