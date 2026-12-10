@@ -2136,12 +2136,13 @@ component Village
                 text "+" font-size=20 margin-top=-2
               button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
                 ResBar(tid="hud-gems", label=fmtBar(hud.gems), fill=0, color="#f6a043", icon="crown", wide=124)
-            row gap=6 align-items="center"
-              if loreOpen
-                button class=Press pointerdown=tapSfx press=toggleStudy testId="bar-lore" aria-label="Lore: open the Study panel" padding=0 border-width=0 background-color="transparent"
-                  ResBar(tid="hud-lore", label=fmtBar(hud.lore), fill=0, color="#b18ee0", icon="lore", wide=124)
-              button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
-                ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=(loreOpen ? 124 : 154))
+            button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
+              ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=154)
+            // Batch A2: Lore (hero levels) gets its own bar once a hero is unlocked (Keep 4),
+            // under Knowledge, so the column stays narrow and clear of the village's bubbles.
+            if loreOpen
+              button class=Press pointerdown=tapSfx press=toggleStudy testId="bar-lore" aria-label="Lore: open the Study panel" padding=0 border-width=0 background-color="transparent"
+                ResBar(tid="hud-lore", label=fmtBar(hud.lore), fill=0, color="#b18ee0", icon="lore", wide=154)
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == "" and not hud.editing and tutReveal >= 3
             button class=Press pointerdown=tapSfx press=toggleStudy testId="study" z-index=(tutHi == "study" ? "21" : "auto") pointer-events=(replayOn or (tutLive and tutHi != "study") ? "none" : "auto") aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? `calc(env(safe-area-inset-top) + ${round(116 + (k - 1) * 334)}px)` : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0

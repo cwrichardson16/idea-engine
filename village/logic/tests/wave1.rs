@@ -167,14 +167,18 @@ fn move_never_pans_the_camera() {
         v.pan_x = 9.0;
         v.pan_z = -9.0;
     }
-    sim.run(100.0);
+    // Let the home zoom finish easing in (about a second) so only Move could move it.
+    sim.run(3000.0);
     let before = sim.world().require::<Transform>("camera").position;
+    let pan0 = { let v = sim.world().resource::<CamView>(); (v.pan_x, v.pan_z) };
     select(&mut sim, Kind::GoldMine);
     sim.post("lift");
     sim.run(50.0);
     let pose = camera_pose(&sim.world().resource::<CamView>());
     let cam = sim.world().require::<Transform>("camera").position;
     assert_ne!(sim.world().resource::<Ui>().moving, 0, "the Mint lifted");
+    let pan1 = { let v = sim.world().resource::<CamView>(); (v.pan_x, v.pan_z) };
+    assert_eq!(pan0, pan1, "Move changed the pan");
     assert!((cam - before).length() < 1e-4, "Move panned the camera: {before:?} -> {cam:?}");
     assert!((cam - pose.position).length() < 1e-3, "drawn camera {cam:?} vs view {:?}", pose.position);}
 

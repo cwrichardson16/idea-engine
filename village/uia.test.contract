@@ -12,8 +12,8 @@ test "A2: the resource bars keep clear of each other, and Lore shows once a hero
   expect layout "hud-elixir-icon" top >= layout "hud-gold-body" bottom
   expect layout "hud-gems-icon" top >= layout "hud-elixir-body" bottom
   expect layout "hud-knowledge-icon" top >= layout "hud-gems-body" bottom
-  expect layout "hud-lore-icon" top >= layout "hud-gems-body" bottom
-  expect layout "hud-lore-icon" right <= layout "hud-knowledge-body" left
+  expect layout "bar-lore" top >= layout "bar-knowledge" bottom
+  expect layout "bar-lore" right == layout "bar-knowledge" right
   expect layout "hud-res" bottom <= layout "hud-right" top
   screenshot "artifacts/uia/bars-844.png"
   tap "bar-lore"
