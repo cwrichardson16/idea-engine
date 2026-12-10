@@ -37,16 +37,26 @@ test "Buying then cancelling spends nothing"
   clock +200
   expect text "hud-elixir" == "750"
 
-test "Five taps on the Keep badge unlock nothing for a player"
+test "Five taps on the Keep badge unlock nothing for a player (Batch B1: each opens the Profile)"
   stored guideSeen true
   size 844x390
   tap "play"
   clock +500
   tap "hud-th"
+  expect tree has "profile"
+  tap "profile-close"
   tap "hud-th"
+  expect tree has "profile"
+  tap "profile-close"
   tap "hud-th"
+  expect tree has "profile"
+  tap "profile-close"
   tap "hud-th"
+  expect tree has "profile"
+  tap "profile-close"
   tap "hud-th"
+  expect tree has "profile"
+  tap "profile-close"
   clock +200
   expect tree missing "dev-th"
   expect tree missing "dev-rich"
@@ -298,8 +308,7 @@ test "Landscape phone: the edge HUD fits without overlaps"
   expect layout "raid-open" bottom <= 390
   expect layout "hud-res" bottom <= layout "hud-right" top
   expect layout "hud-right" bottom <= layout "shop-open" top
-  expect layout "cloud" bottom <= layout "shop-open" top
-  expect layout "store-open" bottom <= layout "cloud" top
+  expect layout "edit-open" bottom <= layout "shop-open" top
   expect layout "shop-open" bottom <= 390
   expect layout "shop-open" right <= 844
   expect layout "raid-open" right <= layout "shop-open" left
@@ -327,9 +336,10 @@ test "Edge buttons open their panel or say a feature is coming, and the note clo
   size 844x390
   tap "play"
   clock +500
-  tap "store-open"
+  tap "shop-open"
+  tap "shop-mode-store"
   expect tree has "store"
-  tap "store-close"
+  tap "shop-close"
   expect tree missing "store"
   tap "log-open"
   expect tree has "log"
@@ -474,7 +484,8 @@ test "An upright phone shows every edge control on screen and finger-sized"
   expect layout "hud-right" right <= 390
   expect layout "hud-left" left >= 0
   expect layout "study" width >= 44
-  expect layout "cloud" height >= 44
+  expect layout "edit-open" height >= 44
+  expect layout "hud-th" height >= 44
 
 test "A sideways phone shows the building card's Move and Upgrade finger-sized and on screen"
   stored guideSeen true
@@ -726,7 +737,8 @@ test "The Store's Resources tab fills 10% for Crowns, and full storage greys Fil
   size 844x390
   tap "play"
   clock +500
-  tap "store-open"
+  tap "shop-open"
+  tap "shop-mode-store"
   tap "store-tab-gold"
   expect tree has "fill-gold-10"
   expect state hud.fills.0.n == 100
@@ -782,7 +794,7 @@ test "The Store has tabs that switch"
   expect tree missing "store-offers"
   tap "store-tab-shields"
   expect tree has "store-shields"
-  tap "store-close"
+  tap "shop-close"
   expect tree missing "store"
 
 test "Every HUD button opens something or says what is coming"
@@ -791,27 +803,29 @@ test "Every HUD button opens something or says what is coming"
   tap "play"
   clock +500
   tap "hud-th"
-  expect text "note-text" == "Your Keep is level 1."
-  tap "note"
+  expect tree has "profile"
+  expect text "profile-keep-level" == "Keep level 1"
+  tap "profile-close"
   tap "shield-info"
   expect tree has "store-shields"
   expect text "store-shield-line" == "Shields come with raids between players: coming soon."
-  tap "store-close"
+  tap "shop-close"
   tap "bar-gold"
   expect text "store-res-line" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
-  tap "store-close"
+  tap "shop-close"
   tap "bar-elixir"
   expect tree has "store-grain"
-  tap "store-close"
+  tap "shop-close"
   tap "bar-knowledge"
   expect tree has "store-crowns"
-  tap "store-close"
+  tap "shop-close"
   tap "bar-gems"
   expect tree has "store"
-  tap "store-close"
-  tap "store-open"
+  tap "shop-close"
+  tap "shop-open"
+  tap "shop-mode-store"
   expect tree has "store"
-  tap "store-close"
+  tap "shop-close"
   tap "study"
   expect tree has "study-panel"
   tap "study-close"
@@ -826,11 +840,14 @@ test "Every HUD button opens something or says what is coming"
   tap "attack-campaign"
   expect tree has "campaign-map"
   tap "campaign-close"
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   expect tree has "account"
-  tap "account-close"
+  tap "profile-close"
   tap "shop-open"
   expect tree has "shop"
+  expect tree has "shop-tabs"
+  expect tree missing "store"
   tap "shop-close"
   expect tree missing "shop"
 
@@ -2164,7 +2181,7 @@ test "Dragon Roost: a migrated Keep 5 village has its free Roost and knight up c
   size 1440x812
   clock +700
   expect state hud.town_hall == 5
-  expect tree has "heroes-open"
+  expect state hud.heroes_open == true
   tap "world" wheel 0 -900
   clock +1500
   screenshot "artifacts/roost/roost-close-1440.png"
@@ -2387,14 +2404,14 @@ test "Heroes: none before Keep 4 and a Dragon Roost; then recruit the Dragon Kni
   size 844x390
   tap "play"
   clock +700
-  expect tree missing "heroes-open"
+  expect state hud.heroes_open == false
   tap "dev-th"
   tap "dev-th"
   tap "dev-th"
   clock +300
   expect state hud.town_hall == 4
   // His home first: the Dragon Roost, from the Build list for 10 000 gold.
-  expect tree missing "heroes-open"
+  expect state hud.heroes_open == false
   tap "dev-rich"
   tap "shop-open"
   tap "shop-tab-army"
@@ -2408,8 +2425,11 @@ test "Heroes: none before Keep 4 and a Dragon Roost; then recruit the Dragon Kni
   tap "place"
   clock +300
   expect state hud.lore == 0
-  expect tree has "heroes-open"
-  tap "heroes-open"
+  expect state hud.heroes_open == true
+  tap "world" drag 2 0 from 490 235
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   expect tree has "heroes-panel"
   expect text "hero-name-dragonknight" == "Dragon Knight"
@@ -2427,7 +2447,10 @@ test "Heroes: none before Keep 4 and a Dragon Roost; then recruit the Dragon Kni
   tap "heroes-close"
   tap "dev-lore"
   clock +200
-  tap "heroes-open"
+  tap "world" drag 2 0 from 490 235
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   expect text "heroes-lore" == "📜 500 Lore"
   expect enabled "hero-up-dragonknight"
@@ -2461,7 +2484,10 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   clock +200
   tap "place"
   clock +300
-  tap "heroes-open"
+  tap "world" drag 2 0 from 490 235
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   expect text "hero-role-dragonknight" == "Melee · joins your campaign raids · top level 60"
   tap "hero-up-dragonknight"
@@ -2477,7 +2503,10 @@ test "Heroes: Keep 8 opens all 60 Dragon Knight levels; the panel shows the next
   tap "dev-lore"
   tap "dev-lore"
   clock +200
-  tap "heroes-open"
+  tap "world" drag 2 0 from 490 235
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   expect text "heroes-lore" == "📜 3 000 Lore"
   tap "hero-up-dragonknight"
@@ -2518,7 +2547,10 @@ test "The Dragon Knight joins a raid once and breathes Dragonfire"
   clock +200
   tap "place"
   clock +300
-  tap "heroes-open"
+  tap "world" drag 2 0 from 490 235
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   tap "hero-up-dragonknight"
   clock +200
@@ -2633,7 +2665,8 @@ test "Quick wins: spending Crowns asks Are you sure; Cancel spends nothing"
   size 844x390
   tap "play"
   clock +500
-  tap "store-open"
+  tap "shop-open"
+  tap "shop-mode-store"
   tap "store-tab-gold"
   tap "fill-gold-10-gems"
   expect tree has "sure-window"
@@ -2703,19 +2736,19 @@ test "Quick wins: a resource in the top bar opens its Store tab"
   expect text "store-res-line" == "Gold: 750 of 1 000. Your Mints make 200 an hour."
   clock +300
   screenshot "artifacts/quick-wins/06-store-gold.png"
-  tap "store-close"
+  tap "shop-close"
   tap "bar-elixir"
   expect tree has "store-grain"
   expect tree has "fill-grain-10"
   clock +300
   screenshot "artifacts/quick-wins/07-store-grain.png"
-  tap "store-close"
+  tap "shop-close"
   tap "bar-gems"
   expect tree has "store-crowns"
-  tap "store-close"
+  tap "shop-close"
   tap "gems-plus"
   expect tree has "store-crowns"
-  tap "store-close"
+  tap "shop-close"
   tap "bar-knowledge"
   expect tree has "store-crowns"
   expect tree has "store-crowns-line"
@@ -2850,8 +2883,7 @@ test "Tour: a fresh save starts the tour, with no old guide and no skip"
   expect tree missing "guide"
   expect tree missing "guide-skip"
   expect tree missing "tut-skip"
-  expect tree missing "feedback-open"
-  expect tree missing "cloud"
+  expect tree missing "hud-th"
 
 test "Tour: a player who has seen it doesn't get it, and Settings replays the tour (show-and-tell, ✕ closes it)"
   stored guideSeen true
@@ -2860,7 +2892,8 @@ test "Tour: a player who has seen it doesn't get it, and Settings replays the to
   clock +1500
   expect tree missing "tut-bubble"
   expect state tutStep == ""
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   expect tree has "account"
   tap "guide-replay"
   expect tree missing "account"
@@ -2868,6 +2901,17 @@ test "Tour: a player who has seen it doesn't get it, and Settings replays the to
   expect text "tut-who" == "Build"
   tap "tour-replay-next"
   expect text "tut-who" == "Attack"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  // Batch B2: the Store stop points at the resource bars (no Store button now).
+  expect text "tut-who" == "Store"
+  expect state replayId == "hud-res"
+  expect tree has "tut-arrow"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  expect text "tut-who" == "Your Keep"
+  expect text "tut-line" == "Tap your Keep for your profile, stats and settings."
   tap "tour-replay-close"
   expect tree missing "tut-bubble"
   expect state tutStep == ""
@@ -2954,18 +2998,18 @@ test "Quick wins: Upgrade in the Build list upgrades that building, not the one 
   expect state hud.jobs.0.name == "Mint"
   expect state hud.jobs.length == 1
 
-// ---- Feedback (the lightbulb; FEEDBACK-SPEC phase 1). Phones are landscape only. ----
-test "Feedback: the lightbulb sits beside Settings and the panel fits a landscape phone"
+// ---- Feedback (FEEDBACK-SPEC phase 1; Batch B1: from the Profile's Settings tab, the Keep
+// ring). Phones are landscape only. ----
+test "Feedback: Settings' Send feedback opens the panel, and it fits a landscape phone"
   stored guideSeen true
   size 844x390
   tap "play"
   clock +500
-  expect tree has "feedback-open"
-  expect layout "feedback-open" right <= layout "cloud" left
-  expect layout "feedback-open" bottom <= layout "shop-open" top
+  expect tree missing "feedback-open"
   expect layout "hud-res" bottom <= layout "hud-right" top
-  expect layout "store-open" bottom <= layout "cloud" top
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   expect tree has "feedback"
   expect text "feedback-title" == "Tell us"
   expect tree has "feedback-kind-broken"
@@ -2996,7 +3040,9 @@ test "Feedback: choose, write, send, thanks; the report goes up and the game pla
   clock data
   clock +500
   clock data
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   // Send does nothing until a kind is picked and there are words.
   expect disabled "feedback-send"
   tap "feedback-kind-idea"
@@ -3040,7 +3086,9 @@ test "Feedback: offline, it is kept and sent by itself when the connection is ba
   clock +500
   clock data
   fail fetch "https://stonehaven.invalid/rest/v1/rpc/file_feedback" times 1
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   tap "feedback-kind-broken"
   type "feedback-text" "The shop froze"
   tap "feedback-send"
@@ -3082,7 +3130,9 @@ test "Feedback: a refusal from the server (daily limit) is said in a toast"
   clock data
   clock +500
   clock data
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   tap "feedback-kind-better"
   type "feedback-text" "Bigger buttons"
   tap "feedback-send"
@@ -3102,7 +3152,9 @@ test "Feedback: a refusal from the server (daily limit) is said in a toast"
   expect layout "feedback-send" bottom <= 390
   // Closing keeps them too.
   tap "feedback-close"
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   expect state fbDraft == "Bigger buttons"
   expect tree missing "feedback-refused"
 
@@ -3111,7 +3163,8 @@ test "Feedback: Settings has a Send feedback button that opens the same panel"
   size 844x390
   tap "play"
   clock +500
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   expect tree has "account"
   tap "bug-send"
   expect tree missing "account"
@@ -3122,9 +3175,10 @@ test "Feedback: desktop, the panel is centred and roomy"
   size 1440x900
   tap "play"
   clock +500
-  expect layout "feedback-open" right <= layout "cloud" left
   expect layout "hud-res" bottom <= layout "hud-right" top
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   expect layout "feedback" top >= 0
   expect layout "feedback" bottom <= 900
   expect layout "feedback-send" bottom <= 900
@@ -3134,7 +3188,9 @@ test "Feedback: with five reports already waiting offline, Send keeps the words 
   size 844x390
   tap "play"
   clock +500
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   tap "feedback-kind-idea"
   type "feedback-text" "One"
   tap "feedback-send"
@@ -3180,7 +3236,9 @@ test "Feedback: a dim layer covers the rest while the panel is open"
   size 844x390
   tap "play"
   clock +500
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   expect tree has "feedback"
   expect tree has "feedback-scrim"
   expect layout "feedback-scrim" left <= 0
@@ -3195,8 +3253,12 @@ test "Settings, style B: a wood title bar, two cards side by side, all on screen
   size 844x390
   tap "play"
   clock +500
-  tap "cloud"
-  expect text "account-title" == "Settings"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  expect text "profile-title" == "My village"
+  expect state profileTab == "settings"
+  expect layout "profile" top >= 0
+  expect layout "profile" bottom <= 390
   expect layout "account" top >= 0
   expect layout "account" bottom <= 390
   expect layout "account" left >= 0
@@ -3213,7 +3275,7 @@ test "Settings, style B: a wood title bar, two cards side by side, all on screen
   expect layout "account" bottom <= 900
   expect layout "bug-send" bottom <= 900
   expect layout "make-code" right <= layout "claim-input" left
-  tap "account-close"
+  tap "profile-close"
   expect tree missing "account"
 
 test "Feedback: offline from the start (never signed in), the panel says it's saved for later, not Sending forever"
@@ -3226,7 +3288,9 @@ test "Feedback: offline from the start (never signed in), the panel says it's sa
   clock data
   clock +500
   clock data
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   tap "feedback-kind-broken"
   type "feedback-text" "Offline from the start"
   tap "feedback-send"
@@ -3267,13 +3331,16 @@ test "Phone 844x390: the Study tab is clear of the left buttons, with Heroes ope
   stored village "v2|5000|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#21,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.10#15,30@9000"
   size 844x390
   clock +700
-  expect tree has "heroes-open"
+  expect state hud.heroes_open == true
   tap "study"
   clock +300
   expect tree has "study-panel"
   tap "study-close"
   clock +300
-  tap "heroes-open"
+  tap "world" drag 2 0 from 452 116
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   expect tree has "hero-dragonknight"
 
@@ -3284,12 +3351,15 @@ test "Phone 667x375: the Study tab is clear of the left buttons, with Heroes ope
   stored village "v2|5000|1900,1500,40,52,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,25000;3,7,2,12,7,0,0,0,30000;4,1,2,16,16,0,0,400000,90000;5,3,2,25,16,0,0,0,40000;11,11,1,30,20,0,0,0,40000;12,12,2,8,30,0,0,0,40000;13,13,1,9,32,0,0,0,40000;14,15,2,30,10,0,0,0,40000;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,40000;17,17,1,25,34,0,0,0,40000;18,18,1,2,2,0,0,0,40000;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#21,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.10#15,30@9000"
   size 667x375
   clock +700
-  expect tree has "heroes-open"
+  expect state hud.heroes_open == true
   tap "study"
   clock +300
   expect tree has "study-panel"
   tap "study-close"
   clock +300
-  tap "heroes-open"
+  tap "world" drag 2 0 from 362 115
+  clock +300
+  expect state hud.selected.name == "Dragon Roost"
+  tap "heroes"
   clock +300
   expect tree has "hero-dragonknight"

@@ -19,7 +19,8 @@ test "Settings: the study-data card, the note, and the erase confirm up to the w
   clock +500
   clock data
   clock +500
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   clock +300
   expect tree has "account"
   expect tree has "data-card"
@@ -97,7 +98,8 @@ test "Erase with a stubbed server: done goes back to the title with nothing kept
   clock data
   clock +500
   expect state cred != ""
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   clock +300
   tap "erase-open"
   clock +300
@@ -150,7 +152,8 @@ test "Settings, the note, the erase confirm and the friends line fit a small pho
   clock +500
   clock data
   clock +500
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   clock +300
   expect layout "account" bottom <= 375
   expect layout "erase-open" right <= layout "data-card" right
@@ -174,7 +177,7 @@ test "Settings, the note, the erase confirm and the friends line fit a small pho
   screenshot "artifacts/privacy/erase-667.png"
   tap "erase-cancel"
   clock +300
-  tap "account-close"
+  tap "profile-close"
   clock +300
   // The friends board says what friends see, and links to the note.
   tap "friends-open"
@@ -207,7 +210,8 @@ test "Settings, the note, the erase confirm and the friends line on desktop (144
   clock +500
   clock data
   clock +500
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   clock +300
   expect layout "account" bottom <= 900
   screenshot "artifacts/privacy/settings-1440.png"
@@ -224,7 +228,7 @@ test "Settings, the note, the erase confirm and the friends line on desktop (144
   screenshot "artifacts/privacy/erase-1440.png"
   tap "erase-cancel"
   clock +300
-  tap "account-close"
+  tap "profile-close"
   clock +300
   tap "friends-open"
   clock +300

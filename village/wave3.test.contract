@@ -192,7 +192,8 @@ test "Wave 3: Settings switch sound and music and show the version (667, 844, 14
   size 667x375
   tap "play"
   clock +500
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   clock +300
   expect tree has "sound-toggle"
   expect tree has "music-toggle"

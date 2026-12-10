@@ -131,7 +131,7 @@ test "A defender sees You were raided and loses the loot once"
   // Batch A3: the shield opens the Store's Shields tab, which says how long is left.
   tap "shield-info"
   expect text "store-shield-line" == "Shield: 14 hours left. Raiding someone ends it."
-  tap "store-close"
+  tap "shop-close"
   clock +61000
   clock data
   clock +500

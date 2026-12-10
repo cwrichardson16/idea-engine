@@ -221,7 +221,8 @@ test "Wave 2 shots: the Store"
   size 844x390
   tap "play"
   clock +500
-  tap "store-open"
+  tap "shop-open"
+  tap "shop-mode-store"
   clock +300
   screenshot "artifacts/wave2/store-844.png"
   resize 667x375
@@ -335,7 +336,8 @@ test "Wave 2 shots: the style-B references (Settings, Layouts)"
   size 844x390
   tap "play"
   clock +500
-  tap "cloud"
+  tap "hud-th"
+  tap "profile-tab-settings"
   clock +300
   screenshot "artifacts/wave2/settings-844.png"
   resize 667x375
@@ -346,7 +348,7 @@ test "Wave 2 shots: the style-B references (Settings, Layouts)"
   screenshot "artifacts/wave2/settings-1440.png"
   resize 844x390
   clock +300
-  tap "account-close"
+  tap "profile-close"
   clock +200
   tap "edit-open"
   clock +300
@@ -374,7 +376,9 @@ test "Wave 2 shots: Feedback"
   size 844x390
   tap "play"
   clock +500
-  tap "feedback-open"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "bug-send"
   clock +300
   screenshot "artifacts/wave2/feedback-844.png"
   resize 667x375
