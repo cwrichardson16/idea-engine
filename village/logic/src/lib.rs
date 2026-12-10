@@ -889,6 +889,8 @@ pub struct Hud {
     pub raid_mask_strips: u32,
     pub raid_mask_overlap: u32,
     pub raid_mask_flash: bool,
+    /// Battle round 6: the straight runs of the no-drop outline (0: none drawn).
+    pub raid_mask_edges: u32,
     pub has_result: bool,
     pub result_stars: u32,
     pub result_percent: u32,
@@ -1576,25 +1578,53 @@ pub const FADED: f32 = 0.35;
 /// How long a refused drop shows the no-drop mask bright.
 pub const MASK_FLASH_MS: u64 = 1200;
 
-/// A raid's no-drop tiles, each once, by row then column: the one-tile
-/// border round every building that scores, as `Battle::can_deploy` refuses
-/// a troop there (a standing wall blocks only its own tile and draws none;
-/// a hidden trap never blocks). Drawing only: the rule lives in `can_deploy`.
-pub fn no_drop_tiles(targets: &[(Kind, i32, i32)]) -> Vec<(i32, i32)> {
+/// A raid's no-drop tiles, each once, by row then column: exactly the tiles
+/// `Battle::can_deploy` refuses as too close (`battle::blocks_drop`: every
+/// building's footprint and the ring round it, every standing wall's too;
+/// a hidden trap never blocks). Drawing only: the rule lives in battle.rs.
+pub fn no_drop_tiles(targets: &[battle::Target]) -> Vec<(i32, i32)> {
+    let on = battle::no_drop_grid(targets);
+    (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
+}
+
+/// Battle round 6: the no-drop area's outline, merged. Every tile side
+/// between a no-drop tile and a free one (or the map's edge), joined into
+/// straight runs: (`along_x`, line, first, length). A run along x lies on the
+/// line z = `line` from x = `first`; one along z on x = `line` from z = `first`.
+/// One outline round the whole area: no edge inside it, none twice.
+pub fn mask_outline(strips: &[(i32, i32, i32)]) -> Vec<(bool, i32, i32, i32)> {
     let mut on = vec![false; (GRID * GRID) as usize];
-    for &(kind, x, z) in targets {
-        if !kind.scores() {
-            continue;
+    for &(x, z, n) in strips {
+        for t in x..x + n {
+            on[(z * GRID + t) as usize] = true;
         }
-        let s = kind.size();
-        for tz in (z - 1).max(0)..(z + s + 1).min(GRID) {
-            for tx in (x - 1).max(0)..(x + s + 1).min(GRID) {
-                on[(tz * GRID + tx) as usize] = true;
+    }
+    let at = |x: i32, z: i32| (0..GRID).contains(&x) && (0..GRID).contains(&z) && on[(z * GRID + x) as usize];
+    let mut out: Vec<(bool, i32, i32, i32)> = Vec::new();
+    for along_x in [true, false] {
+        for line in 0..=GRID {
+            let mut run: Option<(i32, i32)> = None;
+            for k in 0..=GRID {
+                // Along x: the side between rows line - 1 and line at column k;
+                // along z: between columns line - 1 and line at row k.
+                let edge = k < GRID && if along_x { at(k, line) != at(k, line - 1) } else { at(line, k) != at(line - 1, k) };
+                match (edge, run) {
+                    (true, None) => run = Some((k, 1)),
+                    (true, Some((s, n))) => run = Some((s, n + 1)),
+                    (false, Some((s, n))) => {
+                        out.push((along_x, line, s, n));
+                        run = None;
+                    }
+                    (false, None) => {}
+                }
             }
         }
     }
-    (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
+    out
 }
+
+/// How wide the red outline is drawn (tiles).
+pub const MASK_LINE: f32 = 0.12;
 
 /// The mask's strips: each run of side-by-side tiles in a row as
 /// (first x, z, length). Strips never overlap; together they cover each tile once.
@@ -1619,14 +1649,13 @@ pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
     if b.over || spell || f.defend {
         return None;
     }
-    let targets: Vec<(Kind, i32, i32)> = b.targets.iter().map(|t| (t.kind, t.x, t.z)).collect();
     let flash = now < w.resource::<Ui>().mask_flash_until;
-    Some((mask_strips(&no_drop_tiles(&targets)), flash))
+    Some((mask_strips(&no_drop_tiles(&b.targets)), flash))
 }
 
-/// Draws the no-drop mask: faint, see-through red strips just over the
-/// ground, one per run of blocked tiles (bright for a moment after a refused
-/// drop). Redrawn only when it changes.
+/// Draws the no-drop mask: a very faint red wash over the area and one
+/// merged red outline round it (Clash's border), just over the ground; both
+/// bright for a moment after a refused drop. Redrawn only when it changes.
 fn draw_mask(w: &mut World, now: u64) {
     let mask = raid_mask(w, now);
     let sig = match &mask {
@@ -1643,14 +1672,24 @@ fn draw_mask(w: &mut World, now: u64) {
     let mut parts = Vec::new();
     if let Some((strips, flash)) = mask {
         let half = GRID as f32 / 2.0;
-        let (alpha, glow) = if flash { (0.5, 0.45) } else { (0.2, 0.18) };
-        for (x, z, n) in strips {
+        let (alpha, glow) = if flash { (0.32, 0.4) } else { (0.1, 0.12) };
+        for &(x, z, n) in &strips {
             let cx = x as f32 + n as f32 / 2.0 - half;
             let cz = z as f32 + 0.5 - half;
             parts.push(w.spawn((
                 Transform::at(cx, 0.02, cz),
                 Mesh::plane(n as f32, 1.0),
                 Material::hex("#e53935").emissive(glow, 0.03, 0.03).alpha(alpha),
+            )));
+        }
+        let (line_alpha, line_glow) = if flash { (1.0, 0.8) } else { (0.85, 0.45) };
+        for (along_x, line, first, n) in mask_outline(&strips) {
+            let (len, at) = (n as f32 + MASK_LINE, first as f32 + n as f32 / 2.0 - half);
+            let (cx, cz, sx, sz) = if along_x { (at, line as f32 - half, len, MASK_LINE) } else { (line as f32 - half, at, MASK_LINE, len) };
+            parts.push(w.spawn((
+                Transform::at(cx, 0.03, cz),
+                Mesh::plane(sx, sz),
+                Material::hex("#ff3b30").emissive(line_glow, 0.05, 0.04).alpha(line_alpha),
             )));
         }
     }
@@ -6013,6 +6052,7 @@ fn raid_hud(w: &World) -> Hud {
             m.iter().flat_map(|&(x, z, n)| (x..x + n).map(move |t| (t, z))).filter(|t| !seen.insert(*t)).count() as u32
         }),
         raid_mask_flash: raid_mask(w, now_ms(w)).is_some_and(|(_, f)| f),
+        raid_mask_edges: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| mask_outline(&m).len() as u32),
         has_result: f.result.is_some(),
         result_stars: u32::from(r.stars),
         result_percent: r.percent,

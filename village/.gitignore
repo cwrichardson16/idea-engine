@@ -10,5 +10,6 @@
 !/assets/fonts/
 !/assets/icons/
 !/assets/portraits/
+!/assets/loading/
 /.baked-assets.json
 .env*

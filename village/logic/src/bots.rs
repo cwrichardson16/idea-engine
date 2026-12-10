@@ -493,6 +493,38 @@ fn name(rng: &mut Rng, taken: &mut Vec<String>) -> String {
     }
 }
 
+/// Endings for a village's name ("Thorn" + "wick").
+const VILLAGE_ENDS: [&str; 20] = [
+    "wick", "ford", "brook", "wood", "fall", "mere", "gate", "stead", "worth", "more", "ridge", "dale", "holt", "by", "field",
+    "cliff", "barrow", "crest", "march", "ton",
+];
+/// Second words for a village's name ("Ashford Hollow").
+const PLACES: [&str; 12] = ["Hollow", "Green", "Cross", "End", "Rise", "Mill", "Hill", "Down", "Fold", "Reach", "Bridge", "Glen"];
+
+/// Battle round 6 (owner 12-09): the name a raid shows for the village it
+/// attacks. Bases still under the server's starting name ("Resident NNNN":
+/// every bot and seeded base, and any player who hasn't picked a name)
+/// show a fantasy village name instead ("Thornwick", "Ashford Hollow"),
+/// picked from that name, so one base always shows the same one, and bots
+/// and players look alike. A name someone chose is kept. Display only.
+pub fn village_name(name: &str) -> String {
+    let name = name.trim();
+    let digits = name.strip_prefix("Resident ").filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    let Some(digits) = digits else {
+        return if name.is_empty() { "A village".into() } else { name.to_string() };
+    };
+    // FNV-1a over the number: fixed, the same on every device.
+    let h = digits.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+    let a = FIRST[(h % FIRST.len() as u64) as usize];
+    let b = VILLAGE_ENDS[((h >> 8) % VILLAGE_ENDS.len() as u64) as usize];
+    let place = PLACES[((h >> 16) % PLACES.len() as u64) as usize];
+    if (h >> 24) % 3 == 0 {
+        format!("{a}{b} {place}")
+    } else {
+        format!("{a}{b}")
+    }
+}
+
 /// Trophy band (low, high) for a Keep.
 fn trophy_band(keep: u8) -> (i64, i64) {
     [(0, 60), (40, 220), (150, 420), (300, 620), (450, 820), (600, 1000), (750, 1200), (900, 1400)][usize::from(keep) - 1]

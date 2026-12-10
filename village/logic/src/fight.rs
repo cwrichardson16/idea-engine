@@ -790,30 +790,50 @@ pub fn draw_units(w: &mut World) {
     }
     flyers = units_fly;
     let mut f = w.resource_mut::<Fight>();
-    // The tour's defence (polish 5): a fallen thief lies a moment, then fades
-    // out; a raid's fallen stay as they are.
-    let defend = f.defend;
+    // A fallen troop lies a moment, then fades out and is gone: one way for
+    // the tour's defence (polish 5, its own short timing) and every raid
+    // (battle round 6: about 2 s, then 1 s).
+    let (lie, over) = if f.defend { (crate::tut::DEFEND_FADE_FROM, crate::tut::DEFEND_FADE_TICKS) } else { (BODY_LIE_TICKS, BODY_FADE_TICKS) };
     let mut fell = std::mem::take(&mut f.fell);
     fell.resize(acts.len(), 0);
     let fade: Vec<f32> = acts
         .iter()
         .zip(fell.iter_mut())
         .map(|(a, n)| {
-            if !defend || a.0 != Act::Dead {
+            if a.0 != Act::Dead {
                 *n = 0;
                 return 1.0;
             }
             *n = n.saturating_add(1);
-            let from = crate::tut::DEFEND_FADE_FROM;
-            let k = n.saturating_sub(from) as f32 / crate::tut::DEFEND_FADE_TICKS as f32;
-            (1.0 - k).clamp(0.0, 1.0)
+            body_fade(*n, lie, over)
         })
         .collect();
     f.fell = fell;
+    // Gone for good: under the ground, so no shadow or balloon is left either.
+    let gone: Vec<Entity> = drawn.iter().zip(&fade).filter(|(_, k)| **k <= 0.0).map(|(e, _)| *e).collect();
     f.fade = fade;
+    drop(f);
+    for e in gone {
+        if let Some(mut t) = w.get_mut::<Transform>(e) {
+            t.position.y = -30.0;
+        }
+    }
+    let mut f = w.resource_mut::<Fight>();
     f.units = drawn;
     f.acts = acts;
     f.flyers = flyers;
+}
+
+/// Battle round 6 (owner 12-09): a fallen troop in a raid lies still this
+/// many draws (2 s), then fades out over `BODY_FADE_TICKS` (1 s), leaving nothing.
+pub const BODY_LIE_TICKS: u32 = 2 * TPS;
+pub const BODY_FADE_TICKS: u32 = TPS;
+
+/// A fallen troop's opacity `n` draws after it fell: solid while it lies
+/// (`lie` draws), then down to nothing over `over` draws.
+pub fn body_fade(n: u32, lie: u32, over: u32) -> f32 {
+    let k = n.saturating_sub(lie) as f32 / over.max(1) as f32;
+    (1.0 - k).clamp(0.0, 1.0)
 }
 
 /// Bar sizes in world units: a building's bar is most of its width, a troop's

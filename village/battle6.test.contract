@@ -1,0 +1,257 @@
+// Battle round 6 (owner 12-09): the Clash-style raid HUD (a small top-left block, a slim
+// top-centre strip, win/lose trophies only while scouting, a village name for a starting
+// "Resident NNNN" base), the no-drop outline, and the rotating loading picture.
+
+test "Battle 6: the raid HUD is small, top-left and top-centre, at 844"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":2,"trophies":180,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":2,"x":21,"z":28,"gold":300,"grain":300},{"kind":"goldstorage","level":2,"x":26,"z":28,"gold":500,"grain":0},{"kind":"elixirstorage","level":2,"x":17,"z":28,"gold":0,"grain":500},{"kind":"wall","level":2,"x":15,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":33,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":33,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  expect text "raid-camp" == "Hollowmere"
+  expect text "pvp-info" == "180"
+  expect text "raid-left-gold" == "800"
+  expect text "raid-left-grain" == "800"
+  expect text "pvp-offer" == "Win +24 · Lose −6"
+  expect tree has "raid-time"
+  expect tree has "raid-percent"
+  expect tree has "raid-stars"
+  expect layout "raid-top" height <= 125
+  expect layout "raid-top" width <= 190
+  expect layout "raid-strip" centerX == 422 within 2
+  expect layout "raid-strip" top <= 10
+  expect layout "raid-strip" height <= 34
+  expect layout "raid-top" right <= layout "raid-strip" left
+  expect state hud.raid_mask_edges >= 4
+  screenshot "artifacts/battle6/test-scout-844.png"
+  tap "dev-drop"
+  clock +100
+  clock data
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  clock data
+  expect tree missing "pvp-offer"
+  expect tree has "raid-strip"
+  expect state hud.raid_scouting == false
+  expect state hud.raid_mask_edges >= 4
+  expect layout "raid-top" right <= layout "raid-strip" left
+  expect layout "raid-strip" right <= layout "surrender" left
+
+test "Battle 6: the raid HUD is small, top-left and top-centre, at 667"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":2,"trophies":180,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":2,"x":21,"z":28,"gold":300,"grain":300},{"kind":"goldstorage","level":2,"x":26,"z":28,"gold":500,"grain":0},{"kind":"elixirstorage","level":2,"x":17,"z":28,"gold":0,"grain":500},{"kind":"wall","level":2,"x":15,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":33,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":33,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  expect text "raid-camp" == "Hollowmere"
+  expect text "pvp-info" == "180"
+  expect text "raid-left-gold" == "800"
+  expect text "raid-left-grain" == "800"
+  expect text "pvp-offer" == "Win +24 · Lose −6"
+  expect tree has "raid-time"
+  expect tree has "raid-percent"
+  expect tree has "raid-stars"
+  expect layout "raid-top" height <= 125
+  expect layout "raid-top" width <= 190
+  expect layout "raid-strip" centerX == 333 within 2
+  expect layout "raid-strip" top <= 10
+  expect layout "raid-strip" height <= 34
+  expect layout "raid-top" right <= layout "raid-strip" left
+  expect state hud.raid_mask_edges >= 4
+  screenshot "artifacts/battle6/test-scout-667.png"
+  tap "dev-drop"
+  clock +100
+  clock data
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  clock data
+  expect tree missing "pvp-offer"
+  expect tree has "raid-strip"
+  expect state hud.raid_scouting == false
+  expect state hud.raid_mask_edges >= 4
+  expect layout "raid-top" right <= layout "raid-strip" left
+  expect layout "raid-strip" right <= layout "surrender" left
+
+test "Battle 6: the raid HUD is small, top-left and top-centre, at 1440"
+  stored guideSeen true
+  stored devHarness true
+  size 1440x900
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":2,"trophies":180,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":2,"x":21,"z":28,"gold":300,"grain":300},{"kind":"goldstorage","level":2,"x":26,"z":28,"gold":500,"grain":0},{"kind":"elixirstorage","level":2,"x":17,"z":28,"gold":0,"grain":500},{"kind":"wall","level":2,"x":15,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":33,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":33,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  expect text "raid-camp" == "Hollowmere"
+  expect text "pvp-info" == "180"
+  expect text "raid-left-gold" == "800"
+  expect text "raid-left-grain" == "800"
+  expect text "pvp-offer" == "Win +24 · Lose −6"
+  expect tree has "raid-time"
+  expect tree has "raid-percent"
+  expect tree has "raid-stars"
+  expect layout "raid-top" height <= 190
+  expect layout "raid-top" width <= 300
+  expect layout "raid-strip" centerX == 720 within 2
+  expect layout "raid-strip" top <= 16
+  expect layout "raid-strip" height <= 52
+  expect layout "raid-top" right <= layout "raid-strip" left
+  expect state hud.raid_mask_edges >= 4
+  screenshot "artifacts/battle6/test-scout-1440.png"
+  tap "dev-drop"
+  clock +100
+  clock data
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  clock data
+  expect tree missing "pvp-offer"
+  expect tree has "raid-strip"
+  expect state hud.raid_scouting == false
+  expect state hud.raid_mask_edges >= 4
+  expect layout "raid-top" right <= layout "raid-strip" left
+  expect layout "raid-strip" right <= layout "surrender" left
+
+test "Battle 6: the loading picture goes round (stored 0)"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  stored loadNext 0
+  size 844x390
+  clock +50
+  expect state loadPic == 0
+  expect state loadNext == 1
+  expect state loadSrc == "assets/loading/loading_1_phone.webp"
+
+test "Battle 6: the loading picture goes round (stored 2)"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  stored loadNext 2
+  size 844x390
+  clock +50
+  expect state loadPic == 2
+  expect state loadNext == 3
+  expect state loadSrc == "assets/loading/loading_3_phone.webp"
+
+test "Battle 6: the loading picture goes round (stored 3)"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  stored loadNext 3
+  size 844x390
+  clock +50
+  expect state loadPic == 3
+  expect state loadNext == 0
+  expect state loadSrc == "assets/loading/loading_4_phone.webp"
+
+test "Battle 6: the loading picture goes round (stored 99)"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  stored loadNext 99
+  size 844x390
+  clock +50
+  expect state loadPic == 0
+  expect state loadNext == 1
+  expect state loadSrc == "assets/loading/loading_1_phone.webp"
+
+test "Battle 6: the loading picture goes round (stored -5)"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  stored loadNext -5
+  size 844x390
+  clock +50
+  expect state loadPic == 0
+  expect state loadNext == 1
+  expect state loadSrc == "assets/loading/loading_1_phone.webp"
+
+test "Battle 6: the 16:9 picture on a desktop, the tip and the bar in the bottom zone"
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#0,0,0,0,0,0,4,0##3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  stored loadNext 1
+  size 1440x900
+  clock +50
+  expect state loadSrc == "assets/loading/loading_2_16x9.webp"
+  expect tree has "load-pic"
+  expect tree has "load-tip"
+  expect layout "load-foot" top >= 702
+  expect layout "load-foot" left >= 86
+  expect layout "load-foot" right <= 1354
+  expect layout "load-name" bottom <= 216
+  screenshot "artifacts/battle6/test-load-1440.png"
+
+test "Battle 6: a new player's title loads over the picture too"
+  stored loadNext 3
+  size 844x390
+  clock +50
+  expect tree has "title"
+  expect state loadSrc == "assets/loading/loading_4_phone.webp"
+  expect state loadNext == 0
+

@@ -569,7 +569,7 @@ fn matched(w: &mut World, rest: &[&str], revenge: bool) {
     {
         let mut p = w.resource_mut::<Pvp>();
         p.raid = field(1).to_string();
-        p.name = if field(2).is_empty() { "A village".into() } else { field(2).to_string() };
+        p.name = crate::bots::village_name(field(2));
         p.keep = num(3);
         p.their_trophies = num(4);
         p.win = num(5);

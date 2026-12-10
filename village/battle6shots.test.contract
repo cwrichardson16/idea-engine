@@ -1,0 +1,333 @@
+// Battle round 6 shots: the raid HUD and the no-drop border at 844, 667 and 1440, and a
+// frame-by-frame run of Spearmen beside an open wall gap (stitched into a video). Only taps
+// and screenshots, so the same steps run on the old build for the before shots.
+
+test "Battle 6 shots: raid HUD and border (844)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":2,"trophies":180,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":2,"x":21,"z":28,"gold":300,"grain":300},{"kind":"goldstorage","level":2,"x":26,"z":28,"gold":500,"grain":0},{"kind":"elixirstorage","level":2,"x":17,"z":28,"gold":0,"grain":500},{"kind":"wall","level":2,"x":15,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":33,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":33,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  screenshot "artifacts/battle6/scout-844.png"
+  tap "dev-drop"
+  clock +100
+  clock data
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  clock data
+  clock +600
+  screenshot "artifacts/battle6/battle-844.png"
+  screenshot "artifacts/battle6/walk/f000.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f001.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f002.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f003.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f004.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f005.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f006.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f007.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f008.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f009.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f010.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f011.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f012.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f013.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f014.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f015.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f016.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f017.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f018.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f019.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f020.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f021.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f022.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f023.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f024.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f025.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f026.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f027.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f028.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f029.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f030.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f031.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f032.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f033.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f034.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f035.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f036.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f037.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f038.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f039.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f040.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f041.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f042.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f043.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f044.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f045.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f046.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f047.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f048.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f049.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f050.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f051.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f052.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f053.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f054.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f055.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f056.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f057.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f058.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f059.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f060.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f061.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f062.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f063.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f064.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f065.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f066.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f067.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f068.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f069.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f070.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f071.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f072.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f073.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f074.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f075.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f076.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f077.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f078.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f079.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f080.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f081.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f082.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f083.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f084.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f085.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f086.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f087.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f088.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f089.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f090.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f091.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f092.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f093.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f094.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f095.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f096.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f097.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f098.png"
+  clock +150
+  screenshot "artifacts/battle6/walk/f099.png"
+  clock +150
+
+test "Battle 6 shots: raid HUD and border (667)"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":2,"trophies":180,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":2,"x":21,"z":28,"gold":300,"grain":300},{"kind":"goldstorage","level":2,"x":26,"z":28,"gold":500,"grain":0},{"kind":"elixirstorage","level":2,"x":17,"z":28,"gold":0,"grain":500},{"kind":"wall","level":2,"x":15,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":33,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":33,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  screenshot "artifacts/battle6/scout-667.png"
+  tap "dev-drop"
+  clock +100
+  clock data
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  clock data
+  clock +600
+  screenshot "artifacts/battle6/battle-667.png"
+
+test "Battle 6 shots: raid HUD and border (1440)"
+  stored guideSeen true
+  stored devHarness true
+  size 1440x900
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1,"base":"ok"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[],"pvp":{"trophies":100,"shield_until":null,"keep":1,"unseen_defenses":0}}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/find_match" with 200 {"ok":true,"raid":"aaaaaaaa-0000-4000-8000-000000000001","name":"Resident 5254","keep":2,"trophies":180,"offer_win":24,"offer_lose":6,"cost":5,"gold":800,"grain":800,"plan":[{"kind":"townhall","level":2,"x":21,"z":28,"gold":300,"grain":300},{"kind":"goldstorage","level":2,"x":26,"z":28,"gold":500,"grain":0},{"kind":"elixirstorage","level":2,"x":17,"z":28,"gold":0,"grain":500},{"kind":"wall","level":2,"x":15,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":16,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":17,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":18,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":19,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":20,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":21,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":22,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":23,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":24,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":25,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":26,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":27,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":28,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":29,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":24,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":34,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":25,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":26,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":27,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":28,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":29,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":30,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":31,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":32,"gold":0,"grain":0},{"kind":"wall","level":2,"x":15,"z":33,"gold":0,"grain":0},{"kind":"wall","level":2,"x":30,"z":33,"gold":0,"grain":0}]}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/begin_raid" with 200 {"ok":true,"lease_until":"2026-12-02T20:00:00Z"}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-multiplayer"
+  clock +100
+  clock data
+  clock +300
+  clock +1500
+  screenshot "artifacts/battle6/scout-1440.png"
+  tap "dev-drop"
+  clock +100
+  clock data
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  tap "dev-drop"
+  clock +100
+  clock data
+  clock +600
+  screenshot "artifacts/battle6/battle-1440.png"
+

@@ -50,6 +50,21 @@ Deno.test("a Balloonist raid: the wasm referee gives the native referee's verdic
   assert(got.destroyed > 0, "the Balloonists destroyed something");
 });
 
+Deno.test("battle round 6: a drop inside a standing wall's ring is refused, two out lands", async () => {
+  // Walls along z=18 with an open tile at 22. The rule: a standing wall's tile and the one
+  // tile round it are closed. 20,17 and 22,17 are one tile out (refused); 21,16 and 21,15 land.
+  const input = await Deno.readTextFile(new URL("fixtures/raid-wallring.json", HERE));
+  const expect = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid-wallring.expect.json", HERE)));
+  const got = JSON.parse(replay(input));
+  assertEquals(got, expect);
+  assertEquals(got.refused, 2, "20,17 and 22,17 sit in a wall's ring");
+  const one = JSON.parse(input);
+  one.drops = [{ at: 100, troop: "fighter", x: 21, z: 16 }];
+  assertEquals(JSON.parse(replay(JSON.stringify(one))).refused, 0, "two tiles out lands");
+  one.drops = [{ at: 100, troop: "fighter", x: 21, z: 17 }];
+  assertEquals(JSON.parse(replay(JSON.stringify(one))).refused, 1, "one tile out is refused");
+});
+
 Deno.test("a worst-case 3-minute raid replays well inside the edge CPU limit", async () => {
   const input = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid.json", HERE)));
   // Trickle 60 troops over the whole clock.

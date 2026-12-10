@@ -17,8 +17,7 @@ fn mask_has_no_duplicates_and_matches_can_deploy() {
     for b in bots() {
         let plan = b.plan();
         let battle = Battle::on(&plan, vec![5; TROOPS.len()], 0);
-        let targets: Vec<(Kind, i32, i32)> = battle.targets.iter().map(|t| (t.kind, t.x, t.z)).collect();
-        let tiles = no_drop_tiles(&targets);
+        let tiles = no_drop_tiles(&battle.targets);
         let mut seen = vec![0u8; (GRID * GRID) as usize];
         for &(x, z) in &tiles {
             seen[(z * GRID + x) as usize] += 1;
@@ -33,15 +32,11 @@ fn mask_has_no_duplicates_and_matches_can_deploy() {
         }
         assert_eq!(cover, seen, "bot {}: strips cover exactly the mask, once", b.id);
         worst = worst.max(tiles.len());
-        let wall = |x: i32, z: i32| battle.targets.iter().any(|t| t.kind == Kind::Wall && t.alive() && t.x == x && t.z == z);
+        // Battle round 6: walls are in the mask too (their ring), so no exception.
         for z in 0..GRID {
             for x in 0..GRID {
                 let refused = matches!(battle.can_deploy(Troop::Fighter, x, z), Err(e) if e.starts_with("Too close"));
                 let masked = seen[(z * GRID + x) as usize] == 1;
-                if wall(x, z) && !masked {
-                    assert!(refused, "bot {}: a standing wall's tile {x},{z} is refused", b.id);
-                    continue;
-                }
                 assert_eq!(masked, refused, "bot {}: tile {x},{z} masked={masked} but refused={refused}", b.id);
             }
         }
@@ -52,7 +47,8 @@ fn mask_has_no_duplicates_and_matches_can_deploy() {
 /// Two buildings side by side share their border: the shared tiles are drawn once.
 #[test]
 fn neighbours_share_border_tiles_once() {
-    let tiles = no_drop_tiles(&[(Kind::Cannon, 10, 10), (Kind::Cannon, 13, 10)]);
+    let p = |x: i32| Plan { kind: Kind::Cannon, level: 1, x, z: 10, gold: 0, elixir: 0 };
+    let tiles = no_drop_tiles(&Battle::on(&[p(10), p(13)], vec![1; TROOPS.len()], 0).targets);
     let s = Kind::Cannon.size();
     // Two (s+2)² borders minus the overlap of their shared columns.
     let overlap_cols = (10 + s + 1) - (13 - 1);

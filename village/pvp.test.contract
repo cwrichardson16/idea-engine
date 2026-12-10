@@ -59,10 +59,11 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   clock +300
   expect tree missing "campaign-map"
   expect text "raid-camp" == "Berry Hill"
-  expect text "pvp-info" == "Keep 1 · 🏆 120"
-  expect text "pvp-offer" == "Win +24 🏆 · Lose −6 🏆"
+  expect text "pvp-info" == "120"
+  expect text "pvp-offer" == "Win +24 · Lose −6"
   // F-04: a phone (844x390) gets the short line.
-  expect text "raid-left" == "Loot: 800 gold · 800 grain"
+  expect text "raid-left-gold" == "800"
+  expect text "raid-left-grain" == "800"
   expect tree has "pvp-next"
   expect tree has "pvp-end"
   expect tree missing "surrender"
@@ -76,6 +77,8 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   tap "dev-drop-edge"
   clock +200
   expect tree missing "pvp-next"
+  // Battle round 6: what a win or a loss is worth shows only while scouting.
+  expect tree missing "pvp-offer"
   expect tree has "surrender"
   clock data
   clock +200
@@ -229,7 +232,7 @@ test "A packed PvP base: the no-drop mask covers each tile once, scouting and in
   clock data
   clock +300
   clock +1500
-  expect text "raid-camp" == "Resident 5254"
+  expect text "raid-camp" == "Hollowmere"
   expect state hud.raid_mask >= 301
   expect state hud.raid_mask_overlap == 0
   screenshot "artifacts/quick-wins/13-pvp-packed-scout-mask.png"

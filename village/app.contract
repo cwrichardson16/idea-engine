@@ -430,6 +430,7 @@ shape Hud
   raid_mask_strips: number
   raid_mask_overlap: number
   raid_mask_flash: bool
+  raid_mask_edges: number
   offer: Offer
   fills: FillRow[]
   pvp_on: bool
@@ -524,6 +525,8 @@ fn fmt(n: number): string = formatNumber(n, "decimal").replaceAll(",", " ").repl
 // The HUD's resource bars (V-01): whole numbers up to a million, then "6.0M"
 // (rounded down: never more than you have), so a bar's number never wraps.
 fn fmtBar(n: number): string = n >= 1000000 ? `${formatDecimal(floor(n / 100000), 1)}M` : fmt(n)
+// Battle round 6: a stored loading-picture number as 0-3 (anything else, NaN too: 0).
+fn loadIdx(n: number): number = (n >= 0 and n < 4) ? floor(n) : 0
 // A troop, spell or research blocked only by Grain ("Need N grain"): buying the shortfall fixes it.
 fn grainShort(reason: string): bool = reason.startsWith("Need ") and not reason.startsWith("Needs")
 // A research card that is truly locked (not just waiting on Grain, the running study or the Hall's upgrade).
@@ -871,6 +874,19 @@ component Village
   state barDone = false
   // The loading backdrop shows until a frame of the village is on screen.
   derive coverOn = loadStage < 2 or restoring or (playing and not hud.tut.loaded)
+  // Battle round 6: the backdrop is one of the ART chat's four loading pictures, in turn
+  // (one a load): `loadNext` is the next one's number, kept on this device; `loadPic` this
+  // load's (-1 until picked at start; the dusk gradient shows meanwhile, or if the picture
+  // never comes). Only the picked picture is asked for: the phone crop on a landscape
+  // phone, the 16:9 one elsewhere.
+  state loadNext = 0 persist
+  state loadPic = -1
+  derive loadPhone = vp.height < 500 and vp.width > vp.height
+  derive loadSrc = loadPic < 0 ? "" : `assets/loading/loading_${loadPic + 1}_${loadPhone ? "phone" : "16x9"}.webp`
+  // A short tip under the name while it loads (study and game), one after another.
+  derive loadTips = ["Cards you review in Anki turn into gold and grain here.", "Study a little every day: your village grows while you learn.", "Drop troops outside the red border.", "Walls slow raiders down: close every gap.", "Keep your storages behind your defences.", "Upgrade the Keep to unlock new buildings.", "Ballistas hit ground troops; Skyguards hit flyers.", "Spearmen go for anything; Lancers go for defences first.", "A short review session still counts. Little and often wins.", "Three stars: take the Keep and every building."]
+  state tipAt = 0
+  derive loadTip = match loadTips.at(tipAt % 10) { case some(t) => t, case none => "" }
   // The tour (B1-B5): on while this session's tour runs; shown unless something it waits
   // behind is up (the QR link prompt, the feedback panel, the Study panel after Link Anki).
   derive tutLive = playing and tutRun and tutStep != "" and tutStep != "done" and not restoring
@@ -1441,6 +1457,19 @@ component Village
   action endBar
     barDone = true
 
+  // Battle round 6: pick this load's picture once at start, and the next load's (a stored
+  // number that isn't 0-3, or none at all, starts again at picture 1).
+  task loadPick mount
+    after(1, pickLoad)
+  action pickLoad
+    tipAt = loadIdx(loadNext) * 3
+    loadPic = loadIdx(loadNext)
+    loadNext = (loadIdx(loadNext) + 1) % 4
+  task tipTurn when coverOn and not barDone
+    every(4000, nextTip)
+  action nextTip
+    tipAt = tipAt + 1
+
   // The claimed village normally arrives in a second or two; never hold the backdrop longer.
   task restoreLate when restoring
     after(12000, endRestore)
@@ -1918,11 +1947,16 @@ component Village
           column testId="load-cover" aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 overflow="hidden" align-items="center" justify-content="flex-end" padding-bottom=(big ? "calc(env(safe-area-inset-bottom) + 40px)" : "calc(env(safe-area-inset-bottom) + 22px)") box-sizing="border-box" pointer-events="none" opacity=(coverOn ? 1 : 0) transition="opacity 500ms ease-in" z-index=(restoring ? 50 : 8) background-color="#1b2433" background-image="linear-gradient(180deg, #141d2b 0%, #1c2d40 34%, #27483f 66%, #356b3d 100%)"
             box position="absolute" left="-20%" right="25%" bottom="-38%" height="70%" border-radius="50%" background-color="#2f5f38" opacity=0.55
             box position="absolute" left="35%" right="-25%" bottom="-44%" height="72%" border-radius="50%" background-color="#3b7540" opacity=0.5
+            // Battle round 6: the picture, full bleed over the gradient (which stays if it never comes).
+            if loadSrc != ""
+              image loadSrc testId="load-pic" position="absolute" top=0 left=0 width="100%" height="100%" object-fit="cover" object-position="50% 50%" aria-hidden=true
+            // Safe zones (ART chat): the name in the top 24%, the bar and tip in the bottom 22%.
             if playing or returning or titleGo
-              text "Stonehaven" testId="load-name" position="relative" font-size=(big ? 44 : 30) line-height=1 color="#ffffff" text-shadow="0 3px 5px #0b1220cc" white-space="nowrap"
+              text "Stonehaven" testId="load-name" position="absolute" left=0 right=0 top="calc(env(safe-area-inset-top) + 7%)" text-align="center" font-size=(big ? 64 : 40) line-height=1 color="#ffffff" text-shadow="0 3px 6px #0b1220e6" white-space="nowrap"
         if (playing or returning or titleGo) and (not barDone or restoring)
-          row position="absolute" left=0 right=0 bottom=0 padding-bottom="env(safe-area-inset-bottom)" pointer-events="none" z-index=(restoring ? 51 : 8)
-            LoadBar(stage=(restoring ? 1 : loadStage), h=6, tid="load-bar")
+          column testId="load-foot" position="absolute" left="6%" right="6%" bottom="calc(env(safe-area-inset-bottom) + 6%)" align-items="center" gap=(big ? 10 : 6) pointer-events="none" z-index=(restoring ? 51 : 8)
+            text loadTip testId="load-tip" max-width="100%" text-align="center" font-family=bBody() font-weight=800 font-size=(big ? 19 : 13) line-height=1.25 color="#ffffff" text-shadow="0 1px 5px #0b1220"
+            LoadBar(stage=(restoring ? 1 : loadStage), h=(big ? 10 : 8), tid="load-bar")
         // A title restore: no HUD until the restored village is in (the fresh one would flash).
         // Onboarding C (C1): the tour's live defence is a cinematic. The HUD hides, a dark band
         // says what is happening, and "Defended!" pops once the thieves are beaten.
@@ -3182,20 +3216,32 @@ component Village
                     text "Erase everything"
           // In a raid: the clock, damage, stars, loot, troop picker and surrender.
           if hud.raiding and not hud.has_result
-            column testId="raid-top" position="absolute" top=(compact ? "calc(env(safe-area-inset-top) + 8px)" : "calc(env(safe-area-inset-top) + 10px)") left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=(low ? 0 : 2) padding=(low ? "4px 9px" : "7px 12px") border-radius=12 background-color="#fdf6e7eb" box-shadow="0 0 0 2px #e9dcc2, 0 0 0 3.5px #7b6a52, 0 6px 12px #1e0f0066" color="#4a2e17" text-shadow="none" font-family=bTitle() font-weight=800 font-size=(low ? 13 : 16)
-              // F-04: on a phone the card is small (short lines, smaller type) so the
-              // battlefield and its drop edge show. Style B (QA wave 2 F-06).
-              text hud.raid_camp testId="raid-camp" font-size=(low ? 14 : 19) line-height=1.15 color="#3d220c"
+            // Battle round 6 (owner 12-09, Clash-style): no card. Top-left, small, over the
+            // field: the village's name, its trophies and the loot still to take (icon and
+            // number); while scouting a PvP base, what a win or a loss is worth.
+            column testId="raid-top" position="absolute" top="calc(env(safe-area-inset-top) + 6px)" left="calc(env(safe-area-inset-left) + 10px)" scale=k transform-origin="top left" gap=(low ? 1 : 2) padding=(low ? "3px 8px 4px 6px" : "5px 10px 6px 8px") border-radius=10 background-image="linear-gradient(90deg, #0b12208c 0%, #0b122059 70%, #0b122000 100%)" color="#ffffff" text-shadow="0 1px 3px #0b1220" font-family=bTitle() font-weight=400 font-size=(low ? 13 : 15) pointer-events="none"
+              text hud.raid_camp testId="raid-camp" font-size=(low ? 15 : 18) line-height=1.1 white-space="nowrap"
               if hud.pvp
-                text `Keep ${hud.pvp_keep} · 🏆 ${hud.pvp_their_trophies}` testId="pvp-info" font-size=(low ? 11 : 14)
-                text `Win +${hud.pvp_win} 🏆 · Lose −${hud.pvp_lose} 🏆` testId="pvp-offer" font-family=bBody() font-size=(low ? 11 : 13) color="#8a6a4a"
-              text (low ? `Loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain` : `Available loot: ${fmt(hud.raid_left_gold)} gold · ${fmt(hud.raid_left_elixir)} grain`) testId="raid-left" font-family=bBody() font-size=(low ? 11 : 13) color="#a8550a"
-              row gap=14 align-items="center"
+                row gap=4 align-items="center" testId="pvp-trophy-row"
+                  Icon(name="trophy", size=(low ? 16 : 18))
+                  text `${hud.pvp_their_trophies}` testId="pvp-info" font-variant-numeric="tabular-nums"
+              row gap=4 align-items="center" testId="raid-left"
+                Icon(name="gold", size=(low ? 16 : 18))
+                text fmt(hud.raid_left_gold) testId="raid-left-gold" font-variant-numeric="tabular-nums" color="#ffe28a"
+              row gap=4 align-items="center"
+                Icon(name="grain", size=(low ? 16 : 18))
+                text fmt(hud.raid_left_elixir) testId="raid-left-grain" font-variant-numeric="tabular-nums" color="#f3f0c8"
+              if hud.pvp and hud.raid_scouting
+                text `Win +${hud.pvp_win} · Lose −${hud.pvp_lose}` testId="pvp-offer" margin-top=2 font-size=(low ? 12 : 13) white-space="nowrap" color="#ffffff"
+            // Top centre: one slim strip, the clock, the damage and the stars.
+            row position="absolute" left=0 right=0 top="calc(env(safe-area-inset-top) + 6px)" justify-content="center" pointer-events="none"
+              row testId="raid-strip" scale=k transform-origin="top center" gap=(low ? 10 : 14) align-items="center" height=(low ? 28 : 32) box-sizing="border-box" padding="0 12px" border-radius=16 background-color="#0b12209e" box-shadow="0 0 0 1.5px #ffffff2e" color="#ffffff" text-shadow="0 1.5px 0.5px #0b1220" font-family=bTitle() font-weight=400 font-size=(low ? 15 : 17)
                 if hud.raid_timed
-                  text (hud.raid_scouting ? `🔍 Scout ${hud.raid_time}` : `⏱ ${hud.raid_time}`) testId="raid-time" font-variant-numeric="tabular-nums"
+                  text (hud.raid_scouting ? `Scout ${hud.raid_time}` : hud.raid_time) testId="raid-time" font-variant-numeric="tabular-nums" color=(hud.raid_scouting ? "#9fd3ff" : "#ffffff")
                 text `${hud.raid_percent}%` testId="raid-percent" font-variant-numeric="tabular-nums"
-                text `⭐ ${hud.raid_stars}` testId="raid-stars"
-              text `+${fmt(hud.raid_gold)} gold +${fmt(hud.raid_elixir)} grain` testId="raid-loot" font-family=bBody() font-size=(low ? 11 : 13) font-variant-numeric="tabular-nums" color="#2e7d32"
+                row testId="raid-stars" role="img" aria-label=`${hud.raid_stars} of 3 stars` gap=1 align-items="center"
+                  for i in range(3) key=i
+                    text "★" font-size=(low ? 17 : 19) line-height=1 color=(i < hud.raid_stars ? "#ffd54f" : "#ffffff55")
             // Troops, then spells, then the hero, in one row that scrolls sideways; it stops
             // short of Surrender at any width. F-03 (QA wave 2): each is a portrait card with
             // its count in the corner (Clash); one used up leaves the bar (a hero greys out); the picked
@@ -3251,7 +3297,7 @@ component Village
           if hud.raiding and hud.star_word != "" and not hud.has_result
             for q in [hud.star_seq] key=q
               column testId="star-pop" position="absolute" left="50%" top="38%" width=0 height=0 align-items="center" pointer-events="none" z-index=6
-                column width=240 margin-left=-120 margin-top=-80 align-items="center" gap=0 animation="StarPop 450ms ease-out both" translate=(hud.star_go ? `${vp.safeAreaLeft + 150 * k - vp.width / 2}px ${vp.safeAreaTop + 60 * k - vp.height * 0.38 + 60}px` : "0px 0px") scale=(hud.star_go ? 0.2 : 1) opacity=(hud.star_go ? 0.4 : 1) transition="translate 550ms ease-in, scale 550ms ease-in, opacity 550ms ease-in"
+                column width=240 margin-left=-120 margin-top=-80 align-items="center" gap=0 animation="StarPop 450ms ease-out both" translate=(hud.star_go ? `${55 * k}px ${vp.safeAreaTop + 20 * k - vp.height * 0.38 + 10}px` : "0px 0px") scale=(hud.star_go ? 0.2 : 1) opacity=(hud.star_go ? 0.4 : 1) transition="translate 550ms ease-in, scale 550ms ease-in, opacity 550ms ease-in"
                   text "★" font-size=120 line-height=1 color="#ffd54f" text-shadow="0 4px 0 #8a5a00"
                   text hud.star_word testId="star-word" font-size=34 color="#ffffff" text-shadow="0 3px 0 #0b1220"
           // The result sits over the battlefield, darkened (Clash). Style B (QA wave 2 F-06):
