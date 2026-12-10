@@ -2532,7 +2532,7 @@ component Village
                       box width=(big ? 140 : 96) flex-shrink=0
                         BButton(tid="claim", kind=(claimDraft.length == 8 ? "amber" : "off"), h=(big ? 50 : 34), big=big, label="Restore", press=claimCode)
                           text "Restore"
-                    text "Restoring replaces the village on this device." font-size=(big ? 13 : 10) color="#a8550a"
+                    text "Restoring replaces the village on this device." font-size=(big ? 13 : 11) color="#a8550a"
                     row gap=8 align-items="center" margin-top="auto" padding-top=(big ? 10 : 4) border-top="2px dashed #e2d2b4"
                       text "Something broken, an idea, or something better?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
                       button class=Press pointerdown=tapSfx press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
@@ -2544,12 +2544,12 @@ component Village
                       text (soundOn ? "🔊 Sound on" : "🔈 Sound off")
                     BBtn(tid="music-toggle", kind=(musicOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(musicOn ? "Music on: turn it off" : "Music off: turn it on"), press=toggleMusic)
                       text (musicOn ? "🎵 Music on" : "🎵 Music off")
-                    text `Version ${hud.build}` testId="version" flex=1 min-width=0 text-align="right" font-size=(big ? 13 : 10) color="#8a6a4a" white-space="nowrap"
+                    text `Version ${hud.build}` testId="version" flex=1 min-width=0 text-align="right" font-size=(big ? 13 : 11) color="#8a6a4a" white-space="nowrap"
                   // Your study data (ship-kit/PRIVACY.md): what's kept, who sees it, and Erase.
                   row testId="data-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" padding=(big ? "12px 16px" : "6px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
                     column flex=1 min-width=0 gap=0
                       text "Your study data" font-family=bTitle() font-size=(big ? 19 : 14) line-height=1.1 color="#3d220c"
-                      text "Never your cards' words. Only friends see your study minutes." testId="data-line" font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a"
+                      text "Never your cards' words. Only friends see your study minutes." testId="data-line" font-size=(big ? 13 : 11) line-height=1.2 color="#8a6a4a"
                     button class=Press pointerdown=tapSfx press=openPrivacy testId="privacy-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
                       text "What we keep"
                     button class=Press pointerdown=tapSfx press=openErase testId="erase-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#fbe3dc" border-width=0 box-shadow="inset 0 0 0 2px #e0a597, 0 3px 0 #b8705f" color="#a3271b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
