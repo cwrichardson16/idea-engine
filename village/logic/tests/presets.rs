@@ -271,5 +271,6 @@ fn a_try_keeps_moves_made_before_it_one_undo_away() {
     sim.run(100.0);
     assert_eq!(plan(&sim).unwrap(), slot);
     assert!(sim.world().resource::<Ui>().toast.contains("Save or cancel"));
-    assert_eq!(town(&sim), t);
+    // (Copy filled slot 1; the village itself never moved.)
+    assert_eq!(town(&sim).buildings, t.buildings);
 }
