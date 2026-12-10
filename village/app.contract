@@ -1688,6 +1688,17 @@ component Village
     armyOpen = false
     campOpen = false
     attackOpen = false
+    // The Store panel sits under the centre windows: they go, so it is seen (skeptic 12-10: "Open the
+    // Store" from Get what's missing left it behind Upgrade or Research).
+    infoOpen = false
+    upOpen = false
+    finishOpen = false
+    busyOpen = false
+    researchOpen = false
+    resFinishOpen = false
+    resCancelOpen = false
+    trainFinishOpen = false
+    brewFinishOpen = false
 
   // "Get what's missing"'s "Open the Store": that window goes, the Store opens on Crowns.
   action getToStore
