@@ -1246,9 +1246,9 @@ impl Battle {
             .fold(0, |m, (i, _)| m | (1 << i))
     }
 
-    /// Why a troop can't be dropped on tile (x, z): off the map or closed by
-    /// `blocks_drop` (a building's footprint and the tile round it, the red
-    /// border; a standing wall's own tile).
+    /// Why a troop can't be dropped on tile (x, z): off the map or inside the
+    /// red border (`blocks_drop`: a building's or standing wall's footprint
+    /// and the tile round it).
     pub fn can_deploy(&self, t: Troop, x: i32, z: i32) -> Result<(), String> {
         if self.over {
             return Err("The battle is over".into());
@@ -1792,34 +1792,30 @@ impl Battle {
     }
 }
 
-/// Battle round 6 (owner 12-09, Clash's rule): the no-drop rule that
-/// `can_deploy` (and so the referee) uses. Tile (x, z) is closed by `t` when
-/// `t` is a building and the tile is on its footprint or the one-tile ring
-/// round it (so a gap of two tiles or less between two buildings is closed
-/// all the way across; three or more leaves the middle open), or when `t` is
-/// a standing wall on that very tile (a wall has no ring, and ground walled
-/// in is open: owner, "if they leave gaps then I should be able to put it in
-/// gaps"). A building keeps its ring once destroyed (as before). A hidden
-/// trap never closes anything.
+/// Battle round 6 (owner 12-09: "every building no matter what … one
+/// square out of red, walls included"): the no-drop rule that `can_deploy`
+/// (and so the referee) and the red border both use. Tile (x, z) is closed by
+/// `t` when it is on `t`'s footprint or the one-tile ring round it, for every
+/// building and every standing wall piece; so a gap of two tiles or less
+/// between two of them is closed all the way across, and three or more
+/// leaves the middle open. The area is fixed when the raid starts (Clash):
+/// a building or wall piece destroyed mid-raid keeps its ring (every target
+/// stays in `targets` once down), so nothing opens up. A hidden trap never
+/// closes anything. No fill: open ground more than a tile from everything
+/// stays open, even inside walls.
 pub fn blocks_drop(t: &Target, x: i32, z: i32) -> bool {
     if t.kind.is_trap() {
         return false;
-    }
-    if t.kind == Kind::Wall {
-        return t.alive() && x == t.x && z == t.z;
     }
     let s = t.kind.size();
     x >= t.x - 1 && x < t.x + s + 1 && z >= t.z - 1 && z < t.z + s + 1
 }
 
-/// The red border, by `z * GRID + x`: every building's footprint and ring
-/// (`blocks_drop` without the walls' own tiles, which the walls themselves
-/// show). The drawn border reads this; `can_deploy` refuses these tiles and
-/// standing wall tiles.
+/// Every tile's `blocks_drop` at once (the red border), by `z * GRID + x`.
 pub fn no_drop_grid(targets: &[Target]) -> Vec<bool> {
     let mut on = vec![false; (GRID * GRID) as usize];
     for t in targets {
-        if t.kind.is_trap() || t.kind == Kind::Wall {
+        if t.kind.is_trap() {
             continue;
         }
         let s = t.kind.size();

@@ -250,9 +250,11 @@ fn destruction_ignores_walls() {
     b.targets[0].hp = 0;
     assert_eq!((b.percent(), b.stars()), (100, 2), "the store is everything: 50% and 100%");
     assert_eq!(b.looted_now(), 1, "walls never in the looted mask");
-    // Troops may drop next to a wall (no red border, Clash), not on one.
+    // Battle round 6 (owner 12-09): a standing wall has the red ring round
+    // it too: not on it, not beside it, two out is fine.
     let b = Battle::on(&walled(None), vec![1, 0, 0], 0);
-    assert!(b.can_deploy(Troop::Fighter, 18, 15).is_ok());
+    assert!(b.can_deploy(Troop::Fighter, 18, 14).is_ok());
+    assert!(b.can_deploy(Troop::Fighter, 18, 15).is_err());
     assert!(b.can_deploy(Troop::Fighter, 18, 16).is_err());
     // Raider Outpost rings its Keep; the Bandit Camp is open.
     assert!(level_plan(1).iter().any(|p| p.kind == Kind::Wall));

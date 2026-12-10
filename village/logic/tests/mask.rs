@@ -32,15 +32,11 @@ fn mask_has_no_duplicates_and_matches_can_deploy() {
         }
         assert_eq!(cover, seen, "bot {}: strips cover exactly the mask, once", b.id);
         worst = worst.max(tiles.len());
-        let wall = |x: i32, z: i32| battle.targets.iter().any(|t| t.kind == Kind::Wall && t.alive() && t.x == x && t.z == z);
+        // Battle round 6: walls are in the mask too (their ring), so no exception.
         for z in 0..GRID {
             for x in 0..GRID {
                 let refused = matches!(battle.can_deploy(Troop::Fighter, x, z), Err(e) if e.starts_with("Too close"));
                 let masked = seen[(z * GRID + x) as usize] == 1;
-                if wall(x, z) && !masked {
-                    assert!(refused, "bot {}: a standing wall's tile {x},{z} is refused", b.id);
-                    continue;
-                }
                 assert_eq!(masked, refused, "bot {}: tile {x},{z} masked={masked} but refused={refused}", b.id);
             }
         }
