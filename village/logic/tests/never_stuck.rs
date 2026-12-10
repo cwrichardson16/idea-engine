@@ -41,8 +41,8 @@ fn permutations(items: &[Kind]) -> Vec<Vec<Kind>> {
 
 /// Plays a spender who buys, every few seconds, the first thing in `order`
 /// they can afford (spending the start in that order, wanted or not), collects
-/// everything, and trains a Spearman as soon as one can be queued. Returns when
-/// a Spearman stood in the army, if it did within `limit`.
+/// everything, and trains a Footman as soon as one can be queued. Returns when
+/// a Footman stood in the army, if it did within `limit`.
 fn first_troop(order: &[Kind], limit: u64) -> Option<u64> {
     let mut t = Town::new();
     let mut now = 0;

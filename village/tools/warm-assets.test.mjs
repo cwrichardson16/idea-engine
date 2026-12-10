@@ -20,16 +20,20 @@ test("app.json carries tools/warm-assets.js exactly (run bun tools/sync-device-c
   expect(/<!--|<\/script/i.test(source)).toBe(false);
 });
 
-test("its models are Game::ASSETS (ANIMATED) and its texture is theirs", () => {
-  const animated = [...lib.match(/pub const ANIMATED: &\[&str\] = &\[([^\]]*)\]/)[1].matchAll(/"([a-z_]+)\.model"/g)].map(m => m[1]);
+test("its models are Game::ASSETS (ANIMATED) and its textures are theirs", () => {
+  const animated = [...lib.match(/pub const ANIMATED: &\[&str\] = &\[([^\]]*)\]/)[1].matchAll(/"([a-z0-9_]+)\.model"/g)].map(m => m[1]);
   const mine = JSON.parse(source.match(/var MODELS = (\[[^\]]*\]);/)[1]);
   expect(mine.sort()).toEqual(animated.sort());
-  const tex = JSON.parse(source.match(/var TEXTURE = ("[a-z_]+");/)[1]);
+  const tex = JSON.parse(source.match(/var TEXTURES = (\[[^\]]*\]);/)[1]);
+  const all = new Set();
   for (const m of animated) {
     const glb = readFileSync(resolve(village, "art", `${m}.glb`)).toString("latin1");
-    const used = [...new Set([...glb.matchAll(/textures\/([a-z_]+)\.png/g)].map(x => x[1]))];
-    expect(used, m).toEqual([tex]);
+    const used = [...new Set([...glb.matchAll(/textures\/([a-z0-9_]+)\.png/g)].map(x => x[1]))];
+    expect(used.length, m).toBe(1);
+    expect(tex, m).toContain(used[0]);
+    all.add(used[0]);
   }
+  expect([...all].sort()).toEqual([...tex].sort());
 });
 
 function page({ gpu = true, features = ["texture-compression-bc"], wasmIn = false } = {}) {
@@ -48,28 +52,28 @@ function page({ gpu = true, features = ["texture-compression-bc"], wasmIn = fals
 }
 const settle = () => new Promise(r => setTimeout(r, 5));
 
-test("nothing is asked for before app.wasm is in; then gpu_bg, the six models and the BC texture, once each", async () => {
+test("nothing is asked for before app.wasm is in; then gpu_bg, the seven models and the BC textures, once each", async () => {
   const p = page();
   await settle();
   expect(p.links.length).toBe(0);
   p.wasmArrives();
   await settle();
   const hrefs = p.links.map(l => l.href);
-  expect(hrefs).toEqual(["gpu_bg.wasm", "assets/knight.model", "assets/bowman.model", "assets/lancer.model", "assets/cutpurse.model", "assets/sapper.model", "assets/wizard.model", "assets/knight_texture.bc.tex"]);
+  expect(hrefs).toEqual(["gpu_bg.wasm", "assets/knight.model", "assets/bowman.model", "assets/lancer.model", "assets/cutpurse.model", "assets/sapper.model", "assets/wizard.model", "assets/t1a.model", "assets/knight_texture.bc.tex", "assets/t1a.bc.tex"]);
   for (const l of p.links) { expect(l.rel).toBe("preload"); expect(l.as).toBe("fetch"); expect(l.crossOrigin).toBe("anonymous"); }
   p.wasmArrives();
   p.timers.forEach(([fn]) => fn());
   await settle();
-  expect(p.links.length).toBe(8);
+  expect(p.links.length).toBe(10);
 });
 
 test("the texture follows the GPU's family: ASTC, else plain", async () => {
   const a = page({ features: ["texture-compression-astc"], wasmIn: true });
   await settle();
-  expect(a.links.at(-1).href).toBe("assets/knight_texture.astc.tex");
+  expect(a.links.slice(-2).map(l => l.href)).toEqual(["assets/knight_texture.astc.tex", "assets/t1a.astc.tex"]);
   const plain = page({ features: [], wasmIn: true });
   await settle();
-  expect(plain.links.at(-1).href).toBe("assets/knight_texture.tex");
+  expect(plain.links.slice(-2).map(l => l.href)).toEqual(["assets/knight_texture.tex", "assets/t1a.tex"]);
 });
 
 test("no WebGPU: nothing is fetched", async () => {

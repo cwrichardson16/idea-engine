@@ -52,7 +52,7 @@ fn the_training_price_table_is_classic_clash_per_level() {
 #[test]
 fn training_times_keep_clashs_last_classic_ratios() {
     let secs: Vec<u64> = TROOPS.iter().map(|t| t.train_secs()).collect();
-    // Spearman, Bowman, Lancer, Cutpurse, Sapper, Balloonist, Wizard.
+    // Footman, Bowman, Lancer, Cutpurse, Sapper, Balloonist, Wizard.
     assert_eq!(secs, [20, 24, 120, 30, 60, 120, 120]);
     assert_eq!(Troop::Balloon.train_secs(), Troop::Brute.train_secs(), "Clash had the Balloon and Giant equal");
     assert_eq!(Troop::Wizard.train_secs(), Troop::Brute.train_secs());
@@ -135,7 +135,7 @@ fn a_saved_village_with_troop_levels_and_a_queue_still_loads() {
 
 /// The page test's save (app.test.contract "Train panel: each troop's price
 /// is its level's"): Keep 4, Barracks 6, a Scholar's Hall 2, 8,000 Grain,
-/// Spearman, Lancer and Balloonist at level 2 (a contract-15 save).
+/// Footman, Lancer and Balloonist at level 2 (a contract-15 save).
 pub const LEVELLED_TRAINER: &str = "3000,8000,500,0,8;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,15,2,8,30,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###2,1,2,1,1,2";
 
 #[test]

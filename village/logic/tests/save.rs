@@ -8,7 +8,7 @@ use village_logic::heroes::{Hero, HEROES};
 use village_logic::*;
 
 /// The village with its art baked in memory: setup waits for `Game::ASSETS`
-/// (the animated Spearman), so a plain `Sim::new` never runs it. One call
+/// (the animated Footman), so a plain `Sim::new` never runs it. One call
 /// site, so the bake runs once per test binary.
 fn new_sim() -> Sim<Village> {
     exact_game::sim_with_art!(Options::default()).unwrap()
@@ -615,7 +615,7 @@ fn old_saves_decode() {
     same.taken_grain = v11.taken_grain.clone();
     match_roost(&mut same, &v11);
     assert_eq!(same, v11);
-    // v12 → v13: the Cutpurse joined. The v12 army (4 Spearmen, 3 Bowmen,
+    // v12 → v13: the Cutpurse joined. The v12 army (4 Footmen, 3 Bowmen,
     // 1 Lancer) and its research stay; the new 4th troop starts at 0 trained,
     // level 1.
     assert_eq!((v12.army.clone(), v12.troop_levels.clone()), (vec![4, 3, 1, 0, 0, 0, 0], vec![2, 1, 1, 1, 1, 1, 1]));
@@ -747,8 +747,8 @@ fn old_saves_decode() {
     assert_eq!(Town::decode(&v19_text.replace("dragonknight.3", "dragonknight.40")).unwrap().hero_level(Hero::DragonKnight), 10);
     assert!(Town::decode(&v19_text.replace("#350,1234;", "#350;")).is_none());
     // v19 → v20: the queue keeps what was paid. A v19 queue was paid the old
-    // flat prices, so its two Spearmen refund 15 each, whatever the new
-    // table says (Spearman level 2 trains for 30 now): nobody gains or loses.
+    // flat prices, so its two Footmen refund 15 each, whatever the new
+    // table says (Footman level 2 trains for 30 now): nobody gains or loses.
     assert_eq!((v19.queue.clone(), v19.queue_paid.clone()), (vec![Troop::Fighter, Troop::Fighter], vec![15, 15]));
     let v20 = Town::decode(FROZEN[20].1).unwrap();
     assert_eq!(v20.queue_paid, vec![15, 30]);

@@ -495,7 +495,7 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, Cro
   clock +600
   expect state tutStep == "10.2"
   expect state tutReveal == 2
-  expect text "tut-line" == "Train five Spearmen: tap the card five times."
+  expect text "tut-line" == "Train five Footmen: tap the card five times."
   expect tree missing "tut-skip"
   expect tree missing "guide-skip"
   expect tree missing "feedback-open"
@@ -1045,7 +1045,7 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   clock +600
   expect state tutStep == "10.2"
   expect state tutReveal == 2
-  expect text "tut-line" == "Train five Spearmen: tap the card five times."
+  expect text "tut-line" == "Train five Footmen: tap the card five times."
   expect tree missing "tut-skip"
   expect tree missing "guide-skip"
   expect tree missing "feedback-open"
