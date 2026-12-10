@@ -1247,7 +1247,8 @@ impl Battle {
     }
 
     /// Why a troop can't be dropped on tile (x, z): off the map or inside the
-    /// red border (one tile around any building).
+    /// red border (`blocks_drop`: a building's or standing wall's footprint
+    /// and the tile round it).
     pub fn can_deploy(&self, t: Troop, x: i32, z: i32) -> Result<(), String> {
         if self.over {
             return Err("The battle is over".into());
@@ -1258,20 +1259,7 @@ impl Battle {
         if self.reserve.get(t.index()).copied().unwrap_or(0) == 0 {
             return Err(format!("No {} left", t.plural()));
         }
-        // A wall blocks only its own tile (a standing one); buildings a
-        // one-tile border round them.
-        let blocked = self.targets.iter().any(|b| {
-            let s = b.kind.size();
-            // A trap is hidden: it never blocks a drop (it may fire on it).
-            if b.kind.is_trap() {
-                return false;
-            }
-            if b.kind == Kind::Wall {
-                return b.alive() && x == b.x && z == b.z;
-            }
-            x >= b.x - 1 && x < b.x + s + 1 && z >= b.z - 1 && z < b.z + s + 1
-        });
-        if blocked {
+        if self.targets.iter().any(|b| blocks_drop(b, x, z)) {
             return Err("Too close: drop outside the red border".into());
         }
         Ok(())
@@ -1367,7 +1355,33 @@ impl Battle {
             // Flying troops go straight over them (Clash's Balloon).
             let mut waypoint = None;
             if !self.units[i].troop.flies() && walls.iter().any(|&w| w != 0) {
-                let stuck = self.units[i].wall.map(|w| w as usize).filter(|&w| self.targets[w].alive());
+                let mut stuck = self.units[i].wall.map(|w| w as usize).filter(|&w| self.targets[w].alive());
+                // Battle round 6 (owner: "an open wall was broken right next
+                // to them but they were breaking the wall next to that"): a
+                // troop at a wall looks again each tick; when a gap now makes
+                // walking the cheaper way in, it leaves the wall and walks.
+                // Only when the whole cheapest way in from here crosses no
+                // wall: a ranged troop a step back from its wall (whose next
+                // step is a walk toward it) keeps hitting it.
+                if stuck.is_some() {
+                    let u = &self.units[i];
+                    let field = paths.field(ti, &self.targets[ti]);
+                    let (mut x, mut z) = (u.x, u.z);
+                    let mut open = false;
+                    for _ in 0..4 * GRID {
+                        match next_tile(&walls, field, x, z) {
+                            Some(Step::Walk(nx, nz)) => (x, z) = (nx, nz),
+                            Some(Step::Wall(_)) => break,
+                            None => {
+                                open = true;
+                                break;
+                            }
+                        }
+                    }
+                    if open {
+                        stuck = None;
+                    }
+                }
                 self.units[i].wall = stuck.map(|w| w as u32);
                 if let Some(w) = stuck {
                     ti = w;
@@ -1778,6 +1792,42 @@ impl Battle {
     }
 }
 
+/// Battle round 6 (owner 12-09: "every building no matter what … one
+/// square out of red, walls included"): the no-drop rule that `can_deploy`
+/// (and so the referee) and the red border both use. Tile (x, z) is closed by
+/// `t` when it is on `t`'s footprint or the one-tile ring round it, for every
+/// building and every standing wall piece; so a gap of two tiles or less
+/// between two of them is closed all the way across, and three or more
+/// leaves the middle open. The area is fixed when the raid starts (Clash):
+/// a building or wall piece destroyed mid-raid keeps its ring (every target
+/// stays in `targets` once down), so nothing opens up. A hidden trap never
+/// closes anything. No fill: open ground more than a tile from everything
+/// stays open, even inside walls.
+pub fn blocks_drop(t: &Target, x: i32, z: i32) -> bool {
+    if t.kind.is_trap() {
+        return false;
+    }
+    let s = t.kind.size();
+    x >= t.x - 1 && x < t.x + s + 1 && z >= t.z - 1 && z < t.z + s + 1
+}
+
+/// Every tile's `blocks_drop` at once (the red border), by `z * GRID + x`.
+pub fn no_drop_grid(targets: &[Target]) -> Vec<bool> {
+    let mut on = vec![false; (GRID * GRID) as usize];
+    for t in targets {
+        if t.kind.is_trap() {
+            continue;
+        }
+        let s = t.kind.size();
+        for z in (t.z - 1).max(0)..(t.z + s + 1).min(GRID) {
+            for x in (t.x - 1).max(0)..(t.x + s + 1).min(GRID) {
+                on[(z * GRID + x) as usize] = true;
+            }
+        }
+    }
+    on
+}
+
 impl Battle {
     /// Each tile's standing wall (target index + 1; 0 for none), by `z * GRID + x`.
     pub fn wall_grid(&self) -> Vec<u32> {
@@ -1939,12 +1989,14 @@ pub fn way_in(walls: &[u32], target: &Target) -> Vec<u32> {
             continue;
         }
         let (x, z) = (at % g, at / g);
-        // Leaving a wall tile toward the outside costs its crossing.
-        let extra = if wall_at(walls, x, z) != 0 { WALL_DETOUR * STRAIGHT } else { 0 };
         for (dx, dz, step) in NEIGHBOURS {
             if !can_step(walls, x, z, dx, dz) {
                 continue;
             }
+            // Battle round 6: a wall tile's own cost holds its crossing (it
+            // used to be added only past it), so a troop beside both a wall
+            // and an open gap sees the wall as dearer and walks the gap.
+            let extra = if wall_at(walls, x + dx, z + dz) != 0 { WALL_DETOUR * STRAIGHT } else { 0 };
             let n = (z + dz) * g + x + dx;
             let nc = c + step + extra;
             if nc < cost[n as usize] {

@@ -94,7 +94,9 @@ fn a_fixed_seed_battle_gives_the_same_result_values() {
 /// and raised to level 2: 613 ticks, one troop fewer lost.
 /// Re-pinned 2026-12-02 (camps-full): Clash's map 3 exactly (2 Ballistas
 /// L1, 66 L1 walls, a hut, a Powder Keg) in our own core layout: 573 ticks.
-const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 573, 3, 100, 1500, 1500, 33);
+/// Re-pinned 2026-12-09 (battle round 6: a wall tile costs its crossing,
+/// troops walk an open gap beside a wall): 566 ticks.
+const FIXED_BATTLE: (End, u32, u8, u32, u32, u32, usize) = (End::Destroyed, 566, 3, 100, 1500, 1500, 33);
 
 // ---- The fixed strategy ----
 

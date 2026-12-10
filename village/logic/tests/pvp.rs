@@ -509,7 +509,8 @@ fn raid_and_return_home(sim: &mut Sim<Village>, raid: &str, who: &str, gold: u32
     sim.run(100.0);
     let id = until(sim, "match", "100,0");
     net(sim, &format!("{id}\tok\t1\t{raid}\t{who}\t1\t120\t24\t6\t5\t4000\t4000\t{PLAN}"));
-    assert!(hud_now(sim).raiding && hud_now(sim).raid_camp == who);
+    // Battle round 6: a "Resident NNNN" opponent shows a village name.
+    assert!(hud_now(sim).raiding && hud_now(sim).raid_camp == village_logic::bots::village_name(who));
     sim.post("tap 0 10");
     sim.run(100.0);
     let id = until(sim, "begin", "100,0");

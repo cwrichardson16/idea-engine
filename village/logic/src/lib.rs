@@ -889,6 +889,8 @@ pub struct Hud {
     pub raid_mask_strips: u32,
     pub raid_mask_overlap: u32,
     pub raid_mask_flash: bool,
+    /// Battle round 6: the straight runs of the no-drop outline (0: none drawn).
+    pub raid_mask_edges: u32,
     pub has_result: bool,
     pub result_stars: u32,
     pub result_percent: u32,
@@ -1129,6 +1131,13 @@ impl Game for Village {
         heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
         for e in heroes {
             p.insert(e, fight::hero_skin());
+        }
+        // The tour's defence (polish 5): a fallen thief fades out.
+        let fading: Vec<(Entity, f32)> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| {
+            f.units.iter().zip(&f.fade).filter(|(_, k)| **k < 1.0).map(|(e, k)| (*e, *k)).collect()
+        });
+        for (e, k) in fading {
+            p.insert(e, Opacity(k));
         }
         // Placing or moving (owner 2026-12-03 #10): everything else goes
         // see-through, so the piece in hand can go exactly where it is wanted.
@@ -1569,25 +1578,53 @@ pub const FADED: f32 = 0.35;
 /// How long a refused drop shows the no-drop mask bright.
 pub const MASK_FLASH_MS: u64 = 1200;
 
-/// A raid's no-drop tiles, each once, by row then column: the one-tile
-/// border round every building that scores, as `Battle::can_deploy` refuses
-/// a troop there (a standing wall blocks only its own tile and draws none;
-/// a hidden trap never blocks). Drawing only: the rule lives in `can_deploy`.
-pub fn no_drop_tiles(targets: &[(Kind, i32, i32)]) -> Vec<(i32, i32)> {
+/// A raid's no-drop tiles, each once, by row then column: exactly the tiles
+/// `Battle::can_deploy` refuses as too close (`battle::no_drop_grid`: every
+/// building's and standing wall's footprint and the ring round it; a hidden
+/// trap never blocks). Drawing only: the rule lives in battle.rs.
+pub fn no_drop_tiles(targets: &[battle::Target]) -> Vec<(i32, i32)> {
+    let on = battle::no_drop_grid(targets);
+    (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
+}
+
+/// Battle round 6: the no-drop area's outline, merged. Every tile side
+/// between a no-drop tile and a free one (or the map's edge), joined into
+/// straight runs: (`along_x`, line, first, length). A run along x lies on the
+/// line z = `line` from x = `first`; one along z on x = `line` from z = `first`.
+/// One outline round the whole area: no edge inside it, none twice.
+pub fn mask_outline(strips: &[(i32, i32, i32)]) -> Vec<(bool, i32, i32, i32)> {
     let mut on = vec![false; (GRID * GRID) as usize];
-    for &(kind, x, z) in targets {
-        if !kind.scores() {
-            continue;
+    for &(x, z, n) in strips {
+        for t in x..x + n {
+            on[(z * GRID + t) as usize] = true;
         }
-        let s = kind.size();
-        for tz in (z - 1).max(0)..(z + s + 1).min(GRID) {
-            for tx in (x - 1).max(0)..(x + s + 1).min(GRID) {
-                on[(tz * GRID + tx) as usize] = true;
+    }
+    let at = |x: i32, z: i32| (0..GRID).contains(&x) && (0..GRID).contains(&z) && on[(z * GRID + x) as usize];
+    let mut out: Vec<(bool, i32, i32, i32)> = Vec::new();
+    for along_x in [true, false] {
+        for line in 0..=GRID {
+            let mut run: Option<(i32, i32)> = None;
+            for k in 0..=GRID {
+                // Along x: the side between rows line - 1 and line at column k;
+                // along z: between columns line - 1 and line at row k.
+                let edge = k < GRID && if along_x { at(k, line) != at(k, line - 1) } else { at(line, k) != at(line - 1, k) };
+                match (edge, run) {
+                    (true, None) => run = Some((k, 1)),
+                    (true, Some((s, n))) => run = Some((s, n + 1)),
+                    (false, Some((s, n))) => {
+                        out.push((along_x, line, s, n));
+                        run = None;
+                    }
+                    (false, None) => {}
+                }
             }
         }
     }
-    (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
+    out
 }
+
+/// How wide the red outline is drawn (tiles).
+pub const MASK_LINE: f32 = 0.12;
 
 /// The mask's strips: each run of side-by-side tiles in a row as
 /// (first x, z, length). Strips never overlap; together they cover each tile once.
@@ -1612,14 +1649,13 @@ pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
     if b.over || spell || f.defend {
         return None;
     }
-    let targets: Vec<(Kind, i32, i32)> = b.targets.iter().map(|t| (t.kind, t.x, t.z)).collect();
     let flash = now < w.resource::<Ui>().mask_flash_until;
-    Some((mask_strips(&no_drop_tiles(&targets)), flash))
+    Some((mask_strips(&no_drop_tiles(&b.targets)), flash))
 }
 
-/// Draws the no-drop mask: faint, see-through red strips just over the
-/// ground, one per run of blocked tiles (bright for a moment after a refused
-/// drop). Redrawn only when it changes.
+/// Draws the no-drop mask: a very faint red wash over the area and one
+/// merged red outline round it (Clash's border), just over the ground; both
+/// bright for a moment after a refused drop. Redrawn only when it changes.
 fn draw_mask(w: &mut World, now: u64) {
     let mask = raid_mask(w, now);
     let sig = match &mask {
@@ -1636,14 +1672,24 @@ fn draw_mask(w: &mut World, now: u64) {
     let mut parts = Vec::new();
     if let Some((strips, flash)) = mask {
         let half = GRID as f32 / 2.0;
-        let (alpha, glow) = if flash { (0.5, 0.45) } else { (0.2, 0.18) };
-        for (x, z, n) in strips {
+        let (alpha, glow) = if flash { (0.32, 0.4) } else { (0.1, 0.12) };
+        for &(x, z, n) in &strips {
             let cx = x as f32 + n as f32 / 2.0 - half;
             let cz = z as f32 + 0.5 - half;
             parts.push(w.spawn((
                 Transform::at(cx, 0.02, cz),
                 Mesh::plane(n as f32, 1.0),
                 Material::hex("#e53935").emissive(glow, 0.03, 0.03).alpha(alpha),
+            )));
+        }
+        let (line_alpha, line_glow) = if flash { (1.0, 0.8) } else { (0.85, 0.45) };
+        for (along_x, line, first, n) in mask_outline(&strips) {
+            let (len, at) = (n as f32 + MASK_LINE, first as f32 + n as f32 / 2.0 - half);
+            let (cx, cz, sx, sz) = if along_x { (at, line as f32 - half, len, MASK_LINE) } else { (line as f32 - half, at, MASK_LINE, len) };
+            parts.push(w.spawn((
+                Transform::at(cx, 0.03, cz),
+                Mesh::plane(sx, sz),
+                Material::hex("#ff3b30").emissive(line_glow, 0.05, 0.04).alpha(line_alpha),
             )));
         }
     }
@@ -2623,15 +2669,26 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
     let raid = fight::active(w) && !tut::defending(w);
     let defend_aim = tut::defence_aim(w);
     let cam_home = if defend_aim.is_none() { w.resource::<tut::Tut>().cam_home } else { None };
+    // Polish 5: the zoom it had before the defence (the fight is framed
+    // closer, `DEFEND_ZOOM`, and eases back to it after).
+    let cam_zoom = w.resource::<tut::Tut>().cam_zoom;
     if let Some(h) = cam_home {
         let at = {
             let v = w.resource::<CamView>();
-            (v.pan_x, v.pan_z)
+            (v.pan_x, v.pan_z, v.zoom)
         };
-        if at == h {
-            w.resource_mut::<tut::Tut>().cam_home = None;
+        if (at.0, at.1) == h && cam_zoom.is_none_or(|z| at.2 == z) {
+            let mut t = w.resource_mut::<tut::Tut>();
+            t.cam_home = None;
+            t.cam_zoom = None;
         }
     }
+    let defend_zoom = match (defend_aim.is_some(), cam_zoom) {
+        // A scripted shot (no pinch can reach it): it may come closer than a hand's ZOOM_MIN.
+        (true, Some(z)) => Some((z * tut::DEFEND_ZOOM).max(tut::DEFEND_ZOOM_MIN)),
+        (false, Some(z)) if cam_home.is_some() => Some(z),
+        _ => None,
+    };
     let raid_fit = w.resource::<fight::Fight>().battle.as_ref().filter(|_| raid).map(|b| zoom_to_fit(b.targets.iter().filter(|t| !t.kind.is_trap()).map(|t| (t.x, t.z, t.kind.size()))));
     // The tour's end (12.1) eases the home view a little wider.
     let wide = if w.resource::<tut::Tut>().wide { tut::WIDE } else { 1.0 };
@@ -2677,7 +2734,7 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
             v.trail.clear();
             v.zoom = target;
         }
-        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target);
+        v.active = pressed || raid || v.vel != Vec2::ZERO || (v.auto && v.zoom != target) || defend_zoom.is_some_and(|z| v.zoom != z);
         // Two fingers: zoom by how far apart they are, about their midpoint.
         if fingers.len() >= 2 {
             let (a, b) = (fingers[0].position, fingers[1].position);
@@ -2789,6 +2846,10 @@ fn steer(w: &mut World, input: &Input, owned: &[u64]) {
         if wheel != 0.0 {
             v.zoom = (v.zoom * (1.0 + wheel * 0.0015)).clamp(ZOOM_MIN, ZOOM_MAX);
             v.auto = false;
+        } else if let Some(z) = defend_zoom {
+            // The tour's defence: ease in on the fight, then back out.
+            let d = z - v.zoom;
+            v.zoom = if d.abs() < 0.002 { z } else { v.zoom + d * 0.06 };
         } else if v.auto && !pressed && v.grab.is_none() && v.zoom != target {
             // Ease (about a second) toward the village's own zoom.
             let d = target - v.zoom;
@@ -5991,6 +6052,7 @@ fn raid_hud(w: &World) -> Hud {
             m.iter().flat_map(|&(x, z, n)| (x..x + n).map(move |t| (t, z))).filter(|t| !seen.insert(*t)).count() as u32
         }),
         raid_mask_flash: raid_mask(w, now_ms(w)).is_some_and(|(_, f)| f),
+        raid_mask_edges: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| mask_outline(&m).len() as u32),
         has_result: f.result.is_some(),
         result_stars: u32::from(r.stars),
         result_percent: r.percent,

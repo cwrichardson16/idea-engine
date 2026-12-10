@@ -59,6 +59,14 @@ pub struct Fight {
     /// The defence's scripted drops: (battle tick, x, z), in order; each lands
     /// once its tick comes.
     pub script: Vec<(u32, i32, i32)>,
+    /// Ticks the defence has run on since its battle ended (the last thief
+    /// fading out, polish 5).
+    pub held: u32,
+    /// Per drawn troop in the defence: the ticks since it fell (0: standing),
+    /// and its opacity (1 solid; a fallen thief fades out, polish 5). Drawing
+    /// only; `Village::present` writes the opacity.
+    pub fell: Vec<u32>,
+    pub fade: Vec<f32>,
 }
 
 /// A defence that turns to its target: the parts that turn (the whole
@@ -636,7 +644,14 @@ fn defend_step(w: &mut World) {
     }
     let (over, held) = (b.over, b.destroyed() == 0);
     f.script = left;
-    if !over {
+    // Polish 5: once it is over, the last thief still fades out before the
+    // defence ends (the battle itself no longer steps).
+    if over && f.held < crate::tut::DEFEND_FADE_FROM + crate::tut::DEFEND_FADE_TICKS {
+        f.held += 1;
+    } else if over {
+        f.held = 0;
+    }
+    if !over || f.held > 0 {
         drop(f);
         w.busy("battle");
         return;
@@ -775,9 +790,50 @@ pub fn draw_units(w: &mut World) {
     }
     flyers = units_fly;
     let mut f = w.resource_mut::<Fight>();
+    // A fallen troop lies a moment, then fades out and is gone: one way for
+    // the tour's defence (polish 5, its own short timing) and every raid
+    // (battle round 6: about 2 s, then 1 s).
+    let (lie, over) = if f.defend { (crate::tut::DEFEND_FADE_FROM, crate::tut::DEFEND_FADE_TICKS) } else { (BODY_LIE_TICKS, BODY_FADE_TICKS) };
+    let mut fell = std::mem::take(&mut f.fell);
+    fell.resize(acts.len(), 0);
+    let fade: Vec<f32> = acts
+        .iter()
+        .zip(fell.iter_mut())
+        .map(|(a, n)| {
+            if a.0 != Act::Dead {
+                *n = 0;
+                return 1.0;
+            }
+            *n = n.saturating_add(1);
+            body_fade(*n, lie, over)
+        })
+        .collect();
+    f.fell = fell;
+    // Gone for good: under the ground, so no shadow or balloon is left either.
+    let gone: Vec<Entity> = drawn.iter().zip(&fade).filter(|(_, k)| **k <= 0.0).map(|(e, _)| *e).collect();
+    f.fade = fade;
+    drop(f);
+    for e in gone {
+        if let Some(mut t) = w.get_mut::<Transform>(e) {
+            t.position.y = -30.0;
+        }
+    }
+    let mut f = w.resource_mut::<Fight>();
     f.units = drawn;
     f.acts = acts;
     f.flyers = flyers;
+}
+
+/// Battle round 6 (owner 12-09): a fallen troop in a raid lies still this
+/// many draws (2 s), then fades out over `BODY_FADE_TICKS` (1 s), leaving nothing.
+pub const BODY_LIE_TICKS: u32 = 2 * TPS;
+pub const BODY_FADE_TICKS: u32 = TPS;
+
+/// A fallen troop's opacity `n` draws after it fell: solid while it lies
+/// (`lie` draws), then down to nothing over `over` draws.
+pub fn body_fade(n: u32, lie: u32, over: u32) -> f32 {
+    let k = n.saturating_sub(lie) as f32 / over.max(1) as f32;
+    (1.0 - k).clamp(0.0, 1.0)
 }
 
 /// Bar sizes in world units: a building's bar is most of its width, a troop's

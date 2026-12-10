@@ -7,6 +7,7 @@
 //   - no two intersect (beyond ALLOW, each entry explained),
 //   - none extends off screen,
 //   - no text is under 11 px as drawn (font size times any scale).
+//   - on the raid's troop bar and the Train Army window (noClip), no label is cut off.
 // Something under an open window (a full-screen dim, a panel) counts as hidden, not as an overlap.
 // It writes <out>/<state>-<w>.png and <out>/report.json, prints each problem, and exits 1 on any:
 // tools/release-build.sh runs it on the release dist, so a collision fails the build.
@@ -47,6 +48,21 @@ const now = () => Date.now();
 // troops yet (TOUR10); and five Spearmen trained (TOUR11).
 const TOUR10 = readFileSync(join(village, "tools/fixtures/tour10.txt"), "utf8").trim();
 const TOUR11 = readFileSync(join(village, "tools/fixtures/tour11.txt"), "utf8").trim();
+// Battle round 6 (polish 5 verifier): a Keep 8 village with every troop kind, a spell and the
+// Dragon Knight trained, for the raid bar at its fullest.
+const ARMY8 = readFileSync(join(village, "tools/fixtures/keep8-army.txt"), "utf8").trim();
+// A PvP base for Find a Match (the server is stubbed: production is never asked).
+const MATCH = { ok: true, raid: "aaaaaaaa-0000-4000-8000-000000000001", name: "Resident 5254", keep: 8, trophies: 1018, offer_win: 43, offer_lose: 11, cost: 1500, gold: 627500, grain: 521850,
+  plan: [{ kind: "townhall", level: 8, x: 20, z: 20, gold: 300000, grain: 300000 }, { kind: "goldstorage", level: 9, x: 14, z: 20, gold: 327500, grain: 0 }, { kind: "elixirstorage", level: 9, x: 27, z: 20, gold: 0, grain: 221850 }, { kind: "cannon", level: 6, x: 20, z: 14, gold: 0, grain: 0 }, { kind: "wall", level: 5, x: 18, z: 18, gold: 0, grain: 0 }, { kind: "wall", level: 5, x: 19, z: 18, gold: 0, grain: 0 }] };
+async function taps(p, ids) {
+  for (const t of ids) {
+    await p.waitForSelector(`[data-testid="${t}"]`, { state: "visible", timeout: 30000 });
+    await p.click(`[data-testid="${t}"]`, { timeout: 15000 });
+    await p.waitForTimeout(900);
+  }
+  await p.waitForSelector('[data-testid="deploy-row"]', { state: "visible", timeout: 30000 });
+  await p.waitForTimeout(1500);
+}
 // The tour's taps from Play (each waits for its target, then for the step to move on).
 const TOUR = ["tut-pill", "tut-pill", "shop-open", "buy-cannon", "place", "finish-confirm", "tut-pill", "DEFENCE", "tut-pill", "shop-open", "buy-goldstorage", "place", "finish-confirm", "tut-pill"];
 function tour(taps) {
@@ -68,11 +84,6 @@ function tour(taps) {
     await p.waitForTimeout(1500);
   };
 }
-// Onboarding B's tut-deploy and tut-training are the first screens here to show the raid's troop bar
-// and the Train Army window. Their 9-10 px labels are main's sizes (a follow-up outside the tour), so on
-// those two screens only, small-text findings on these elements are not counted. Overlaps always count.
-const OLD_DEPLOY = [/^troop-\d+ /];
-const OLD_ARMY = [/^train-level-[a-z]+ /, /^locked-[a-z]+ /, /^train-next-line /, /^queue-empty /, /^train-[a-z]+ "(1|20s)"$/];
 const STATES = [
   // The moment between Play and the village's first frame, for a brand-new player (verifier, wave 4:
   // the Keep ring said "0", the Build tag "0/0", and the Welcome guide covered the loading line).
@@ -105,11 +116,16 @@ const STATES = [
   { name: "tut-shoplist", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 10)) },
   // Onboarding C: the live defence (C2 proof 5), opened afresh at each size so the band is up.
   { name: "tut-defence", kept: { guideSeen: false }, server: "ok", tour: true, perSize: true, mustShow: ["defend-band"], after: tour(TOUR.slice(0, 7)) },
-  { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 14)), oldUi: OLD_DEPLOY },
+  { name: "tut-deploy", kept: { guideSeen: false }, server: "ok", tour: true, noClip: true, after: tour(TOUR.slice(0, 14)) },
   // Later beats resume from a kept village at that point (B5 resume), with the step kept too.
-  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500, oldUi: OLD_ARMY },
+  { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500, noClip: true },
   { name: "tut-study", kept: { guideSeen: false, tutStep: "11.2", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
   { name: "tut-reveal", kept: { guideSeen: false, tutStep: "12.1", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
+  // Battle round 6 (polish 5 verifier): the raid bar with a full army, scouting a PvP base (Next and
+  // End at the right) and in a campaign raid (Surrender, and the hero's card), each also scrolled to
+  // its end: no name cut off, no card under End or Surrender.
+  { name: "raid-pvp-army", kept: { village: () => `${ARMY8}@${now()}` }, noClip: true, scrollEnd: "deploy-row", mustShow: ["pvp-end", "spell-0"], after: async (p) => { await taps(p, ["raid-open", "attack-multiplayer"]); } },
+  { name: "raid-camp-army", kept: { village: () => `${ARMY8}@${now()}` }, noClip: true, scrollEnd: "deploy-row", mustShow: ["surrender"], after: async (p) => { await taps(p, ["raid-open", "attack-campaign", "camp-attack"]); } },
 ];
 const SIZES = [[667, 375], [844, 390], [1440, 900]];
 // Shown before the first frame they would read 0 (or, the guide, cover the loading line).
@@ -155,6 +171,7 @@ const stub = (path, events) => path.startsWith("/functions/v1/join") ? { email: 
   : path.includes("/rpc/get_state") ? { save: null, events: events ?? [], pvp: { trophies: 120, shield_until: null, keep: 5, unseen_defenses: 0 } }
   : path.includes("/rpc/put_save") ? { ok: true, version: 1 }
   : path.includes("/rpc/defense_log") ? { ok: true, rows: [] }
+  : path.includes("/rpc/find_match") ? MATCH
   : { ok: true };
 
 // ---- What the page shows, measured inside it.
@@ -283,12 +300,57 @@ async function check(state, page, [w, h]) {
   const shot = join(OUT, `${state.name}-${w}.png`);
   await page.screenshot({ path: shot });
   const m = await page.evaluate(measure);
-  const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a)))
-    && !(p.kind === "small-text" && (state.oldUi ?? []).some(r => r.test(p.a))));
+  const problems = m.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))));
+  // Polish 5: on the raid's troop bar and the Train Army window no label is cut off (its text
+  // wider or taller than its box while the box hides the rest).
+  if (state.noClip) {
+    const cut = await page.evaluate(() => [...document.querySelectorAll("#exact-root *")].filter(e => {
+      if (![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) return false;
+      const r = e.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return false;
+      const s = getComputedStyle(e);
+      const hides = s.overflow !== "visible" || s.textOverflow === "ellipsis";
+      return hides && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+    }).map(e => `${e.closest("[data-testid]")?.getAttribute("data-testid") ?? "?"} "${e.textContent.trim().slice(0, 40)}"`));
+    for (const a of cut) problems.push({ kind: "clipped", a });
+  }
   // A state that must show something (the defence's band): it is there, or the screen is wrong.
   for (const id of state.mustShow ?? []) {
     const on = await page.evaluate(i => [...document.querySelectorAll(`[data-testid="${i}"]`)].some(e => e.getBoundingClientRect().width > 0), id);
     if (!on) problems.push({ kind: "missing", a: `${id} not shown` });
+  }
+  // Battle round 6: a scrolling row measured again at its far end (the last card fully in view).
+  if (state.scrollEnd) {
+    const moved = await page.evaluate(id => { const r = document.querySelector(`[data-testid="${id}"]`); if (!r) return false; r.scrollLeft = r.scrollWidth; return r.scrollWidth > r.clientWidth; }, state.scrollEnd);
+    if (moved) {
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(OUT, `${state.name}-${w}-scrolled.png`) });
+      const m2 = await page.evaluate(measure);
+      for (const p of m2.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))))) problems.push({ ...p, a: `${p.a} (scrolled)` });
+    }
+    // Every card can be seen whole: once scrolled to it, it lies inside the row's window, and the
+    // window ends before any other button (End, Next, Surrender) starts.
+    const under = await page.evaluate(id => {
+      const row = document.querySelector(`[data-testid="${id}"]`);
+      if (!row) return [`${id} not shown`];
+      const rr = row.getBoundingClientRect();
+      const out = [];
+      for (const b of document.querySelectorAll("button")) {
+        if (row.contains(b) || b.closest('[data-testid="deploy"]')) continue;
+        const q = b.getBoundingClientRect();
+        if (q.width < 1 || q.height < 1) continue;
+        const w = Math.min(q.right, rr.right) - Math.max(q.left, rr.left), h = Math.min(q.bottom, rr.bottom) - Math.max(q.top, rr.top);
+        if (w > 0 && h > 0) out.push(`${b.closest("[data-testid]")?.getAttribute("data-testid") ?? "button"} over the ${id} (${Math.round(w)} px)`);
+      }
+      for (const c of row.children) {
+        c.scrollIntoView({ inline: "nearest", block: "nearest" });
+        const q = c.getBoundingClientRect(), r2 = row.getBoundingClientRect();
+        if (q.left < r2.left - 1 || q.right > r2.right + 1) out.push(`${c.getAttribute("data-testid") ?? "card"} can't be scrolled fully into view`);
+      }
+      row.scrollLeft = 0;
+      return out;
+    }, state.scrollEnd);
+    for (const a of under) problems.push({ kind: "under", a });
   }
   if (state.loading) {
     // Still loading (the first frame never came), and nothing that would read 0 or cover the line.

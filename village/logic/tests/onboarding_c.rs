@@ -143,8 +143,10 @@ fn the_defence_is_the_village_with_no_loot_and_three_cutpurses() {
     let drops = tut::defence_drops(&b, mid, tut::DEFEND_SIDE, tut::DEFEND_RUN, tut::DEFEND_SPACING, tut::DEFEND_START);
     assert_eq!(drops.len(), 3);
     for &(_, x, z) in &drops {
-        assert!(x as f32 > mid.0 + 9.0, "the tour's thieves run in from the east, beyond the bolt's reach");
-        let d = ((x as f32 + 0.5 - mid.0).powi(2) + (z as f32 + 0.5 - mid.1).powi(2)).sqrt();
+        let (ex, ez) = (x as f32 + 0.5 - mid.0, z as f32 + 0.5 - mid.1);
+        let d = (ex * ex + ez * ez).sqrt();
+        assert!(ex > 0.0 && ez < 0.0, "the tour's thieves run in from +x, -z (the screen's right): drop {x},{z}");
+        assert!(d > 9.0 + 3.0, "drop {x},{z} is {d:.1} tiles out: not a few steps beyond the bolt's 9-tile reach");
         assert!(d <= tut::DEFEND_RUN as f32, "drop {x},{z} is {d:.1} tiles out");
     }
     // The generic ring (every side) lands inside the bolt's reach.
@@ -307,12 +309,12 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
     let cards = painted(&sim);
     assert!(!cards.is_empty(), "no painted building to watch");
     assert_eq!(before.iter().map(|d| d.0).collect::<Vec<_>>(), own, "the village isn't drawn before the defence");
-    let pan0 = {
+    let (pan0, zoom0) = {
         let v = sim.world().resource::<CamView>();
-        (v.pan_x, v.pan_z)
+        ((v.pan_x, v.pan_z), v.zoom)
     };
     sim.post("tut defend");
-    let (mut frames, mut turned, mut moved) = (0, false, false);
+    let (mut frames, mut turned, mut moved, mut closest) = (0, false, false, zoom0);
     for _ in 0..(14 * 30) {
         sim.run(1000.0 / 30.0);
         frames += 1;
@@ -325,6 +327,7 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
             turned |= !w.resource::<Fight>().turrets.is_empty();
             let v = w.resource::<CamView>();
             moved |= (v.pan_x - pan0.0).abs() + (v.pan_z - pan0.1).abs() > 1.0;
+            closest = closest.min(v.zoom);
         }
     }
     assert!(!tut::defending(sim.world()), "the defence was still on after 14 s");
@@ -332,6 +335,117 @@ fn the_village_stays_drawn_every_frame_of_the_defence() {
     assert!(moved, "the camera never framed the fight");
     let v = sim.world().resource::<CamView>();
     assert!((v.pan_x - pan0.0).abs() + (v.pan_z - pan0.1).abs() < 0.05, "the camera did not come home: {:?} vs {pan0:?}", (v.pan_x, v.pan_z));
+    // Polish 5: the fight is framed closer than home, and the zoom comes back too.
+    assert!(closest < zoom0 * 0.85, "the camera never closed in on the fight: {closest} vs {zoom0}");
+    assert!((v.zoom - zoom0).abs() < 0.01, "the zoom did not come home: {} vs {zoom0}", v.zoom);
+}
+
+/// Polish 5: the camera frames the fight close. At both phone sizes, once
+/// it has glided in (1.5 s), the Ballista and every standing thief are on
+/// screen below the band and clear of the edges, and the Ballista and where
+/// the thieves land are at least 45% of the screen's width apart.
+#[test]
+fn the_camera_frames_the_fight_close_on_phones() {
+    for (vw, vh) in [(844.0, 390.0), (667.0, 375.0)] {
+        let mut sim = ballista_village();
+        sim.viewport(vw, vh);
+        sim.run(500.0);
+        let (mid, drops) = {
+            let town = sim.world().resource::<Town>();
+            let mid = tut::ballista_mid(&town).unwrap();
+            let b = tut::defence_battle(&town);
+            (mid, tut::defence_drops(&b, mid, tut::DEFEND_SIDE, tut::DEFEND_RUN, tut::DEFEND_SPACING, tut::DEFEND_START))
+        };
+        let half = GRID as f32 / 2.0;
+        let world = |x: f32, z: f32| Vec3::new(x - half, 0.3, z - half);
+        sim.post("tut defend");
+        let (mut ms, mut checked, mut apart) = (0.0, 0, f32::MAX);
+        while ms < 6_000.0 {
+            sim.run(1000.0 / 30.0);
+            ms += 1000.0 / 30.0;
+            if ms < 1_500.0 || !tut::defending(sim.world()) {
+                continue;
+            }
+            let w = sim.world();
+            let v = w.resource::<CamView>();
+            let view = Vec2::new(vw, vh);
+            let at = |p: Vec3| screen_at(view, p, &v).expect("in front of the camera");
+            let mut spots = vec![("Ballista", at(world(mid.0, mid.1)))];
+            if let Some(b) = w.resource::<Fight>().battle.as_ref() {
+                for u in b.units.iter().filter(|u| u.alive()) {
+                    spots.push(("thief", at(world(u.x as f32 / MILLI as f32, u.z as f32 / MILLI as f32))));
+                }
+            }
+            for (what, s) in &spots {
+                assert!(s.x >= 30.0 && s.x <= vw - 30.0 && s.y >= 56.0 && s.y <= vh - 20.0, "{vw}x{vh} at {ms:.0} ms: the {what} is drawn at {s:?}, off the framed fight");
+            }
+            let (_, x, z) = drops[drops.len() / 2];
+            let d = at(world(x as f32 + 0.5, z as f32 + 0.5)).distance(at(world(mid.0, mid.1)));
+            apart = apart.min(d / vw);
+            checked += 1;
+        }
+        assert!(checked > 60, "the defence was not checked long enough");
+        assert!(apart >= 0.45, "{vw}x{vh}: the Ballista and the thieves' landing are only {:.0}% of the screen apart (framed too far out)", apart * 100.0);
+        println!("{vw}x{vh}: Ballista to landing {:.0}% of the screen's width", apart * 100.0);
+    }
+}
+
+/// Polish 5: in the tour's own defence each thief runs a few tiles toward
+/// the village before it falls (never shot where it lands), every fallen
+/// thief fades out before the defence ends (bodies never wait for the end),
+/// and the whole fight, fade included, is over in under 8 s.
+#[test]
+fn the_thieves_run_in_then_fall_and_fade_and_the_fight_is_short() {
+    let mut sim = ballista_village();
+    sim.run(500.0);
+    let _ = sim.take_messages();
+    sim.post("tut defend");
+    // Per battle unit: where it landed (milli-tiles) and where it fell.
+    let mut landed: Vec<(i64, i64)> = Vec::new();
+    let mut fell: Vec<Option<(i64, i64)>> = Vec::new();
+    let mut faded_out = vec![false; 3];
+    let mut faded_before_end = 0;
+    let mut ms = 0.0;
+    let mut over_at = None;
+    while ms < 12_000.0 {
+        sim.run(1000.0 / 30.0);
+        ms += 1000.0 / 30.0;
+        {
+            let w = sim.world();
+            let f = w.resource::<Fight>();
+            if let Some(b) = f.battle.as_ref() {
+                for (i, u) in b.units.iter().enumerate() {
+                    if i >= landed.len() {
+                        landed.push((u.x, u.z));
+                        fell.push(None);
+                    }
+                    if !u.alive() && fell[i].is_none() {
+                        fell[i] = Some((u.x, u.z));
+                    }
+                }
+                for (i, k) in f.fade.iter().enumerate().take(3) {
+                    if *k <= 0.0 && !faded_out[i] {
+                        faded_out[i] = true;
+                        faded_before_end += 1;
+                    }
+                }
+            }
+        }
+        if over_at.is_none() && sim.take_messages().iter().any(|m| m == "tut defended") {
+            over_at = Some(ms);
+        }
+    }
+    let over_at = over_at.expect("the defence never said `tut defended`");
+    assert_eq!(landed.len(), 3, "three thieves land");
+    for (i, (&(x0, z0), at)) in landed.iter().zip(&fell).enumerate() {
+        let (x1, z1) = at.unwrap_or_else(|| panic!("thief {i} never fell"));
+        let run = (((x1 - x0) as f64).powi(2) + ((z1 - z0) as f64).powi(2)).sqrt() / MILLI as f64;
+        assert!(run >= 3.0, "thief {i} ran only {run:.1} tiles before falling (shot where it landed)");
+        println!("thief {i} ran {run:.1} tiles");
+    }
+    assert_eq!(faded_before_end, 3, "a fallen thief stayed on the grass until the end: {faded_out:?}");
+    assert!(over_at < 8_000.0, "the defence took {:.1} s", over_at / 1000.0);
+    println!("defence: over at {:.1} s", over_at / 1000.0);
 }
 
 #[test]
