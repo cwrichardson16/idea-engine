@@ -1359,9 +1359,25 @@ impl Battle {
                 // to them but they were breaking the wall next to that"): a
                 // troop at a wall looks again each tick; when a gap now makes
                 // walking the cheaper way in, it leaves the wall and walks.
-                if stuck.is_some() && !self.units[i].troop.flies() {
+                // Only when the whole cheapest way in from here crosses no
+                // wall: a ranged troop a step back from its wall (whose next
+                // step is a walk toward it) keeps hitting it.
+                if stuck.is_some() {
                     let u = &self.units[i];
-                    if let Some(Step::Walk(..)) = next_tile(&walls, paths.field(ti, &self.targets[ti]), u.x, u.z) {
+                    let field = paths.field(ti, &self.targets[ti]);
+                    let (mut x, mut z) = (u.x, u.z);
+                    let mut open = false;
+                    for _ in 0..4 * GRID {
+                        match next_tile(&walls, field, x, z) {
+                            Some(Step::Walk(nx, nz)) => (x, z) = (nx, nz),
+                            Some(Step::Wall(_)) => break,
+                            None => {
+                                open = true;
+                                break;
+                            }
+                        }
+                    }
+                    if open {
                         stuck = None;
                     }
                 }

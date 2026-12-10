@@ -105,12 +105,15 @@ fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
 /// Re-captured 2026-12-02 (camps-full): each camp holds its Clash map's
 /// exact buildings, walls and traps in our own layouts (camps::CAMPS);
 /// same stars and loot everywhere, new traces and times.
+/// Re-captured 2026-12-09 (battle round 6: a wall tile costs its crossing,
+/// so troops walk a gap rather than hack a wall beside it): same stars and
+/// loot, fort 792 → 824 ticks, citadel 1157 → 702, outpost-big's trace.
 const BEFORE: [(&str, &str); 5] = [
     ("bandit", "Destroyed trace=0x89bb8b1eb5a0bd61 stars=3 pct=100 gold=500 elixir=500 looted=0b11 tick=466"),
     ("outpost", "Destroyed trace=0xdf0dc30663397d5b stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=838"),
-    ("fort", "Destroyed trace=0x289fe9656172638d stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=792"),
-    ("citadel", "Destroyed trace=0x7434040c1d7326b7 stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=1157"),
-    ("outpost-big", "Destroyed trace=0xe51b49a40ebb91f stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=260"),
+    ("fort", "Destroyed trace=0x25e36feb5af459bd stars=3 pct=100 gold=1500 elixir=1500 looted=0b1111 tick=824"),
+    ("citadel", "Destroyed trace=0x72e7be18bc560459 stars=3 pct=100 gold=2500 elixir=2500 looted=0b111111 tick=702"),
+    ("outpost-big", "Destroyed trace=0xda858c11feb68f7f stars=3 pct=100 gold=500 elixir=500 looted=0b111 tick=260"),
 ];
 
 #[test]
