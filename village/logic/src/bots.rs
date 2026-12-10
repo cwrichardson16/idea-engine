@@ -843,3 +843,33 @@ fn relaid(b: &Bot, l: &basegen::Layout) -> Bot {
     bot.missing = 0;
     bot
 }
+
+/// Dev only: the village becomes the first bot's at `keep` (its buildings,
+/// levels, walls and traps where the bot has them), for looking at big bases.
+pub fn dev_village(town: &mut crate::economy::Town, keep: u8, now: u64) {
+    let Some(b) = bots().into_iter().find(|b| b.keep == keep) else { return };
+    let mut next = town.clone();
+    next.buildings.clear();
+    next.sprung.clear();
+    let mut id = next.next_id;
+    let mut add = |kind: Kind, level: u8, x: i32, z: i32, list: &mut Vec<crate::economy::Building>| {
+        list.push(crate::economy::Building { id, kind, level, x, z, mark: now, ..Default::default() });
+        id += 1;
+    };
+    let mut list = Vec::new();
+    for p in &b.buildings {
+        add(p.kind, p.level, p.x, p.z, &mut list);
+    }
+    for &(level, x, z) in &b.walls {
+        add(Kind::Wall, level, x, z, &mut list);
+    }
+    for &(kind, level, x, z, _) in &b.traps {
+        add(kind, level, x, z, &mut list);
+    }
+    next.buildings = list;
+    next.next_id = id;
+    if next.valid() {
+        *town = next;
+    }
+}
+
