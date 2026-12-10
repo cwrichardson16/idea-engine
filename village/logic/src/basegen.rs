@@ -34,6 +34,8 @@ const N: usize = (GRID * GRID) as usize;
 const ATTEMPTS: u64 = 40;
 /// Wall pieces that close a tight ring round the Keep alone.
 const KEEP_RING: usize = 20;
+/// A cut level meaning: one wall line beside the Keep only.
+const SPLIT: u8 = 9;
 
 /// A layout style. Each has a short name the Layouts screen can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -72,6 +74,8 @@ pub struct Layout {
     pub traps: Vec<(i32, i32)>,
     /// Walled areas (0 when the walls close nothing).
     pub compartments: usize,
+    /// Buildings laid in the walled core (0 when the walls close nothing).
+    pub walled: usize,
     /// The quarter turns and mirror applied at the end.
     pub turn: u8,
     pub mirror: bool,
@@ -273,8 +277,8 @@ fn cut(t: Template, level: u8, a: Cell, b: Cell) -> bool {
     let vault = (ch(a) == 0) != (ch(b) == 0);
     match (t, level) {
         (Template::Ring, 1) => (ch(a) <= 1) != (ch(b) <= 1),
-        (Template::Ring, 2) => ch(a) >= 2 && ch(b) >= 2 && a.dc == b.dc && a.dc.abs() >= 2 && straddle_r(0, 1),
-        (Template::Ring, 3) => vault,
+        (Template::Ring, 2) => vault,
+        (Template::Ring, 3) => ch(a) >= 2 && ch(b) >= 2 && a.dc == b.dc && a.dc.abs() >= 2 && straddle_r(0, 1),
         (Template::Compartments, 1) => a.dr == b.dr && (straddle_c(-2, -1) || straddle_c(1, 2)),
         (Template::Compartments, 2) => a.dc == b.dc && a.dc.abs() >= 2 && straddle_r(0, 1),
         (Template::Compartments, 3) => vault,
@@ -398,13 +402,45 @@ fn attempt(buildings: &[Kind], walls: usize, traps: &[Kind], t: Template, seed: 
         }
     }
     cells.sort_by_key(|c| (c.0, c.1));
+    {
+        // Grown one cell at a time into the most compact block (the least
+        // wall round it, the Keep near its middle), so every first n is tight.
+        let mut order: Vec<(i64, i64, Cell)> = vec![cells[0]];
+        let mut rest: Vec<(i64, i64, Cell)> = cells[1..].to_vec();
+        let noise: Vec<i64> = rest.iter().map(|_| rng.range(0, 9)).collect();
+        let mut noise_of: Vec<(Cell, i64)> = rest.iter().map(|c| c.2).zip(noise).collect();
+        noise_of.sort_by_key(|e| (e.0.dr, e.0.dc));
+        while order.len() < 49 && !rest.is_empty() {
+            let (c0, c1, r0, r1) = order.iter().fold((0, 0, 0, 0), |b, c| (b.0.min(c.2.dc), b.1.max(c.2.dc), b.2.min(c.2.dr), b.3.max(c.2.dr)));
+            let score = |c: Cell| -> i64 {
+                let touching = order.iter().any(|o| (o.2.dc - c.dc).abs() + (o.2.dr - c.dr).abs() == 1);
+                if !touching {
+                    return i64::MAX;
+                }
+                let (a0, a1, b0, b1) = (c0.min(c.dc), c1.max(c.dc), r0.min(c.dr), r1.max(c.dr));
+                let (w, h) = (i64::from(a1 - a0 + 1), i64::from(b1 - b0 + 1));
+                let filled = order.len() as i64 + 1;
+                let lean = i64::from((a0 + a1).abs() + (b0 + b1).abs());
+                let n = noise_of.iter().find(|e| e.0 == c).map_or(0, |e| e.1);
+                if t == Template::Diamond {
+                    // Ring by ring out from the Keep, each ring kept tight.
+                    i64::from(c.dc.abs() + c.dr.abs()) * 10_000 + (w + h) * 1000 + lean * 30 + n
+                } else {
+                    (w * wc).max(h * wr) * 1000 + (w * h - filled) * 100 + lean * 30 + n
+                }
+            };
+            let (i, _) = rest.iter().enumerate().map(|(i, c)| (i, score(c.2))).min_by_key(|&(i, s)| (s, i)).unwrap();
+            order.push(rest.remove(i));
+        }
+        cells = order;
+    }
 
     // Fewer buildings inside and fewer cuts until the walls cover it:
     // compartments first (most of the core inside), then one walled area.
     for min_levels in [1u8, 0] {
         let fewest = if min_levels == 1 { (inner.len() * 2 / 3).max(1) } else { 1 };
         for n_in in (fewest..=inner.len()).rev() {
-            for levels in (min_levels..=3u8).rev() {
+            for levels in [3u8, 2, 1, SPLIT, 0].into_iter().filter(|&l| l >= min_levels) {
                 for margin in [margin, 1 - margin] {
                     let chosen: Vec<Cell> = cells.iter().take(n_in).map(|c| c.2).collect();
                     if let Some(out) = build(buildings, walls, traps, t, &inner[..n_in], &chosen, Some(levels), margin, spin, shift, turn, mirror, &mut Rng(seed ^ 0x5eed)) {
@@ -522,14 +558,16 @@ fn build(
             }
             v
         };
-        let small = pairs(1).is_empty();
-        for l in 1..=levels {
+        // `SPLIT`: only that one line, for a style whose own cuts cost too much.
+        let split_only = levels == SPLIT;
+        let small = split_only || pairs(1).is_empty();
+        for l in 1..=if split_only { 1 } else { levels } {
             let before = map.clone();
             for &ca in cells {
                 for (dc, dr) in [(1, 0), (0, 1)] {
                     let cb = Cell { dc: ca.dc + dc, dr: ca.dr + dr };
                     let split = small && l == 1 && dc == 1 && ca.dc == 0;
-                    if !has(cb) || !(cut(t, l, ca, cb) || split) {
+                    if !has(cb) || !((cut(t, l, ca, cb) && !split_only) || split) {
                         continue;
                     }
                     let (a, b, cx, d) = rect(ca);
@@ -577,32 +615,37 @@ fn build(
         }
     }
     let core_walled = walls_needed > 0;
-    // Leftover pieces: a second layer outside the outer wall, side by side
-    // from the spin's side, never closing new ground.
+    // Leftover pieces: an outer layer a tile out from the outer wall (the
+    // tile between is closed by both), then pieces doubling the walls, from
+    // the spin's side round; never leaving droppable ground inside, never
+    // more than 5 walled areas.
     let mut left = walls - walls_needed;
-    let mut layers = 0;
-    while left > 0 && layers < 3 {
-        layers += 1;
+    let mut pass = 0;
+    while left > 0 && pass < 4 {
+        pass += 1;
+        let gap = pass == 1 && core_walled;
+        let wall_now = map.walls();
+        let near = |x: i32, z: i32, r: i32| (-r..=r).any(|dz| (-r..=r).any(|dx| on_map(x + dx, z + dz) && wall_now[idx(x + dx, z + dz)]));
         let mut cand: Vec<(i32, i32)> = Vec::new();
         for z in EDGE..GRID - EDGE {
             for x in EDGE..GRID - EDGE {
                 if map.what[idx(x, z)] != 0 || map.core[idx(x, z)] {
                     continue;
                 }
-                if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| on_map(x + dx, z + dz) && map.what[idx(x + dx, z + dz)] == 2) {
+                let side = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| on_map(x + dx, z + dz) && wall_now[idx(x + dx, z + dz)]);
+                if (gap && !near(x, z, 1) && near(x, z, 2)) || (!gap && side) {
                     cand.push((x, z));
                 }
             }
         }
         cand.sort_by_key(|&(x, z)| ((pang(i64::from(2 * x + 1 - kx), i64::from(2 * z + 1 - kz)) - spin).rem_euclid(4000), z, x));
-        let inside_before = walled_in(&map.walls()).iter().filter(|&&b| b).count();
         for (x, z) in cand {
             if left == 0 {
                 break;
             }
+            // A gap-ring piece must stay a tile off the walls placed this pass too.
             map.put(x, z, 1, 2);
-            let inside = walled_in(&map.walls()).iter().filter(|&&b| b).count();
-            if inside != inside_before {
+            if !map.holes().is_empty() || compartments(&map_plan(&map)) > 5 {
                 map.put(x, z, 1, 0);
                 continue;
             }
@@ -658,13 +701,15 @@ fn build(
     let (hx, hz) = (i64::from(bx1 - bx0), i64::from(bz1 - bz0));
     let m = outer.len().max(1) as i64;
     let spin_deg = (spin * 360 / 4000) as i32;
+    // How far out the buffer ring stands (tiles past the walls), so attackers walk.
+    let spread = rng.range(0, 1);
     for (j, &(_, _, bi)) in outer.iter().enumerate() {
         let s = buildings[bi].size();
         let deg = spin_deg + (j as i64 * 360 / m) as i32 + rng.range(-6, 6) as i32;
         let (c, sn) = (sin_milli(deg + 90), sin_milli(deg));
         // Out along the ray to the core's box, then a building's width on.
         let tb = [if c != 0 { hx * 1000 / c.abs() } else { i64::MAX }, if sn != 0 { hz * 1000 / sn.abs() } else { i64::MAX }].into_iter().min().unwrap();
-        let r = tb + i64::from(2 * s + 2);
+        let r = tb + i64::from(2 * s + 2) + 2 * spread;
         let (wx, wz) = (cx + r * c / 1000, cz + r * sn / 1000);
         let mut best: Option<(i64, i32, i32)> = None;
         for z in EDGE..=GRID - EDGE - s {
@@ -702,31 +747,27 @@ fn build(
                 if !map.free(x, z, s) {
                     continue;
                 }
-                // Not right beside another trap.
-                if trap_at.iter().any(|&(tx, tz)| (tx - x).abs() <= s && (tz - z).abs() <= s) {
-                    continue;
-                }
+                // Not right beside another trap, if it can be helped.
+                let crowd = if trap_at.iter().any(|&(tx, tz)| (tx - x).abs() <= s && (tz - z).abs() <= s) { 4_000_000 } else { 0 };
                 let in_core = (z..z + s).all(|zz| (x..x + s).all(|xx| map.core[idx(xx, zz)]));
                 let near_wall = (z - 1..=z + s).any(|zz| (x - 1..=x + s).any(|xx| on_map(xx, zz) && map.what[idx(xx, zz)] == 2));
                 let near_any = (z - 1..=z + s).any(|zz| (x - 1..=x + s).any(|xx| on_map(xx, zz) && map.what[idx(xx, zz)] != 0));
                 let (dx, dz) = (i64::from(2 * x + s) - i64::from(kx), i64::from(2 * z + s) - i64::from(kz));
                 let dist = dx.abs().max(dz.abs());
-                let fit = if k == Kind::AirBomb {
-                    if !in_core && core_walled {
-                        continue;
-                    }
-                    dist * 10
-                } else if inside_lane {
-                    if !in_core {
-                        continue;
-                    }
-                    adiff(pang(dx, dz), want) * 2
-                } else {
-                    if in_core || !(near_wall || (!core_walled && near_any)) {
-                        continue;
-                    }
-                    adiff(pang(dx, dz), want) * 2 + dist
-                };
+                let lane_out = !in_core && (near_wall || (!core_walled && near_any));
+                // Where it belongs first; then the other lanes; then anywhere free near the core.
+                let fit = crowd
+                    + if k == Kind::AirBomb {
+                        if in_core || !core_walled { dist * 10 } else if lane_out { 1_000_000 + dist } else { 2_000_000 + dist }
+                    } else if inside_lane {
+                        if in_core { adiff(pang(dx, dz), want) * 2 } else if lane_out { 1_000_000 + adiff(pang(dx, dz), want) * 2 + dist } else { 2_000_000 + dist }
+                    } else if lane_out {
+                        adiff(pang(dx, dz), want) * 2 + dist
+                    } else if in_core {
+                        1_000_000 + adiff(pang(dx, dz), want) * 2
+                    } else {
+                        2_000_000 + dist
+                    };
                 if best.is_none_or(|b| fit < b.0) {
                     best = Some((fit, x, z));
                 }
@@ -753,7 +794,7 @@ fn build(
     if drop_holes(&plan) != 0 || !valid(&plan) {
         return None;
     }
-    Some(Layout { template: t, buildings: bspots, walls: wall_spots, traps: tspots, compartments: compartments(&plan), turn, mirror })
+    Some(Layout { template: t, buildings: bspots, walls: wall_spots, traps: tspots, compartments: compartments(&plan), walled: if levels.is_some() { inner.len() } else { 0 }, turn, mirror })
 }
 
 /// The map's walls and buildings as a plan (levels aside), for the checks.

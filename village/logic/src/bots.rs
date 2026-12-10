@@ -794,9 +794,19 @@ pub fn bots() -> Vec<Bot> {
         let template = TEMPLATES[(j + usize::from(b.keep)) % TEMPLATES.len()];
         let kinds: Vec<Kind> = b.buildings.iter().map(|p| p.kind).collect();
         let traps: Vec<Kind> = b.traps.iter().map(|t| t.0).collect();
+        // A Keep 4+ bot with most of its walls is walled in sections: the
+        // seeds that give two or more come first, then any.
+        let full = crate::economy::WALL_COUNT[usize::from(b.keep) - 1];
+        let want = if b.keep >= 4 && b.walls.len() * 10 >= full * 8 { 2 } else { 0 };
         let mut done = None;
-        for k in 0..16u64 {
+        for (pass, k) in [want, 0].into_iter().flat_map(|w| (0..16u64).map(move |k| (w, k))) {
+            if done.is_some() {
+                break;
+            }
             let Some(l) = basegen::layout(&kinds, b.walls.len(), &traps, template, u64::from(b.id) * 1000 + k) else { continue };
+            if l.compartments < pass {
+                continue;
+            }
             let bot = relaid(&b, &l);
             let plan = bot.plan();
             let near = out.iter().filter(|o| o.keep == bot.keep).any(|o| {
@@ -806,7 +816,6 @@ pub fn bots() -> Vec<Bot> {
             });
             if !near {
                 done = Some(bot);
-                break;
             }
         }
         out.push(done.unwrap_or_else(|| Bot { missing: 1, ..b }));
