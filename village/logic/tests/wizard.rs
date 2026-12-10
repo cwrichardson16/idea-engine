@@ -172,8 +172,8 @@ fn a_save_with_too_many_mage_towers_for_its_keep_is_clamped() {
 
 #[test]
 fn the_mage_towers_bolt_hits_every_troop_near_its_target_ground_and_air() {
-    // A level 1 Mage Tower; a clump of three Spearmen and a Balloonist
-    // within 1 tile of each other, and one Spearman 2 tiles off.
+    // A level 1 Mage Tower; a clump of three Footmen and a Balloonist
+    // within 1 tile of each other, and one Footman 2 tiles off.
     let layout = [plan(Kind::MageTower, 1, 20, 20), plan(Kind::BuilderHut, 1, 40, 40)];
     let mut b = Battle::on(&layout, vec![4, 0, 0, 0, 0, 1, 0], 0);
     for _ in 0..4 {

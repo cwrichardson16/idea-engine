@@ -96,10 +96,10 @@ fn research_runs_one_at_a_time_on_its_own_timer() {
     assert_eq!(t.research, Some(Troop::Fighter));
     assert_eq!(t.research_left(0), 1800);
     // One at a time.
-    assert_eq!(t.can_research(Troop::Archer), Err("Already researching Spearman".into()));
+    assert_eq!(t.can_research(Troop::Archer), Err("Already researching Footman".into()));
     assert!(t.start_research(Troop::Archer, 1000).is_err());
     // The Hall can't be upgraded while it researches.
-    assert!(t.can_upgrade(hall_id(&t)).unwrap_err().starts_with("Researching Spearman"));
+    assert!(t.can_upgrade(hall_id(&t)).unwrap_err().starts_with("Researching Footman"));
     // Not done a second early; done on time.
     t.settle(1_799_000);
     assert_eq!(t.troop_level(Troop::Fighter), 1);
@@ -164,7 +164,7 @@ fn raids_use_researched_levels_and_camps_keep_theirs() {
     let b = f.battle.as_ref().expect("raiding");
     assert_eq!(b.troop_levels, [3, 2, 1, 1, 1, 1, 1]);
     assert_eq!((b.level_of(Troop::Fighter), b.level_of(Troop::Archer), b.level_of(Troop::Brute)), (3, 2, 1));
-    assert_eq!(b.units[0].hp, troop_stats(Troop::Fighter, 3).0, "a level-3 Spearman: 65 hit points");
+    assert_eq!(b.units[0].hp, troop_stats(Troop::Fighter, 3).0, "a level-3 Footman: 65 hit points");
     assert_eq!(troop_stats(Troop::Fighter, 3).0, 65 * HP);
     // The camp's buildings are the same as a level-1 army meets.
     let plain = Battle::camp(0, 5, 1, vec![3, 3, 0], 0);
@@ -194,12 +194,12 @@ fn the_world_starts_finishes_and_cancels_research() {
     sim.world_mut().insert_resource(t);
     command(sim.world_mut(), "research fighter");
     let h = hud(sim.world(), now_ms(sim.world()), String::new());
-    assert_eq!((h.researching.as_str(), h.research_level, h.hall_level), ("Spearman", 2, 1));
+    assert_eq!((h.researching.as_str(), h.research_level, h.hall_level), ("Footman", 2, 1));
     assert!(h.research_left > 1700 && h.research_gems > 0 && h.research_refund == 5_000);
     let row = &h.research[0];
-    assert_eq!((row.name.as_str(), row.level, row.next, row.cost, row.need_hall, row.running), ("Spearman", 1, 2, 10_000, 1, true));
+    assert_eq!((row.name.as_str(), row.level, row.next, row.cost, row.need_hall, row.running), ("Footman", 1, 2, 10_000, 1, true));
     assert_eq!((row.rows[0].now.as_str(), row.rows[0].next.as_str()), ("45", "54"));
-    assert_eq!(h.research[1].reason, "Already researching Spearman");
+    assert_eq!(h.research[1].reason, "Already researching Footman");
     command(sim.world_mut(), "researchfinish");
     assert_eq!(sim.world().resource::<Town>().troop_level(Troop::Fighter), 2);
     assert!(sim.world().resource::<Town>().gems < 500);
@@ -221,7 +221,7 @@ fn the_save_keeps_research_and_old_saves_keep_their_strength() {
     let back = Town::decode(&text).expect("reads back");
     assert_eq!(back, t);
     assert_eq!(back.encode(), text);
-    // Levels over what the Hall allows are clamped (Hall 2: Spearman 2,
+    // Levels over what the Hall allows are clamped (Hall 2: Footman 2,
     // Lancer 2, Cutpurse 2, Sapper 2, Balloonist 2; Wizard 1: its first research needs Hall 3), never refused; a level 0 reads as 1.
     let over = text.replace("#2,1,1,1,1,1,1;2,5000,7205000", "#5,0,9,7,8,9,9");
     let c = Town::decode(&over).expect("clamped, not refused");

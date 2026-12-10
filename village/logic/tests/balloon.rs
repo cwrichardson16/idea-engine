@@ -193,8 +193,8 @@ fn balloonists_fly_over_walls_straight_to_the_defences() {
 #[test]
 fn ground_defences_and_traps_never_touch_a_balloonist() {
     // A Ballista, a Trebuchet (stone splash), a Powder Keg, a Snare and a
-    // Great Keg right under its path, and a Spearman beside it: the traps
-    // stay armed, the Ballista and Trebuchet aim only at the Spearman.
+    // Great Keg right under its path, and a Footman beside it: the traps
+    // stay armed, the Ballista and Trebuchet aim only at the Footman.
     let layout = vec![
         plan(Kind::Cannon, 5, 20, 10),
         plan(Kind::Mortar, 4, 20, 30),
@@ -214,13 +214,13 @@ fn ground_defences_and_traps_never_touch_a_balloonist() {
         assert!(t.alive(), "{:?} never fired", t.kind);
     }
     assert_eq!(b.targets[0].aim, 0, "the Ballista never aimed at it");
-    // A Spearman walking the same line sets them off (they're real traps).
+    // A Footman walking the same line sets them off (they're real traps).
     let mut b = Battle::on(&layout, vec![1, 0, 0, 0, 0, 0, 0], 0);
     b.deploy(Troop::Fighter, 0, 21).unwrap();
     for _ in 0..20 * TPS {
         b.step();
     }
-    assert!(b.targets.iter().any(|t| t.kind.is_trap() && !t.alive()), "a trap fired on the Spearman");
+    assert!(b.targets.iter().any(|t| t.kind.is_trap() && !t.alive()), "a trap fired on the Footman");
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn the_watchtower_and_the_skyguard_shoot_it_down() {
     assert!(!b.units[0].alive(), "two Skyguard shots kill a level 1 Balloonist");
     assert_eq!(air_shots, 2);
     let (spear_hp, ..) = troop_stats(Troop::Fighter, 1);
-    assert_eq!(b.units[1].hp, spear_hp, "the Spearman beside it is never shot");
+    assert_eq!(b.units[1].hp, spear_hp, "the Footman beside it is never shot");
 }
 
 #[test]

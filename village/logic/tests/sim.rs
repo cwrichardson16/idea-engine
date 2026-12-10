@@ -3,7 +3,7 @@ use village_logic::economy::*;
 use village_logic::*;
 
 /// The village with its art baked in memory: setup waits for `Game::ASSETS`
-/// (the animated Spearman), so a plain `Sim::new` never runs it. One call
+/// (the animated Footman), so a plain `Sim::new` never runs it. One call
 /// site, so the bake runs once per test binary.
 /// A world on the bare village (Keep only, trickle paused, 500/500), so these
 /// tests count exactly what they add; never_stuck.rs checks the real start.
@@ -729,7 +729,7 @@ fn finish_now_trains_the_whole_queue_for_crowns_or_knowledge() {
     for _ in 0..20 {
         t.train(Troop::Fighter, 0).unwrap();
     }
-    // 20 Spearmen × 20 s = 400 s; 5 s in, 395 s are left.
+    // 20 Footmen × 20 s = 400 s; 5 s in, 395 s are left.
     assert_eq!(t.queue_left(5_000), 395);
     assert_eq!(t.train_skip_cost(5_000), Some(gems_for(395)));
     let price = gems_for(395);
@@ -880,9 +880,9 @@ fn a_whole_raid_takes_troops_brings_loot_home_and_keeps_stars() {
     assert_eq!(hud_after(&sim).campaign[0].stars, 3);
 }
 
-/// The Spearman is the animated Knight: it walks to its target, then stabs.
+/// The Footman is its animated model (t1a): it runs to its target, then swings.
 #[test]
-fn a_dropped_spearman_is_the_knight_walking_then_stabbing() {
+fn a_dropped_footman_runs_then_swings() {
     let mut sim = raid_world();
     command(sim.world_mut(), "attack 0");
     command(sim.world_mut(), "tap 0 0");
@@ -890,19 +890,19 @@ fn a_dropped_spearman_is_the_knight_walking_then_stabbing() {
     let clip_of = |sim: &Sim<Village>| {
         let w = sim.world();
         let e = w.resource::<fight::Fight>().units[0];
-        assert_eq!(w.get::<Mesh>(e).map(|m| m.clone()), Some(Mesh::asset(fight::SPEARMAN_MODEL)));
+        assert_eq!(w.get::<Mesh>(e).map(|m| m.clone()), Some(Mesh::asset(fight::FOOTMAN_MODEL)));
         w.get::<Animation>(e).map(|a| a.clip.clone()).unwrap_or_default()
     };
-    assert_eq!(clip_of(&sim), "Walking_A");
+    assert_eq!(clip_of(&sim), "Run");
     let mut seen_stab = false;
     for _ in 0..120 {
         sim.run(500.0);
-        if clip_of(&sim) == "1H_Melee_Attack_Stab" {
+        if clip_of(&sim) == "Attack" {
             seen_stab = true;
             break;
         }
     }
-    assert!(seen_stab, "the Spearman reached a building and swung");
+    assert!(seen_stab, "the Footman reached a building and swung");
 }
 
 /// The Ballista in two (ART chat 2026-12-09): in a raid only its crossbow (ballista_top)
@@ -1794,11 +1794,11 @@ fn durations_read_as_people_say_them() {
 
 /// Every damaged, standing troop and building has an HP bar whose fill is its
 /// battle.rs HP fraction (±5%); full and dead ones have none; cannon shots and
-/// Archer arrows fly, Spearman swings don't.
+/// Archer arrows fly, Footman swings don't.
 #[test]
 fn damaged_things_show_hp_bars_and_ranged_hits_fly() {
     let mut sim = raid_world();
-    // The Bandit Camp has one Ballista: Spearmen and Archers from all four sides.
+    // The Bandit Camp has one Ballista: Footmen and Archers from all four sides.
     sim.world_mut().resource_mut::<Town>().army = vec![5, 4, 0];
     command(sim.world_mut(), "attack 0");
     for (x, z) in [(0, 22), (43, 22), (22, 0), (22, 43), (0, 10)] {
@@ -1850,7 +1850,7 @@ fn damaged_things_show_hp_bars_and_ranged_hits_fly() {
     assert!(h.raid_shots_drawn as usize >= balls + arrows - 1);
 }
 
-/// Spearmen alone swing: no shot is ever drawn when nothing ranged fights.
+/// Footmen alone swing: no shot is ever drawn when nothing ranged fights.
 #[test]
 fn melee_draws_no_shots() {
     let mut sim = raid_world();

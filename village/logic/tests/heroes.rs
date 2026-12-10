@@ -251,7 +251,7 @@ fn the_dragon_knight_joins_a_battle_once_and_fights() {
         }
     }
     assert_eq!(end, Some(End::Destroyed), "he takes the store down alone");
-    assert_eq!(b.alive(Troop::Fighter), 0, "a hero isn't counted as a Spearman");
+    assert_eq!(b.alive(Troop::Fighter), 0, "a hero isn't counted as a Footman");
 }
 
 #[test]

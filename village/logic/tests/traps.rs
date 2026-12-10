@@ -145,7 +145,7 @@ fn a_powder_keg_is_hidden_until_a_troop_comes_near_then_blasts_once() {
 
 #[test]
 fn a_snare_flings_up_to_its_capacity_biggest_first() {
-    // Twelve Spearmen on a level-1 Snare (capacity 10): ten fly off, two stay.
+    // Twelve Footmen on a level-1 Snare (capacity 10): ten fly off, two stay.
     let plan = plan_with(&[at(Kind::SpringTrap, 1, 10, 10)]);
     let mut b = Battle::on(&plan, vec![12, 0, 3], 0);
     let (cx, cz) = b.targets[1].centre();
@@ -172,7 +172,7 @@ fn a_snare_flings_up_to_its_capacity_biggest_first() {
 
 #[test]
 fn the_trebuchet_is_blind_inside_four_tiles() {
-    // A Spearman hacking at the Trebuchet stands inside its 4-tile blind
+    // A Footman hacking at the Trebuchet stands inside its 4-tile blind
     // ring: it is never fired at.
     let plan = plan_with(&[at(Kind::Mortar, 1, 20, 20)]);
     let mut b = Battle::on(&plan, vec![1, 0, 0], 0);
@@ -185,7 +185,7 @@ fn the_trebuchet_is_blind_inside_four_tiles() {
     }
     assert!(b.shells.is_empty() && fired == 0, "never fires at a troop inside 4 tiles");
     assert_eq!(b.units[0].hp, 45 * HP);
-    assert!(b.targets[1].hp < b.targets[1].max_hp, "the Spearman was hitting it");
+    assert!(b.targets[1].hp < b.targets[1].max_hp, "the Footman was hitting it");
 }
 
 #[test]
@@ -193,12 +193,12 @@ fn a_trebuchet_stone_is_lobbed_lands_later_and_splashes() {
     let plan = plan_with(&[at(Kind::Mortar, 1, 20, 20)]);
     let mut b = Battle::on(&plan, vec![2, 0, 0], 0);
     let (cx, cz) = b.targets[1].centre();
-    // A Spearman 7 tiles out: in range (4 to 11).
+    // A Footman 7 tiles out: in range (4 to 11).
     put(&mut b, Troop::Fighter, 1, cx + 7000, cz);
     b.step();
     assert_eq!(b.shots.len(), 1, "it fires at once");
     let s = b.shots[0];
-    // (The Spearman stepped toward it first, so it is a little under 7 tiles.)
+    // (The Footman stepped toward it first, so it is a little under 7 tiles.)
     assert!(s.lob && s.ball && s.ticks == lob_ticks(s.to_x - s.from_x) && s.ticks >= 30, "a lobbed stone, {} ticks", s.ticks);
     assert_eq!(b.shells.len(), 1);
     assert_eq!(b.units[0].hp, 45 * HP, "no damage until it lands");

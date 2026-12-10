@@ -126,7 +126,7 @@ fn the_clock_waits_30_seconds_for_the_first_drop() {
 
 #[test]
 fn a_defense_keeps_shooting_one_troop_until_it_leaves_range() {
-    // Two Spearmen walk at a Ballista side by side; the first one it aims at
+    // Two Footmen walk at a Ballista side by side; the first one it aims at
     // takes every shot until it falls, even when the other comes nearer.
     let mut b = Battle::on(&[plan(Kind::Cannon, 20, 20)], vec![2, 0, 0], 0);
     b.deploy(Troop::Fighter, 10, 21).unwrap();

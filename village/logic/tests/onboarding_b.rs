@@ -80,7 +80,7 @@ fn fight(drops: &[(u32, i32, i32)]) -> (u8, u32) {
 #[test]
 fn the_gift_three_stars_bandit_camp_from_every_edge_tile() {
     let n = GIFT.iter().sum::<u32>() as usize;
-    assert_eq!(GIFT[0] as usize, n, "the gift is Spearmen only");
+    assert_eq!(GIFT[0] as usize, n, "the gift is Footmen only");
     let probe = Battle::level(0, (0, 0), vec![1; TROOPS.len()], GIFT.to_vec());
     let mut failures = Vec::new();
     let mut cases = 0;

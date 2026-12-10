@@ -4035,9 +4035,13 @@ pub const STAND_IN_BLOCK: &str = "stand_in_block.model";
 
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
-/// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model"];
+/// Dragon Knight, with its clips stripped to `KNIGHT_CLIPS` by
+/// tools/import_kaykit.py; the troops built on it; and the Footman (t1a).
+pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model", "t1a.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// The Footman (art/t1a.glb, ART chat 2026-12-09): Mixamo clips, Run a 0.5 s loop (run A4, 2026-12-10),
+/// Attack 1 s (one swing per hit).
+pub const FOOTMAN_CLIPS: &[&str] = &["Idle", "Run", "Attack", "Hit", "Death"];
 /// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
 pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
 /// The Lancer (the Knight with helmet, cape and a lance).
@@ -4912,7 +4916,7 @@ fn draw_home_hero(w: &mut World, now: u64, raiding: bool) {
         }
         return;
     };
-    let (model, scale, [idle, walk, ..]) = fight::troop_look(Troop::Fighter);
+    let (model, scale, [idle, walk, ..]) = fight::hero_look();
     let scale = scale * fight::HERO_SCALE;
     let half = GRID as f32 / 2.0;
     let mut t = Transform::at(p.x - half, 0.0, p.z - half).with_scale(scale);

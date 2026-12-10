@@ -275,7 +275,7 @@ fn drop_on(b: &mut Battle, army: [u32; 3], side: u8) {
 /// allows at its top level, troops at the level research reaches there,
 /// and the classic mix of the day: a quarter in Lancers (Giants), a few
 /// Sappers (Wall Breakers) from Keep 3, a fifth in Wizards from Keep 5,
-/// the rest Spearmen and Bowmen; Thunderbolts filling the Chapel.
+/// the rest Footmen and Bowmen; Thunderbolts filling the Chapel.
 fn real_army(keep: u8) -> (Vec<u32>, Vec<u32>) {
     let housing = Kind::ArmyCamp.max_count(keep) as u32 * Kind::ArmyCamp.housing(Kind::ArmyCamp.max_level_at(keep));
     let barracks = Kind::Barracks.max_level_at(keep);
@@ -370,7 +370,7 @@ fn realistic_armies_against_every_camp() {
 
 #[test]
 fn level_one_falls_to_the_opening_army() {
-    // A new village's first army: one Muster Ground's 20 housing of Spearmen.
+    // A new village's first army: one Muster Ground's 20 housing of Footmen.
     let mut b = Battle::level(0, (0, 0), vec![1; 3], vec![20, 0, 0]);
     drop_all(&mut b, [20, 0, 0]);
     run(&mut b);
@@ -382,7 +382,7 @@ fn campaign_battles_have_no_scout_and_no_clock() {
     let mut b = Battle::level(4, (0, 0), vec![1; 3], vec![2, 0, 0]);
     assert!(!b.scouting(), "no scouting at tick 0");
     b.deploy(Troop::Fighter, 0, 0).unwrap();
-    // A Spearman parked far away (nothing near): it lives past 3 minutes.
+    // A Footman parked far away (nothing near): it lives past 3 minutes.
     let mut ended = None;
     for _ in 0..BATTLE_TICKS + 1 {
         ended = ended.or(b.step());
@@ -422,7 +422,7 @@ fn loot_is_taken_as_holders_are_damaged_and_pays_once() {
 
 #[test]
 fn a_damaged_holder_pays_in_proportion_and_the_rest_stays_for_later() {
-    // A lone Keep holding 1,000 gold and 600 grain: Spearmen hurt it about
+    // A lone Keep holding 1,000 gold and 600 grain: Footmen hurt it about
     // half way, then the raid ends.
     let keep = Plan { kind: Kind::TownHall, level: 1, x: 20, z: 20, gold: 1000, elixir: 600 };
     let mut b = Battle::on(&[keep], vec![3, 0, 0], 0);

@@ -1,12 +1,12 @@
 // Stonehaven's early start. app.json's host.web.head carries this file's text as an inline script
 // (tools/sync-device-check.mjs writes it; tools/warm-assets.test.mjs checks they match and that its
 // lists are the game's). Wave 4: the village can't draw until the engine's setup runs, and setup
-// waits for Game::ASSETS (the six troop models and their shared texture, logic/src/lib.rs ANIMATED).
+// waits for Game::ASSETS (the seven troop models and their textures, logic/src/lib.rs ANIMATED).
 // The engine asks for them only after gpu_bg.wasm arrives and its GPU starts, and the texture only
 // after the models are read, so on a slow phone the network sat idle for seconds after app.wasm and
 // then fetched these one after another (village at ~10 s on Fast 4G). This asks the browser for the
 // same files as soon as app.wasm is in (never before, so the Play button isn't slowed), as preloads
-// the engine's own fetches then take over: gpu_bg.wasm, the six models, and the texture in the
+// the engine's own fetches then take over: gpu_bg.wasm, the seven models, and their textures in the
 // family this GPU will use (BC, else ASTC, else plain, the engine's order). A browser with no
 // WebGPU asks for nothing (it can't run the game). Nothing changes if a preload fails: the engine
 // fetches as before.
@@ -14,8 +14,8 @@
   var d = typeof document !== "undefined" ? document : null;
   var g = typeof window !== "undefined" ? window : null;
   if (!d || !g || !g.navigator || !g.navigator.gpu || typeof g.navigator.gpu.requestAdapter !== "function") return;
-  var MODELS = ["knight", "bowman", "lancer", "cutpurse", "sapper", "wizard"];
-  var TEXTURE = "knight_texture";
+  var MODELS = ["knight", "bowman", "lancer", "cutpurse", "sapper", "wizard", "t1a"];
+  var TEXTURES = ["knight_texture", "t1a"];
   var started = false;
   function preload(href, first) {
     var l = d.createElement("link");
@@ -37,7 +37,7 @@
       if (!a || !a.features) return;
       var f = a.features;
       var family = f.has("texture-compression-bc") ? ".bc" : f.has("texture-compression-astc") ? ".astc" : "";
-      preload("assets/" + TEXTURE + family + ".tex");
+      for (var j = 0; j < TEXTURES.length; j++) preload("assets/" + TEXTURES[j] + family + ".tex");
     }, function () {});
   }
   function isAppWasm(e) { return /\/app\.wasm(?:[?#]|$)/.test(e.name || ""); }

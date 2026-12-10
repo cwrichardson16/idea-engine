@@ -342,7 +342,7 @@ const RESEARCH: [[(u32, u64, u8); 4]; 7] = [
 /// level): what a troop queued in a v19 save was paid, so `migrate` refunds it.
 pub const LEGACY_TRAIN_COST: [u32; 7] = [15, 30, 150, 25, 500, 2_000, 1_500];
 const TRAIN_COST: [[u32; 5]; 7] = [
-    [15, 30, 36, 60, 90],              // Spearman (Barbarian)
+    [15, 30, 36, 60, 90],              // Footman (Barbarian)
     [30, 60, 72, 120, 180],            // Bowman (Archer)
     [150, 300, 750, 1_500, 2_250],     // Lancer (Giant)
     [15, 24, 36, 48, 60],              // Cutpurse (Goblin)
@@ -730,7 +730,7 @@ impl Troop {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Troop::Fighter => "Spearman",
+            Troop::Fighter => "Footman",
             Troop::Archer => "Bowman",
             Troop::Brute => "Lancer",
             Troop::Looter => "Cutpurse",
@@ -742,7 +742,7 @@ impl Troop {
     /// The player-visible plural ("No Bowmen left").
     pub fn plural(self) -> &'static str {
         match self {
-            Troop::Fighter => "Spearmen",
+            Troop::Fighter => "Footmen",
             Troop::Archer => "Bowmen",
             Troop::Brute => "Lancers",
             Troop::Looter => "Cutpurses",
@@ -776,7 +776,7 @@ impl Troop {
     /// Classic training times, in Clash's last-classic ratios (Barbarian 5 :
     /// Archer 6 : Giant 30 : Goblin 7 : Wall Breaker 15 : Balloon 30 :
     /// Wizard 30, a fan clone's table of about 2022) scaled by 4 so the
-    /// Spearman keeps 20 s: Spearman 20 s, Bowman 24 s, Lancer 2 min,
+    /// Footman keeps 20 s: Footman 20 s, Bowman 24 s, Lancer 2 min,
     /// Cutpurse 28 s (kept at 30 s), Sapper 1 min, Balloonist and Wizard
     /// 2 min (8 min, the 2014 value, until 2026-12-03;
     /// TROOP-STATS-AUDIT-2026-12-03.md). Times don't change with level.
@@ -1659,7 +1659,7 @@ impl Town {
         self.army[Troop::Archer.index()] += n / Troop::Archer.housing().max(1);
     }
     /// Dev only: fill the army's free room with a third each (by housing) of
-    /// Spearmen, Bowmen and Lancers (to see every troop's model together).
+    /// Footmen, Bowmen and Lancers (to see every troop's model together).
     pub fn dev_mixed(&mut self, now: u64) {
         self.dev_army(now);
         let n = std::mem::take(&mut self.army[Troop::Fighter.index()]);

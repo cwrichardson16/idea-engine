@@ -41,7 +41,7 @@ Deno.test("the wasm referee gives the native referee's verdict", async () => {
 });
 
 Deno.test("a Balloonist raid: the wasm referee gives the native referee's verdict", async () => {
-  // Four level 2 Balloonists that hover over their targets and bomb them (2026-12-03), then Spearmen.
+  // Four level 2 Balloonists that hover over their targets and bomb them (2026-12-03), then Footmen.
   const input = await Deno.readTextFile(new URL("fixtures/raid-balloon.json", HERE));
   const expect = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid-balloon.expect.json", HERE)));
   const got = JSON.parse(replay(input));

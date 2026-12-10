@@ -34,8 +34,8 @@ fn the_queue_shows_runs_of_one_troop_with_the_index_a_cancel_takes() {
     let rows = queue_rows(&t, 5_000);
     let runs: Vec<(&str, u32, u32)> = rows.iter().map(|r| (r.key.as_str(), r.count, r.last)).collect();
     assert_eq!(runs, [("fighter", 2, 1), ("archer", 1, 2), ("fighter", 3, 5)]);
-    assert_eq!(rows[0].name, "Spearman");
-    // The first Spearman trains in 20 s: a quarter done at 5 s; later runs show no bar.
+    assert_eq!(rows[0].name, "Footman");
+    // The first Footman trains in 20 s: a quarter done at 5 s; later runs show no bar.
     assert_eq!((rows[0].pct, rows[1].pct, rows[2].pct), (25, 0, 0));
     // Each run's time is until its last troop is done: 2 × 20 s from 0, less the 5 s gone.
     assert_eq!(rows[0].left, duration(35));
@@ -48,7 +48,7 @@ fn the_queue_shows_runs_of_one_troop_with_the_index_a_cancel_takes() {
     assert_eq!(t.elixir, grain + Troop::Archer.cost(1));
     let merged = queue_rows(&t, 5_000);
     let runs: Vec<(&str, u32, u32)> = merged.iter().map(|r| (r.key.as_str(), r.count, r.last)).collect();
-    assert_eq!(runs, [("fighter", 5, 4)], "the Spearmen either side join into one run");
+    assert_eq!(runs, [("fighter", 5, 4)], "the Footmen either side join into one run");
     assert!(queue_rows(&Town::bare(), 0).is_empty());
 }
 

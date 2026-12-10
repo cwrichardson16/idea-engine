@@ -21,7 +21,7 @@ pub struct Fight {
     pub result: Option<RaidResult>,
     /// Drawn troops, one per battle unit.
     pub units: Vec<Entity>,
-    /// What each drawn Spearman is playing (`Act`), and where it stood last draw.
+    /// What each drawn Footman is playing (`Act`), and where it stood last draw.
     pub acts: Vec<(Act, i64, i64)>,
     /// HP bars over damaged troops and buildings (drawing only).
     pub bars: Vec<Bar>,
@@ -203,7 +203,7 @@ pub struct Flying {
     pub lob: bool,
 }
 
-/// A Spearman's clip: walking to its target, swinging at it, or fallen.
+/// A Footman's clip: walking to its target, swinging at it, or fallen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Data)]
 pub enum Act {
     #[default]
@@ -213,12 +213,18 @@ pub enum Act {
     Dead,
 }
 
-/// The troops' models (KayKit Adventurers Knight, CC0, imported by
+/// The Footman (Troop::Fighter): a mace and shield, art/t1a.glb (owner-approved
+/// 2026-12-09, ART chat: TRELLIS.2 from a Gemini drawing, Mixamo clips Idle, Run,
+/// Attack, Hit, Death; its texture art/textures/t1a.png). 1 m tall at scale 1.
+pub const FOOTMAN_MODEL: &str = "t1a.model";
+/// The Dragon Knight (every hero, at home and in a raid): the KayKit Knight
+/// (CC0, art/LICENSE-kaykit-adventurers.txt) in its own colours (`hero_skin`).
+pub const HERO_MODEL: &str = "knight.model";
+/// The other troops' models (KayKit Adventurers Knight, CC0, imported by
 /// tools/import_kaykit.py with five clips each; art/LICENSE-kaykit-adventurers.txt):
-/// the Spearman with sword and shield, the bare-headed Bowman with a bow, the
-/// helmeted, caped Lancer with a lance. About 1 m tall at scale 1, chunky and
-/// big-headed; scaled by role, drawing only (the battle's numbers never see it).
-pub const SPEARMAN_MODEL: &str = "knight.model";
+/// the bare-headed Bowman with a bow, the helmeted, caped Lancer with a lance.
+/// About 1 m tall at scale 1, chunky and big-headed; scaled by role, drawing
+/// only (the battle's numbers never see it).
 pub const BOWMAN_MODEL: &str = "bowman.model";
 pub const LANCER_MODEL: &str = "lancer.model";
 /// The Cutpurse: a stand-in (the Knight bare-headed and small, a loot sack
@@ -271,7 +277,10 @@ const BALLOON_R: f32 = 0.78;
 /// A troop's model, drawn scale and clip names (idle, walk, attack, die).
 pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
     match t {
-        Troop::Fighter => (SPEARMAN_MODEL, 0.9, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
+        // The Footman at 1.6 (art 1 follow-up, ART chat pick: about 70% of the old
+        // Knight's height); it runs (its Run loop is 0.5 s, timed to the walk speed factor below) and swings once a second,
+        // its hit every 30 ticks.
+        Troop::Fighter => (FOOTMAN_MODEL, 1.6, ["Idle", "Run", "Attack", "Death"]),
         Troop::Archer => (BOWMAN_MODEL, 0.85, ["Idle", "Walking_A", "2H_Ranged_Shoot", "Death_A"]),
         Troop::Brute => (LANCER_MODEL, 1.15, ["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Death_A"]),
         Troop::Looter => (CUTPURSE_MODEL, 0.7, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
@@ -310,8 +319,23 @@ fn balloon_parts(w: &mut World, parent: Entity, scale: f32, height: f32) {
     }
 }
 
-fn clip(troop: Troop, act: Act) -> Animation {
-    let (_, _, [idle, walk, attack, die]) = troop_look(troop);
+/// A hero's model, drawn scale (before `HERO_SCALE`) and clip names (idle,
+/// walk, attack, die): the Knight, whatever troop the battle counts him as.
+pub fn hero_look() -> (&'static str, f32, [&'static str; 4]) {
+    (HERO_MODEL, 0.9, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"])
+}
+
+/// A drawn unit's look: a hero's own, else its troop's.
+fn unit_look(troop: Troop, hero: bool) -> (&'static str, f32, [&'static str; 4]) {
+    if hero {
+        hero_look()
+    } else {
+        troop_look(troop)
+    }
+}
+
+fn clip(look: (&'static str, f32, [&'static str; 4]), act: Act) -> Animation {
+    let (_, _, [idle, walk, attack, die]) = look;
     match act {
         Act::Idle => Animation::play(idle),
         Act::Walk => Animation::play(walk).speed(1.2),
@@ -437,7 +461,7 @@ pub fn command(w: &mut World, verb: &str, arg: &str) -> Result<bool, String> {
         "devdrop" if w.resource::<crate::DevMode>().0 => {
             let f = w.resource::<Fight>();
             let tile = f.battle.as_ref().and_then(|b| {
-                // A hero walks like a Spearman: the same free tile.
+                // A hero walks like a Footman: the same free tile.
                 let t = TROOPS.get(f.troop as usize).copied().or_else(|| (f.troop as usize >= TROOPS.len() + SPELLS.len()).then_some(Troop::Fighter));
                 t.and_then(|t| if f.troop as usize >= TROOPS.len() + SPELLS.len() { dev_drop_any(b, t) } else { dev_drop_tile(b, t) })
             });
@@ -722,8 +746,9 @@ pub fn draw_units(w: &mut World) {
         let (ox, oz) = ((i * 7 % 5) as f32 * 0.12 - 0.24, (i * 3 % 7) as f32 * 0.08 - 0.24);
         let (px, pz) = (x as f32 / MILLI as f32 - half + ox, z as f32 / MILLI as f32 - half + oz);
         {
-            let (model, scale, _) = troop_look(troop);
-            // A hero: the troop model at hero size (generic look until its art comes).
+            let look = unit_look(troop, hero);
+            let (model, scale, _) = look;
+            // A hero: the Knight at hero size, in his colours (`hero_skin`).
             let scale = if hero { scale * HERO_SCALE } else { scale };
             let (act, was_x, was_z) = acts.get(i).copied().unwrap_or((Act::Idle, x, z));
             let now = if !alive {
@@ -752,7 +777,7 @@ pub fn draw_units(w: &mut World) {
                 if let Some(yaw) = yaw {
                     t.rotation = Quat::from_rotation_y(yaw);
                 }
-                let e = w.spawn((t, Mesh::asset(model), clip(troop, now)));
+                let e = w.spawn((t, Mesh::asset(model), clip(look, now)));
                 if fly {
                     balloon_parts(w, e, scale, FLY_HEIGHT);
                 }
@@ -775,9 +800,9 @@ pub fn draw_units(w: &mut World) {
                 drop(t);
                 if !same {
                     w.insert(e, Mesh::asset(model));
-                    w.insert(e, clip(troop, now));
+                    w.insert(e, clip(look, now));
                 } else if now != act {
-                    w.insert(e, clip(troop, now));
+                    w.insert(e, clip(look, now));
                 }
             }
             let entry = (now, x, z);

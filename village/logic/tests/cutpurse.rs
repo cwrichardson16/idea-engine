@@ -134,7 +134,7 @@ fn a_cutpurse_hits_resources_twice_as_hard() {
 #[test]
 fn cutpurses_loot_a_campaign_level_faster_than_spearmen() {
     // Level 2 has a Ballista guarding its stores (Clash's Goblin rush): the
-    // same 15 housing of Cutpurses take its loot sooner than Spearmen.
+    // same 15 housing of Cutpurses take its loot sooner than Footmen.
     let loot_ticks = |t: Troop| {
         let mut reserve = vec![0; TROOPS.len()];
         reserve[t.index()] = 15;

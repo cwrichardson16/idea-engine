@@ -24,7 +24,10 @@ fn gzip_len(bytes: &[u8]) -> usize {
     out.stdout.len()
 }
 
-const BUDGET: usize = 2_000_000;
+/// 2.0 MB until art 1 (2026-12-09); the Footman's own 512 px texture (t1a, the first
+/// troop not on the Knight's shared palette) costs ~0.67 MB gzip in its largest (plain)
+/// family, ~0.3 MB in BC or ASTC, so the budget is 2.1 MB.
+const BUDGET: usize = 2_100_000;
 const MAX_CLIPS: usize = 5;
 
 #[test]
@@ -34,13 +37,23 @@ fn asset_budget() {
     let models: std::collections::BTreeMap<&str, &asset::Model> = sim.presentation_models().collect();
     let mut total = 0;
     let mut report = Vec::new();
+    // A texture several models share (the Knight's palette) is fetched once.
+    let mut fetched = std::collections::BTreeSet::new();
     for &name in Village::ASSETS {
         let bytes = art.get(name).unwrap_or_else(|| panic!("{name} is in ASSETS but the bake made no such file"));
         let mut files = vec![(name.to_string(), gzip_len(bytes))];
         let model = models.get(name).unwrap_or_else(|| panic!("{name} did not load"));
         // A device fetches one family of each texture: count the largest.
         for tex in &model.textures {
+            if !fetched.insert(tex.clone()) {
+                continue;
+            }
             let stem = tex.strip_suffix(".tex").unwrap();
+            for f in [tex.clone(), format!("{stem}.bc.tex"), format!("{stem}.astc.tex")] {
+                if let Some(b) = art.get(&f) {
+                    report.push(format!("  ({f}: {} B gzip)", gzip_len(b)));
+                }
+            }
             let worst = [tex.clone(), format!("{stem}.bc.tex"), format!("{stem}.astc.tex")]
                 .into_iter()
                 .filter_map(|f| art.get(&f).map(|b| (f, gzip_len(b))))
@@ -62,19 +75,40 @@ fn asset_budget() {
     assert!(total <= BUDGET, "ASSETS are {total} B gzip, over {BUDGET}:\n{}", report.join("\n"));
 }
 
+/// The Footman (art/t1a.glb) ships exactly its five clips and plays only those.
 #[test]
-fn the_spearman_has_every_clip_it_plays() {
+fn the_footman_has_every_clip_it_plays() {
     let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    let (_, knight) = sim
-        .presentation_models()
-        .find(|(n, _)| *n == fight::SPEARMAN_MODEL)
-        .expect("the Spearman's model loads before setup");
+    let (model, scale, played) = fight::troop_look(Troop::Fighter);
+    assert_eq!((model, scale), (fight::FOOTMAN_MODEL, 1.6));
+    let (_, m) = sim.presentation_models().find(|(n, _)| *n == model).expect("the Footman's model loads before setup");
+    let mut clips: Vec<&str> = m.clips.iter().map(|c| c.name.as_str()).collect();
+    clips.sort();
+    let mut want = FOOTMAN_CLIPS.to_vec();
+    want.sort();
+    assert_eq!(clips, want);
+    for p in played {
+        assert!(want.contains(&p), "the Footman plays {p}, which it lacks");
+    }
+    assert!(Village::ASSETS.contains(&model), "an animated model must be in ASSETS");
+}
+
+/// The Dragon Knight is still the Knight (his colours are a swap of its texture).
+#[test]
+fn the_hero_is_the_knight_with_every_clip_he_plays() {
+    let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    let (model, _, played) = fight::hero_look();
+    assert_eq!(model, fight::HERO_MODEL);
+    let (_, knight) = sim.presentation_models().find(|(n, _)| *n == model).expect("the Knight loads before setup");
     let mut clips: Vec<&str> = knight.clips.iter().map(|c| c.name.as_str()).collect();
     clips.sort();
     let mut want = KNIGHT_CLIPS.to_vec();
     want.sort();
     assert_eq!(clips, want);
-    assert!(Village::ASSETS.contains(&fight::SPEARMAN_MODEL), "an animated model must be in ASSETS");
+    for p in played {
+        assert!(want.contains(&p), "the hero plays {p}, which the Knight lacks");
+    }
+    assert!(Village::ASSETS.contains(&model), "an animated model must be in ASSETS");
 }
 
 /// The Bowman, the Lancer, the Cutpurse, the Sapper and the Wizard are animated models too, with the clips they play.

@@ -66,7 +66,7 @@ fn raid(army: &str) -> Sim<Village> {
     sim
 }
 
-/// A free tile for a Spearman near the map's middle.
+/// A free tile for a Footman near the map's middle.
 fn free_tile(sim: &Sim<Village>) -> (i32, i32) {
     fight::dev_drop_tile(&battle(sim), Troop::Fighter).expect("somewhere to drop")
 }
