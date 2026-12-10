@@ -351,7 +351,7 @@ pub struct EditHud {
 fn blurb(t: Template) -> &'static str {
     match t {
         Template::Ring => "A walled box in a ring",
-        Template::Compartments => "A wide core of walled rooms",
+        Template::Compartments => "Small walled rooms",
         Template::Diamond => "Walls in a diamond",
         Template::Vault => "The Keep in its own vault",
     }
