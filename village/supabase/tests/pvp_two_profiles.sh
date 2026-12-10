@@ -77,7 +77,7 @@ sleep 2
 echo "A: Find a Match, scout, raid"
 ag --storage "pvpA$tag" --keep-storage --json "tap play" "clock data" "clock +3000 real" "clock data" \
   'post world "devmode on"' "clock +300" "tap dev-army" "clock +300" "tap raid-open" "clock +500" \
-  "screenshot $OUT/map-$tag.png" "tap find-match" "clock +300" "clock data" "clock +1000" \
+  "screenshot $OUT/map-$tag.png" "tap attack-multiplayer" "clock +300" "clock data" "clock +1000" \
   "screenshot $OUT/scout-$tag.png" "state hud.raid_camp" "state hud.pvp_win" "state hud.raid_left_gold" \
   "tap dev-drop-edge" "clock +200" "tap dev-drop-edge" "clock +200" "tap dev-drop-edge" "clock +200" "clock data" \
   "clock +40000 real" "screenshot $OUT/raid-$tag.png" "tap surrender" "clock +500" "clock data" "clock +3000 real" "clock data" "clock +2500" \

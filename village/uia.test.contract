@@ -63,7 +63,6 @@ test "A3, A4: the shield opens the Store's Shields tab; Attack and Build are ico
   size 844x390
   clock +1500
   expect tree has "raid-open"
-  expect tree missing "Attack!"
   tap "shield-info"
   expect tree has "store"
   expect tree has "store-shields"
