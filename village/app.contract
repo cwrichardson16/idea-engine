@@ -384,6 +384,9 @@ shape Hud
   ready: number
   flies: Fly[]
   idle: number[]
+  tip_text: string
+  tip_x: number
+  tip_y: number
   gold_per_hour: number
   elixir_per_hour: number
   wipe: bool
@@ -1724,6 +1727,38 @@ component Village
     renameSlot = 0
     postMessage(c, "world")
 
+  // Input 1: a storage tray card's name shows while the mouse is over it or a
+  // finger holds it; a hold of half a second or more reads the name and takes
+  // nothing out (a quick tap still takes one).
+  state trayTip = ""
+  state trayDownAt = 0
+  state trayScroll = 0
+
+  action trayHover(id: string, on: bool)
+    if on
+      trayTip = id
+    else if trayTip == id
+      trayTip = ""
+
+  action trayDown(id: string)
+    postMessage("sfx tap", "world")
+    trayTip = id
+    trayDownAt = performanceNow()
+
+  action trayUp(id: string)
+    if trayTip == id
+      trayTip = ""
+
+  action trayTake(c: string)
+    // A keyboard's press (no pointer down first) always takes one.
+    let long = trayDownAt > 0 and performanceNow() - trayDownAt >= 500
+    trayDownAt = 0
+    if not long
+      postMessage(c, "world")
+
+  action trayScrolled(left: number, top: number)
+    trayScroll = left
+
   // V-07: Cancel with changes asks first; with none it just leaves.
   state cancelAsk = false
 
@@ -2187,11 +2222,14 @@ component Village
                 row flex=1 align-items="center" justify-content="center" border-radius=12 border="2px dashed #d6c3a0"
                   text "Storage is empty. Drag a piece here to store it." testId="edit-tray-empty" font-size=(big ? 15 : 11) color="#8a6a4a"
               else
-                row flex=1 min-height=0 gap=(big ? 10 : 6) overflow-x="auto" align-items="center"
+                row testId="tray-row" flex=1 min-height=0 gap=(big ? 10 : 6) overflow-x="auto" align-items="center" scroll=trayScrolled
                   for t in hud.edit_tray key=`${t.key}-${t.level}`
-                    button class=Press pointerdown=tapSfx press=send(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
+                    button class=Press pointerdown=trayDown(`${t.key}-${t.level}`) pointerup=trayUp(`${t.key}-${t.level}`) pointercancel=trayUp(`${t.key}-${t.level}`) hover=trayHover(`${t.key}-${t.level}`) press=trayTake(`edit take ${t.key} ${t.level}`) testId=`tray-${t.key}-${t.level}` aria-label=`Take out a ${t.name} (level ${t.level}), ${t.count} in storage` position="relative" flex-shrink=0 width=(big ? 84 : 56) height=(big ? 84 : 56) padding=0 border-radius=(big ? 16 : 11) background-color="#fffaf0" border-width=0 box-shadow=bCard()
                       BPic(pic=t.pic, level=t.level, size=(big ? 84 : 56), tid=`tray-pic-${t.key}-${t.level}`)
                       text `×${t.count}` testId=`tray-count-${t.key}-${t.level}` position="absolute" right=2 bottom=2 padding="0 6px" border-radius=9 background-color="#f7a42c" color="#ffffff" font-family=bTitle() font-size=(big ? 16 : 12) text-shadow="0 1px 0 #78320073" box-shadow="0 0 0 2px #ffffff"
+              // Input 1: the card under the mouse (or held) says what it is, just over the tray.
+              for t in hud.edit_tray.filter(r => `${r.key}-${r.level}` == trayTip) key=`${t.key}-${t.level}`
+                text `${t.name} · Lv ${t.level}` testId="tray-tip" position="absolute" left=(min(max((big ? 18 : 10) + hud.edit_tray.map(r => `${r.key}-${r.level}` == trayTip).indexOf(true) * (big ? 94 : 62) - trayScroll, 8), vp.width - (big ? 230 : 180))) top=(big ? -44 : -34) padding=(big ? "4px 12px" : "3px 10px") border-radius=10 background-color="#1b2433e6" color="#ffffff" font-family=bBody() font-size=(big ? 15 : 13) font-weight=800 line-height=1.2 white-space="nowrap" pointer-events="none" text-shadow="none"
           // V-07: "Discard your changes?" before Cancel throws away pieces moved.
           if hud.editing and hud.edit_undo and cancelAsk and not hud.raiding
             BDlg(tid="edit-discard-window", label="Discard your changes?", title="Discard your changes?", titleTid="edit-discard-title", sub="", width=(big ? "460px" : "min(22rem, calc(100% - 28px))"), big=big, z=9, dim=true, block=true, icon1="", n1=0, icon2="", n2=0, closeTid="edit-discard-close", closeLabel="Keep editing", close=keepEditing)
@@ -2870,6 +2908,10 @@ component Village
                 box width=0 height=0 margin-top=-1 border-left-width=7 border-right-width=7 border-top-width=9 border-style="solid" border-left-color="transparent" border-right-color="transparent" border-top-color="#5b3f28" border-bottom-width=0
             for i in hud.idle key=i
               text "Z" testId=`z-${i}` width=40 text-align="center" font-size=30 color="#eaf4ff" pointer-events="none" animation="Doze 2.4s ease-in-out infinite" text-shadow="0 2px 1px #0b1220"
+          // Input 1: a building's name and level while the mouse hovers it, or for
+          // 2 s after a tap on it; Rust (`Tip`) places it clear of the HUD.
+          if hud.tip_text != "" and not hud.raiding
+            text hud.tip_text testId="tip" position="absolute" left=hud.tip_x top=hud.tip_y padding=(big ? "4px 12px" : "3px 10px") border-radius=10 background-color="#1b2433e6" color="#ffffff" font-family=bBody() font-size=(big ? 15 : 13) font-weight=800 line-height=1.2 white-space="nowrap" pointer-events="none" z-index=2 text-shadow="none"
           // Collected coins (or grain) fly from the building to their bar,
           // and "+N" rises off the building.
           for f in hud.flies key=f.seq
