@@ -48,6 +48,21 @@ const now = () => Date.now();
 // troops yet (TOUR10); and five Spearmen trained (TOUR11).
 const TOUR10 = readFileSync(join(village, "tools/fixtures/tour10.txt"), "utf8").trim();
 const TOUR11 = readFileSync(join(village, "tools/fixtures/tour11.txt"), "utf8").trim();
+// Battle round 6 (polish 5 verifier): a Keep 8 village with every troop kind, a spell and the
+// Dragon Knight trained, for the raid bar at its fullest.
+const ARMY8 = readFileSync(join(village, "tools/fixtures/keep8-army.txt"), "utf8").trim();
+// A PvP base for Find a Match (the server is stubbed: production is never asked).
+const MATCH = { ok: true, raid: "aaaaaaaa-0000-4000-8000-000000000001", name: "Resident 5254", keep: 8, trophies: 1018, offer_win: 43, offer_lose: 11, cost: 1500, gold: 627500, grain: 521850,
+  plan: [{ kind: "townhall", level: 8, x: 20, z: 20, gold: 300000, grain: 300000 }, { kind: "goldstorage", level: 9, x: 14, z: 20, gold: 327500, grain: 0 }, { kind: "elixirstorage", level: 9, x: 27, z: 20, gold: 0, grain: 221850 }, { kind: "cannon", level: 6, x: 20, z: 14, gold: 0, grain: 0 }, { kind: "wall", level: 5, x: 18, z: 18, gold: 0, grain: 0 }, { kind: "wall", level: 5, x: 19, z: 18, gold: 0, grain: 0 }] };
+async function taps(p, ids) {
+  for (const t of ids) {
+    await p.waitForSelector(`[data-testid="${t}"]`, { state: "visible", timeout: 30000 });
+    await p.click(`[data-testid="${t}"]`, { timeout: 15000 });
+    await p.waitForTimeout(900);
+  }
+  await p.waitForSelector('[data-testid="deploy-row"]', { state: "visible", timeout: 30000 });
+  await p.waitForTimeout(1500);
+}
 // The tour's taps from Play (each waits for its target, then for the step to move on).
 const TOUR = ["tut-pill", "tut-pill", "shop-open", "buy-cannon", "place", "finish-confirm", "tut-pill", "DEFENCE", "tut-pill", "shop-open", "buy-goldstorage", "place", "finish-confirm", "tut-pill"];
 function tour(taps) {
@@ -106,6 +121,11 @@ const STATES = [
   { name: "tut-training", kept: { guideSeen: false, tutStep: "10.2", village: () => `${TOUR10}@${now()}` }, server: "ok", tour: true, tourWait: "tut-army-line", wait: 2500, noClip: true },
   { name: "tut-study", kept: { guideSeen: false, tutStep: "11.2", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
   { name: "tut-reveal", kept: { guideSeen: false, tutStep: "12.1", village: () => `${TOUR11}@${now()}` }, server: "ok", tour: true, wait: 2500 },
+  // Battle round 6 (polish 5 verifier): the raid bar with a full army, scouting a PvP base (Next and
+  // End at the right) and in a campaign raid (Surrender, and the hero's card), each also scrolled to
+  // its end: no name cut off, no card under End or Surrender.
+  { name: "raid-pvp-army", kept: { village: () => `${ARMY8}@${now()}` }, noClip: true, scrollEnd: "deploy-row", mustShow: ["pvp-end", "spell-0"], after: async (p) => { await taps(p, ["raid-open", "attack-multiplayer"]); } },
+  { name: "raid-camp-army", kept: { village: () => `${ARMY8}@${now()}` }, noClip: true, scrollEnd: "deploy-row", mustShow: ["surrender"], after: async (p) => { await taps(p, ["raid-open", "attack-campaign", "camp-attack"]); } },
 ];
 const SIZES = [[667, 375], [844, 390], [1440, 900]];
 // Shown before the first frame they would read 0 (or, the guide, cover the loading line).
@@ -151,6 +171,7 @@ const stub = (path, events) => path.startsWith("/functions/v1/join") ? { email: 
   : path.includes("/rpc/get_state") ? { save: null, events: events ?? [], pvp: { trophies: 120, shield_until: null, keep: 5, unseen_defenses: 0 } }
   : path.includes("/rpc/put_save") ? { ok: true, version: 1 }
   : path.includes("/rpc/defense_log") ? { ok: true, rows: [] }
+  : path.includes("/rpc/find_match") ? MATCH
   : { ok: true };
 
 // ---- What the page shows, measured inside it.
@@ -297,6 +318,39 @@ async function check(state, page, [w, h]) {
   for (const id of state.mustShow ?? []) {
     const on = await page.evaluate(i => [...document.querySelectorAll(`[data-testid="${i}"]`)].some(e => e.getBoundingClientRect().width > 0), id);
     if (!on) problems.push({ kind: "missing", a: `${id} not shown` });
+  }
+  // Battle round 6: a scrolling row measured again at its far end (the last card fully in view).
+  if (state.scrollEnd) {
+    const moved = await page.evaluate(id => { const r = document.querySelector(`[data-testid="${id}"]`); if (!r) return false; r.scrollLeft = r.scrollWidth; return r.scrollWidth > r.clientWidth; }, state.scrollEnd);
+    if (moved) {
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(OUT, `${state.name}-${w}-scrolled.png`) });
+      const m2 = await page.evaluate(measure);
+      for (const p of m2.problems.filter(p => (p.kind !== "overlap" || !allowed(p.a, p.b)) && (p.kind !== "small-text" || !SMALL_OK.some(r => r.test(p.a))))) problems.push({ ...p, a: `${p.a} (scrolled)` });
+    }
+    // Every card can be seen whole: once scrolled to it, it lies inside the row's window, and the
+    // window ends before any other button (End, Next, Surrender) starts.
+    const under = await page.evaluate(id => {
+      const row = document.querySelector(`[data-testid="${id}"]`);
+      if (!row) return [`${id} not shown`];
+      const rr = row.getBoundingClientRect();
+      const out = [];
+      for (const b of document.querySelectorAll("button")) {
+        if (row.contains(b) || b.closest('[data-testid="deploy"]')) continue;
+        const q = b.getBoundingClientRect();
+        if (q.width < 1 || q.height < 1) continue;
+        const w = Math.min(q.right, rr.right) - Math.max(q.left, rr.left), h = Math.min(q.bottom, rr.bottom) - Math.max(q.top, rr.top);
+        if (w > 0 && h > 0) out.push(`${b.closest("[data-testid]")?.getAttribute("data-testid") ?? "button"} over the ${id} (${Math.round(w)} px)`);
+      }
+      for (const c of row.children) {
+        c.scrollIntoView({ inline: "nearest", block: "nearest" });
+        const q = c.getBoundingClientRect(), r2 = row.getBoundingClientRect();
+        if (q.left < r2.left - 1 || q.right > r2.right + 1) out.push(`${c.getAttribute("data-testid") ?? "card"} can't be scrolled fully into view`);
+      }
+      row.scrollLeft = 0;
+      return out;
+    }, state.scrollEnd);
+    for (const a of under) problems.push({ kind: "under", a });
   }
   if (state.loading) {
     // Still loading (the first frame never came), and nothing that would read 0 or cover the line.
