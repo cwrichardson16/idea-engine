@@ -297,7 +297,8 @@ fn painted(sim: &Sim<Village>) -> Vec<(u32, Entity)> {
 fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
     let mut sim = ballista_village();
     sim.run(1_000.0);
-    let (base, top) = {
+    // The Ballista's platform and crossbow as drawn now (the defence may draw it afresh).
+    let halves = |sim: &Sim<Village>| {
         let w = sim.world();
         let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon).unwrap().id;
         let shown = w.resource::<Shown>();
@@ -305,25 +306,31 @@ fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
         (d.parts[1], d.parts[BALLISTA_TOP])
     };
     let mesh = |sim: &Sim<Village>, e: Entity| sim.world().get::<Mesh>(e).map(|m| m.clone());
+    let at = |sim: &Sim<Village>, e: Entity| sim.world().get::<Transform>(e).map(|t| *t).unwrap();
+    let (base, top) = halves(&sim);
     assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")));
     assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")));
-    let at = |sim: &Sim<Village>, e: Entity| sim.world().get::<Transform>(e).map(|t| *t).unwrap();
     let (b0, t0) = (at(&sim, base), at(&sim, top));
     assert_eq!((b0.position, b0.scale), (t0.position, t0.scale), "the two halves are drawn at one transform");
     sim.post("tut defend");
-    let (mut yaws, mut turned): (Vec<f32>, bool) = (Vec::new(), false);
+    let (mut yaws, mut turned, mut frames_turret) = (Vec::<f32>::new(), false, 0);
     for frame in 0..(10 * 30) {
         sim.run(1000.0 / 30.0);
+        let (base, top) = halves(&sim);
+        assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")), "frame {frame}");
+        assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")), "frame {frame}");
+        assert_eq!(at(&sim, base), b0, "frame {frame}: the platform moved or turned");
         let w = sim.world();
-        assert_eq!(w.get::<Transform>(base).map(|t| *t), Some(b0), "frame {frame}: the platform moved or turned");
         if let Some(t) = w.resource::<Fight>().turrets.first() {
+            frames_turret += 1;
             assert_eq!(t.parts, vec![top], "frame {frame}: the turret turns something other than the crossbow");
-            turned |= w.get::<Transform>(top).is_some_and(|r| r.rotation != t0.rotation);
+            turned |= at(&sim, top).rotation != t0.rotation;
             if yaws.iter().all(|y| (y - t.yaw).abs() > 0.2) {
                 yaws.push(t.yaw);
             }
         }
     }
+    assert!(frames_turret > 30, "the Ballista was a turret for only {frames_turret} frames");
     assert!(yaws.len() >= 2, "the crossbow never aimed two ways: {yaws:?}");
     assert!(turned, "the crossbow model never turned");
 }
