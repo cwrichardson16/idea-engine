@@ -1961,7 +1961,10 @@ component Village
             if playing or returning or titleGo
               text "Stonehaven" testId="load-name" position="absolute" left=0 right=0 top="calc(env(safe-area-inset-top) + 7%)" text-align="center" font-size=(big ? 64 : 40) line-height=1 color="#ffffff" text-shadow="0 3px 6px #0b1220e6" white-space="nowrap"
         if (playing or returning or titleGo) and (not barDone or restoring)
-          column testId="load-foot" position="absolute" left="6%" right="6%" bottom="calc(env(safe-area-inset-bottom) + 6%)" align-items="center" gap=(big ? 10 : 6) pointer-events="none" z-index=(restoring ? 51 : 8)
+          // ART chat: a soft dark backing under the tip and bar on every picture (#3's
+          // campfire reaches the top of the bar zone): a fade up from the bottom plus a pill.
+          box testId="load-foot-shade" position="absolute" left=0 right=0 bottom=0 height="26%" pointer-events="none" z-index=(restoring ? 51 : 8) background-image="linear-gradient(to top, #0b1220b3, #0b122000)"
+          column testId="load-foot" position="absolute" left="6%" right="6%" bottom="calc(env(safe-area-inset-bottom) + 6%)" align-items="center" gap=(big ? 10 : 6) pointer-events="none" z-index=(restoring ? 51 : 8) padding=(big ? "10px 20px" : "6px 12px") border-radius=16 background-color="#0b122066"
             text loadTip testId="load-tip" max-width="100%" text-align="center" font-family=bBody() font-weight=800 font-size=(big ? 19 : 13) line-height=1.25 color="#ffffff" text-shadow="0 1px 5px #0b1220"
             LoadBar(stage=(restoring ? 1 : loadStage), h=(big ? 10 : 8), tid="load-bar")
         // A title restore: no HUD until the restored village is in (the fresh one would flash).

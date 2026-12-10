@@ -1247,7 +1247,8 @@ impl Battle {
     }
 
     /// Why a troop can't be dropped on tile (x, z): off the map or inside the
-    /// red border (`blocks_drop`: one tile around any building or standing wall).
+    /// red border (`no_drop_grid`: one tile around any building or standing
+    /// wall, and any pocket those close off from the map's edge).
     pub fn can_deploy(&self, t: Troop, x: i32, z: i32) -> Result<(), String> {
         if self.over {
             return Err("The battle is over".into());
@@ -1258,7 +1259,7 @@ impl Battle {
         if self.reserve.get(t.index()).copied().unwrap_or(0) == 0 {
             return Err(format!("No {} left", t.plural()));
         }
-        if self.targets.iter().any(|b| blocks_drop(b, x, z)) {
+        if no_drop_grid(&self.targets)[(z * GRID + x) as usize] {
             return Err("Too close: drop outside the red border".into());
         }
         Ok(())
@@ -1806,21 +1807,52 @@ pub fn blocks_drop(t: &Target, x: i32, z: i32) -> bool {
     x >= t.x - 1 && x < t.x + s + 1 && z >= t.z - 1 && z < t.z + s + 1
 }
 
-/// Every tile's `blocks_drop` at once, by `z * GRID + x`.
+/// The red border, by `z * GRID + x`: every tile `blocks_drop` closes, and
+/// (battle round 6, owner: "can't place troops in the middle of their
+/// base") every tile a troop couldn't walk to from the map's edge without
+/// crossing one of those, so a walled base has no pockets to drop into.
+/// The fill goes side to side only (not corner to corner), from every open
+/// edge tile. `can_deploy` (and so the referee) and the drawn border both
+/// read this one grid.
 pub fn no_drop_grid(targets: &[Target]) -> Vec<bool> {
-    let mut on = vec![false; (GRID * GRID) as usize];
+    let g = GRID;
+    let mut on = vec![false; (g * g) as usize];
     for t in targets {
         if t.kind.is_trap() || (t.kind == Kind::Wall && !t.alive()) {
             continue;
         }
         let s = t.kind.size();
-        for z in (t.z - 1).max(0)..(t.z + s + 1).min(GRID) {
-            for x in (t.x - 1).max(0)..(t.x + s + 1).min(GRID) {
-                on[(z * GRID + x) as usize] = true;
+        for z in (t.z - 1).max(0)..(t.z + s + 1).min(g) {
+            for x in (t.x - 1).max(0)..(t.x + s + 1).min(g) {
+                on[(z * g + x) as usize] = true;
             }
         }
     }
-    on
+    let mut reached = vec![false; (g * g) as usize];
+    let mut todo = Vec::new();
+    for i in 0..g {
+        for (x, z) in [(i, 0), (i, g - 1), (0, i), (g - 1, i)] {
+            let at = (z * g + x) as usize;
+            if !on[at] && !reached[at] {
+                reached[at] = true;
+                todo.push((x, z));
+            }
+        }
+    }
+    while let Some((x, z)) = todo.pop() {
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (nx, nz) = (x + dx, z + dz);
+            if !(0..g).contains(&nx) || !(0..g).contains(&nz) {
+                continue;
+            }
+            let at = (nz * g + nx) as usize;
+            if !on[at] && !reached[at] {
+                reached[at] = true;
+                todo.push((nx, nz));
+            }
+        }
+    }
+    reached.iter().map(|&r| !r).collect()
 }
 
 impl Battle {
