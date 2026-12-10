@@ -334,11 +334,27 @@ fn unit_look(troop: Troop, hero: bool) -> (&'static str, f32, [&'static str; 4])
     }
 }
 
+/// How fast a troop's walk clip plays (1 = as authored): 1.2 for every
+/// troop, except the Footman's Run, which was timed for a 0.9 scale at 1.2;
+/// drawn bigger his stride covers more ground, so it plays at
+/// 1.2 × 0.9 / scale (0.675 at 1.6, the ART chat's rule) or his feet slide.
+/// Drawing only: how fast a troop moves is battle.rs's and never changes here.
+pub fn walk_rate(model: &str, scale: f32) -> f32 {
+    if model == FOOTMAN_MODEL {
+        1.2 * FOOTMAN_RUN_SCALE / scale
+    } else {
+        1.2
+    }
+}
+
+/// The scale the Footman's Run clip was timed for (at walk rate 1.2).
+pub const FOOTMAN_RUN_SCALE: f32 = 0.9;
+
 fn clip(look: (&'static str, f32, [&'static str; 4]), act: Act) -> Animation {
-    let (_, _, [idle, walk, attack, die]) = look;
+    let (model, scale, [idle, walk, attack, die]) = look;
     match act {
         Act::Idle => Animation::play(idle),
-        Act::Walk => Animation::play(walk).speed(1.2),
+        Act::Walk => Animation::play(walk).speed(walk_rate(model, scale)),
         Act::Attack => Animation::play(attack),
         Act::Dead => Animation::play(die).once(),
     }
