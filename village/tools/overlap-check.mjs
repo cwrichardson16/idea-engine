@@ -2,8 +2,8 @@
 //   bun tools/overlap-check.mjs <dist> [--out <dir>] [--only <state>]
 // Serves a built dist (a dev web-dist or a release dist) on 127.0.0.1, opens it in headless Chrome
 // with every other host blocked (the game's server is answered here by stubs, or refused for the
-// offline state: production is never contacted), plays each home-screen STATE at 667x375, 844x390
-// and 1440x900, and for every visible button and text label checks that:
+// offline state: production is never contacted), plays each home-screen STATE at 667x375, 844x390,
+// 1100x700 and 1440x900, and for every visible button and text label checks that:
 //   - no two intersect (beyond ALLOW, each entry explained),
 //   - none extends off screen,
 //   - no text is under 11 px as drawn (font size times any scale).
@@ -136,7 +136,8 @@ const STATES = [
   { name: "raid-pvp-army", kept: { village: () => `${ARMY8}@${now()}` }, noClip: true, scrollEnd: "deploy-row", mustShow: ["pvp-end", "spell-0"], after: async (p) => { await taps(p, ["raid-open", "attack-multiplayer"]); } },
   { name: "raid-camp-army", kept: { village: () => `${ARMY8}@${now()}` }, noClip: true, scrollEnd: "deploy-row", mustShow: ["surrender"], after: async (p) => { await taps(p, ["raid-open", "attack-campaign", "camp-attack"]); } },
 ];
-const SIZES = [[667, 375], [844, 390], [1440, 900]];
+// Batch A7: plus a smaller desktop window (1100x700), where the HUD scale steps down.
+const SIZES = [[667, 375], [844, 390], [1100, 700], [1440, 900]];
 // Shown before the first frame they would read 0 (or, the guide, cover the loading line).
 // Onboarding B: the tour's bubble, portraits and arrows wait for the village too;
 // the title and Play never show once Play was pressed or for a returning player.

@@ -128,9 +128,10 @@ test "A defender sees You were raided and loses the loot once"
   // The raid gave a 14-hour shield (get_state's shield_until): the badge shows it.
   expect text "hud-shield" == "14h"
   expect state hud.pvp_shield_h == 14
+  // Batch A3: the shield opens the Store's Shields tab, which says how long is left.
   tap "shield-info"
-  expect text "note-text" == "Shield: 14 hours left. Raiding someone ends it."
-  tap "note"
+  expect text "store-shield-line" == "Shield: 14 hours left. Raiding someone ends it."
+  tap "store-close"
   clock +61000
   clock data
   clock +500
