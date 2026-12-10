@@ -93,6 +93,16 @@
       "-c",
       "bun exact.mjs web-build >/dev/null && for s in \"$@\"; do bun tools/tour-video.mjs target/web-dist --size \"$s\" || exit 1; done",
       "tour-video"
+    ],
+    "basegen-bench": [
+      "bash",
+      "tools/basegen-bench/run.sh"
+    ],
+    "rust-tests": [
+      "bash",
+      "-c",
+      "bun exact.mjs shells >/dev/null; cd .shells && a=(); for t in \"$@\"; do a+=(--test \"$t\"); done; cargo test -q -p village-logic \"${a[@]}\"",
+      "rust-tests"
     ]
   }
 }

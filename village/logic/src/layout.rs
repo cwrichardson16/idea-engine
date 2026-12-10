@@ -5,6 +5,7 @@
 //! one of `LAYOUT_SLOTS` slots: (id, x, z) per building it places.
 use exact_game::*;
 
+use crate::basegen::{self, Template};
 use crate::economy::{Kind, Town, GRID, KINDS, MAX_LEVEL};
 
 /// How many layout slots a village has (Clash's first three).
@@ -456,5 +457,56 @@ impl Plan {
     /// This plan as a layout slot's places.
     pub fn to_layout(&self, name: &str) -> Layout {
         Layout { name: clean_name(name), spots: self.spots() }
+    }
+
+    /// A ready-made layout (`basegen`) for this plan's pieces in `template`'s
+    /// style, varied by `seed`: a spot for every piece, each exactly once.
+    /// Buildings and traps go in the plan's order; walls take the wall spots
+    /// nearest the Keep first, the highest level first (each piece keeps its
+    /// own level: only where it stands changes). None when the generator
+    /// finds no fit (a very crowded village) or gives up.
+    pub fn preset(&self, template: Template, seed: u64) -> Option<Vec<(u32, i32, i32)>> {
+        let builds: Vec<&Piece> = self.pieces.iter().filter(|p| p.kind != Kind::Wall && !p.kind.is_trap()).collect();
+        let traps: Vec<&Piece> = self.pieces.iter().filter(|p| p.kind.is_trap()).collect();
+        let mut walls: Vec<&Piece> = self.pieces.iter().filter(|p| p.kind == Kind::Wall).collect();
+        walls.sort_by_key(|p| (std::cmp::Reverse(p.level), p.id));
+        let kinds: Vec<Kind> = builds.iter().map(|p| p.kind).collect();
+        let trap_kinds: Vec<Kind> = traps.iter().map(|p| p.kind).collect();
+        let l = basegen::layout(&kinds, walls.len(), &trap_kinds, template, seed)?;
+        if l.buildings.len() != builds.len() || l.walls.len() != walls.len() || l.traps.len() != traps.len() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(self.pieces.len());
+        out.extend(builds.iter().zip(&l.buildings).map(|(p, &(x, z))| (p.id, x, z)));
+        out.extend(walls.iter().zip(&l.walls).map(|(p, &(x, z))| (p.id, x, z)));
+        out.extend(traps.iter().zip(&l.traps).map(|(p, &(x, z))| (p.id, x, z)));
+        Some(out)
+    }
+
+    /// Puts every piece at `spots` as one step (one Undo takes it back).
+    /// Refused, nothing changes, unless it places every piece exactly once
+    /// and nothing overlaps or leaves the map.
+    pub fn arrange(&mut self, spots: &[(u32, i32, i32)]) -> Result<(), String> {
+        let mut next = self.clone();
+        for p in &mut next.pieces {
+            p.at = None;
+        }
+        for &(id, x, z) in spots {
+            if next.piece(id).is_none_or(|p| p.at.is_some()) {
+                return Err("That layout doesn't fit".into());
+            }
+            next.fits(id, x, z)?;
+            next.set(id, Some((x, z)));
+        }
+        if !next.complete() {
+            return Err("That layout doesn't fit".into());
+        }
+        self.remember();
+        for (p, q) in self.pieces.iter_mut().zip(&next.pieces) {
+            p.at = q.at;
+        }
+        self.selected = 0;
+        self.chain = None;
+        Ok(())
     }
 }

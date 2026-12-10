@@ -1,0 +1,24 @@
+# The base generator's measure (logic/src/basegen.rs BUDGET): the work and
+# time of `basegen::layout` over every Keep, village size, style and a few
+# seeds, natively and as wasm (the game's web build runs it as wasm).
+# Run on the Mac mini: tools/mini-test.sh . basegen-bench (app.json).
+[package]
+name = "basegen-bench"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+village-logic = { path = "../../.shells/logic" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+[workspace]

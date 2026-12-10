@@ -2,6 +2,7 @@
 //! draws them, turns taps and HUD buttons into rule calls, and keeps village
 //! time (world time plus time spent away).
 
+pub mod basegen;
 pub mod battle;
 pub mod bots;
 pub mod camps;
@@ -1030,6 +1031,9 @@ pub struct Hud {
     pub edit_row: u32,
     /// The layout slots' cards (always three).
     pub layouts: Vec<edit::LayoutRow>,
+    /// The ready-made styles' cards (four while editing, each with a tiny
+    /// map of its next try once the Layouts window worked them out).
+    pub presets: Vec<edit::PresetRow>,
     /// The friends board (friends.rs): read once, my friend code, me and my
     /// friends ranked by trophies and by this week's study minutes, requests
     /// waiting on me and mine waiting on them (names only), what the panel
@@ -2449,6 +2453,13 @@ pub fn command(w: &mut World, cmd: &str) {
             "mixed" => w.resource_mut::<Town>().dev_mixed(now),
             "lore" => w.resource_mut::<Town>().lore += 500,
             "xp" => w.resource_mut::<Town>().xp += 1234,
+            // A bot's whole village at Keep 3 or 7 (screenshots of big bases).
+            "keep3" | "keep7" => {
+                let keep = if arg == "keep3" { 3 } else { 7 };
+                edit::end(w);
+                clear_hands(w);
+                bots::dev_village(&mut w.resource_mut::<Town>(), keep, now);
+            }
             _ => {}
         },
         "away" => {
@@ -6440,6 +6451,7 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         edit_selected: eh.selected,
         edit_row: eh.row,
         layouts: eh.layouts,
+        presets: eh.presets,
         friends_fetched: fh.fetched,
         friend_code: fh.code,
         friends: fh.by_trophies,

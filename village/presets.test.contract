@@ -1,0 +1,219 @@
+// Ready-made layouts (owner 12-10): the Layouts window's Ready-made tab shows the four
+// basegen styles with a tiny map each; Try opens edit mode with the village laid out in
+// that style (nothing changes until Save); Cancel leaves the village as it was. On a
+// landscape phone (844x390, 667x375) and a desktop (1440x900), for a new village and
+// full Keep 3 and Keep 7 villages (the dev buttons). Screenshots under artifacts/presets/.
+
+test "Presets: Try each style on a new village, Save applies, Cancel doesn't (844)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  expect tree has "layouts"
+  expect tree has "layout-1"
+  tap "layouts-tab-ready"
+  clock +300
+  expect tree missing "layout-1"
+  expect tree has "preset-1"
+  expect tree has "preset-4"
+  expect text "preset-name-1" == "Ring"
+  expect text "preset-name-2" == "Compartments"
+  expect text "preset-name-3" == "Diamond"
+  expect text "preset-name-4" == "Vault"
+  expect tree has "preset-svg-1"
+  expect tree has "preset-svg-4"
+  expect layout "layouts" bottom <= 390
+  expect layout "preset-try-4" right <= 844
+  expect layout "preset-try-4" bottom <= 390
+  expect layout "preset-try-1" bottom <= layout "layouts" bottom
+  screenshot "artifacts/presets/ready-new-844.png"
+  tap "preset-try-1"
+  clock +500
+  expect tree missing "layouts"
+  expect state hud.editing == true
+  expect state hud.edit_stored == 0
+  expect enabled "edit-undo"
+  expect enabled "edit-save"
+  screenshot "artifacts/presets/try-ring-new-844.png"
+  // Every style opens the same way.
+  tap "edit-layouts"
+  clock +300
+  expect tree has "preset-2"
+  tap "preset-try-2"
+  clock +500
+  expect state hud.editing == true
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-3"
+  clock +500
+  expect state hud.editing == true
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-4"
+  clock +500
+  expect state hud.editing == true
+  expect state hud.edit_stored == 0
+  // Cancel asks, Discard leaves edit mode with the village as it was.
+  tap "edit-cancel"
+  clock +300
+  expect tree has "edit-discard-window"
+  tap "edit-discard"
+  clock +500
+  expect state hud.editing == false
+  // Try then Save: the village takes it and edit mode ends.
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +300
+  tap "preset-try-2"
+  clock +500
+  expect state hud.editing == true
+  tap "edit-save"
+  clock +800
+  expect state hud.editing == false
+  expect tree has "shop-open"
+
+test "Presets: a Keep 3 village in every style (844)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "dev-keep3"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +500
+  expect tree has "preset-svg-1"
+  expect tree has "preset-svg-2"
+  expect tree has "preset-svg-3"
+  expect tree has "preset-svg-4"
+  expect layout "layouts" bottom <= 390
+  screenshot "artifacts/presets/ready-k3-844.png"
+  tap "preset-try-1"
+  clock +800
+  expect state hud.edit_stored == 0
+  screenshot "artifacts/presets/try-ring-k3-844.png"
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-2"
+  clock +800
+  screenshot "artifacts/presets/try-compartments-k3-844.png"
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-3"
+  clock +800
+  screenshot "artifacts/presets/try-diamond-k3-844.png"
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-4"
+  clock +800
+  screenshot "artifacts/presets/try-vault-k3-844.png"
+  tap "edit-save"
+  clock +800
+  expect state hud.editing == false
+
+test "Presets: a Keep 7 village in every style (1440)"
+  stored guideSeen true
+  stored devHarness true
+  size 1440x900
+  tap "play"
+  clock +500
+  tap "dev-keep7"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  screenshot "artifacts/presets/mine-k7-1440.png"
+  tap "layouts-tab-ready"
+  clock +500
+  expect tree has "preset-svg-1"
+  expect tree has "preset-svg-4"
+  expect layout "layouts" right <= 1440
+  expect layout "layouts" bottom <= 900
+  screenshot "artifacts/presets/ready-k7-1440.png"
+  tap "preset-try-1"
+  clock +800
+  expect state hud.edit_stored == 0
+  screenshot "artifacts/presets/try-ring-k7-1440.png"
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-2"
+  clock +800
+  screenshot "artifacts/presets/try-compartments-k7-1440.png"
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-3"
+  clock +800
+  screenshot "artifacts/presets/try-diamond-k7-1440.png"
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-4"
+  clock +800
+  screenshot "artifacts/presets/try-vault-k7-1440.png"
+  // A second Try of the same style is another variation (Undo goes back one).
+  tap "edit-layouts"
+  clock +300
+  tap "preset-try-4"
+  clock +800
+  screenshot "artifacts/presets/try-vault2-k7-1440.png"
+  tap "edit-cancel"
+  clock +300
+  tap "edit-discard"
+  clock +500
+  expect state hud.editing == false
+
+test "Presets: a Keep 7 village at 844"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "dev-keep7"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +500
+  expect tree has "preset-svg-4"
+  expect layout "layouts" bottom <= 390
+  screenshot "artifacts/presets/ready-k7-844.png"
+  tap "preset-try-2"
+  clock +800
+  screenshot "artifacts/presets/try-compartments-k7-844.png"
+
+test "Presets: the Ready-made tab fits a small phone (667)"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "dev-keep3"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +500
+  expect tree has "preset-svg-4"
+  expect layout "layouts" bottom <= 375
+  expect layout "preset-try-4" right <= 667
+  expect layout "preset-try-4" bottom <= 375
+  screenshot "artifacts/presets/ready-k3-667.png"
+  tap "preset-try-3"
+  clock +800
+  expect state hud.editing == true
+  screenshot "artifacts/presets/try-diamond-k3-667.png"
