@@ -3506,7 +3506,8 @@ pub const MODELS: &[&str] = &[
     "lodge.model",
     "barracks.model",
     "muster.model",
-    "ballista.model",
+    "ballista_base.model",
+    "ballista_top.model",
     "watchtower.model",
     "wall_straight.model",
     "wall_corner.model",
@@ -3564,7 +3565,10 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::BuilderHut => ("lodge.model", 1.0),
         Kind::Barracks => ("barracks.model", 1.02),
         Kind::ArmyCamp => ("muster.model", 1.04),
-        Kind::Cannon => ("ballista.model", 1.2),
+        // The Ballista in two at one transform: its fixed platform, then the
+        // crossbow on its turntable, which a raid turns alone (`draw`). Both
+        // glbs have their origin at the footprint centre, on the swivel axis.
+        Kind::Cannon => return vec![("ballista_base.model", 0.0, 0.0, 1.2, 0.0), ("ballista_top.model", 0.0, 0.0, 1.2, 0.0)],
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
@@ -4079,6 +4083,9 @@ const ARCHER_REST: f32 = std::f32::consts::FRAC_PI_4;
 /// The Ballista model's bolt points this way at yaw 0 (tools/blender: turned
 /// -45 degrees, toward the camera's left).
 const BALLISTA_AIM: f32 = -std::f32::consts::FRAC_PI_4;
+/// Which of a built Ballista's parts turns (`spawn_building`: 0 the yard,
+/// 1 the platform, ballista_base; 2 the crossbow, ballista_top).
+pub const BALLISTA_TOP: usize = 2;
 
 /// The Watchtower's archer facing `yaw`: a green tunic, a face, a bow held
 /// out in front. Each part with its offset and turn from the deck centre
@@ -4846,7 +4853,8 @@ fn defence_turret(w: &mut World, shown: &[Drawn]) {
         (i as u32, (b.targets[i].x, b.targets[i].z))
     };
     let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon && b.level > 0 && (b.x, b.z) == at).map(|b| b.id);
-    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(1).copied()) else { return };
+    // Parts: 0 the yard, 1 the platform, 2 the crossbow (`BALLISTA_TOP`).
+    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(BALLISTA_TOP).copied()) else { return };
     let (cx, cz) = centre(at.0, at.1, Kind::Cannon.size());
     let pivot = Vec3::new(cx, 0.012, cz);
     fight::add_turret(w, index, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
@@ -5089,9 +5097,9 @@ fn draw(w: &mut World) {
             } else if ready && kind == Kind::Wall {
                 spawn_wall(w, x, z, joins(&wall_tiles, x, z))
             } else if ready && kind == Kind::Cannon {
-                // The Ballista turns to its target (the whole model: one mesh).
+                // The Ballista's crossbow turns to its target; its platform stays put.
                 let parts = spawn_building(w, kind, x, z, level, false, false, None, true);
-                if let Some(&model) = parts.get(1) {
+                if let Some(&model) = parts.get(BALLISTA_TOP) {
                     let pivot = Vec3::new(cx, 0.012, cz);
                     fight::add_turret(w, id - 1000, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
                 }

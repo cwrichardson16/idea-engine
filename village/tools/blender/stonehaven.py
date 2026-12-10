@@ -666,10 +666,12 @@ def _drop_degenerate(ob):
     return len(dead)
 
 
-def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw=None, cull_down=True, cull_back=True):
-    """Bake vertex colours, join every mesh into one object, scale to tile units, export
-    art/custom/<name>.glb and optionally render a preview on a footprint-sized tile."""
-    obs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+def finish(name, a, probes=None, scale=1.0, footprint=None, ao_h=None, render_kw=None, cull_down=True, cull_back=True,
+           obs=None):
+    """Bake vertex colours, join every mesh (or only `obs`) into one object, scale to tile units,
+    export art/custom/<name>.glb and optionally render a preview on a footprint-sized tile."""
+    if obs is None:
+        obs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     for o in obs:
         apply_all(o)
         paint(o, ao_h)

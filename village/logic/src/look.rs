@@ -392,7 +392,7 @@ pub const MUTED: &[(&str, &str)] = &[
 /// material name). `tests/paint.rs` checks these against art/custom/*.glb,
 /// so a re-export that reorders materials fails a test, not the look.
 pub const PAINTED: &[(&str, &[(u32, &str)])] = &[
-    ("ballista", &[(3, "roof_dark")]),
+    ("ballista_base", &[(3, "roof_dark")]),
     ("barracks", &[(5, "roof"), (6, "roof_dark"), (11, "gold")]),
     ("keep_1", &[(4, "roof_dark"), (8, "roof"), (10, "gold")]),
     ("keep_2", &[(4, "roof_dark"), (8, "roof"), (10, "gold")]),
@@ -404,11 +404,12 @@ pub const PAINTED: &[(&str, &[(u32, &str)])] = &[
     ("watchtower", &[(5, "roof"), (6, "roof_dark")]),
 ];
 
-/// The 3D defences that stand among the paintings (the Ballista and the
-/// Watchtower), every material by glTF index and name: `tests/paint.rs`
-/// checks these against art/custom/*.glb.
+/// The 3D defences that stand among the paintings (the Ballista's platform
+/// and turning crossbow, and the Watchtower), every material by glTF index
+/// and name: `tests/paint.rs` checks these against art/custom/*.glb.
 pub const DEFENCES: &[(&str, &[(u32, &str)])] = &[
-    ("ballista", &[(0, "mortar"), (1, "stone"), (2, "stone_dark"), (3, "roof_dark"), (4, "wood_dark"), (5, "wood"), (6, "iron"), (7, "plaster"), (8, "banner")]),
+    ("ballista_base", &[(0, "mortar"), (1, "stone"), (2, "stone_dark"), (3, "roof_dark"), (4, "wood_dark"), (5, "wood"), (6, "iron")]),
+    ("ballista_top", &[(0, "wood"), (1, "wood_dark"), (2, "iron"), (3, "plaster"), (4, "banner")]),
     ("watchtower", &[(0, "stone_dark"), (1, "mortar"), (2, "stone"), (3, "wood"), (4, "wood_dark"), (5, "roof"), (6, "roof_dark"), (7, "banner"), (8, "plaster")]),
 ];
 

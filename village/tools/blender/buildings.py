@@ -3,7 +3,7 @@ centre, front door toward the camera (-y / +x in Blender).
 blender -b -P tools/blender/buildings.py -- [--only=treasury,granary,...] [--no-render]
 
 treasury (Gold storage, 3x3), granary (Grain storage, 3x3), barracks (3x3),
-muster (Muster Ground / army camp, 4x4), ballista (3x3), watchtower (3x3), lodge (Mason's Lodge, 2x2)."""
+muster (Muster Ground / army camp, 4x4), ballista (3x3: ballista_base + ballista_top), watchtower (3x3), lodge (Mason's Lodge, 2x2)."""
 import math
 import os
 import random
@@ -571,13 +571,16 @@ def ballista():
     for (px, py) in ((-m, -m), (m, -m), (m, m), (-m, m), (0, -m), (m, 0), (-m, 0), (0, m)):
         sh.box((0.2, 0.2, 0.18), (px, py, PH + 0.08), "stone", bevel=0.04)
     top = PH + 0.09
-    # turntable and frame
+    # turntable and frame: the lower ring stays with the platform; everything from the upper
+    # disk to the loaded bolt is the turning top (ballista_top.glb), which the game spins about
+    # the turntable's vertical axis (x = y = 0) while the platform (ballista_base.glb) stays put
     sh.cyl(0.42, 0.08, (0, 0, top), "wood_dark", segments=14, bevel=0.02, bsegs=1)
+    import bpy
+    fixed = set(bpy.data.objects)
     sh.cyl(0.36, 0.05, (0, 0, top + 0.08), "wood", segments=14, bevel=0.015, bsegs=1)
     for k in (-1, 1):
         sh.box((0.08, 0.3, 0.32), (k * 0.14, 0.05, top + 0.12), "wood", bevel=0.02)
     yaw = -45  # aims at the camera's left, across the village
-    import bpy
     before = set(bpy.data.objects)
     # stock
     sh.box((0.14, 1.05, 0.1), (0, 0, top + 0.38), "wood", bevel=0.02, rot=(-8, 0, 0))
@@ -607,6 +610,8 @@ def ballista():
         pivot = Matrix.Translation((0, 0, top + 0.1))
         ob.matrix_world = (pivot @ Matrix.Rotation(math.radians(yaw), 4, "Z") @ Matrix.Scale(1.7, 4)
                            @ pivot.inverted() @ ob.matrix_world)
+    for ob in set(bpy.data.objects) - fixed:
+        ob["top"] = 1
     # spare bolts
     for k in range(3):
         sh.cyl(0.02, 0.6, (-0.55 + k * 0.05, 0.45, top + 0.02 + k * 0.0), "wood", segments=5, bevel=0.0, rot=(90, 0, 10))
@@ -842,6 +847,23 @@ def lodge():
     sh.cyl(0.072, 0.02, (-0.2, -0.05, 0.1), "iron", segments=8, bevel=0.0)
 
 
+# Defences that turn in a raid: exported as <name>_base.glb (fixed, back faces culled like any
+# building) and <name>_top.glb (the pieces tagged ob["top"], every side kept because it spins).
+# Both share the footprint-centre origin, so the top's origin sits on its swivel axis and the
+# game draws both at the same transform, then turns only the top.
+SPLIT = {"ballista"}
+
+
+def finish_split(name, a, foot, scale):
+    import bpy
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    top = [o for o in meshes if o.get("top")]
+    base = [o for o in meshes if not o.get("top")]
+    sh.finish(f"{name}_top", dict(a, render=False), obs=top, scale=scale, footprint=foot, cull_back=False)
+    # the base's preview shows the top in place too (the whole defence at rest)
+    sh.finish(f"{name}_base", a, obs=base, scale=scale, footprint=foot)
+
+
 BUILDINGS = {
     "treasury": (treasury, 3),
     "granary": (granary, 3),
@@ -865,4 +887,7 @@ if __name__ == "__main__":
             continue
         sh.reset()
         fn()
-        sh.finish(name, a, footprint=foot, scale=scale)
+        if name in SPLIT:
+            finish_split(name, a, foot, scale)
+        else:
+            sh.finish(name, a, footprint=foot, scale=scale)
