@@ -19,6 +19,7 @@
 //! (building index, new level), all within the Keep's caps; the server
 //! applies one every `UPGRADE_DAYS` days.
 
+use crate::basegen::{self, Template, TEMPLATES};
 use crate::battle::{ring, sin_milli, Plan, Style};
 use crate::economy::{Kind, GRID, WALL_COUNT};
 
@@ -108,6 +109,8 @@ pub struct Bot {
     pub upgrades: Vec<(usize, u8)>,
     /// Pieces the layout had no room for (0 on every bot; a test checks).
     pub missing: u32,
+    /// The layout style (`basegen`) since 025; None on the 013 seed.
+    pub template: Option<Template>,
 }
 
 impl Bot {
@@ -694,6 +697,7 @@ fn build(id: u32, keep: u8, j: usize, rng: &mut Rng, names: &mut Vec<String>) ->
         traps,
         upgrades: Vec::new(),
         missing,
+        template: None,
     };
     let (cg, ce) = bot.capacity();
     bot.gold = (u64::from(cg) * rng.range(fill_lo, fill_hi) as u64 / 100) as u32;
@@ -726,8 +730,10 @@ fn build(id: u32, keep: u8, j: usize, rng: &mut Rng, names: &mut Vec<String>) ->
     bot
 }
 
-/// The 120 bot villages, Keep 1 first. Deterministic.
-pub fn bots() -> Vec<Bot> {
+/// The 120 bot villages as first seeded (supabase/migrations/013_bots.sql),
+/// Keep 1 first. Deterministic. Their layouts were redone in 025
+/// (`bots`); everything else about them is these.
+pub fn seed_bots() -> Vec<Bot> {
     let mut rng = Rng(0x5354_4f4e_4548_4156); // "STONEHAV"
     let mut names = Vec::new();
     let mut out = Vec::with_capacity(BOT_COUNT);
@@ -768,4 +774,72 @@ pub fn canonical(plan: &[Plan]) -> Vec<(u8, i32, i32)> {
         }
     }
     best.unwrap_or_default()
+}
+
+/// The 120 bot villages as they stand (owner 12-10, "better practice
+/// bases"; supabase/migrations/025_bot_layouts.sql): each `seed_bots` bot
+/// with only its layout redone by `basegen` (a Clash-like core, walled into
+/// compartments, nothing droppable inside the walls). Same ids, names,
+/// Keeps, buildings in the same order with the same levels and loot, the
+/// same wall levels and traps, the same slow upgrades. Each Keep's bots take
+/// the four styles in turn; a bot's seed is its id, and a try that comes
+/// out nearly the same as an earlier bot at its Keep is passed over.
+pub fn bots() -> Vec<Bot> {
+    let seeds = seed_bots();
+    let mut out: Vec<Bot> = Vec::with_capacity(seeds.len());
+    let mut j_in_keep = [0usize; 8];
+    for b in seeds {
+        let j = j_in_keep[usize::from(b.keep) - 1];
+        j_in_keep[usize::from(b.keep) - 1] += 1;
+        let template = TEMPLATES[(j + usize::from(b.keep)) % TEMPLATES.len()];
+        let kinds: Vec<Kind> = b.buildings.iter().map(|p| p.kind).collect();
+        let traps: Vec<Kind> = b.traps.iter().map(|t| t.0).collect();
+        // A Keep 4+ bot with most of its walls is walled in sections: the
+        // seeds that give two or more come first, then any.
+        let full = crate::economy::WALL_COUNT[usize::from(b.keep) - 1];
+        let want = if b.keep >= 4 && b.walls.len() * 10 >= full * 8 { 2 } else { 0 };
+        let mut done = None;
+        for (pass, k) in [want, 0].into_iter().flat_map(|w| (0..16u64).map(move |k| (w, k))) {
+            if done.is_some() {
+                break;
+            }
+            let Some(l) = basegen::layout(&kinds, b.walls.len(), &traps, template, u64::from(b.id) * 1000 + k) else { continue };
+            if l.compartments < pass {
+                continue;
+            }
+            let bot = relaid(&b, &l);
+            let plan = bot.plan();
+            let near = out.iter().filter(|o| o.keep == bot.keep).any(|o| {
+                let (a, c) = (footprint(&plan), footprint(&o.plan()));
+                let same = a.iter().filter(|p| c.binary_search(p).is_ok()).count();
+                canonical(&plan) == canonical(&o.plan()) || same * 10 >= a.len().max(c.len()) * 9
+            });
+            if !near {
+                done = Some(bot);
+            }
+        }
+        out.push(done.unwrap_or_else(|| Bot { missing: 1, ..b }));
+    }
+    out
+}
+
+/// `b` with its pieces at `l`'s spots: walls strongest nearest the Keep.
+fn relaid(b: &Bot, l: &basegen::Layout) -> Bot {
+    let mut bot = b.clone();
+    for (p, &(x, z)) in bot.buildings.iter_mut().zip(&l.buildings) {
+        (p.x, p.z) = (x, z);
+    }
+    let mut levels: Vec<u8> = b.walls.iter().map(|w| w.0).collect();
+    levels.sort_unstable_by(|a, b| b.cmp(a));
+    let mut walls: Vec<(u8, i32, i32)> = l.walls.iter().zip(levels).map(|(&(x, z), level)| (level, x, z)).collect();
+    walls.sort_by_key(|w| (w.2, w.1));
+    bot.walls = walls;
+    for (t, &(x, z)) in bot.traps.iter_mut().zip(&l.traps) {
+        (t.2, t.3) = (x, z);
+    }
+    bot.turn = l.turn;
+    bot.mirror = l.mirror;
+    bot.template = Some(l.template);
+    bot.missing = 0;
+    bot
 }
