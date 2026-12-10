@@ -291,8 +291,10 @@ fn painted(sim: &Sim<Village>) -> Vec<(u32, Entity)> {
 }
 
 /// The Ballista in two (ART chat 2026-12-09): its platform (ballista_base)
-/// and its crossbow (ballista_top) at one transform; in the defence only the
-/// crossbow turns, through more than one aim, while the platform stays square.
+/// and its crossbow (ballista_top) at one transform; in the defence the turret
+/// is the crossbow alone, while the platform stays square every frame. (That
+/// the crossbow aims two ways is `sim.rs` in_a_raid_only_the_ballistas_crossbow_turns:
+/// the tour's level-1 bolt fells each thief the tick it aims, so it never swings here.)
 #[test]
 fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
     let mut sim = ballista_village();
@@ -313,7 +315,7 @@ fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
     let (b0, t0) = (at(&sim, base), at(&sim, top));
     assert_eq!((b0.position, b0.scale), (t0.position, t0.scale), "the two halves are drawn at one transform");
     sim.post("tut defend");
-    let (mut yaws, mut turned, mut frames_turret) = (Vec::<f32>::new(), false, 0);
+    let mut frames_turret = 0;
     for frame in 0..(10 * 30) {
         sim.run(1000.0 / 30.0);
         let (base, top) = halves(&sim);
@@ -324,15 +326,9 @@ fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
         if let Some(t) = w.resource::<Fight>().turrets.first() {
             frames_turret += 1;
             assert_eq!(t.parts, vec![top], "frame {frame}: the turret turns something other than the crossbow");
-            turned |= at(&sim, top).rotation != t0.rotation;
-            if yaws.iter().all(|y| (y - t.yaw).abs() > 0.2) {
-                yaws.push(t.yaw);
-            }
         }
     }
     assert!(frames_turret > 30, "the Ballista was a turret for only {frames_turret} frames");
-    assert!(yaws.len() >= 2, "the crossbow never aimed two ways: {yaws:?}");
-    assert!(turned, "the crossbow model never turned");
 }
 
 /// The frame check (a stand-in flash at the defence's end): sampled every

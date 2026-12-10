@@ -905,6 +905,54 @@ fn a_dropped_footman_runs_then_swings() {
     assert!(seen_stab, "the Footman reached a building and swung");
 }
 
+/// The Ballista in two (art 1): in a raid only its crossbow (ballista_top)
+/// turns, through more than one aim, while every platform (ballista_base)
+/// stays exactly where it was drawn, unturned.
+#[test]
+fn in_a_raid_only_the_ballistas_crossbow_turns() {
+    let mut sim = raid_world();
+    command(sim.world_mut(), "attack 0");
+    for _ in 0..4 {
+        command(sim.world_mut(), "tap 0 0");
+    }
+    for _ in 0..4 {
+        command(sim.world_mut(), "tap 0 39");
+    }
+    let mesh = |sim: &Sim<Village>, e: Entity| sim.world().get::<Mesh>(e).map(|m| m.clone());
+    let mut bases: Vec<(Entity, Transform)> = Vec::new();
+    let (mut yaws, mut frames) = (Vec::<f32>::new(), 0);
+    for frame in 0..(30 * 30) {
+        sim.run(1000.0 / 30.0);
+        let w = sim.world();
+        let now: Vec<(Entity, Transform)> = w
+            .query::<&Mesh>()
+            .iter()
+            .filter(|(_, m)| matches!(m, Mesh::Asset(n) if n == "ballista_base.model"))
+            .map(|(e, _)| (e, *w.get::<Transform>(e).unwrap()))
+            .collect();
+        for (e, t) in now {
+            assert_eq!(t.rotation, Quat::IDENTITY, "frame {frame}: a Ballista's platform turned");
+            match bases.iter().find(|(b, _)| *b == e) {
+                Some((_, was)) => assert_eq!(*was, t, "frame {frame}: a Ballista's platform moved"),
+                None => bases.push((e, t)),
+            }
+        }
+        let f = w.resource::<fight::Fight>();
+        let Some(b) = f.battle.as_ref() else { continue };
+        for t in f.turrets.iter().filter(|t| b.targets[t.index as usize].kind == Kind::Cannon) {
+            frames += 1;
+            assert_eq!(t.parts.len(), 1);
+            assert_eq!(mesh(&sim, t.parts[0]), Some(Mesh::asset("ballista_top.model")), "frame {frame}: the turret turns something other than the crossbow");
+            if yaws.iter().all(|y| (y - t.yaw).abs() > 0.2) {
+                yaws.push(t.yaw);
+            }
+        }
+    }
+    assert!(!bases.is_empty(), "the camp has no Ballista drawn");
+    assert!(frames > 0, "no Ballista was a turret");
+    assert!(yaws.len() >= 2, "the crossbow never aimed two ways: {yaws:?}");
+}
+
 fn hud_after(sim: &Sim<Village>) -> Hud {
     hud(sim.world(), now_ms(sim.world()), String::new())
 }
