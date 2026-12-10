@@ -1246,9 +1246,9 @@ impl Battle {
             .fold(0, |m, (i, _)| m | (1 << i))
     }
 
-    /// Why a troop can't be dropped on tile (x, z): off the map or inside the
-    /// red border (`no_drop_grid`: one tile around any building or standing
-    /// wall, and any pocket those close off from the map's edge).
+    /// Why a troop can't be dropped on tile (x, z): off the map or closed by
+    /// `blocks_drop` (a building's footprint and the tile round it, the red
+    /// border; a standing wall's own tile).
     pub fn can_deploy(&self, t: Troop, x: i32, z: i32) -> Result<(), String> {
         if self.over {
             return Err("The battle is over".into());
@@ -1259,7 +1259,7 @@ impl Battle {
         if self.reserve.get(t.index()).copied().unwrap_or(0) == 0 {
             return Err(format!("No {} left", t.plural()));
         }
-        if no_drop_grid(&self.targets)[(z * GRID + x) as usize] {
+        if self.targets.iter().any(|b| blocks_drop(b, x, z)) {
             return Err("Too close: drop outside the red border".into());
         }
         Ok(())
@@ -1792,67 +1792,44 @@ impl Battle {
     }
 }
 
-/// Battle round 6 (owner 12-09): the no-drop rule that `can_deploy` (and so
-/// the referee) and the red border both use. Tile (x, z) is closed by `t`
-/// when it is on `t`'s footprint or the one-tile ring round it (Clash's
-/// 2x2/3x3/4x4 plus one more), so a gap of two tiles or less between two
-/// pieces is closed all the way across. A wall closes its ring too while it
-/// stands (Clash); a broken one closes nothing. A building keeps its ring
-/// once destroyed (as before). A hidden trap never closes anything.
+/// Battle round 6 (owner 12-09, Clash's rule): the no-drop rule that
+/// `can_deploy` (and so the referee) uses. Tile (x, z) is closed by `t` when
+/// `t` is a building and the tile is on its footprint or the one-tile ring
+/// round it (so a gap of two tiles or less between two buildings is closed
+/// all the way across; three or more leaves the middle open), or when `t` is
+/// a standing wall on that very tile (a wall has no ring, and ground walled
+/// in is open: owner, "if they leave gaps then I should be able to put it in
+/// gaps"). A building keeps its ring once destroyed (as before). A hidden
+/// trap never closes anything.
 pub fn blocks_drop(t: &Target, x: i32, z: i32) -> bool {
-    if t.kind.is_trap() || (t.kind == Kind::Wall && !t.alive()) {
+    if t.kind.is_trap() {
         return false;
+    }
+    if t.kind == Kind::Wall {
+        return t.alive() && x == t.x && z == t.z;
     }
     let s = t.kind.size();
     x >= t.x - 1 && x < t.x + s + 1 && z >= t.z - 1 && z < t.z + s + 1
 }
 
-/// The red border, by `z * GRID + x`: every tile `blocks_drop` closes, and
-/// (battle round 6, owner: "can't place troops in the middle of their
-/// base") every tile a troop couldn't walk to from the map's edge without
-/// crossing one of those, so a walled base has no pockets to drop into.
-/// The fill goes side to side only (not corner to corner), from every open
-/// edge tile. `can_deploy` (and so the referee) and the drawn border both
-/// read this one grid.
+/// The red border, by `z * GRID + x`: every building's footprint and ring
+/// (`blocks_drop` without the walls' own tiles, which the walls themselves
+/// show). The drawn border reads this; `can_deploy` refuses these tiles and
+/// standing wall tiles.
 pub fn no_drop_grid(targets: &[Target]) -> Vec<bool> {
-    let g = GRID;
-    let mut on = vec![false; (g * g) as usize];
+    let mut on = vec![false; (GRID * GRID) as usize];
     for t in targets {
-        if t.kind.is_trap() || (t.kind == Kind::Wall && !t.alive()) {
+        if t.kind.is_trap() || t.kind == Kind::Wall {
             continue;
         }
         let s = t.kind.size();
-        for z in (t.z - 1).max(0)..(t.z + s + 1).min(g) {
-            for x in (t.x - 1).max(0)..(t.x + s + 1).min(g) {
-                on[(z * g + x) as usize] = true;
+        for z in (t.z - 1).max(0)..(t.z + s + 1).min(GRID) {
+            for x in (t.x - 1).max(0)..(t.x + s + 1).min(GRID) {
+                on[(z * GRID + x) as usize] = true;
             }
         }
     }
-    let mut reached = vec![false; (g * g) as usize];
-    let mut todo = Vec::new();
-    for i in 0..g {
-        for (x, z) in [(i, 0), (i, g - 1), (0, i), (g - 1, i)] {
-            let at = (z * g + x) as usize;
-            if !on[at] && !reached[at] {
-                reached[at] = true;
-                todo.push((x, z));
-            }
-        }
-    }
-    while let Some((x, z)) = todo.pop() {
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (nx, nz) = (x + dx, z + dz);
-            if !(0..g).contains(&nx) || !(0..g).contains(&nz) {
-                continue;
-            }
-            let at = (nz * g + nx) as usize;
-            if !on[at] && !reached[at] {
-                reached[at] = true;
-                todo.push((nx, nz));
-            }
-        }
-    }
-    reached.iter().map(|&r| !r).collect()
+    on
 }
 
 impl Battle {

@@ -1,6 +1,7 @@
-//! Battle round 6 (owner 12-09): the no-drop border (every building's and
-//! standing wall's footprint plus one tile round it), drawn as one merged
-//! outline and refereed by the same rule; troops walking an open gap beside
+//! Battle round 6 (owner 12-09): the no-drop border (Clash's rule: every
+//! building's footprint plus one tile round it; a standing wall only its own
+//! tile; walled-in ground stays open), drawn as one merged outline and
+//! refereed by the same rule; troops walking an open gap beside
 //! them instead of breaking the wall next to it; fallen troops fading out;
 //! fantasy names for raided bases.
 use village_logic::battle::*;
@@ -34,16 +35,19 @@ fn a_two_tile_gap_between_buildings_is_closed_a_three_tile_gap_is_not() {
 }
 
 #[test]
-fn a_standing_wall_closes_its_ring_a_broken_one_does_not() {
+fn a_wall_closes_only_its_own_tile_a_broken_one_nothing() {
     let mut b = Battle::on(&[plan(Kind::GoldStorage, 30, 30), plan(Kind::Wall, 10, 10)], vec![1; TROOPS.len()], 0);
-    for (x, z) in [(10, 10), (9, 9), (11, 11), (10, 9), (9, 10)] {
-        assert!(too_close(&b, x, z), "{x},{z} next to a standing wall");
+    assert!(too_close(&b, 10, 10), "on a standing wall: refused");
+    for (x, z) in [(9, 9), (11, 11), (10, 9), (9, 10), (11, 10)] {
+        assert!(b.can_deploy(Troop::Fighter, x, z).is_ok(), "{x},{z} right next to a wall is open (Clash: no ring)");
     }
-    assert!(b.can_deploy(Troop::Fighter, 10, 8).is_ok(), "two out is open");
+    // Next to a wall but inside a building's ring: closed.
+    let b2 = Battle::on(&[plan(Kind::GoldStorage, 12, 10), plan(Kind::Wall, 10, 10)], vec![1; TROOPS.len()], 0);
+    assert!(too_close(&b2, 11, 10), "beside the wall, in the store's ring");
+    assert!(b2.can_deploy(Troop::Fighter, 9, 10).is_ok(), "beside the wall, clear of the store");
     let w = b.targets.iter().position(|t| t.kind == Kind::Wall).unwrap();
     b.targets[w].hp = 0;
-    assert!(b.can_deploy(Troop::Fighter, 10, 9).is_ok(), "a broken wall closes nothing");
-    assert!(b.can_deploy(Troop::Fighter, 10, 10).is_ok());
+    assert!(b.can_deploy(Troop::Fighter, 10, 10).is_ok(), "a broken wall closes nothing");
     // A hidden trap never closes a tile.
     let b = Battle::on(&[plan(Kind::GoldStorage, 30, 30), plan(Kind::Bomb, 10, 10)], vec![1; TROOPS.len()], 0);
     assert!(b.can_deploy(Troop::Fighter, 10, 10).is_ok());
@@ -91,15 +95,18 @@ fn the_outline_is_one_merged_border_round_the_true_no_drop_area() {
     }
 }
 
-/// The drawn mask is exactly the refused tiles (walls included now).
+/// The drawn mask is exactly the refused tiles, but for standing wall tiles
+/// (refused, not drawn: the wall shows itself).
 #[test]
 fn every_bot_mask_is_exactly_what_can_deploy_refuses() {
     for bot in bots() {
         let b = Battle::on(&bot.plan(), vec![5; TROOPS.len()], 0);
         let tiles = no_drop_tiles(&b.targets);
+        let wall = |x: i32, z: i32| b.targets.iter().any(|t| t.kind == Kind::Wall && t.alive() && (t.x, t.z) == (x, z));
         for z in 0..GRID {
             for x in 0..GRID {
-                assert_eq!(tiles.contains(&(x, z)), too_close(&b, x, z), "bot {} tile {x},{z}", bot.id);
+                let want = tiles.contains(&(x, z)) || wall(x, z);
+                assert_eq!(want, too_close(&b, x, z), "bot {} tile {x},{z}", bot.id);
             }
         }
     }
@@ -141,26 +148,27 @@ fn every_bot_and_campaign_layout_keeps_a_drop_edge() {
     assert!(worst < usize::MAX);
 }
 
-/// The referee holds the new rule: a drop beside a standing wall is refused
-/// (and counted), one two tiles out lands.
+/// The referee holds the same rule: a drop on a standing wall is refused
+/// (and counted), one right beside it lands, one in a building's ring is
+/// refused.
 #[test]
-fn the_referee_refuses_a_drop_inside_the_wall_ring() {
+fn the_referee_refuses_a_drop_on_a_wall_or_in_a_ring_but_not_beside_a_wall() {
     let mut p = vec![plan(Kind::GoldStorage, 20, 20)];
     p.extend(ring(16, 16, 26, 26).into_iter().map(|(x, z)| plan(Kind::Wall, x, z)));
-    let raid = |z: i32| Raid {
+    let raid = |x: i32, z: i32| Raid {
         plan: p.clone(),
         army: vec![1, 0, 0, 0, 0, 0, 0],
         troop_levels: vec![1; TROOPS.len()],
         spells: vec![0; SPELLS.len()],
         spell_levels: vec![1; SPELLS.len()],
         untimed: true,
-        drops: vec![Drop { at: 0, act: Act::Troop(Troop::Fighter, 20, z) }],
+        drops: vec![Drop { at: 0, act: Act::Troop(Troop::Fighter, x, z) }],
         ..Raid::default()
     };
-    let (_, inside) = referee::replay(&raid(15));
-    assert_eq!(inside.refused, 1, "beside the wall: refused");
-    let (_, out) = referee::replay(&raid(14));
-    assert_eq!(out.refused, 0, "two out: lands");
+    assert_eq!(referee::replay(&raid(20, 16)).1.refused, 1, "on the wall: refused");
+    assert_eq!(referee::replay(&raid(20, 15)).1.refused, 0, "beside the wall: lands");
+    assert_eq!(referee::replay(&raid(20, 17)).1.refused, 0, "just inside the wall, clear of the store: lands");
+    assert_eq!(referee::replay(&raid(20, 19)).1.refused, 1, "in the store's ring: refused");
 }
 
 /// A 3x3 store in a ring of walls (16..26), without the walls at `gaps`.
@@ -296,27 +304,24 @@ fn wall_ring(x0: i32, z0: i32, x1: i32, z1: i32, gap: i32) -> Vec<Plan> {
 }
 
 #[test]
-fn a_walled_base_has_no_drop_pockets_inside() {
-    // Owner 12-09: "can't place troops in the middle of their base". A
-    // 16 x 11 walled yard with a Keep in it: every tile inside the walls is
-    // closed, though many are 2+ tiles from any wall or building.
-    let mut plans = vec![plan(Kind::TownHall, 21, 28)];
+fn a_walled_yard_with_an_open_middle_is_droppable_in_the_middle() {
+    // Owner 12-09: "if they leave gaps then I should be able to put it in
+    // gaps". A closed 16 x 11 walled yard with a Keep in one end: open ground
+    // 2+ tiles from the Keep takes a drop though no gap leads to it (Clash).
+    let mut plans = vec![plan(Kind::TownHall, 25, 28)];
     plans.extend(wall_ring(15, 24, 30, 34, 0));
     let b = Battle::on(&plans, vec![1; TROOPS.len()], 0);
-    for z in 24..=34 {
-        for x in 15..=30 {
-            assert!(too_close(&b, x, z), "{x},{z} inside the walls");
-        }
-    }
-    // Outside, two out from the wall is open.
-    assert!(b.can_deploy(Troop::Fighter, 13, 28).is_ok());
-    // The drawn border is one clean rectangle (footprint plus ring, 18 x 13
-    // tiles): four runs, no inner shapes.
+    assert!(b.can_deploy(Troop::Fighter, 19, 29).is_ok(), "the yard's open middle");
+    assert!(b.can_deploy(Troop::Fighter, 16, 25).is_ok(), "inside, right beside the wall");
+    assert!(too_close(&b, 15, 29), "on the wall");
+    assert!(too_close(&b, 24, 29), "in the Keep's ring");
+    // The drawn border: the Keep's own ring only, one clean rectangle (the
+    // walls show themselves), the same for the referee.
     let tiles = no_drop_tiles(&b.targets);
-    assert_eq!(tiles.len(), 18 * 13);
+    let s = Kind::TownHall.size();
+    assert_eq!(tiles.len() as i32, (s + 2) * (s + 2));
     assert_eq!(mask_outline(&mask_strips(&tiles)).len(), 4);
     check_outline(&tiles, "walled yard");
-    // The referee refuses a drop inside the yard the same way.
     let raid = |x: i32, z: i32| Raid {
         plan: plans.clone(),
         army: vec![1, 0, 0, 0, 0, 0, 0],
@@ -327,32 +332,20 @@ fn a_walled_base_has_no_drop_pockets_inside() {
         drops: vec![Drop { at: 0, act: Act::Troop(Troop::Fighter, x, z) }],
         ..Raid::default()
     };
-    assert_eq!(referee::replay(&raid(18, 30)).1.refused, 1, "inside the yard: refused");
-    assert_eq!(referee::replay(&raid(13, 28)).1.refused, 0, "two out: lands");
+    assert_eq!(referee::replay(&raid(19, 29)).1.refused, 0, "the yard's middle: lands");
+    assert_eq!(referee::replay(&raid(24, 29)).1.refused, 1, "the Keep's ring: refused");
 }
 
 #[test]
-fn an_open_yard_reachable_from_outside_stays_droppable() {
-    // The same yard with a 5-piece gap in its top wall: the yard is open to
-    // the map, so a tile more than 2 from every wall and building is free.
-    let mut plans = vec![plan(Kind::TownHall, 25, 30)];
-    plans.extend(wall_ring(15, 24, 30, 34, 5));
-    let b = Battle::on(&plans, vec![1; TROOPS.len()], 0);
-    assert!(b.can_deploy(Troop::Fighter, 20, 28).is_ok(), "inside the open yard");
-    assert!(b.can_deploy(Troop::Fighter, 20, 24).is_ok(), "in the gap itself");
-    // One piece out of a wall opens nothing: the pieces either side ring it.
-    let mut plans = vec![plan(Kind::TownHall, 25, 30)];
-    plans.extend(wall_ring(15, 24, 30, 34, 1));
-    let b = Battle::on(&plans, vec![1; TROOPS.len()], 0);
-    assert!(too_close(&b, 20, 28), "a one-piece gap leaves the yard closed");
-    // Walls broken in the raid open the yard once a wide enough gap is down
-    // (the grid is worked out from what stands now).
-    let mut plans = vec![plan(Kind::TownHall, 25, 30)];
+fn islands_inside_a_base_draw_as_separate_clean_outlines() {
+    // Two buildings 3 apart inside a walled yard: two rectangles (8 runs),
+    // each tile side drawn once, the open strip between them free.
+    let s = Kind::Cannon.size();
+    let mut plans = vec![plan(Kind::Cannon, 18, 27), plan(Kind::Cannon, 18 + s + 3, 27)];
     plans.extend(wall_ring(15, 24, 30, 34, 0));
-    let mut b = Battle::on(&plans, vec![1; TROOPS.len()], 0);
-    assert!(too_close(&b, 20, 28));
-    for t in b.targets.iter_mut().filter(|t| t.kind == Kind::Wall && t.z == 24 && (18..23).contains(&t.x)) {
-        t.hp = 0;
-    }
-    assert!(b.can_deploy(Troop::Fighter, 20, 28).is_ok(), "a 5-piece breach opens the yard");
+    let b = Battle::on(&plans, vec![1; TROOPS.len()], 0);
+    let tiles = no_drop_tiles(&b.targets);
+    assert_eq!(mask_outline(&mask_strips(&tiles)).len(), 8, "two islands");
+    check_outline(&tiles, "two islands");
+    assert!(b.can_deploy(Troop::Fighter, 18 + s + 1, 28).is_ok(), "the middle of the 3-tile gap");
 }

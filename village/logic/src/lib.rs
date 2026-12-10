@@ -1579,10 +1579,10 @@ pub const FADED: f32 = 0.35;
 pub const MASK_FLASH_MS: u64 = 1200;
 
 /// A raid's no-drop tiles, each once, by row then column: exactly the tiles
-/// `Battle::can_deploy` refuses as too close (`battle::no_drop_grid`: every
-/// building's footprint and the ring round it, every standing wall's too,
-/// and any pocket those close off from the map's edge; a hidden trap never
-/// blocks). Drawing only: the rule lives in battle.rs.
+/// `Battle::can_deploy` refuses as too close for a building
+/// (`battle::no_drop_grid`: every building's footprint and the ring round it;
+/// a standing wall's own tile is refused too but not drawn, the wall shows
+/// it; a hidden trap never blocks). Drawing only: the rule lives in battle.rs.
 pub fn no_drop_tiles(targets: &[battle::Target]) -> Vec<(i32, i32)> {
     let on = battle::no_drop_grid(targets);
     (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
