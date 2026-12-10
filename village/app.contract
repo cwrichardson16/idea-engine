@@ -2122,7 +2122,7 @@ component Village
                     Icon(name="shield", size=48)
                   box margin-left=-10 height=30 min-width=92 box-sizing="border-box" padding-left=16 padding-right=10 border-radius=9 background-color="#1d2838c4" border-width=1.5 border-style="solid" border-color="#0d1420aa" box-shadow="inset 0 2px 3px #00000066, 0 1px 0 #ffffff22" display="flex" align-items="center" justify-content="center"
                     text (hud.pvp_shield_h > 0 ? `${hud.pvp_shield_h}h` : "None") testId="hud-shield" font-size=18 text-shadow="0 1.5px 0.5px #0b1220"
-          // Top-right: Gold, Grain, Crowns and Knowledge, stacked; Lore beside Knowledge once a
+          // Top-right: Gold, Grain, Crowns and Knowledge, stacked; a Lore chip beside Knowledge once a
           // hero is unlocked (Lore buys hero levels; the Dragon Knight unlocks at Keep 4, the
           // Heroes screen's own rule, `HeroRow.locked`). Batch A2: 6 px between the bars and 44 px
           // icons, so no icon reaches the bar above it.
@@ -2136,13 +2136,17 @@ component Village
                 text "+" font-size=20 margin-top=-2
               button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-gems" aria-label="Crowns: open the Store" padding=0 border-width=0 background-color="transparent"
                 ResBar(tid="hud-gems", label=fmtBar(hud.gems), fill=0, color="#f6a043", icon="crown", wide=124)
-            button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
-              ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=154)
-            // Batch A2: Lore (hero levels) gets its own bar once a hero is unlocked (Keep 4),
-            // under Knowledge, so the column stays narrow and clear of the village's bubbles.
-            if loreOpen
-              button class=Press pointerdown=tapSfx press=toggleStudy testId="bar-lore" aria-label="Lore: open the Study panel" padding=0 border-width=0 background-color="transparent"
-                ResBar(tid="hud-lore", label=fmtBar(hud.lore), fill=0, color="#b18ee0", icon="lore", wide=154)
+            // Batch A2: once a hero is unlocked (Keep 4), Lore (hero levels) shows as a compact
+            // chip beside Knowledge. A fifth full bar would reach the Store button on a phone
+            // (667x375), and a second full bar in this row would cover the village's bubbles.
+            row gap=4 align-items="center"
+              if loreOpen
+                button class=Press pointerdown=tapSfx press=toggleStudy testId="bar-lore" aria-label=`Lore: ${hud.lore}. Open the Study panel` height=30 box-sizing="border-box" padding="0 8px 0 3px" border-radius=9 background-color="#3b2a55e0" border-width=2 border-style="solid" border-color="#e6e9ee" box-shadow="0 2px 3px #1b243344" display="flex" align-items="center" gap=3
+                  box testId="hud-lore-icon" display="flex"
+                    Icon(name="lore", size=24)
+                  text fmtBar(hud.lore) testId="hud-lore" font-size=17 white-space="nowrap" font-variant-numeric="tabular-nums" color="#ffffff" text-shadow="0 1.5px 0.5px #0b1220"
+              button class=Press pointerdown=tapSfx press=storeAt("crowns") testId="bar-knowledge" aria-label="Knowledge: open the Store" padding=0 border-width=0 background-color="transparent"
+                ResBar(tid="hud-knowledge", label=fmtBar(hud.knowledge), fill=0, color="#cfe2f2", icon="knowledge", wide=(loreOpen ? 124 : 154))
           // Left edge: the drawer tab opens the Study panel (Anki).
           if not hud.raiding and hud.placing == "" and not hud.editing and tutReveal >= 3
             button class=Press pointerdown=tapSfx press=toggleStudy testId="study" z-index=(tutHi == "study" ? "21" : "auto") pointer-events=(replayOn or (tutLive and tutHi != "study") ? "none" : "auto") aria-label="Study panel" aria-expanded=studyOpen position="absolute" left="calc(env(safe-area-inset-left) + 0px)" top=(compact ? "calc(env(safe-area-inset-top) + 160px)" : (big ? `calc(env(safe-area-inset-top) + ${round(116 + (k - 1) * 334)}px)` : "calc(env(safe-area-inset-top) + 116px)")) scale=k transform-origin="top left" width=44 height=62 box-sizing="border-box" padding=0 border-radius="0 14px 14px 0" background-color="#ec7f3a" background-image="linear-gradient(180deg, #f9b071 0%, #ef8c45 48%, #d96a2a 100%)" border-width=2 border-left-width=0 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #b4501f66, 0 0 0 1px #8a3f1666, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0

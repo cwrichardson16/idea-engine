@@ -50,10 +50,9 @@ test "Wave 1 V-01: big resource numbers stay on one line in lined-up bars at 844
   expect layout "hud-elixir" height <= 30
   expect layout "hud-gold" height <= 30
   expect layout "bar-gold" width == layout "bar-elixir" width
-  expect layout "bar-elixir" width == layout "bar-knowledge" width
-  // Batch A2: at Keep 8 Lore is open; its bar sits under Knowledge, lined up.
-  expect layout "bar-lore" width == layout "bar-knowledge" width
-  expect layout "bar-lore" top >= layout "bar-knowledge" bottom
+  // Batch A2: at Keep 8 Lore is open, so Knowledge shares its row with the Lore chip.
+  expect layout "bar-knowledge" right == layout "bar-elixir" right
+  expect layout "bar-lore" right <= layout "bar-knowledge" left
   expect layout "bar-gems" right == layout "bar-elixir" right
   expect layout "hud-elixir" bottom <= layout "bar-gems" top
   screenshot "artifacts/wave1/V01-bars-844.png"
