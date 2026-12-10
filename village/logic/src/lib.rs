@@ -945,6 +945,11 @@ pub struct Hud {
     /// Clouds sweep over the screen going into a raid and coming home.
     pub wipe: bool,
     pub idle: Vec<u32>,
+    /// Input 1: a building's name label ("Ballista · Lv 3"; "" none) and its
+    /// box's top-left corner (CSS px), placed clear of the HUD (`Tip`).
+    pub tip_text: String,
+    pub tip_x: f32,
+    pub tip_y: f32,
     pub result_gold_shown: u32,
     pub result_elixir_shown: u32,
     pub result_percent_shown: u32,
@@ -1224,6 +1229,9 @@ impl Game for Village {
         w.insert_resource(Shown::default());
         w.insert_resource(SiteLabels::default());
         w.insert_resource(Lift::default());
+        w.insert_resource(Hold::default());
+        w.insert_resource(Tip::default());
+        w.insert_resource(Repeat::default());
         w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
@@ -1261,8 +1269,15 @@ impl Game for Village {
                 command(w, &cmd);
             }
         }
-        let (owned, dropped) = carry(w, input);
+        repeat_step(w);
+        let (mut owned, mut dropped) = carry(w, input);
+        // Input 1: a finger held on the battlefield keeps dropping the picked
+        // troop; it never pans, and its lift is not a tap.
+        let held = deploy_hold(w, input);
+        owned.extend(&held);
+        dropped.extend(&held);
         steer(w, input, &owned);
+        tip_step(w, input, &owned);
         // A village that moved away takes no taps (M-03; the page blocks it too).
         if !moved_away(w) {
             taps(w, input, &dropped);
@@ -1857,6 +1872,16 @@ pub fn moved_away(w: &World) -> bool {
 /// One HUD command: `buy goldmine`, `place`, `cancel`, `upgrade`, `collect`,
 /// `collectall`, `skip gems`, `skip knowledge`, `review`, `away 60`, `tap 12 7`.
 pub fn command(w: &mut World, cmd: &str) {
+    // Input 1: `repeat train <troop>` / `repeat brew <spell>` (a Train Army card
+    // pressed) queues one now and repeats while held; `repeat off` (released)
+    // stops it. Any other command (but a click's sound) stops it too.
+    if let Some(rest) = cmd.strip_prefix("repeat ") {
+        return repeat_start(w, rest.trim());
+    }
+    let verb = cmd.split_whitespace().next().unwrap_or("");
+    if !NOT_ACTIONS.contains(&verb) && w.try_resource::<Repeat>().is_some_and(|r| !r.cmd.is_empty()) {
+        *w.resource_mut::<Repeat>() = Repeat::default();
+    }
     // `cred <email> <password>`: two words, so read before the one-word parse.
     if let Some(rest) = cmd.strip_prefix("cred ") {
         return cloud::set_cred(w, rest);
@@ -3295,6 +3320,430 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
             let live = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| !b.over && b.tick + b.scout >= 10);
             if live {
                 refused_drop(w, TOO_FAR.into());
+            }
+        }
+    }
+}
+
+/// Input 1 (owner): hold to deploy. How often a held finger drops the picked
+/// troop (world milliseconds), and how far apart (tiles) drops along a moving
+/// finger's path are at least.
+pub const HOLD_EVERY_MS: f64 = 120.0;
+pub const HOLD_SPACING: f32 = 0.5;
+/// The second drop waits until the press has lasted longer than a slow tap
+/// (a tap of up to a quarter second drops exactly one).
+pub const HOLD_START_MS: f64 = 250.0;
+/// The first drop waits two ticks while the finger stays down, so a second
+/// finger joining (a pinch) costs nothing; a tap lifted sooner drops at its lift.
+pub const HOLD_FIRST_MS: f64 = 60.0;
+
+/// A finger (or the mouse) held on the battlefield with a troop picked: the
+/// first drop lands at once, then one every `HOLD_EVERY_MS` until the finger
+/// lifts or that troop runs out. Each drop is an ordinary `fight::deploy_at`
+/// (the referee sees single drops). Never saved.
+#[derive(Clone, Debug, Default, Resource)]
+pub struct Hold {
+    /// The pointer holding (None: no hold).
+    pub id: Option<u64>,
+    /// The troop it drops (`Fight::troop`); a different pick ends the drops.
+    pub troop: u32,
+    /// World ms when the next drop is due.
+    pub next_ms: f64,
+    /// Where (ground) the last drop was tried.
+    pub last: Option<Vec3>,
+    /// The finger has moved past a tap's reach since the press.
+    pub moved: bool,
+    /// World ms the finger last moved.
+    pub moved_ms: f64,
+    /// A refused spot has already said why (once a hold).
+    pub warned: bool,
+    /// No more drops this hold (that troop ran out or another was picked).
+    pub done: bool,
+    /// Troops this hold dropped.
+    pub drops: u32,
+    /// The first drop was tried (the stream then waits `HOLD_START_MS`).
+    pub tried: bool,
+}
+
+/// Whether a press now starts a hold: a live raid (not the tour's defence)
+/// with a troop (not a spell or hero) picked and some left.
+fn hold_ready(w: &World) -> bool {
+    let f = w.resource::<fight::Fight>();
+    if f.defend || f.result.is_some() {
+        return false;
+    }
+    let Some(b) = f.battle.as_ref() else { return false };
+    let t = f.troop as usize;
+    !b.over && t < TROOPS.len() && b.reserve.get(t).copied().unwrap_or(0) > 0
+}
+
+/// One tick of hold to deploy; returns the pointer it owns (the camera leaves
+/// it alone and its lift is no tap). A press off the battlefield's grid, with
+/// a spell or hero picked, or with no troops left, is no hold: it pans and
+/// taps as before.
+fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
+    let view = input.viewport();
+    let now = w.tick() as f64 * 1000.0 / f64::from(HZ);
+    let tick_ms = 1000.0 / f64::from(HZ);
+    if !fight::active(w) {
+        if w.resource::<Hold>().id.is_some() {
+            *w.resource_mut::<Hold>() = Hold::default();
+        }
+        return Vec::new();
+    }
+    // A press starts a hold: one finger down, on the battlefield's grid.
+    if w.resource::<Hold>().id.is_none() && hold_ready(w) {
+        let down = input.pointers().iter().filter(|p| p.down).count();
+        for e in input.pointer_events() {
+            if e.phase != PointerPhase::Down || down > 1 || w.resource::<CamView>().pinched {
+                continue;
+            }
+            if tile_at(view, e.position, &w.resource::<CamView>()).is_none() {
+                continue;
+            }
+            let troop = w.resource::<fight::Fight>().troop;
+            *w.resource_mut::<Hold>() = Hold { id: Some(e.id), troop, next_ms: now + HOLD_FIRST_MS, moved_ms: now, ..Hold::default() };
+            break;
+        }
+    }
+    let Some(id) = w.resource::<Hold>().id else { return Vec::new() };
+    let Some(p) = input.pointers().iter().find(|p| p.id == id).cloned() else {
+        *w.resource_mut::<Hold>() = Hold::default();
+        return Vec::new();
+    };
+    // A second finger down: it's a pinch, not a hold. The hold ends and lets
+    // the fingers go, so the camera zooms and their lifts are no taps.
+    // Only while the holding finger is still down: lifted this tick, it ends
+    // through the lift below (kept from taps, so it never drops twice).
+    if p.down && input.pointers().iter().any(|q| q.down && q.id != id) {
+        *w.resource_mut::<Hold>() = Hold::default();
+        return Vec::new();
+    }
+    let ground = ground_at(view, p.position, &w.resource::<CamView>());
+    {
+        let mut h = w.resource_mut::<Hold>();
+        if p.press_origin.distance(p.position) > TAP {
+            h.moved = true;
+        }
+        if p.delta != Vec2::ZERO {
+            h.moved_ms = now;
+        }
+    }
+    // Lifted this tick: a press that hasn't dropped yet (a quick tap) drops its
+    // one now, never another of the stream.
+    let due = {
+        let h = w.resource::<Hold>();
+        !h.done && if p.down { now + 0.5 >= h.next_ms } else { !h.tried }
+    };
+    // The battle ignores drops for its first third of a second (a double-click's
+    // second click on the raid list lands here): the hold waits.
+    let fresh = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| b.tick + b.scout < 10);
+    if due && fresh {
+        w.resource_mut::<Hold>().next_ms = now;
+    } else if due {
+        let (troop, spaced) = {
+            let h = w.resource::<Hold>();
+            // Along a moving finger's path, drops keep HOLD_SPACING apart; a
+            // finger held still streams on the spot.
+            let still = now - h.moved_ms >= HOLD_EVERY_MS;
+            let near = matches!((h.last, ground), (Some(a), Some(g)) if a.distance(g) < HOLD_SPACING);
+            (h.troop, !h.moved || still || !near)
+        };
+        let picked = w.resource::<fight::Fight>().troop;
+        if picked != troop || !hold_ready(w) {
+            w.resource_mut::<Hold>().done = true;
+        } else if spaced {
+            let tile = tile_at(view, p.position, &w.resource::<CamView>());
+            let result = match tile {
+                Some((x, z)) => fight::deploy_at(w, x, z),
+                None => Err(TOO_FAR.to_string()),
+            };
+            let warn = {
+                let mut h = w.resource_mut::<Hold>();
+                let first = !h.tried;
+                h.tried = true;
+                h.last = ground;
+                // A late tick never bursts: the next drop is a full step on.
+                if now - h.next_ms > tick_ms {
+                    h.next_ms = now;
+                }
+                // The stream starts once the press is longer than a tap (a tap
+                // drops exactly one), then runs at HOLD_EVERY_MS.
+                h.next_ms += if first { HOLD_START_MS } else { HOLD_EVERY_MS };
+                match &result {
+                    Ok(()) => {
+                        h.drops += 1;
+                        None
+                    }
+                    Err(why) if !h.warned => {
+                        h.warned = true;
+                        Some(why.clone())
+                    }
+                    Err(_) => None,
+                }
+            };
+            if let Some(why) = warn {
+                refused_drop(w, why);
+            }
+            // Out of that troop (deploy_at picked the next kind): this hold is done.
+            if w.resource::<fight::Fight>().troop != troop || !hold_ready(w) {
+                w.resource_mut::<Hold>().done = true;
+            }
+        }
+    }
+    if !p.down {
+        *w.resource_mut::<Hold>() = Hold::default();
+    }
+    vec![id]
+}
+
+/// Input 1 (owner): a building's small name label ("Ballista · Lv 3"), at home
+/// and in edit mode: while the mouse hovers it, and for `TIP_MS` after a tap
+/// or press on it (a phone). Never over the HUD. Never saved.
+pub const TIP_MS: u64 = 2000;
+/// The label's text size (CSS px), on a phone and on a big screen (app.contract's `big`).
+pub const TIP_PX: f32 = 13.0;
+pub const TIP_PX_BIG: f32 = 15.0;
+
+#[derive(Clone, Debug, Default, Resource)]
+pub struct Tip {
+    /// The building under the hovering mouse.
+    pub hover: Option<u32>,
+    /// The building last tapped or pressed, and until when (village ms) its label shows.
+    pub tap: Option<u32>,
+    pub until: u64,
+    /// What shows now ("" none) and its box's top-left corner (CSS px).
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// The building drawn under screen point `p` (CSS px): its painting, else its
+/// tiles (in edit mode, the plan's tiles).
+pub fn building_under(w: &World, p: Vec2) -> Option<u32> {
+    if let Some((id, _)) = card_at(w, p) {
+        return Some(id);
+    }
+    let v = w.resource::<CamView>();
+    let (x, z) = tile_at(v.view, p, &v)?;
+    match edit::plan(w) {
+        Some(plan) => plan.at(x, z).map(|pc| pc.id),
+        None => w.resource::<Town>().at(x, z).map(|b| b.id),
+    }
+}
+
+/// The label's words for building `id`.
+pub fn tip_text(w: &World, id: u32) -> Option<String> {
+    let b = w.resource::<Town>().get(id).cloned()?;
+    Some(if b.level == 0 { format!("{} · building", b.kind.name()) } else { format!("{} · Lv {}", b.kind.name(), b.level) })
+}
+
+/// The screen rectangles the label keeps out of: the HUD's lanes at home, the
+/// wood bar and the storage tray in edit mode (app.contract's sizes, with room
+/// for a wrapped bar on a phone).
+fn tip_zones(view: Vec2, editing: bool) -> Vec<[f32; 4]> {
+    if !editing {
+        return hud_zones(view);
+    }
+    let big = view.x >= 1100.0 && view.y >= 700.0;
+    let (bar, tray) = if big { (96.0, 142.0) } else { (70.0, 96.0) };
+    vec![[0.0, 0.0, view.x, bar], [0.0, view.y - tray, view.x, view.y]]
+}
+
+/// Where the label for building `id` goes (top-left, CSS px), clear of `zones`:
+/// over the building, else under it, else slid down the screen; None when no spot is clear.
+fn tip_spot(w: &World, id: u32, text: &str, zones: &[[f32; 4]]) -> Option<(f32, f32)> {
+    let v = w.resource::<CamView>().clone();
+    let view = v.view;
+    if view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    let big = view.x >= 1100.0 && view.y >= 700.0;
+    let px = if big { TIP_PX_BIG } else { TIP_PX };
+    // A generous width (bold text) and the pill's height, so the box never undercounts.
+    let wd = text.chars().count() as f32 * px * 0.64 + 24.0;
+    let ht = px * 1.25 + 10.0;
+    let b = w.resource::<Town>().get(id).cloned()?;
+    let centre = w.resource::<Shown>().buildings.iter().find(|d| d.id == id).map(|d| Vec3::new(d.home.x, 0.0, d.home.y) + d.shift)?;
+    let top = screen_at(view, centre + Vec3::Y * label_height(b.kind, b.level), &v)?;
+    let foot = screen_at(view, centre, &v)?;
+    let clear = |x: f32, y: f32| -> Option<(f32, f32)> {
+        let x = x.clamp(8.0, (view.x - 8.0 - wd).max(8.0));
+        let r = [x, y, x + wd, y + ht];
+        (y >= 4.0 && y + ht <= view.y - 4.0 && !zones.iter().any(|z| overlaps(*z, r))).then_some((x, y))
+    };
+    let x = top.x - wd / 2.0;
+    if let Some(at) = clear(x, top.y - ht - 4.0).or_else(|| clear(x, foot.y + 12.0)) {
+        return Some(at);
+    }
+    let mut y = top.y - ht - 4.0;
+    while y < view.y {
+        if let Some(at) = clear(x, y) {
+            return Some(at);
+        }
+        y += 8.0;
+    }
+    None
+}
+
+/// One tick of the name label. `owned`: pointers a carry (or a raid hold) owns.
+fn tip_step(w: &mut World, input: &Input, owned: &[u64]) {
+    let now = now_ms(w);
+    let editing = edit::editing(w);
+    let off = fight::active(w) || moved_away(w) || tut::locked(w) || {
+        let ui = w.resource::<Ui>();
+        !ui.placing.is_empty() || ui.moving != 0 || !ui.loaded
+    };
+    // A piece in hand (edit mode lifts on the press): no label while it is
+    // carried, but a press that lifts and lets go where it was is a tap.
+    let carrying = !owned.is_empty();
+    if off {
+        let mut t = w.resource_mut::<Tip>();
+        if t.text.is_empty() && t.hover.is_none() && t.tap.is_none() {
+            return;
+        }
+        *t = Tip::default();
+        return;
+    }
+    // A mouse moving with no button down (a touch never hovers): the building under it.
+    if let Some(p) = input.pointer() {
+        let edge = input.pointer_events().iter().any(|e| e.id == p.id);
+        if p.down {
+            w.resource_mut::<Tip>().hover = None;
+        } else if p.delta != Vec2::ZERO && !edge {
+            let under = building_under(w, p.position);
+            w.resource_mut::<Tip>().hover = under;
+        }
+    }
+    // A press on a building shows its label while held and TIP_MS after; a drag (a pan) hides it.
+    for e in input.pointer_events() {
+        if e.phase == PointerPhase::Down && input.pointers().iter().filter(|p| p.down || p.id == e.id).count() == 1 {
+            let under = building_under(w, e.position);
+            let mut t = w.resource_mut::<Tip>();
+            t.tap = under;
+            t.until = now + TIP_MS;
+        }
+    }
+    let held = {
+        let t = w.resource::<Tip>();
+        t.tap.and_then(|_| input.pointers().iter().find(|p| p.down))
+    };
+    if let Some(p) = held {
+        let mut t = w.resource_mut::<Tip>();
+        if p.press_origin.distance(p.position) > TAP || input.pointers().iter().filter(|p| p.down).count() > 1 {
+            t.tap = None;
+        } else {
+            t.until = now + TIP_MS;
+        }
+    }
+    let (hover, tap, until) = {
+        let t = w.resource::<Tip>();
+        (t.hover, t.tap, t.until)
+    };
+    let tap = tap.filter(|_| now < until);
+    // At home a tapped building is selected and its name tag shows: no second label for it.
+    let selected = if editing { 0 } else { w.resource::<Ui>().selected };
+    let show = tap.or(hover).filter(|&id| id != selected && !carrying);
+    let spot = show.and_then(|id| {
+        let text = tip_text(w, id)?;
+        let zones = tip_zones(w.resource::<CamView>().view, editing);
+        tip_spot(w, id, &text, &zones).map(|(x, y)| (text, x, y))
+    });
+    let mut t = w.resource_mut::<Tip>();
+    if tap.is_none() {
+        t.tap = None;
+    }
+    match spot {
+        Some((text, x, y)) => {
+            t.text = text;
+            t.x = x;
+            t.y = y;
+        }
+        None => t.text.clear(),
+    }
+}
+
+/// Input 1 (owner): a Train Army card held down keeps queuing its troop (or
+/// spell): one at the press, then after `REPEAT_START_MS` one every
+/// `REPEAT_EVERY_MS`, a little quicker each time (down to `REPEAT_FASTEST_MS`),
+/// until the release, or a refusal (camps full, no grain), whose usual line
+/// shows once. `REPEAT_MAX_MS` stops a hold whose release never came.
+pub const REPEAT_START_MS: f64 = 350.0;
+pub const REPEAT_EVERY_MS: f64 = 120.0;
+pub const REPEAT_FASTEST_MS: f64 = 70.0;
+pub const REPEAT_QUICKER: f64 = 0.94;
+pub const REPEAT_MAX_MS: f64 = 15_000.0;
+
+#[derive(Clone, Debug, Default, Resource)]
+pub struct Repeat {
+    /// The command repeated ("train fighter", "brew bolt"); "" none.
+    pub cmd: String,
+    /// World ms: the next one, the gap after it, and when the hold gives up.
+    pub next: f64,
+    pub every: f64,
+    pub until: f64,
+    /// How many this hold queued.
+    pub done: u32,
+}
+
+/// One more of `cmd` ("train <troop>" or "brew <spell>"); its refusal, if any.
+fn repeat_once(w: &mut World, cmd: &str) -> Result<(), String> {
+    let now = now_ms(w);
+    let (verb, arg) = cmd.split_once(' ').unwrap_or((cmd, ""));
+    match verb {
+        "train" => {
+            let t = Troop::from_key(arg).ok_or("No such troop")?;
+            w.resource_mut::<Town>().train(t, now)
+        }
+        "brew" => {
+            let sp = Spell::from_key(arg).ok_or("No such spell")?;
+            w.resource_mut::<Town>().brew(sp, now)
+        }
+        _ => Err(String::new()),
+    }
+}
+
+/// `repeat <cmd>` and `repeat off`.
+fn repeat_start(w: &mut World, rest: &str) {
+    *w.resource_mut::<Repeat>() = Repeat::default();
+    if rest == "off" || !(rest.starts_with("train ") || rest.starts_with("brew ")) {
+        return;
+    }
+    note_action(w, rest);
+    let now = w.tick() as f64 * 1000.0 / f64::from(HZ);
+    match repeat_once(w, rest) {
+        Ok(()) => *w.resource_mut::<Repeat>() = Repeat { cmd: rest.to_string(), next: now + REPEAT_START_MS, every: REPEAT_EVERY_MS, until: now + REPEAT_MAX_MS, done: 1 },
+        Err(why) if !why.is_empty() => toast(w, why),
+        Err(_) => {}
+    }
+}
+
+/// Each tick: the held card's next one, when due.
+fn repeat_step(w: &mut World) {
+    let now = w.tick() as f64 * 1000.0 / f64::from(HZ);
+    let r = w.resource::<Repeat>().clone();
+    if r.cmd.is_empty() || now + 0.5 < r.next {
+        return;
+    }
+    if now > r.until || fight::active(w) {
+        *w.resource_mut::<Repeat>() = Repeat::default();
+        return;
+    }
+    match repeat_once(w, &r.cmd) {
+        Ok(()) => {
+            let tick_ms = 1000.0 / f64::from(HZ);
+            let mut r = w.resource_mut::<Repeat>();
+            r.done += 1;
+            if now - r.next > tick_ms {
+                r.next = now;
+            }
+            r.next += r.every;
+            r.every = (r.every * REPEAT_QUICKER).max(REPEAT_FASTEST_MS);
+        }
+        Err(why) => {
+            *w.resource_mut::<Repeat>() = Repeat::default();
+            if !why.is_empty() {
+                toast(w, why);
             }
         }
     }
@@ -5835,6 +6284,9 @@ pub fn hud(w: &World, now: u64, place_reason: String) -> Hud {
         },
         // (Not over the selected building: its name tag is there.)
         idle: idle_lodges(w).into_iter().filter(|&id| id != ui.selected && !editing_now).collect(),
+        tip_text: w.try_resource::<Tip>().map(|t| t.text.clone()).unwrap_or_default(),
+        tip_x: w.try_resource::<Tip>().map_or(0.0, |t| t.x),
+        tip_y: w.try_resource::<Tip>().map_or(0.0, |t| t.y),
         flies: if ui.fly_seq > 0 && now < ui.fly_from + 1100 {
             vec![screens::Fly {
                 seq: ui.fly_seq,

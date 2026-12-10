@@ -108,6 +108,15 @@ const STATES = [
   { name: "chest", kept: { village: () => `${KEEP5}@${now()}` }, events: [{ id: 42, kind: "chest", n: 1, day: 20454 }] },
   { name: "edit", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="edit-open"]'); } },
   { name: "shop", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="shop-open"]'); } },
+  // Input 1: a building's name label (the mouse over the Keep) at home and in edit mode, and a
+  // storage tray card's name (the mouse over the first card after Remove all). Each must show.
+  { name: "home-tip", kept: { village: () => `${KEEP5}@${now()}` }, perSize: true, mustShow: ["tip"], after: async (p) => { await hoverWorld(p, 0.495, 0.36); } },
+  { name: "edit-tip", kept: { village: () => `${KEEP5}@${now()}` }, perSize: true, mustShow: ["tip"], after: async (p) => { await p.click('[data-testid="edit-open"]'); await p.waitForTimeout(600); await hoverWorld(p, 0.495, 0.36); } },
+  { name: "edit-tray-tip", kept: { village: () => `${KEEP5}@${now()}` }, perSize: true, mustShow: ["tray-tip"], after: async (p) => {
+    await p.click('[data-testid="edit-open"]'); await p.waitForTimeout(600);
+    await p.click('[data-testid="edit-clear"]'); await p.waitForTimeout(600);
+    await p.hover('[data-testid="tray-row"] button'); await p.waitForTimeout(300);
+  } },
   // Onboarding B: the tour, a brand-new player's, at its main kinds of prompt (B8). Each taps
   // the script's one allowed tap per step; the bubble and portrait must never cover the target.
   { name: "tut-bubble-build", kept: { guideSeen: false }, server: "ok", tour: true, after: tour(TOUR.slice(0, 2)) },
@@ -141,11 +150,22 @@ const ALLOW = [
   // A toast is a 2.5 s line in its own lane under the top bar: it may pass over a building's
   // floating label (never the HUD, a window's title, or another toast).
   { a: /^toast /, b: /^(site-\d+|sel-tag|bubble-\d+|z-\d+)( |$)/ },
+  // Input 1: a building's name label shows only while the mouse is over that building (or 2 s
+  // after a tap): it may pass over another building's floating label (never the HUD).
+  { a: /^tip /, b: /^(site-\d+|sel-tag|bubble-\d+|z-\d+)( |$)/ },
 ];
 // Text allowed under 11 px: none but the building-site timer's hammer (an icon in its 22 px green
 // dot, not words; the time beside it is kept at 11 px or more by SITE_MIN_PX).
 const SMALL_OK = [/^site-\d+ "⚒"$/];
 const allowed = (a, b) => ALLOW.some(r => (r.a.test(a) && r.b.test(b)) || (r.a.test(b) && r.b.test(a)));
+
+// Input 1: the mouse moved over the world (no button), as a desktop player hovers a building.
+async function hoverWorld(page, fx, fy) {
+  const v = page.viewportSize();
+  await page.mouse.move(Math.round(v.width * fx) - 6, Math.round(v.height * fy));
+  await page.mouse.move(Math.round(v.width * fx), Math.round(v.height * fy), { steps: 3 });
+  await page.waitForTimeout(400);
+}
 
 async function tapWorld(page, fx, fy) {
   const v = page.viewportSize();
