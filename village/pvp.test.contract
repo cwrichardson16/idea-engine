@@ -50,10 +50,15 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   clock +200
   tap "raid-open"
   clock +300
+  // Batch A6: Find a Match is no longer on the Campaign map's bar; the Attack panel's Multiplayer is it.
   tap "attack-campaign"
   expect tree has "campaign-map"
-  expect text "find-match-cost" == "5"
-  tap "find-match"
+  expect tree missing "find-match"
+  tap "campaign-close"
+  tap "raid-open"
+  clock +300
+  expect text "attack-multiplayer-cost" == "5"
+  tap "attack-multiplayer"
   clock +100
   clock data
   clock +300
@@ -123,9 +128,10 @@ test "A defender sees You were raided and loses the loot once"
   // The raid gave a 14-hour shield (get_state's shield_until): the badge shows it.
   expect text "hud-shield" == "14h"
   expect state hud.pvp_shield_h == 14
+  // Batch A3: the shield opens the Store's Shields tab, which says how long is left.
   tap "shield-info"
-  expect text "note-text" == "Shield: 14 hours left. Raiding someone ends it."
-  tap "note"
+  expect text "store-shield-line" == "Shield: 14 hours left. Raiding someone ends it."
+  tap "store-close"
   clock +61000
   clock data
   clock +500

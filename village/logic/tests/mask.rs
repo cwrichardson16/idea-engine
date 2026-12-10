@@ -5,7 +5,7 @@
 use village_logic::battle::*;
 use village_logic::bots::*;
 use village_logic::economy::*;
-use village_logic::{mask_strips, no_drop_tiles};
+use village_logic::{mask_strips, no_drop_tiles, paint, wash_strips, WASH_Y};
 
 /// Every bot base: the mask covers each tile at most once, its strips never
 /// overlap, and a tile is in the mask exactly when a troop dropped there is
@@ -56,4 +56,46 @@ fn neighbours_share_border_tiles_once() {
     assert_eq!(tiles.len() as i32, expect);
     let strips = mask_strips(&tiles);
     assert_eq!(strips.len() as i32, s + 2, "one strip a row: the two borders merge");
+}
+
+/// Batch A12 (owner 12-10: red diagonal stripes on buildings mid-raid): the red
+/// wash never lies under a building or wall (it fought the painted pads for the
+/// same depth), it covers every other no-drop tile once, a hidden trap leaves no
+/// hole in it, and it sits off the pads' height.
+#[test]
+fn the_red_wash_never_lies_under_a_building() {
+    assert!(WASH_Y < paint::PAD_Y - 0.004, "the wash is clear below the painted pads");
+    assert!(WASH_Y > 0.012, "and over the 3D buildings' bases");
+    for b in bots() {
+        let battle = Battle::on(&b.plan(), vec![5; TROOPS.len()], 0);
+        let mut under = vec![false; (GRID * GRID) as usize];
+        for t in battle.targets.iter().filter(|t| !t.kind.is_trap()) {
+            for z in t.z..t.z + t.kind.size() {
+                for x in t.x..t.x + t.kind.size() {
+                    if (0..GRID).contains(&x) && (0..GRID).contains(&z) {
+                        under[(z * GRID + x) as usize] = true;
+                    }
+                }
+            }
+        }
+        let mut wash = vec![0u8; (GRID * GRID) as usize];
+        for &(x, z, n) in &wash_strips(&battle.targets) {
+            for t in x..x + n {
+                wash[(z * GRID + t) as usize] += 1;
+            }
+        }
+        let mut mask = vec![false; (GRID * GRID) as usize];
+        for (x, z) in no_drop_tiles(&battle.targets) {
+            mask[(z * GRID + x) as usize] = true;
+        }
+        for i in 0..(GRID * GRID) as usize {
+            assert!(wash[i] <= 1, "bot {}: a tile washed twice", b.id);
+            assert_eq!(wash[i] == 1, mask[i] && !under[i], "bot {}: tile {i} washed={} masked={} under a building={}", b.id, wash[i], mask[i], under[i]);
+        }
+    }
+    // A trap inside the no-drop area leaves no hole (it would show where the trap is).
+    let p = |kind: Kind, x: i32, z: i32| Plan { kind, level: 1, x, z, gold: 0, elixir: 0 };
+    let battle = Battle::on(&[p(Kind::Cannon, 10, 10), p(Kind::Bomb, 9, 10)], vec![1; TROOPS.len()], 0);
+    let washed: Vec<(i32, i32)> = wash_strips(&battle.targets).iter().flat_map(|&(x, z, n)| (x..x + n).map(move |t| (t, z))).collect();
+    assert!(washed.contains(&(9, 10)), "the trap's tile is washed like any ring tile");
 }

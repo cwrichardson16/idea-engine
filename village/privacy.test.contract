@@ -35,11 +35,20 @@ test "Settings: the study-data card, the note, and the erase confirm up to the w
   expect text "privacy-title" == "Your study data"
   expect text "privacy-never" == "Never the words on your cards, your deck names or your notes."
   expect text "privacy-friends" == "Friends you accept: your name, Keep level, trophies and study minutes this week."
+  // Batch A9: three short lines and Read more; the full note behind it.
+  expect text "privacy-erase-line" == "It is never sold. Settings, Erase my data deletes all of it."
+  expect tree missing "privacy-erase"
   expect layout "privacy" top >= 0
   expect layout "privacy" bottom <= 390
   expect layout "privacy" right <= 844
-  expect layout "privacy-erase" right <= layout "privacy" right
   screenshot "artifacts/privacy/note-844.png"
+  tap "privacy-more"
+  expect tree missing "privacy-short"
+  expect text "privacy-never" == "Never the words on your cards, your deck names or your notes."
+  expect layout "privacy" top >= 0
+  expect layout "privacy" bottom <= 390
+  expect layout "privacy-erase" right <= layout "privacy" right
+  screenshot "artifacts/privacy/note-more-844.png"
   tap "privacy-close"
   clock +300
   expect tree missing "privacy"
