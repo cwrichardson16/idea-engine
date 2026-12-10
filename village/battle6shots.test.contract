@@ -1,5 +1,5 @@
 // Battle round 6 shots: the raid HUD and the no-drop border at 844, 667 and 1440, and a
-// frame-by-frame run of Spearmen beside an open wall gap (stitched into a video). Only taps
+// frame-by-frame run of Footmen beside an open wall gap (stitched into a video). Only taps
 // and screenshots, so the same steps run on the old build for the before shots.
 
 test "Battle 6 shots: raid HUD and border (844)"

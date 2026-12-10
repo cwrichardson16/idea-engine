@@ -290,6 +290,44 @@ fn painted(sim: &Sim<Village>) -> Vec<(u32, Entity)> {
     drawn(sim).into_iter().filter(|(id, _)| town.get(*id).is_some_and(|b| paint::card(b.kind, b.level.max(1)).is_some())).collect()
 }
 
+/// The Ballista in two (ART chat 2026-12-09): its platform (ballista_base)
+/// and its crossbow (ballista_top) at one transform; in the defence only the
+/// crossbow turns, through more than one aim, while the platform stays square.
+#[test]
+fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
+    let mut sim = ballista_village();
+    sim.run(1_000.0);
+    let (base, top) = {
+        let w = sim.world();
+        let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon).unwrap().id;
+        let shown = w.resource::<Shown>();
+        let d = shown.buildings.iter().find(|d| d.id == id).expect("the Ballista is drawn");
+        (d.parts[1], d.parts[BALLISTA_TOP])
+    };
+    let mesh = |sim: &Sim<Village>, e: Entity| sim.world().get::<Mesh>(e).map(|m| m.clone());
+    assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")));
+    assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")));
+    let at = |sim: &Sim<Village>, e: Entity| sim.world().get::<Transform>(e).map(|t| *t).unwrap();
+    let (b0, t0) = (at(&sim, base), at(&sim, top));
+    assert_eq!((b0.position, b0.scale), (t0.position, t0.scale), "the two halves are drawn at one transform");
+    sim.post("tut defend");
+    let (mut yaws, mut turned): (Vec<f32>, bool) = (Vec::new(), false);
+    for frame in 0..(10 * 30) {
+        sim.run(1000.0 / 30.0);
+        let w = sim.world();
+        assert_eq!(w.get::<Transform>(base).map(|t| *t), Some(b0), "frame {frame}: the platform moved or turned");
+        if let Some(t) = w.resource::<Fight>().turrets.first() {
+            assert_eq!(t.parts, vec![top], "frame {frame}: the turret turns something other than the crossbow");
+            turned |= w.get::<Transform>(top).is_some_and(|r| r.rotation != t0.rotation);
+            if yaws.iter().all(|y| (y - t.yaw).abs() > 0.2) {
+                yaws.push(t.yaw);
+            }
+        }
+    }
+    assert!(yaws.len() >= 2, "the crossbow never aimed two ways: {yaws:?}");
+    assert!(turned, "the crossbow model never turned");
+}
+
 /// The frame check (a stand-in flash at the defence's end): sampled every
 /// frame from before the defence to well after it, the buildings drawn are
 /// exactly the player's own (never the battle's copies), no stand-in is ever

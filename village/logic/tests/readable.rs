@@ -56,7 +56,7 @@ fn summary(b: &Battle, (end, trace): (End, u64)) -> String {
 fn cases() -> Vec<(&'static str, Battle, (End, u64))> {
     // Drops on the map's edges (kept free on every level since 5.6b).
     let mut out = Vec::new();
-    // Bandit Camp (one Ballista): ten Spearmen and five Bowmen.
+    // Bandit Camp (one Ballista): ten Footmen and five Bowmen.
     let mut d = column(Troop::Fighter, 0, 14, 10);
     d.extend(line(Troop::Archer, 18, 0, 5));
     let (b, e) = fight(0, 1, 1, [10, 5, 0], &d);

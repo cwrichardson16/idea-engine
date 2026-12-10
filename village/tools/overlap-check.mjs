@@ -45,7 +45,7 @@ const KEEP5 = "v2|5000|3000,90000,500,0,12;1,0,5,20,20,0,0,0,0;9,1,6,16,14,0,0,0
 const KEEP8 = readFileSync(join(village, "tools/fixtures/keep8-busy.txt"), "utf8").trim();
 const now = () => Date.now();
 // Onboarding B: villages kept mid-tour (from the tour's page test): all nine builds done, no
-// troops yet (TOUR10); and five Spearmen trained (TOUR11).
+// troops yet (TOUR10); and five Footmen trained (TOUR11).
 const TOUR10 = readFileSync(join(village, "tools/fixtures/tour10.txt"), "utf8").trim();
 const TOUR11 = readFileSync(join(village, "tools/fixtures/tour11.txt"), "utf8").trim();
 // Battle round 6 (polish 5 verifier): a Keep 8 village with every troop kind, a spell and the

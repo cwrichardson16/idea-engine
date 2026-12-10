@@ -3506,7 +3506,8 @@ pub const MODELS: &[&str] = &[
     "lodge.model",
     "barracks.model",
     "muster.model",
-    "ballista.model",
+    "ballista_base.model",
+    "ballista_top.model",
     "watchtower.model",
     "wall_straight.model",
     "wall_corner.model",
@@ -3529,9 +3530,13 @@ pub const STAND_IN_BLOCK: &str = "stand_in_block.model";
 
 /// Models a tick animates, so setup waits for them (`Game::ASSETS`): the
 /// KayKit Knight (CC0, art/LICENSE-kaykit-adventurers.txt), drawn as the
-/// Spearman, with its clips stripped to `KNIGHT_CLIPS` by tools/import_kaykit.py.
-pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model"];
+/// Dragon Knight, with its clips stripped to `KNIGHT_CLIPS` by
+/// tools/import_kaykit.py; the troops built on it; and the Footman (t1a).
+pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model", "t1a.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
+/// The Footman (art/t1a.glb, ART chat 2026-12-09): Mixamo clips, Run a 0.533 s loop,
+/// Attack 1 s (one swing per hit).
+pub const FOOTMAN_CLIPS: &[&str] = &["Idle", "Run", "Attack", "Hit", "Death"];
 /// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
 pub const BOWMAN_CLIPS: &[&str] = &["Idle", "Walking_A", "2H_Ranged_Shoot", "Hit_A", "Death_A"];
 /// The Lancer (the Knight with helmet, cape and a lance).
@@ -3564,7 +3569,10 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::BuilderHut => ("lodge.model", 1.0),
         Kind::Barracks => ("barracks.model", 1.02),
         Kind::ArmyCamp => ("muster.model", 1.04),
-        Kind::Cannon => ("ballista.model", 1.2),
+        // The Ballista in two at one transform: its fixed platform, then the
+        // crossbow on its turntable, which a raid turns alone (`draw`). Both
+        // glbs have their origin at the footprint centre, on the swivel axis.
+        Kind::Cannon => return vec![("ballista_base.model", 0.0, 0.0, 1.2, 0.0), ("ballista_top.model", 0.0, 0.0, 1.2, 0.0)],
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
@@ -4079,6 +4087,9 @@ const ARCHER_REST: f32 = std::f32::consts::FRAC_PI_4;
 /// The Ballista model's bolt points this way at yaw 0 (tools/blender: turned
 /// -45 degrees, toward the camera's left).
 const BALLISTA_AIM: f32 = -std::f32::consts::FRAC_PI_4;
+/// Which of a built Ballista's parts turns (`spawn_building`: 0 the yard,
+/// 1 the platform, ballista_base; 2 the crossbow, ballista_top).
+pub const BALLISTA_TOP: usize = 2;
 
 /// The Watchtower's archer facing `yaw`: a green tunic, a face, a bow held
 /// out in front. Each part with its offset and turn from the deck centre
@@ -4400,7 +4411,7 @@ fn draw_home_hero(w: &mut World, now: u64, raiding: bool) {
         }
         return;
     };
-    let (model, scale, [idle, walk, ..]) = fight::troop_look(Troop::Fighter);
+    let (model, scale, [idle, walk, ..]) = fight::hero_look();
     let scale = scale * fight::HERO_SCALE;
     let half = GRID as f32 / 2.0;
     let mut t = Transform::at(p.x - half, 0.0, p.z - half).with_scale(scale);
@@ -4846,7 +4857,8 @@ fn defence_turret(w: &mut World, shown: &[Drawn]) {
         (i as u32, (b.targets[i].x, b.targets[i].z))
     };
     let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon && b.level > 0 && (b.x, b.z) == at).map(|b| b.id);
-    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(1).copied()) else { return };
+    // Parts: 0 the yard, 1 the platform, 2 the crossbow (`BALLISTA_TOP`).
+    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(BALLISTA_TOP).copied()) else { return };
     let (cx, cz) = centre(at.0, at.1, Kind::Cannon.size());
     let pivot = Vec3::new(cx, 0.012, cz);
     fight::add_turret(w, index, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
@@ -5089,9 +5101,9 @@ fn draw(w: &mut World) {
             } else if ready && kind == Kind::Wall {
                 spawn_wall(w, x, z, joins(&wall_tiles, x, z))
             } else if ready && kind == Kind::Cannon {
-                // The Ballista turns to its target (the whole model: one mesh).
+                // The Ballista's crossbow turns to its target; its platform stays put.
                 let parts = spawn_building(w, kind, x, z, level, false, false, None, true);
-                if let Some(&model) = parts.get(1) {
+                if let Some(&model) = parts.get(BALLISTA_TOP) {
                     let pivot = Vec3::new(cx, 0.012, cz);
                     fight::add_turret(w, id - 1000, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
                 }

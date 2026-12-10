@@ -262,7 +262,7 @@ test "A battle shows HP bars that match HP and visible shots"
   tap "dev-drop"
   tap "dev-drop"
   // Camp 1 (camps-full): Dev drop lands at (22, 18), north of the Keep;
-  // its only Ballista sits at (14, 33), out of range. The Spearmen fell the
+  // its only Ballista sits at (14, 33), out of range. The Footmen fell the
   // Keep, walk to the Ballista and it first fires at about 12.4 s (Rust
   // sim); at 15 s all 5 still stand and the raid is on.
   clock +2500
@@ -1259,7 +1259,7 @@ test "Research: build the Scholar's Hall at Keep 3, open Research, start, see th
   expect text "research-level-fighter" == "Level 1 → 2"
   tap "research-start-fighter"
   clock +300
-  expect state hud.researching == "Spearman"
+  expect state hud.researching == "Footman"
   expect state hud.elixir == 0
   expect tree has "research-time"
   expect text "research-time" == "30m"
@@ -1383,7 +1383,7 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
   clock +11000
   tap "dev-army"
   clock +300
-  // Use 3 Spearmen on a raid, then queue 3 more.
+  // Use 3 Footmen on a raid, then queue 3 more.
   tap "raid-open"
   clock +300
   tap "attack-campaign"
@@ -1409,7 +1409,7 @@ test "Hurry training: Finish now trains the whole queue for Crowns"
   clock +300
   expect state hud.army_training == 3
   expect tree has "train-finish"
-  // 3 Spearmen × 20 s: under 246 s, Clash's 1-Crown floor.
+  // 3 Footmen × 20 s: under 246 s, Clash's 1-Crown floor.
   expect text "train-finish-price" == "1"
   expect state hud.train_gems == 1
   expect tree missing "train-finish-window"
@@ -1638,7 +1638,7 @@ test "Train panel: at Barracks level 6 the Balloonist trains, 5 spaces each"
 // Style B (owner 2026-12-03 #6, #17): the army window's troop cards, the
 // queue in runs with a cancel on each, the army bar, Finish now after "Are
 // you sure?". The save: Keep 5, Barracks 7, a Muster Ground, a Chapel and a
-// Scholar's Hall 3, with 3 Spearmen and 2 Bowmen ready.
+// Scholar's Hall 3, with 3 Footmen and 2 Bowmen ready.
 test "Style B army: troop cards, queue runs with cancel, Finish now asks first"
   stored guideSeen true
   stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,26,24,0,0,0,0#3,2,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###2,1,1,1,1,1,1#0;0;;1@9000"
@@ -1746,7 +1746,7 @@ test "Style B research: a Grain shortfall is paid with Crowns after Are you sure
   tap "sure-yes"
   clock +300
   expect tree missing "get-window"
-  expect state hud.researching == "Spearman"
+  expect state hud.researching == "Footman"
   expect state hud.gems <= 499
   expect tree has "research-running"
   expect text "research-why-fighter" == "Researching now"
@@ -1760,7 +1760,7 @@ test "Style B research: a Grain shortfall is paid with Crowns after Are you sure
 
 // Training costs rise with troop level (classic Clash; 2026-12-03). The
 // save is logic/tests/training.rs LEVELLED_TRAINER: Keep 4, Barracks 6, a
-// Scholar's Hall 2, Spearman, Lancer and Balloonist at level 2.
+// Scholar's Hall 2, Footman, Lancer and Balloonist at level 2.
 test "Train panel: each troop's price is its level's, the Balloonist 2 min"
   stored guideSeen true
   stored village "v2|5000|3000,8000,500,0,8;1,0,4,20,20,0,0,0,0;2,6,6,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,15,2,8,30,0,0,0,0#0,0,0,0,0,0,0##0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#15,0###2,1,2,1,1,2@9000"

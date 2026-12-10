@@ -123,7 +123,7 @@ pub struct TutHud {
     pub lodges: u32,
     /// Bandit Camp's best stars (`stars[0]`).
     pub camp0: u32,
-    /// Spearmen trained, and troops waiting in the training queue.
+    /// Footmen trained, and troops waiting in the training queue.
     pub army: u32,
     pub queued: u32,
     /// The world target's spot on screen (CSS px), when `tut focus` names one

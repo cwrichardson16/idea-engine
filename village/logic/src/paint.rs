@@ -34,7 +34,7 @@ pub struct Card {
 
 pub use crate::paint_cards::CARDS;
 
-/// The kinds drawn painted (the rest stay 3D: the Ballista turns whole, the
+/// The kinds drawn painted (the rest stay 3D: the Ballista's crossbow turns, the
 /// Watchtower's archer and the Skyguard's bow aim, walls join, traps hide,
 /// and the Roost has no painting).
 pub const PAINTED: [Kind; 12] = [

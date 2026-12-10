@@ -28,7 +28,7 @@ fn material_names(file: &str) -> Vec<String> {
 
 #[test]
 fn every_roof_and_gold_material_is_muted_by_its_index() {
-    let models = ["ballista", "barracks", "farm", "granary", "keep_1", "keep_2", "keep_3", "lodge", "mint", "muster", "treasury", "watchtower"];
+    let models = ["ballista_base", "ballista_top", "barracks", "farm", "granary", "keep_1", "keep_2", "keep_3", "lodge", "mint", "muster", "treasury", "watchtower"];
     for model in models {
         let names = material_names(model);
         let want: Vec<(u32, &str)> = names

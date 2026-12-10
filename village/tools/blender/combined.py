@@ -111,7 +111,8 @@ def village():
         put(n, x, y, rot)
     put("watchtower", 1.6, 4.9)
     put("granary", 4.8, 5.1)
-    put("ballista", 4.8, 1.9)
+    put("ballista_base", 4.8, 1.9)
+    put("ballista_top", 4.8, 1.9)
     put("muster", 4.9, -2.6)
     # trees and rocks in the band outside the walls, denser at the back like the target
     rng = random.Random(9)
@@ -157,7 +158,7 @@ def lineup():
     sh.reset()
     _cache.clear()
     names = ["keep_1", "keep_2", "keep_3", "farm", "mint", "treasury", "granary", "barracks", "muster",
-             "ballista", "watchtower", "lodge", "wall_straight", "wall_corner", "wall_post",
+             "ballista_base", "watchtower", "lodge", "wall_straight", "wall_corner", "wall_post",
              "tree_1", "tree_2", "tree_3", "rock_1", "rock_2", "rock_3",
              "cottage_1", "cottage_2", "cottage_3", "cottage_4"]
     # rows along screen-right (+x+y), placed on a diagonal grid
@@ -168,6 +169,8 @@ def lineup():
         v = -(r - 1) * 5.2
         x, y = (u - v) / math.sqrt(2), (u + v) / math.sqrt(2)
         put(n, x, y)
+        if n == "ballista_base":
+            put("ballista_top", x, y)
 
     def board():
         t = sh.box((40, 40, 0.3), (0, 0, -0.3), "grass", bevel=0.1, name="board")

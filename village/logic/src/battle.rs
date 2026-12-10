@@ -773,7 +773,7 @@ pub struct Unit {
     /// Balloonist that dropped its last bomb as it fell: once only.
     pub blew: bool,
     /// A hero (its `heroes::HEROES` index + 1; 0: a troop) at `hero_level`.
-    /// A hero's `troop` is the Spearman (it goes for any building).
+    /// A hero's `troop` is the Footman (it goes for any building).
     pub hero: u8,
     pub hero_level: u8,
     /// Its ability was used (once a battle).
@@ -1004,7 +1004,7 @@ impl Battle {
         if self.heroes.get(h.index()).copied().unwrap_or(0) == 0 {
             return Err(format!("No {} in this battle", h.name()));
         }
-        // The same ground rules as a troop (it walks like a Spearman).
+        // The same ground rules as a troop (it walks like a Footman).
         let mut probe = self.clone();
         probe.reserve = vec![1; TROOPS.len()];
         probe.can_deploy(Troop::Fighter, x, z)

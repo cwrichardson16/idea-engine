@@ -225,7 +225,7 @@ fn a_sapper_shot_down_still_goes_off_weaker() {
 
 #[test]
 fn troops_walk_through_the_gap_a_sapper_opens() {
-    // Level 4 walls (800): Spearmen alone hack through a piece. With one
+    // Level 4 walls (800): Footmen alone hack through a piece. With one
     // level 2 Sapper first (800 on a wall), they walk in through its gap
     // and never touch another wall, and take the store sooner.
     let spearmen = |sapper: bool| {
@@ -286,7 +286,7 @@ fn the_page_tests_village_is_keep_3_with_barracks_5() {
     assert_eq!(sim.world().resource::<Town>().queue, vec![Troop::Sapper]);
 }
 
-/// The same village with 10 Spearmen and 4 Sappers trained and levels 1 to
+/// The same village with 10 Footmen and 4 Sappers trained and levels 1 to
 /// 3 won, so the map opens on level 4 (Warlord's Citadel, walled): the
 /// raid page test's save.
 pub const KEEP3_SAPPERS: &str = "3000,8000,500,0,7;1,0,3,20,20,0,0,0,0;2,6,5,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0#10,0,0,0,4,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#14,0###1,1,1,1,1";
@@ -336,8 +336,8 @@ fn a_raid_sapper_from_the_left_edge_opens_warlords_citadel() {
 }
 
 /// A full army at Keep `keep` (as tests/campaign.rs builds it: every Muster
-/// Ground at its top, a fifth in Lancers, the rest Spearmen and Bowmen),
-/// with `sappers` Sappers in place of Spearmen (2 spaces each).
+/// Ground at its top, a fifth in Lancers, the rest Footmen and Bowmen),
+/// with `sappers` Sappers in place of Footmen (2 spaces each).
 fn army_with_sappers(keep: u8, sappers: u32) -> Vec<u32> {
     let housing = Kind::ArmyCamp.max_count(keep) as u32 * Kind::ArmyCamp.housing(Kind::ArmyCamp.max_level_at(keep));
     let brutes = housing / 5 / Troop::Brute.housing();
@@ -388,7 +388,7 @@ fn raid(level: usize, army: &[u32], side: u8) -> (u8, u32, u32) {
 fn sappers_win_keep_3s_most_walled_camp_sooner() {
     // The Keep 3 camp with the most wall pieces (Clash's maps, camps::CAMPS:
     // Warlord's Citadel, 78 at levels 1 and 2). A full Keep 3 army (70
-    // spaces) with 2 Sappers in place of 4 Spearmen still takes 3 stars
+    // spaces) with 2 Sappers in place of 4 Footmen still takes 3 stars
     // from every side, and sooner over the four sides than without them.
     let walls = |n: usize| level_plan(n).iter().filter(|p| p.kind == Kind::Wall).count();
     let level = (0..42).filter(|&n| CAMPAIGN[n].keep == 3).max_by_key(|&n| (walls(n), std::cmp::Reverse(n))).unwrap();
@@ -424,7 +424,7 @@ fn sappers_matter_on_keep_5_camps_with_real_walls() {
     // Clash's maps (camps::CAMPS): Thunder Ridge (level 14) has 123 pieces
     // at levels 1 and 2, Lookout Crag (level 17) 73 at 1 to 3. A full Keep 5 army (135
     // spaces) with 6 Sappers (Thunder Ridge) or 4 (Lookout Crag) in place
-    // of Spearmen wins every side; at Lookout Crag at least 5% sooner over
+    // of Footmen wins every side; at Lookout Crag at least 5% sooner over
     // the four than the same space without them (see below for Thunder Ridge).
     for (level, sappers, name) in [(13, 6, "Thunder Ridge"), (16, 4, "Lookout Crag")] {
         assert_eq!((CAMPAIGN[level].name, CAMPAIGN[level].keep), (name, 5));

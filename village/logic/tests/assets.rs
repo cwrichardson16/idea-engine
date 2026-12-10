@@ -62,19 +62,40 @@ fn asset_budget() {
     assert!(total <= BUDGET, "ASSETS are {total} B gzip, over {BUDGET}:\n{}", report.join("\n"));
 }
 
+/// The Footman (art/t1a.glb) ships exactly its five clips and plays only those.
 #[test]
-fn the_spearman_has_every_clip_it_plays() {
+fn the_footman_has_every_clip_it_plays() {
     let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    let (_, knight) = sim
-        .presentation_models()
-        .find(|(n, _)| *n == fight::SPEARMAN_MODEL)
-        .expect("the Spearman's model loads before setup");
+    let (model, scale, played) = fight::troop_look(Troop::Fighter);
+    assert_eq!((model, scale), (fight::FOOTMAN_MODEL, 0.9));
+    let (_, m) = sim.presentation_models().find(|(n, _)| *n == model).expect("the Footman's model loads before setup");
+    let mut clips: Vec<&str> = m.clips.iter().map(|c| c.name.as_str()).collect();
+    clips.sort();
+    let mut want = FOOTMAN_CLIPS.to_vec();
+    want.sort();
+    assert_eq!(clips, want);
+    for p in played {
+        assert!(want.contains(&p), "the Footman plays {p}, which it lacks");
+    }
+    assert!(Village::ASSETS.contains(&model), "an animated model must be in ASSETS");
+}
+
+/// The Dragon Knight is still the Knight (his colours are a swap of its texture).
+#[test]
+fn the_hero_is_the_knight_with_every_clip_he_plays() {
+    let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    let (model, _, played) = fight::hero_look();
+    assert_eq!(model, fight::HERO_MODEL);
+    let (_, knight) = sim.presentation_models().find(|(n, _)| *n == model).expect("the Knight loads before setup");
     let mut clips: Vec<&str> = knight.clips.iter().map(|c| c.name.as_str()).collect();
     clips.sort();
     let mut want = KNIGHT_CLIPS.to_vec();
     want.sort();
     assert_eq!(clips, want);
-    assert!(Village::ASSETS.contains(&fight::SPEARMAN_MODEL), "an animated model must be in ASSETS");
+    for p in played {
+        assert!(want.contains(&p), "the hero plays {p}, which the Knight lacks");
+    }
+    assert!(Village::ASSETS.contains(&model), "an animated model must be in ASSETS");
 }
 
 /// The Bowman, the Lancer, the Cutpurse, the Sapper and the Wizard are animated models too, with the clips they play.

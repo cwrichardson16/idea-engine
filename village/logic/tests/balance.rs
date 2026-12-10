@@ -147,7 +147,7 @@ fn drop_in_groups(b: &mut Battle, army: [u32; 3], seed: u64) {
         })
         .collect();
     for (g, &(x, z)) in spots.iter().enumerate() {
-        // Brutes first (they tank), then Spearmen, then Bowmen.
+        // Brutes first (they tank), then Footmen, then Bowmen.
         for t in [Troop::Brute, Troop::Fighter, Troop::Archer] {
             let n = army[t.index()];
             let share = n / 3 + u32::from((g as u32) < n % 3);
@@ -172,7 +172,7 @@ fn place_near(b: &mut Battle, t: Troop, x: i32, z: i32) {
 }
 
 /// A full army for `housing`: a fifth of the space in Lancers once the
-/// Barracks trains them, the rest half Spearmen, half Bowmen.
+/// Barracks trains them, the rest half Footmen, half Bowmen.
 fn full_army(housing: u32, barracks: u8) -> [u32; 3] {
     let brutes = if barracks >= Troop::Brute.barracks_level() { housing / 5 / Troop::Brute.housing() } else { 0 };
     let rest = housing - brutes * Troop::Brute.housing();
@@ -383,7 +383,7 @@ fn raid(t: &mut Town, now: u64, seed: u64, log: &mut Log) {
     // Troop levels come from research (not built yet): level 1, as in the game.
     let mut b = Battle::level(camp, (t.taken_gold[camp], t.taken_grain[camp]), vec![1; 3], army.to_vec());
     drop_in_groups(&mut b, army, seed);
-    // (The bot's army is Spearmen, Bowmen and Lancers: no Cutpurses.)
+    // (The bot's army is Footmen, Bowmen and Lancers: no Cutpurses.)
     for tr in [Troop::Fighter, Troop::Archer, Troop::Brute] {
         t.take_troops(tr, army[tr.index()]);
     }

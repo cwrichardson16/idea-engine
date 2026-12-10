@@ -107,7 +107,7 @@ fn no_attack_while_a_building_floats() {
 
 #[test]
 fn the_battle_bar_lists_only_troops_brought_along() {
-    // Ten Spearmen and two Wizards; no Bowmen, Lancers, Cutpurses or Sappers.
+    // Ten Footmen and two Wizards; no Bowmen, Lancers, Cutpurses or Sappers.
     let mut sim = loaded(&keep5("10,0,0,0,0,0,2"));
     sim.post("attack 0");
     sim.run(100.0);
