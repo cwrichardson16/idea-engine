@@ -110,7 +110,7 @@ const STATES = [
   { name: "shop", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="shop-open"]'); } },
   // Batch B (owner 12-10): the Profile (the Keep ring) on both tabs, and the Build window's Store tab.
   { name: "profile", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="hud-th"]'); } },
-  { name: "profile-settings", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await taps(p, ["hud-th", "profile-tab-settings"]); } },
+  { name: "profile-settings", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="hud-th"]'); await p.waitForTimeout(600); await p.click('[data-testid="profile-tab-settings"]'); } },
   { name: "store", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="bar-gold"]'); } },
   // Input 1: a building's name label (the mouse over the Keep) at home and in edit mode, and a
   // storage tray card's name (the mouse over the first card after Remove all). Each must show.
