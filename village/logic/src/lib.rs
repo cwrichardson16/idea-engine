@@ -2,6 +2,7 @@
 //! draws them, turns taps and HUD buttons into rule calls, and keeps village
 //! time (world time plus time spent away).
 
+pub mod basegen;
 pub mod battle;
 pub mod bots;
 pub mod camps;
