@@ -3413,7 +3413,9 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
     };
     // A second finger down: it's a pinch, not a hold. The hold ends and lets
     // the fingers go, so the camera zooms and their lifts are no taps.
-    if input.pointers().iter().any(|q| q.down && q.id != id) {
+    // Only while the holding finger is still down: lifted this tick, it ends
+    // through the lift below (kept from taps, so it never drops twice).
+    if p.down && input.pointers().iter().any(|q| q.down && q.id != id) {
         *w.resource_mut::<Hold>() = Hold::default();
         return Vec::new();
     }

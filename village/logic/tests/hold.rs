@@ -200,6 +200,25 @@ fn a_two_finger_pinch_in_a_raid_zooms_and_drops_nothing() {
 }
 
 #[test]
+fn two_finger_drumming_drops_one_per_tap() {
+    // The first finger lifts in the very tick the second lands, after its one
+    // drop: that lift is no second tap.
+    let mut sim = raid("20,0,0,0,0,0,0");
+    let (x, z) = free_tile(&sim);
+    let a = px(&sim, x, z);
+    send(&mut sim, 1, PointerPhase::Down, a);
+    sim.run(167.0);
+    assert_eq!(battle(&sim).deployed, 1);
+    send(&mut sim, 1, PointerPhase::Up, a);
+    send(&mut sim, 2, PointerPhase::Down, a);
+    sim.run(34.0);
+    assert_eq!(battle(&sim).deployed, 1, "the first finger's lift drops nothing more");
+    send(&mut sim, 2, PointerPhase::Up, a);
+    sim.run(300.0);
+    assert_eq!(battle(&sim).deployed, 2, "the second finger's tap drops its one");
+}
+
+#[test]
 fn the_stream_stops_when_the_troop_runs_out() {
     let mut sim = raid("3,2,0,0,0,0,0");
     let (x, z) = free_tile(&sim);
