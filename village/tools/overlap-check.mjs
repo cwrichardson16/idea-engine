@@ -110,9 +110,9 @@ const STATES = [
   { name: "shop", kept: { village: () => `${KEEP5}@${now()}` }, after: async (p) => { await p.click('[data-testid="shop-open"]'); } },
   // Input 1: a building's name label (the mouse over the Keep) at home and in edit mode, and a
   // storage tray card's name (the mouse over the first card after Remove all). Each must show.
-  { name: "home-tip", kept: { village: () => `${KEEP5}@${now()}` }, mustShow: ["tip"], after: async (p) => { await hoverWorld(p, 0.495, 0.36); } },
-  { name: "edit-tip", kept: { village: () => `${KEEP5}@${now()}` }, mustShow: ["tip"], after: async (p) => { await p.click('[data-testid="edit-open"]'); await p.waitForTimeout(600); await hoverWorld(p, 0.495, 0.36); } },
-  { name: "edit-tray-tip", kept: { village: () => `${KEEP5}@${now()}` }, mustShow: ["tray-tip"], after: async (p) => {
+  { name: "home-tip", kept: { village: () => `${KEEP5}@${now()}` }, perSize: true, mustShow: ["tip"], after: async (p) => { await hoverWorld(p, 0.495, 0.36); } },
+  { name: "edit-tip", kept: { village: () => `${KEEP5}@${now()}` }, perSize: true, mustShow: ["tip"], after: async (p) => { await p.click('[data-testid="edit-open"]'); await p.waitForTimeout(600); await hoverWorld(p, 0.495, 0.36); } },
+  { name: "edit-tray-tip", kept: { village: () => `${KEEP5}@${now()}` }, perSize: true, mustShow: ["tray-tip"], after: async (p) => {
     await p.click('[data-testid="edit-open"]'); await p.waitForTimeout(600);
     await p.click('[data-testid="edit-clear"]'); await p.waitForTimeout(600);
     await p.hover('[data-testid="tray-row"] button'); await p.waitForTimeout(300);
