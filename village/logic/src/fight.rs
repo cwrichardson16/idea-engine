@@ -277,9 +277,10 @@ const BALLOON_R: f32 = 0.78;
 /// A troop's model, drawn scale and clip names (idle, walk, attack, die).
 pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
     match t {
-        // The Footman runs (its Run loop is 0.533 s) and swings once a second,
+        // The Footman at 1.6 (art 1 follow-up, ART chat pick: about 70% of the old
+        // Knight's height); it runs (its Run loop is 0.533 s) and swings once a second,
         // its hit every 30 ticks.
-        Troop::Fighter => (FOOTMAN_MODEL, 0.9, ["Idle", "Run", "Attack", "Death"]),
+        Troop::Fighter => (FOOTMAN_MODEL, 1.6, ["Idle", "Run", "Attack", "Death"]),
         Troop::Archer => (BOWMAN_MODEL, 0.85, ["Idle", "Walking_A", "2H_Ranged_Shoot", "Death_A"]),
         Troop::Brute => (LANCER_MODEL, 1.15, ["2H_Melee_Idle", "Walking_A", "2H_Melee_Attack_Stab", "Death_A"]),
         Troop::Looter => (CUTPURSE_MODEL, 0.7, ["Idle", "Running_A", "1H_Melee_Attack_Stab", "Death_A"]),
