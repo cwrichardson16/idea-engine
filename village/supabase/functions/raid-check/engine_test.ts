@@ -65,6 +65,19 @@ Deno.test("battle round 6: a drop inside a standing wall's ring is refused, two 
   assertEquals(JSON.parse(replay(JSON.stringify(one))).refused, 1, "one tile out is refused");
 });
 
+Deno.test("battle round 6: no drop in a pocket the walls close off from the map's edge", async () => {
+  // A closed ring of walls (15..30 x 24..34) round a Keep: 18,30 is 3 tiles from every
+  // wall and building but can't be reached from the edge, so it is refused; 13,28 lands.
+  const base = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid-wallring.json", HERE)));
+  const wall = (x: number, z: number) => ({ kind: "wall", level: 1, x, z, gold: 0, grain: 0 });
+  const plan = [{ kind: "townhall", level: 2, x: 21, z: 28, gold: 300, grain: 300 }];
+  for (let x = 15; x <= 30; x++) plan.push(wall(x, 24), wall(x, 34));
+  for (let z = 25; z < 34; z++) plan.push(wall(15, z), wall(30, z));
+  const drop = (x: number, z: number) => JSON.parse(replay(JSON.stringify({ ...base, plan, drops: [{ at: 100, troop: "fighter", x, z }] })));
+  assertEquals(drop(18, 30).refused, 1, "inside the walled yard: refused");
+  assertEquals(drop(13, 28).refused, 0, "two out from the wall: lands");
+});
+
 Deno.test("a worst-case 3-minute raid replays well inside the edge CPU limit", async () => {
   const input = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid.json", HERE)));
   // Trickle 60 troops over the whole clock.
