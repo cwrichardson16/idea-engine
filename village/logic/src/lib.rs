@@ -1231,6 +1231,7 @@ impl Game for Village {
         w.insert_resource(Lift::default());
         w.insert_resource(Hold::default());
         w.insert_resource(Tip::default());
+        w.insert_resource(Repeat::default());
         w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
@@ -1268,6 +1269,7 @@ impl Game for Village {
                 command(w, &cmd);
             }
         }
+        repeat_step(w);
         let (mut owned, mut dropped) = carry(w, input);
         // Input 1: a finger held on the battlefield keeps dropping the picked
         // troop; it never pans, and its lift is not a tap.
@@ -1870,6 +1872,16 @@ pub fn moved_away(w: &World) -> bool {
 /// One HUD command: `buy goldmine`, `place`, `cancel`, `upgrade`, `collect`,
 /// `collectall`, `skip gems`, `skip knowledge`, `review`, `away 60`, `tap 12 7`.
 pub fn command(w: &mut World, cmd: &str) {
+    // Input 1: `repeat train <troop>` / `repeat brew <spell>` (a Train Army card
+    // pressed) queues one now and repeats while held; `repeat off` (released)
+    // stops it. Any other command (but a click's sound) stops it too.
+    if let Some(rest) = cmd.strip_prefix("repeat ") {
+        return repeat_start(w, rest.trim());
+    }
+    let verb = cmd.split_whitespace().next().unwrap_or("");
+    if !NOT_ACTIONS.contains(&verb) && w.try_resource::<Repeat>().is_some_and(|r| !r.cmd.is_empty()) {
+        *w.resource_mut::<Repeat>() = Repeat::default();
+    }
     // `cred <email> <password>`: two words, so read before the one-word parse.
     if let Some(rest) = cmd.strip_prefix("cred ") {
         return cloud::set_cred(w, rest);
@@ -3318,6 +3330,9 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
 /// finger's path are at least.
 pub const HOLD_EVERY_MS: f64 = 120.0;
 pub const HOLD_SPACING: f32 = 0.5;
+/// The second drop waits until the press has lasted longer than a slow tap
+/// (a tap of up to a quarter second drops exactly one).
+pub const HOLD_START_MS: f64 = 250.0;
 
 /// A finger (or the mouse) held on the battlefield with a troop picked: the
 /// first drop lands at once, then one every `HOLD_EVERY_MS` until the finger
@@ -3343,6 +3358,8 @@ pub struct Hold {
     pub done: bool,
     /// Troops this hold dropped.
     pub drops: u32,
+    /// The first drop was tried (the stream then waits `HOLD_START_MS`).
+    pub tried: bool,
 }
 
 /// Whether a press now starts a hold: a live raid (not the tour's defence)
@@ -3401,9 +3418,11 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
             h.moved_ms = now;
         }
     }
+    // Lifted this tick: only a press that hasn't dropped yet (down and up in
+    // one tick) drops, never another of the stream.
     let due = {
         let h = w.resource::<Hold>();
-        !h.done && now + 0.5 >= h.next_ms
+        !h.done && now + 0.5 >= h.next_ms && (p.down || !h.tried)
     };
     // The battle ignores drops for its first third of a second (a double-click's
     // second click on the raid list lands here): the hold waits.
@@ -3430,12 +3449,16 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
             };
             let warn = {
                 let mut h = w.resource_mut::<Hold>();
+                let first = !h.tried;
+                h.tried = true;
                 h.last = ground;
                 // A late tick never bursts: the next drop is a full step on.
                 if now - h.next_ms > tick_ms {
                     h.next_ms = now;
                 }
-                h.next_ms += HOLD_EVERY_MS;
+                // The stream starts once the press is longer than a tap (a tap
+                // drops exactly one), then runs at HOLD_EVERY_MS.
+                h.next_ms += if first { HOLD_START_MS } else { HOLD_EVERY_MS };
                 match &result {
                     Ok(()) => {
                         h.drops += 1;
@@ -3626,6 +3649,92 @@ fn tip_step(w: &mut World, input: &Input, owned: &[u64]) {
             t.y = y;
         }
         None => t.text.clear(),
+    }
+}
+
+/// Input 1 (owner): a Train Army card held down keeps queuing its troop (or
+/// spell): one at the press, then after `REPEAT_START_MS` one every
+/// `REPEAT_EVERY_MS`, a little quicker each time (down to `REPEAT_FASTEST_MS`),
+/// until the release, or a refusal (camps full, no grain), whose usual line
+/// shows once. `REPEAT_MAX_MS` stops a hold whose release never came.
+pub const REPEAT_START_MS: f64 = 350.0;
+pub const REPEAT_EVERY_MS: f64 = 120.0;
+pub const REPEAT_FASTEST_MS: f64 = 70.0;
+pub const REPEAT_QUICKER: f64 = 0.94;
+pub const REPEAT_MAX_MS: f64 = 15_000.0;
+
+#[derive(Clone, Debug, Default, Resource)]
+pub struct Repeat {
+    /// The command repeated ("train fighter", "brew bolt"); "" none.
+    pub cmd: String,
+    /// World ms: the next one, the gap after it, and when the hold gives up.
+    pub next: f64,
+    pub every: f64,
+    pub until: f64,
+    /// How many this hold queued.
+    pub done: u32,
+}
+
+/// One more of `cmd` ("train <troop>" or "brew <spell>"); its refusal, if any.
+fn repeat_once(w: &mut World, cmd: &str) -> Result<(), String> {
+    let now = now_ms(w);
+    let (verb, arg) = cmd.split_once(' ').unwrap_or((cmd, ""));
+    match verb {
+        "train" => {
+            let t = Troop::from_key(arg).ok_or("No such troop")?;
+            w.resource_mut::<Town>().train(t, now)
+        }
+        "brew" => {
+            let sp = Spell::from_key(arg).ok_or("No such spell")?;
+            w.resource_mut::<Town>().brew(sp, now)
+        }
+        _ => Err(String::new()),
+    }
+}
+
+/// `repeat <cmd>` and `repeat off`.
+fn repeat_start(w: &mut World, rest: &str) {
+    *w.resource_mut::<Repeat>() = Repeat::default();
+    if rest == "off" || !(rest.starts_with("train ") || rest.starts_with("brew ")) {
+        return;
+    }
+    note_action(w, rest);
+    let now = w.tick() as f64 * 1000.0 / f64::from(HZ);
+    match repeat_once(w, rest) {
+        Ok(()) => *w.resource_mut::<Repeat>() = Repeat { cmd: rest.to_string(), next: now + REPEAT_START_MS, every: REPEAT_EVERY_MS, until: now + REPEAT_MAX_MS, done: 1 },
+        Err(why) if !why.is_empty() => toast(w, why),
+        Err(_) => {}
+    }
+}
+
+/// Each tick: the held card's next one, when due.
+fn repeat_step(w: &mut World) {
+    let now = w.tick() as f64 * 1000.0 / f64::from(HZ);
+    let r = w.resource::<Repeat>().clone();
+    if r.cmd.is_empty() || now + 0.5 < r.next {
+        return;
+    }
+    if now > r.until || fight::active(w) {
+        *w.resource_mut::<Repeat>() = Repeat::default();
+        return;
+    }
+    match repeat_once(w, &r.cmd) {
+        Ok(()) => {
+            let tick_ms = 1000.0 / f64::from(HZ);
+            let mut r = w.resource_mut::<Repeat>();
+            r.done += 1;
+            if now - r.next > tick_ms {
+                r.next = now;
+            }
+            r.next += r.every;
+            r.every = (r.every * REPEAT_QUICKER).max(REPEAT_FASTEST_MS);
+        }
+        Err(why) => {
+            *w.resource_mut::<Repeat>() = Repeat::default();
+            if !why.is_empty() {
+                toast(w, why);
+            }
+        }
     }
 }
 

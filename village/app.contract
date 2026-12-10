@@ -1653,6 +1653,35 @@ component Village
 
   // A troop, spell or research short of grain (owner 2026-12-03): the "Get
   // N grain" popup covers just the shortfall, then it starts.
+  // Input 1: a Train Army card (troop or spell) pressed queues one at once and,
+  // held, keeps queuing (the world repeats it, `repeat`) until it is lifted. Its
+  // click then adds nothing more; a keyboard's press (no pointer first) adds one.
+  // Short of grain, the press opens the buy-grain question as before.
+  state cardHeld = false
+
+  action cardDownAt(cmd: string, reason: string)
+    postMessage("sfx tap", "world")
+    if reason == ""
+      cardHeld = true
+      postMessage(`repeat ${cmd}`, "world")
+    else
+      cardHeld = false
+
+  action cardUp
+    postMessage("repeat off", "world")
+
+  action cardCancel
+    cardHeld = false
+    postMessage("repeat off", "world")
+
+  action cardPress(cmd: string, key: string, reason: string)
+    if cardHeld
+      cardHeld = false
+    else if reason.startsWith("Need ") and not reason.startsWith("Needs")
+      postMessage(`getfor ${key}`, "world")
+    else
+      postMessage(cmd, "world")
+
   action grainJob(cmd: string, key: string, reason: string)
     if reason.startsWith("Need ") and not reason.startsWith("Needs")
       postMessage(`getfor ${key}`, "world")
@@ -2726,10 +2755,10 @@ component Village
                   box display="grid" grid-template-columns="repeat(4, minmax(0, 1fr))" gap=(big ? 16 : 7)
                     for r in hud.army key=r.key
                       box testId=(tutWin == "train" and r.key == "fighter" ? "tut-train" : `train-wrap-${r.key}`) display="grid" grid-template-columns="minmax(0, 1fr)" min-width=0 animation=(tutWin == "train" and r.key == "fighter" ? "TutPulse 1.1s ease-in-out infinite" : "none") opacity=(tutWin == "train" and r.key != "fighter" ? 0.35 : 1) pointer-events=(tutWin == "train" and r.key != "fighter" ? "none" : "auto")
-                        TroopCard(r=r, big=big, press=grainJob(`train ${r.key}`, `train:${r.key}`, r.reason))
+                        TroopCard(r=r, big=big, press=cardPress(`train ${r.key}`, `train:${r.key}`, r.reason), down=cardDownAt(`train ${r.key}`, r.reason), up=cardUp, cancel=cardCancel)
                     if hud.has_chapel
                       for sp in hud.spells key=sp.key
-                        SpellCard(sp=sp, big=big, press=grainJob(`brew ${sp.key}`, `brew:${sp.key}`, sp.reason))
+                        SpellCard(sp=sp, big=big, press=cardPress(`brew ${sp.key}`, `brew:${sp.key}`, sp.reason), down=cardDownAt(`brew ${sp.key}`, sp.reason), up=cardUp, cancel=cardCancel)
                     // An empty cell says what unlocks next (Clash).
                     if (hud.army.length + (hud.has_chapel ? hud.spells.length : 0)) % 4 != 0
                       column testId="train-next" height=(big ? 268 : 124) box-sizing="border-box" align-items="center" justify-content="center" gap=(big ? 6 : 2) padding=(big ? 16 : 6) border-radius=(big ? 22 : 14) border-width=2.5 border-style="dashed" border-color="#d9c6a2" text-align="center"
@@ -4165,11 +4194,12 @@ component TroopCard
     r: TrainRow
     big: bool
     press: action
-  // A button's click (sfx.rs).
-  action tapSfx
-    postMessage("sfx tap", "world")
+    // Input 1: held down it keeps queuing (`repeat`); lifted, it stops.
+    down: action
+    up: action
+    cancel: action
   view
-    button class=Press pointerdown=tapSfx press=press testId=`train-${r.key}` disabled=(r.reason != "" and not grainShort(r.reason)) aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${fmt(r.cost)} grain` : `${r.name}, ${whyText(r.reason, r.short)}`)) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color=(r.locked ? "#ece1cc" : "#fffaf0") box-shadow=bCard() display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((r.reason != "" and not grainShort(r.reason) and not r.locked) ? 0.72 : 1)
+    button class=Press pointerdown=down pointerup=up pointercancel=cancel press=press testId=`train-${r.key}` disabled=(r.reason != "" and not grainShort(r.reason)) aria-label=(r.locked ? `${r.name}, locked: Barracks level ${r.unlock}` : (r.reason == "" ? `Train ${r.name}, ${fmt(r.cost)} grain` : `${r.name}, ${whyText(r.reason, r.short)}`)) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color=(r.locked ? "#ece1cc" : "#fffaf0") box-shadow=bCard() display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((r.reason != "" and not grainShort(r.reason) and not r.locked) ? 0.72 : 1)
       text `Lv ${r.level}` testId=`train-level-${r.key}` position="absolute" top=(big ? 9 : 4) left=(big ? 10 : 5) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#8a6a4a" color="#ffffff" font-size=(big ? 13 : 12)
       if r.count > 0
         text `×${r.count}` testId=`train-count-${r.key}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12) text-shadow="0 1px 0 #78320073"
@@ -4201,11 +4231,12 @@ component SpellCard
     sp: SpellRow
     big: bool
     press: action
-  // A button's click (sfx.rs).
-  action tapSfx
-    postMessage("sfx tap", "world")
+    // Input 1: held down it keeps queuing (`repeat`); lifted, it stops.
+    down: action
+    up: action
+    cancel: action
   view
-    button class=Press pointerdown=tapSfx press=press testId=`brew-${sp.key}` disabled=(sp.reason != "" and not grainShort(sp.reason)) aria-label=(sp.reason == "" ? `Brew ${sp.name}, ${fmt(sp.cost)} grain` : `${sp.name}, ${whyText(sp.reason, sp.short)}`) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color="#f4f0ff" background-image="linear-gradient(180deg, #fbf8ff 0%, #ece4fb 100%)" box-shadow="0 0 0 2.5px #d6cbe8, 0 4px 0 #bfb0d8, 0 7px 12px #4a3a6e26" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((sp.reason != "" and not grainShort(sp.reason)) ? 0.72 : 1)
+    button class=Press pointerdown=down pointerup=up pointercancel=cancel press=press testId=`brew-${sp.key}` disabled=(sp.reason != "" and not grainShort(sp.reason)) aria-label=(sp.reason == "" ? `Brew ${sp.name}, ${fmt(sp.cost)} grain` : `${sp.name}, ${whyText(sp.reason, sp.short)}`) position="relative" height=(big ? 268 : 124) box-sizing="border-box" padding=(big ? "12px 8px 10px" : "4px 4px 5px") border-radius=(big ? 22 : 14) background-color="#f4f0ff" background-image="linear-gradient(180deg, #fbf8ff 0%, #ece4fb 100%)" box-shadow="0 0 0 2.5px #d6cbe8, 0 4px 0 #bfb0d8, 0 7px 12px #4a3a6e26" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=(big ? 3 : 0) color="#4a2e17" text-shadow="none" opacity=((sp.reason != "" and not grainShort(sp.reason)) ? 0.72 : 1)
       text `Lv ${sp.level}` position="absolute" top=(big ? 9 : 4) left=(big ? 10 : 5) padding=(big ? "1px 9px" : "0px 6px") border-radius=10 background-color="#6a5a8a" color="#ffffff" font-size=(big ? 13 : 12)
       if sp.count > 0
         text `×${sp.count}` position="absolute" top=(big ? 8 : 4) right=(big ? 10 : 6) padding=(big ? "0px 10px" : "0px 6px") border-radius=12 background-color="#f7a42c" background-image="linear-gradient(180deg, #f7a42c 0%, #d9740f 100%)" box-shadow="0 0 0 2px #fff3d6" color="#ffffff" font-family=bTitle() font-size=(big ? 17 : 12)

@@ -83,7 +83,8 @@ fn a_held_finger_drops_one_at_once_then_one_every_eighth_of_a_second() {
     // Held a second: about one every 0.12 s on top of the first.
     sim.run(966.0);
     let n = battle(&sim).deployed;
-    assert!((8..=10).contains(&n), "one a ~0.12 s for a second: {n}");
+    // One at once, one at 0.25 s (longer than a tap), then one every 0.12 s.
+    assert!((7..=9).contains(&n), "a stream for a second: {n}");
     send(&mut sim, 1, PointerPhase::Up, at);
     sim.run(500.0);
     assert_eq!(battle(&sim).deployed, n, "nothing after the lift (and the lift is no tap)");
@@ -107,6 +108,12 @@ fn a_quick_tap_drops_exactly_one() {
     send(&mut sim, 2, PointerPhase::Up, at + Vec2::new(2.0, 0.0));
     sim.run(300.0);
     assert_eq!(battle(&sim).deployed, 2);
+    // A slow tap (0.2 s down) still drops one.
+    send(&mut sim, 3, PointerPhase::Down, at);
+    sim.run(200.0);
+    send(&mut sim, 3, PointerPhase::Up, at + Vec2::new(2.0, 0.0));
+    sim.run(300.0);
+    assert_eq!(battle(&sim).deployed, 3);
 }
 
 #[test]
@@ -121,12 +128,12 @@ fn a_drag_drops_along_its_path_and_never_pans() {
         .find_map(|&z| (0..GRID - 9).find(|&x0| (x0..x0 + 9).all(|x| b0.can_deploy(Troop::Fighter, x, z).is_ok())).map(|x0| (x0, z)))
         .expect("a free row");
     let p0 = pan(&sim);
-    // Along it, half a tile a tick (about 0.55 s for eight tiles).
+    // Along it, a third of a tile a tick (about 0.8 s for eight tiles).
     let mut at = px(&sim, x, z);
     send(&mut sim, 1, PointerPhase::Down, at);
     sim.run(34.0);
-    let step = (px(&sim, x + 8, z) - at) / 16.0;
-    for _ in 0..16 {
+    let step = (px(&sim, x + 8, z) - at) / 24.0;
+    for _ in 0..24 {
         at += step;
         send(&mut sim, 1, PointerPhase::Move, at);
         sim.run(34.0);
@@ -319,7 +326,7 @@ fn a_held_stream_of_eight_drops_replays_the_same_in_the_referee() {
     let (x, z) = free_tile(&sim);
     let at = px(&sim, x, z);
     send(&mut sim, 1, PointerPhase::Down, at);
-    for _ in 0..30 {
+    for _ in 0..40 {
         sim.run(34.0);
         answer(&mut sim);
     }
@@ -382,9 +389,9 @@ fn a_held_stream_of_eight_drops_replays_the_same_in_the_referee() {
     }
     let troop_drops = drops.iter().filter(|d| matches!(d.act, Act::Troop(..))).count() as u32;
     assert_eq!(troop_drops, held, "every held drop is one ordinary drop in the log: {log}");
-    // Ordinary single drops, a few ticks apart (0.12 s is 3 or 4 ticks at 30 Hz).
+    // Ordinary single drops: after the second (at 0.25 s), a few ticks apart (0.12 s is 3 or 4 ticks at 30 Hz).
     let troop_ats: Vec<u32> = drops.iter().filter(|d| matches!(d.act, Act::Troop(..))).map(|d| d.at).collect();
-    for pair in troop_ats.windows(2) {
+    for pair in troop_ats[1..].windows(2) {
         assert!(pair[1] >= pair[0] + 3 && pair[1] <= pair[0] + 4, "{troop_ats:?}");
     }
     let raid = Raid {
@@ -402,4 +409,73 @@ fn a_held_stream_of_eight_drops_replays_the_same_in_the_referee() {
     assert_eq!(field("destroyed"), format!("[{}]", ids.join(",")), "same buildings destroyed");
     assert_eq!(field("stars"), o.stars.to_string());
     assert_eq!(field("percent"), o.percent.to_string());
+}
+
+// ---- Train Army: a held card keeps queuing.
+
+fn home(grain: u32) -> Sim<Village> {
+    let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
+    sim.viewport(VIEW.x, VIEW.y);
+    let save = keep5("0,0,0,0,0,0,0", "0;0;;1").replacen("3000,90000,", &format!("3000,{grain},"), 1);
+    sim.post(format!("load 9000 v2|5000|{save}@9000"));
+    sim.run(500.0);
+    sim
+}
+
+fn trained(sim: &Sim<Village>) -> usize {
+    let t = sim.world().resource::<Town>();
+    t.queue.len() + t.army[Troop::Fighter.index()] as usize
+}
+
+#[test]
+fn a_held_train_card_adds_one_at_once_then_repeats_quicker_until_released() {
+    let mut sim = home(90000);
+    sim.post("repeat train fighter");
+    sim.run(34.0);
+    assert_eq!(trained(&sim), 1, "the first at once");
+    sim.run(270.0);
+    assert_eq!(trained(&sim), 1, "nothing more before 0.35 s");
+    sim.run(700.0);
+    let n = trained(&sim);
+    // 0.35 s, then gaps of 0.12 s shrinking by 6% each: about 7 by 1 s.
+    assert!((6..=9).contains(&n), "repeating: {n}");
+    sim.post("repeat off");
+    sim.run(600.0);
+    assert_eq!(trained(&sim), n, "it stops on release");
+    // A quick tap (released before 0.35 s): exactly one more.
+    sim.post("repeat train fighter");
+    sim.run(200.0);
+    sim.post("repeat off");
+    sim.run(800.0);
+    assert_eq!(trained(&sim), n + 1);
+}
+
+#[test]
+fn a_held_train_card_stops_when_the_camps_fill_saying_so_once() {
+    let mut sim = home(90000);
+    sim.post("repeat train fighter");
+    let mut toasts = std::collections::BTreeSet::new();
+    for _ in 0..150 {
+        sim.run(34.0);
+        toasts.insert(sim.world().resource::<Ui>().toast_until);
+    }
+    toasts.remove(&0);
+    let n = trained(&sim);
+    assert!(n >= 5, "{n}");
+    assert!(sim.world().resource::<Repeat>().cmd.is_empty(), "it stopped by itself");
+    assert_eq!(toasts.len(), 1, "the usual line, once: {}", sim.world().resource::<Ui>().toast);
+    sim.run(1000.0);
+    assert_eq!(trained(&sim), n);
+}
+
+#[test]
+fn a_held_train_card_stops_when_grain_runs_out() {
+    let mut sim = home(150);
+    let cost = sim.world().resource::<Town>().train_cost(Troop::Fighter);
+    sim.post("repeat train fighter");
+    sim.run(3000.0);
+    let n = trained(&sim);
+    assert_eq!(n as u32, 150 / cost, "as many as the grain pays for");
+    assert!(sim.world().resource::<Repeat>().cmd.is_empty());
+    assert!(!sim.world().resource::<Ui>().toast.is_empty(), "says why");
 }
