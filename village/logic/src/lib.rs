@@ -3333,6 +3333,9 @@ pub const HOLD_SPACING: f32 = 0.5;
 /// The second drop waits until the press has lasted longer than a slow tap
 /// (a tap of up to a quarter second drops exactly one).
 pub const HOLD_START_MS: f64 = 250.0;
+/// The first drop waits two ticks while the finger stays down, so a second
+/// finger joining (a pinch) costs nothing; a tap lifted sooner drops at its lift.
+pub const HOLD_FIRST_MS: f64 = 60.0;
 
 /// A finger (or the mouse) held on the battlefield with a troop picked: the
 /// first drop lands at once, then one every `HOLD_EVERY_MS` until the finger
@@ -3399,7 +3402,7 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
                 continue;
             }
             let troop = w.resource::<fight::Fight>().troop;
-            *w.resource_mut::<Hold>() = Hold { id: Some(e.id), troop, next_ms: now, moved_ms: now, ..Hold::default() };
+            *w.resource_mut::<Hold>() = Hold { id: Some(e.id), troop, next_ms: now + HOLD_FIRST_MS, moved_ms: now, ..Hold::default() };
             break;
         }
     }
@@ -3408,6 +3411,12 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
         *w.resource_mut::<Hold>() = Hold::default();
         return Vec::new();
     };
+    // A second finger down: it's a pinch, not a hold. The hold ends and lets
+    // the fingers go, so the camera zooms and their lifts are no taps.
+    if input.pointers().iter().any(|q| q.down && q.id != id) {
+        *w.resource_mut::<Hold>() = Hold::default();
+        return Vec::new();
+    }
     let ground = ground_at(view, p.position, &w.resource::<CamView>());
     {
         let mut h = w.resource_mut::<Hold>();
@@ -3418,11 +3427,11 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
             h.moved_ms = now;
         }
     }
-    // Lifted this tick: only a press that hasn't dropped yet (down and up in
-    // one tick) drops, never another of the stream.
+    // Lifted this tick: a press that hasn't dropped yet (a quick tap) drops its
+    // one now, never another of the stream.
     let due = {
         let h = w.resource::<Hold>();
-        !h.done && now + 0.5 >= h.next_ms && (p.down || !h.tried)
+        !h.done && if p.down { now + 0.5 >= h.next_ms } else { !h.tried }
     };
     // The battle ignores drops for its first third of a second (a double-click's
     // second click on the raid list lands here): the hold waits.

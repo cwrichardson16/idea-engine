@@ -1657,7 +1657,10 @@ component Village
   // held, keeps queuing (the world repeats it, `repeat`) until it is lifted. Its
   // click then adds nothing more; a keyboard's press (no pointer first) adds one.
   // Short of grain, the press opens the buy-grain question as before.
+  // cardHeld lives from the press to its lift; the click that follows a lift
+  // within 0.4 s (cardUpAt) belongs to that press and adds nothing.
   state cardHeld = false
+  state cardUpAt = 0
 
   action cardDownAt(cmd: string, reason: string)
     postMessage("sfx tap", "world")
@@ -1668,15 +1671,21 @@ component Village
       cardHeld = false
 
   action cardUp
+    if cardHeld
+      cardUpAt = performanceNow()
+    cardHeld = false
     postMessage("repeat off", "world")
 
   action cardCancel
+    if cardHeld
+      cardUpAt = performanceNow()
     cardHeld = false
     postMessage("repeat off", "world")
 
   action cardPress(cmd: string, key: string, reason: string)
-    if cardHeld
+    if cardHeld or (cardUpAt > 0 and performanceNow() - cardUpAt < 400)
       cardHeld = false
+      cardUpAt = 0
     else if reason.startsWith("Need ") and not reason.startsWith("Needs")
       postMessage(`getfor ${key}`, "world")
     else
@@ -1761,6 +1770,8 @@ component Village
   // nothing out (a quick tap still takes one).
   state trayTip = ""
   state trayDownAt = 0
+  state trayLong = false
+  state trayUpAt = 0
   state trayScroll = 0
 
   action trayHover(id: string, on: bool)
@@ -1777,10 +1788,16 @@ component Village
   action trayUp(id: string)
     if trayTip == id
       trayTip = ""
+    if trayDownAt > 0
+      trayLong = performanceNow() - trayDownAt >= 500
+      trayUpAt = performanceNow()
+    trayDownAt = 0
 
   action trayTake(c: string)
-    // A keyboard's press (no pointer down first) always takes one.
-    let long = trayDownAt > 0 and performanceNow() - trayDownAt >= 500
+    // Only the click right after a long press's lift is skipped; a keyboard's
+    // press (no pointer first) always takes one.
+    let long = trayLong and performanceNow() - trayUpAt < 400
+    trayLong = false
     trayDownAt = 0
     if not long
       postMessage(c, "world")

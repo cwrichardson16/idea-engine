@@ -79,9 +79,12 @@ fn a_held_finger_drops_one_at_once_then_one_every_eighth_of_a_second() {
     let p0 = pan(&sim);
     send(&mut sim, 1, PointerPhase::Down, at);
     sim.run(34.0);
-    assert_eq!(battle(&sim).deployed, 1, "the first drop lands at once");
+    assert_eq!(battle(&sim).deployed, 0, "a tick's wait, in case a second finger joins (a pinch)");
+    sim.run(67.0);
+    let first = battle(&sim).deployed;
+    assert_eq!(first, 1, "the first drop lands within a tenth of a second");
     // Held a second: about one every 0.12 s on top of the first.
-    sim.run(966.0);
+    sim.run(899.0);
     let n = battle(&sim).deployed;
     // One at once, one at 0.25 s (longer than a tap), then one every 0.12 s.
     assert!((7..=9).contains(&n), "a stream for a second: {n}");
@@ -168,6 +171,32 @@ fn a_hold_on_the_red_area_drops_nothing_and_says_why_once() {
     assert!(sim.world().resource::<Ui>().toast.starts_with("Too close"), "{}", sim.world().resource::<Ui>().toast);
     send(&mut sim, 1, PointerPhase::Up, at);
     sim.run(100.0);
+}
+
+#[test]
+fn a_two_finger_pinch_in_a_raid_zooms_and_drops_nothing() {
+    let mut sim = raid("20,0,0,0,0,0,0");
+    let (x, z) = free_tile(&sim);
+    let a = px(&sim, x, z);
+    let b = a + Vec2::new(160.0, 0.0);
+    let zoom0 = sim.world().resource::<CamView>().zoom;
+    // The second finger lands a tick after the first, as real fingers do.
+    send(&mut sim, 1, PointerPhase::Down, a);
+    sim.run(34.0);
+    send(&mut sim, 2, PointerPhase::Down, b);
+    sim.run(34.0);
+    for i in 1..=6 {
+        let k = i as f32 * 10.0;
+        send(&mut sim, 1, PointerPhase::Move, a - Vec2::new(k, 0.0));
+        send(&mut sim, 2, PointerPhase::Move, b + Vec2::new(k, 0.0));
+        sim.run(34.0);
+    }
+    sim.run(500.0);
+    send(&mut sim, 1, PointerPhase::Up, a - Vec2::new(60.0, 0.0));
+    send(&mut sim, 2, PointerPhase::Up, b + Vec2::new(60.0, 0.0));
+    sim.run(300.0);
+    assert_eq!(battle(&sim).deployed, 0, "a pinch spends no troops");
+    assert!((sim.world().resource::<CamView>().zoom - zoom0).abs() > 1e-4, "the pinch zoomed");
 }
 
 #[test]
