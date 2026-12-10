@@ -2756,6 +2756,38 @@ test "Quick wins: a campaign raid's no-drop mask covers each tile once and flash
   clock +1500
   expect state hud.raid_mask_flash == false
 
+test "Art 1b: the red border shows until the first drop, fades, and flashes back on a refused drop (844)"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "dev-army"
+  clock +200
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  tap "camp-attack"
+  clock +1000
+  expect state hud.raid_mask >= 1
+  expect state hud.raid_mask_alpha == 1
+  screenshot "artifacts/art1b/01-border-before-drop.png"
+  tap "dev-drop"
+  clock +1000
+  expect state hud.raid_sent >= 1
+  expect state hud.raid_mask_alpha == 0
+  expect state hud.raid_mask >= 1
+  screenshot "artifacts/art1b/02-border-gone-after-drop.png"
+  tap "world" drag 2 0 from 422 195
+  clock +100
+  expect state hud.raid_mask_alpha == 1
+  expect state hud.raid_mask_flash == true
+  expect text "toast" == "Too close: drop outside the red border"
+  screenshot "artifacts/art1b/03-border-back-on-refused.png"
+  clock +3000
+  expect state hud.raid_mask_alpha == 0
+  screenshot "artifacts/art1b/04-border-gone-again.png"
+
 test "Quick wins: a moving wall row has Rotate; it turns the row and check places it"
   stored guideSeen true
   stored devHarness true

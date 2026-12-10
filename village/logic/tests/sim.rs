@@ -953,6 +953,46 @@ fn in_a_raid_only_the_ballistas_crossbow_turns() {
     assert!(yaws.len() >= 2, "the crossbow never aimed two ways: {yaws:?}");
 }
 
+/// Clash's border (owner, art 1b): the no-drop mask shows until the first
+/// drop, fades out over half a second, comes back whole on a refused drop for
+/// two seconds (each refusal starts that again), then fades out again.
+#[test]
+fn the_no_drop_border_shows_before_the_first_drop_and_on_a_refused_one() {
+    assert_eq!(mask_alpha(5_000, 0, 0), 1.0);
+    assert_eq!(mask_alpha(5_000, 5_000, 0), 1.0);
+    assert!((mask_alpha(5_250, 5_000, 0) - 0.5).abs() < 1e-6);
+    assert_eq!(mask_alpha(5_500, 5_000, 0), 0.0);
+    assert_eq!(mask_alpha(8_000, 5_000, 6_000), 1.0);
+    assert!((mask_alpha(8_250, 5_000, 6_000) - 0.5).abs() < 1e-6);
+    assert_eq!(mask_alpha(8_600, 5_000, 6_000), 0.0);
+
+    let mut sim = raid_world();
+    command(sim.world_mut(), "attack 0");
+    sim.run(300.0);
+    let alpha = |sim: &Sim<Village>| hud_after(sim).raid_mask_alpha;
+    assert!(hud_after(&sim).raid_mask > 0);
+    assert_eq!(alpha(&sim), 1.0, "shown before the first drop");
+    let drawn = |sim: &Sim<Village>| sim.world().resource::<Shown>().mask.len();
+    assert!(drawn(&sim) > 0);
+    command(sim.world_mut(), "tap 0 0");
+    sim.run(1_000.0);
+    assert!(!sim.world().resource::<fight::Fight>().battle.as_ref().unwrap().units.is_empty(), "the drop landed");
+    assert_eq!(alpha(&sim), 0.0, "faded out a second after the first drop");
+    assert_eq!(drawn(&sim), 0);
+    assert!(hud_after(&sim).raid_mask > 0, "the mask itself is unchanged (drops are still refused in it)");
+    // A drop on the Keep (the middle) is refused: the border shows whole again.
+    command(sim.world_mut(), "tap 20 20");
+    assert!(sim.world().resource::<Ui>().toast.starts_with("Too close"), "{}", sim.world().resource::<Ui>().toast);
+    sim.run(100.0);
+    assert_eq!(alpha(&sim), 1.0, "back on a refused drop");
+    assert!(drawn(&sim) > 0);
+    sim.run(1_500.0);
+    assert_eq!(alpha(&sim), 1.0, "held for two seconds");
+    sim.run(1_500.0);
+    assert_eq!(alpha(&sim), 0.0, "faded out again");
+    assert_eq!(drawn(&sim), 0);
+}
+
 fn hud_after(sim: &Sim<Village>) -> Hud {
     hud(sim.world(), now_ms(sim.world()), String::new())
 }
