@@ -1597,8 +1597,9 @@ fn refused_drop(w: &mut World, why: String) {
     toast(w, why);
 }
 
-/// How see-through the other buildings are while one is placed or moved.
-pub const FADED: f32 = 0.35;
+/// How see-through the other buildings are while one is placed or moved
+/// (their opacity; Batch A1, owner 12-10: a bit subtler than 0.35).
+pub const FADED: f32 = 0.55;
 
 /// How long a refused drop shows the no-drop mask bright.
 pub const MASK_FLASH_MS: u64 = 1200;
@@ -1718,6 +1719,35 @@ pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
     Some((mask_strips(&no_drop_tiles(&b.targets)), flash))
 }
 
+/// The no-drop mask's faint red wash: the no-drop tiles minus every
+/// building's and wall's own footprint (never a trap's), as `mask_strips`. Batch A12
+/// (owner 12-10, red diagonal stripes on buildings mid-raid): the wash lay at
+/// the painted buildings' pad height (`paint::PAD_Y`) right under each
+/// painting's ground quad, so the two fought for the same depth and the red
+/// showed through the painting in diagonal stripes. It now never lies under
+/// a building at all, and sits a little below the pads. Drawing only.
+pub fn wash_strips(targets: &[battle::Target]) -> Vec<(i32, i32, i32)> {
+    let mut under = vec![false; (GRID * GRID) as usize];
+    for t in targets {
+        // A hidden trap leaves no hole (that would show where it is).
+        if t.kind.is_trap() {
+            continue;
+        }
+        let s = t.kind.size();
+        for z in t.z.max(0)..(t.z + s).min(GRID) {
+            for x in t.x.max(0)..(t.x + s).min(GRID) {
+                under[(z * GRID + x) as usize] = true;
+            }
+        }
+    }
+    let tiles: Vec<(i32, i32)> = no_drop_tiles(targets).into_iter().filter(|&(x, z)| !under[(z * GRID + x) as usize]).collect();
+    mask_strips(&tiles)
+}
+
+/// The wash's height: over the grass and the 3D buildings' bases (0.012),
+/// under the painted pads (`paint::PAD_Y`) and the outline (0.03).
+pub const WASH_Y: f32 = 0.014;
+
 /// Draws the no-drop mask: a very faint red wash over the area and one
 /// merged red outline round it (Clash's border), just over the ground; both
 /// bright for a moment after a refused drop. Redrawn only when it changes.
@@ -1743,11 +1773,12 @@ fn draw_mask(w: &mut World, now: u64) {
         let half = GRID as f32 / 2.0;
         let (alpha, glow) = if flash { (0.32, 0.4) } else { (0.1, 0.12) };
         let alpha = alpha * k;
-        for &(x, z, n) in &strips {
+        let wash = w.resource::<fight::Fight>().battle.as_ref().map(|b| wash_strips(&b.targets)).unwrap_or_default();
+        for &(x, z, n) in &wash {
             let cx = x as f32 + n as f32 / 2.0 - half;
             let cz = z as f32 + 0.5 - half;
             parts.push(w.spawn((
-                Transform::at(cx, 0.02, cz),
+                Transform::at(cx, WASH_Y, cz),
                 Mesh::plane(n as f32, 1.0),
                 Material::hex("#e53935").emissive(glow, 0.03, 0.03).alpha(alpha),
             )));
@@ -2070,10 +2101,8 @@ pub fn command(w: &mut World, cmd: &str) {
                 ui.move_x = x;
                 ui.move_z = z;
                 ui.move_turn = 0;
-                drop(ui);
-                // V-02: a building lifted under the HUD (or off screen) comes into view.
-                let half = w.resource::<Town>().get(selected).map_or(1.0, |b| b.kind.size() as f32 / 2.0);
-                show_tile(w, x as f32 + half, z as f32 + half);
+                // Batch A5 (owner 12-10): Move never pans or recentres the map (it
+                // used to, V-02, whenever the building sat outside the screen's middle).
             }
         }
         // Rotate while a lifted wall row floats (owner 2026-12-03 #11): a

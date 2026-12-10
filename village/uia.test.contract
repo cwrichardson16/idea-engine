@@ -1,0 +1,143 @@
+// Batch A (owner feedback 2026-12-10) and D8: quick UI fixes. A Keep 5 village (a hero is
+// unlocked, so Lore shows) with 20 Spearmen, as input1.test.contract's.
+
+test "A2: the resource bars keep clear of each other, and Lore shows once a hero is unlocked"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#20,0,0,0,0,0,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  clock +1500
+  expect tree has "bar-lore"
+  expect text "hud-lore" == "0"
+  // No icon reaches the bar above it (the Knowledge scroll sat on the Crown bar).
+  expect layout "hud-elixir-icon" top >= layout "hud-gold-body" bottom
+  expect layout "hud-gems-icon" top >= layout "hud-elixir-body" bottom
+  expect layout "hud-knowledge-icon" top >= layout "hud-gems-body" bottom
+  expect layout "hud-lore-icon" top >= layout "hud-gems-body" bottom
+  expect layout "hud-lore-icon" right <= layout "hud-knowledge-body" left
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  screenshot "artifacts/uia/bars-844.png"
+  size 667x375
+  clock +300
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "hud-res" left >= layout "hud-centre" right
+  screenshot "artifacts/uia/bars-667.png"
+  size 1440x900
+  clock +300
+  expect layout "hud-knowledge-icon" top >= layout "hud-gems-body" bottom
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  screenshot "artifacts/uia/bars-1440.png"
+  tap "bar-lore"
+  expect tree has "study-panel"
+
+test "A2: a new village (Keep 1) has no Lore bar until Keep 4"
+  stored guideSeen true
+  stored devHarness true
+  size 844x390
+  tap "play"
+  clock +700
+  expect tree has "bar-knowledge"
+  expect tree missing "bar-lore"
+  tap "dev-th"
+  tap "dev-th"
+  clock +300
+  expect state hud.town_hall == 3
+  expect tree missing "bar-lore"
+  tap "dev-th"
+  clock +300
+  expect state hud.town_hall == 4
+  expect tree has "bar-lore"
+
+test "A3, A4: the shield opens the Store's Shields tab; Attack and Build are icons only"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#20,0,0,0,0,0,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  clock +1500
+  expect text "raid-open" == ""
+  tap "shield-info"
+  expect tree has "store"
+  expect tree has "store-shields"
+  expect tree missing "note"
+  screenshot "artifacts/uia/shield-store-844.png"
+
+test "A7, A10: the HUD scales with a smaller desktop window and nothing on the left overlaps"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#20,0,0,0,0,0,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 1100x700
+  clock +1500
+  expect layout "study" bottom <= layout "hud-left" top
+  expect layout "hud-left" bottom <= layout "raid-open" top
+  expect layout "hud-profile" right <= layout "hud-centre" left
+  expect layout "hud-centre" right <= layout "hud-res" left
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  expect layout "hud-right" bottom <= layout "shop-open" top
+  screenshot "artifacts/uia/hud-1100.png"
+  size 1280x720
+  clock +300
+  expect layout "study" bottom <= layout "hud-left" top
+  expect layout "hud-left" bottom <= layout "raid-open" top
+  expect layout "hud-res" bottom <= layout "hud-right" top
+  screenshot "artifacts/uia/hud-1280.png"
+  size 1440x900
+  clock +300
+  expect layout "study" bottom <= layout "hud-left" top
+  screenshot "artifacts/uia/hud-1440.png"
+
+test "A8: the Study panel shows the level bar, the chests and one line; the rules behind ?"
+  stored guideSeen true
+  size 844x390
+  answer fetch "https://stonehaven.invalid/functions/v1/join" with 200 {"email":"page@players.grandrounds.invalid","password":"pw"}
+  answer fetch "https://stonehaven.invalid/auth/v1/token" with 200 {"access_token":"TOKEN"}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/put_save" with 200 {"ok":true,"version":1}
+  answer fetch "https://stonehaven.invalid/rest/v1/rpc/get_state" with 200 {"save":null,"events":[]}
+  answer fetch "https://stonehaven.invalid/functions/v1/anki?a=state" with 200 {"paired":true,"credited_min":12,"raw_min":15,"cap_min":60,"queue":{"cleared":false,"due":20,"remaining":4,"frozen":false},"streak":3,"reasons":{},"flags":[],"cards":40,"card_tiers":[100,300,600],"card_chests":[]}
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  tap "study"
+  clock +300
+  clock data
+  clock +300
+  expect tree has "xp-bar"
+  expect tree has "card-chest-0"
+  expect text "study-line" == "60 more cards for the Bronze chest (+20 Lore)"
+  expect tree missing "card-rule"
+  expect tree missing "anki-rule"
+  expect tree missing "xp-text"
+  screenshot "artifacts/uia/study-844.png"
+  tap "study-help"
+  expect tree has "card-rule"
+  expect tree has "anki-rule"
+  expect text "anki-counted" == "Today: counted 12 of 15 minutes"
+  screenshot "artifacts/uia/study-help-844.png"
+  tap "study-help"
+  expect tree missing "card-rule"
+  tap "study-close"
+  tap "study"
+  expect tree missing "card-rule"
+
+test "D8: the Store's fill offers show a pile as big as the offer"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#20,0,0,0,0,0,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  clock +1500
+  tap "bar-gold"
+  expect tree has "store"
+  expect tree has "fill-pic-gold-10"
+  expect tree has "fill-pic-gold-50"
+  expect tree has "fill-pic-gold-100"
+  expect layout "store" bottom <= 390
+  screenshot "artifacts/uia/store-gold-844.png"
+  tap "store-tab-grain"
+  expect tree has "fill-pic-grain-100"
+  screenshot "artifacts/uia/store-grain-844.png"
+  tap "store-tab-crowns"
+  screenshot "artifacts/uia/store-crowns-844.png"
+  size 667x375
+  clock +300
+  tap "store-tab-gold"
+  expect layout "store" bottom <= 375
+  screenshot "artifacts/uia/store-gold-667.png"

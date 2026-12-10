@@ -50,10 +50,15 @@ test "Find a Match: scout, Next costs gold, raid, the server's result"
   clock +200
   tap "raid-open"
   clock +300
+  // Batch A6: Find a Match is no longer on the Campaign map's bar; the Attack panel's Multiplayer is it.
   tap "attack-campaign"
   expect tree has "campaign-map"
-  expect text "find-match-cost" == "5"
-  tap "find-match"
+  expect tree missing "find-match"
+  tap "campaign-close"
+  tap "raid-open"
+  clock +300
+  expect text "attack-multiplayer-cost" == "5"
+  tap "attack-multiplayer"
   clock +100
   clock data
   clock +300

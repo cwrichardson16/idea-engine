@@ -20,3 +20,7 @@ cropped from this game's own in-game render of its shape-built models
 Dragon Roost picture (b-dragonroost.png and b-dragonroost-1.webp, 2026-12-03): cropped from this game's
 own in-game render of its shape-built model; a placeholder until the art
 pass paints it.
+
+Store pile pictures (pile-{gold,grain,crowns}-{small,medium,large}.webp, 2026-12-10, Batch D8):
+the ART chat's set A (village/artifacts/art-chat/store-piles/PROMPTS.md): painted with Google
+Gemini on the owner's own account from our own coin, wheat and crown icons, cut out to 256 px.
