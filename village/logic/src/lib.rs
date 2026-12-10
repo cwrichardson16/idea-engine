@@ -4039,7 +4039,7 @@ pub const STAND_IN_BLOCK: &str = "stand_in_block.model";
 /// tools/import_kaykit.py; the troops built on it; and the Footman (t1a).
 pub const ANIMATED: &[&str] = &["knight.model", "bowman.model", "lancer.model", "cutpurse.model", "sapper.model", "wizard.model", "t1a.model"];
 pub const KNIGHT_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Hit_A", "Death_A"];
-/// The Footman (art/t1a.glb, ART chat 2026-12-09): Mixamo clips, Run a 0.533 s loop,
+/// The Footman (art/t1a.glb, ART chat 2026-12-09): Mixamo clips, Run a 0.5 s loop (run A4, 2026-12-10),
 /// Attack 1 s (one swing per hit).
 pub const FOOTMAN_CLIPS: &[&str] = &["Idle", "Run", "Attack", "Hit", "Death"];
 /// The Bowman (the Knight bare-headed with a bow, tools/import_kaykit.py --props).
