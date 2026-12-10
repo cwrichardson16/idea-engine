@@ -290,6 +290,47 @@ fn painted(sim: &Sim<Village>) -> Vec<(u32, Entity)> {
     drawn(sim).into_iter().filter(|(id, _)| town.get(*id).is_some_and(|b| paint::card(b.kind, b.level.max(1)).is_some())).collect()
 }
 
+/// The Ballista in two (ART chat 2026-12-09): its platform (ballista_base)
+/// and its crossbow (ballista_top) at one transform; in the defence the turret
+/// is the crossbow alone, while the platform stays square every frame. (That
+/// the crossbow aims two ways is `sim.rs` in_a_raid_only_the_ballistas_crossbow_turns:
+/// the tour's level-1 bolt fells each thief the tick it aims, so it never swings here.)
+#[test]
+fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
+    let mut sim = ballista_village();
+    sim.run(1_000.0);
+    // The Ballista's platform and crossbow as drawn now (the defence may draw it afresh).
+    let halves = |sim: &Sim<Village>| {
+        let w = sim.world();
+        let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon).unwrap().id;
+        let shown = w.resource::<Shown>();
+        let d = shown.buildings.iter().find(|d| d.id == id).expect("the Ballista is drawn");
+        (d.parts[1], d.parts[BALLISTA_TOP])
+    };
+    let mesh = |sim: &Sim<Village>, e: Entity| sim.world().get::<Mesh>(e).map(|m| m.clone());
+    let at = |sim: &Sim<Village>, e: Entity| sim.world().get::<Transform>(e).map(|t| *t).unwrap();
+    let (base, top) = halves(&sim);
+    assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")));
+    assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")));
+    let (b0, t0) = (at(&sim, base), at(&sim, top));
+    assert_eq!((b0.position, b0.scale), (t0.position, t0.scale), "the two halves are drawn at one transform");
+    sim.post("tut defend");
+    let mut frames_turret = 0;
+    for frame in 0..(10 * 30) {
+        sim.run(1000.0 / 30.0);
+        let (base, top) = halves(&sim);
+        assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")), "frame {frame}");
+        assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")), "frame {frame}");
+        assert_eq!(at(&sim, base), b0, "frame {frame}: the platform moved or turned");
+        let w = sim.world();
+        if let Some(t) = w.resource::<Fight>().turrets.first() {
+            frames_turret += 1;
+            assert_eq!(t.parts, vec![top], "frame {frame}: the turret turns something other than the crossbow");
+        }
+    }
+    assert!(frames_turret > 30, "the Ballista was a turret for only {frames_turret} frames");
+}
+
 /// The frame check (a stand-in flash at the defence's end): sampled every
 /// frame from before the defence to well after it, the buildings drawn are
 /// exactly the player's own (never the battle's copies), no stand-in is ever

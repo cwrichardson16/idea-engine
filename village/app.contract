@@ -430,6 +430,7 @@ shape Hud
   raid_mask_strips: number
   raid_mask_overlap: number
   raid_mask_flash: bool
+  raid_mask_alpha: number
   raid_mask_edges: number
   offer: Offer
   fills: FillRow[]

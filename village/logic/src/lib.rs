@@ -156,6 +156,11 @@ pub struct Ui {
     /// Until when (village ms) a raid's no-drop mask shows bright: a drop
     /// refused for being too close flashes it.
     pub mask_flash_until: u64,
+    /// Clash's border (owner, art 1b): when (village ms) the raid's first drop
+    /// landed (0: none yet), after which the mask fades out, and when a drop
+    /// was last refused for the mask, which shows it again for a while.
+    pub mask_drop_at: u64,
+    pub mask_tap_at: u64,
     pub toast: String,
     pub toast_until: u64,
     /// Wave 4: a chest's opening moment is on screen (the world sent `chest …`,
@@ -889,6 +894,9 @@ pub struct Hud {
     pub raid_mask_strips: u32,
     pub raid_mask_overlap: u32,
     pub raid_mask_flash: bool,
+    /// How much of the no-drop mask shows (1 whole, 0 faded out: after the
+    /// raid's first drop, and again after a refused one's hold; art 1b).
+    pub raid_mask_alpha: f32,
     /// Battle round 6: the straight runs of the no-drop outline (0: none drawn).
     pub raid_mask_edges: u32,
     pub has_result: bool,
@@ -1567,7 +1575,9 @@ fn refused_drop(w: &mut World, why: String) {
     let why = if why == "Off the map" { TOO_FAR.to_string() } else { why };
     if why.starts_with("Too close") || why.starts_with("Too far") {
         let now = now_ms(w);
-        w.resource_mut::<Ui>().mask_flash_until = now + MASK_FLASH_MS;
+        let mut ui = w.resource_mut::<Ui>();
+        ui.mask_flash_until = now + MASK_FLASH_MS;
+        ui.mask_tap_at = now;
     }
     toast(w, why);
 }
@@ -1577,6 +1587,46 @@ pub const FADED: f32 = 0.35;
 
 /// How long a refused drop shows the no-drop mask bright.
 pub const MASK_FLASH_MS: u64 = 1200;
+/// Clash's border (owner, art 1b): the mask shows until the raid's first drop,
+/// then fades out over `MASK_FADE_MS`; a refused drop shows it whole again for
+/// `MASK_HOLD_MS` (each refusal starts that again), then it fades out again.
+pub const MASK_HOLD_MS: u64 = 2000;
+pub const MASK_FADE_MS: u64 = 500;
+
+/// How much of the no-drop mask shows now (1 whole, 0 hidden): whole before
+/// the raid's first drop, `dropped_at` and `tapped_at` as `Ui::mask_drop_at`
+/// and `Ui::mask_tap_at`. Drawing only: drops are refused in the mask either way.
+pub fn mask_alpha(now: u64, dropped_at: u64, tapped_at: u64) -> f32 {
+    if dropped_at == 0 {
+        return 1.0;
+    }
+    let left = |from: u64, hold: u64| -> f32 {
+        if from == 0 || now < from {
+            return if from == 0 { 0.0 } else { 1.0 };
+        }
+        let t = now - from;
+        if t <= hold {
+            1.0
+        } else if t >= hold + MASK_FADE_MS {
+            0.0
+        } else {
+            1.0 - (t - hold) as f32 / MASK_FADE_MS as f32
+        }
+    };
+    left(dropped_at, 0).max(left(tapped_at, MASK_HOLD_MS))
+}
+
+/// The raid's mask alpha now (`mask_alpha`), noting its first drop's time.
+fn raid_mask_alpha(w: &mut World, now: u64) -> f32 {
+    let dropped = w.resource::<fight::Fight>().battle.as_ref().is_some_and(|b| !b.units.is_empty());
+    let mut ui = w.resource_mut::<Ui>();
+    if !dropped {
+        ui.mask_drop_at = 0;
+    } else if ui.mask_drop_at == 0 {
+        ui.mask_drop_at = now.max(1);
+    }
+    mask_alpha(now, ui.mask_drop_at, ui.mask_tap_at)
+}
 
 /// A raid's no-drop tiles, each once, by row then column: exactly the tiles
 /// `Battle::can_deploy` refuses as too close (`battle::no_drop_grid`: every
@@ -1657,9 +1707,13 @@ pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
 /// merged red outline round it (Clash's border), just over the ground; both
 /// bright for a moment after a refused drop. Redrawn only when it changes.
 fn draw_mask(w: &mut World, now: u64) {
-    let mask = raid_mask(w, now);
+    let shown = raid_mask_alpha(w, now);
+    // Faded right out: nothing drawn (drops are still refused there).
+    let mask = raid_mask(w, now).filter(|_| shown > 0.0);
+    // In twentieths, so a fade redraws it a few times, not every frame.
+    let k = (shown * 20.0).round() / 20.0;
     let sig = match &mask {
-        Some((strips, flash)) => format!("{flash}{strips:?}"),
+        Some((strips, flash)) => format!("{flash}{k}{strips:?}"),
         None => String::new(),
     };
     if w.resource::<Shown>().mask_sig == sig {
@@ -1673,6 +1727,7 @@ fn draw_mask(w: &mut World, now: u64) {
     if let Some((strips, flash)) = mask {
         let half = GRID as f32 / 2.0;
         let (alpha, glow) = if flash { (0.32, 0.4) } else { (0.1, 0.12) };
+        let alpha = alpha * k;
         for &(x, z, n) in &strips {
             let cx = x as f32 + n as f32 / 2.0 - half;
             let cz = z as f32 + 0.5 - half;
@@ -1683,6 +1738,7 @@ fn draw_mask(w: &mut World, now: u64) {
             )));
         }
         let (line_alpha, line_glow) = if flash { (1.0, 0.8) } else { (0.85, 0.45) };
+        let line_alpha = line_alpha * k;
         for (along_x, line, first, n) in mask_outline(&strips) {
             let (len, at) = (n as f32 + MASK_LINE, first as f32 + n as f32 / 2.0 - half);
             let (cx, cz, sx, sz) = if along_x { (at, line as f32 - half, len, MASK_LINE) } else { (line as f32 - half, at, MASK_LINE, len) };
@@ -3506,7 +3562,8 @@ pub const MODELS: &[&str] = &[
     "lodge.model",
     "barracks.model",
     "muster.model",
-    "ballista.model",
+    "ballista_base.model",
+    "ballista_top.model",
     "watchtower.model",
     "wall_straight.model",
     "wall_corner.model",
@@ -3564,7 +3621,10 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
         Kind::BuilderHut => ("lodge.model", 1.0),
         Kind::Barracks => ("barracks.model", 1.02),
         Kind::ArmyCamp => ("muster.model", 1.04),
-        Kind::Cannon => ("ballista.model", 1.2),
+        // The Ballista in two at one transform: its fixed platform, then the
+        // crossbow on its turntable, which a raid turns alone (`draw`). Both
+        // glbs have their origin at the footprint centre, on the swivel axis.
+        Kind::Cannon => return vec![("ballista_base.model", 0.0, 0.0, 1.2, 0.0), ("ballista_top.model", 0.0, 0.0, 1.2, 0.0)],
         Kind::ArcherTower => ("watchtower.model", 1.2),
         Kind::Wall => ("wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
@@ -4079,6 +4139,9 @@ const ARCHER_REST: f32 = std::f32::consts::FRAC_PI_4;
 /// The Ballista model's bolt points this way at yaw 0 (tools/blender: turned
 /// -45 degrees, toward the camera's left).
 const BALLISTA_AIM: f32 = -std::f32::consts::FRAC_PI_4;
+/// Which of a built Ballista's parts turns (`spawn_building`: 0 the yard,
+/// 1 the platform, ballista_base; 2 the crossbow, ballista_top).
+pub const BALLISTA_TOP: usize = 2;
 
 /// The Watchtower's archer facing `yaw`: a green tunic, a face, a bow held
 /// out in front. Each part with its offset and turn from the deck centre
@@ -4846,7 +4909,8 @@ fn defence_turret(w: &mut World, shown: &[Drawn]) {
         (i as u32, (b.targets[i].x, b.targets[i].z))
     };
     let id = w.resource::<Town>().buildings.iter().find(|b| b.kind == Kind::Cannon && b.level > 0 && (b.x, b.z) == at).map(|b| b.id);
-    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(1).copied()) else { return };
+    // Parts: 0 the yard, 1 the platform, 2 the crossbow (`BALLISTA_TOP`).
+    let Some(model) = id.and_then(|id| shown.iter().find(|d| d.id == id)).and_then(|d| d.parts.get(BALLISTA_TOP).copied()) else { return };
     let (cx, cz) = centre(at.0, at.1, Kind::Cannon.size());
     let pivot = Vec3::new(cx, 0.012, cz);
     fight::add_turret(w, index, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
@@ -5089,9 +5153,9 @@ fn draw(w: &mut World) {
             } else if ready && kind == Kind::Wall {
                 spawn_wall(w, x, z, joins(&wall_tiles, x, z))
             } else if ready && kind == Kind::Cannon {
-                // The Ballista turns to its target (the whole model: one mesh).
+                // The Ballista's crossbow turns to its target; its platform stays put.
                 let parts = spawn_building(w, kind, x, z, level, false, false, None, true);
-                if let Some(&model) = parts.get(1) {
+                if let Some(&model) = parts.get(BALLISTA_TOP) {
                     let pivot = Vec3::new(cx, 0.012, cz);
                     fight::add_turret(w, id - 1000, pivot, BALLISTA_AIM, BALLISTA_AIM, vec![(model, Vec3::ZERO, Quat::IDENTITY)], 0.95, 1.3);
                 }
@@ -6052,6 +6116,12 @@ fn raid_hud(w: &World) -> Hud {
             m.iter().flat_map(|&(x, z, n)| (x..x + n).map(move |t| (t, z))).filter(|t| !seen.insert(*t)).count() as u32
         }),
         raid_mask_flash: raid_mask(w, now_ms(w)).is_some_and(|(_, f)| f),
+        raid_mask_alpha: if raid_mask(w, now_ms(w)).is_some() {
+            let ui = w.resource::<Ui>();
+            mask_alpha(now_ms(w), ui.mask_drop_at, ui.mask_tap_at)
+        } else {
+            0.0
+        },
         raid_mask_edges: raid_mask(w, now_ms(w)).map_or(0, |(m, _)| mask_outline(&m).len() as u32),
         has_result: f.result.is_some(),
         result_stars: u32::from(r.stars),

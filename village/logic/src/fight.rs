@@ -69,8 +69,8 @@ pub struct Fight {
     pub fade: Vec<f32>,
 }
 
-/// A defence that turns to its target: the parts that turn (the whole
-/// Ballista model; the Watchtower's archer), each with its offset and turn
+/// A defence that turns to its target: the parts that turn (the Ballista's
+/// crossbow model; the Watchtower's archer), each with its offset and turn
 /// from the pivot when aiming along the model's rest direction `base`.
 #[derive(Clone, Debug, Default, PartialEq, Data)]
 pub struct Turret {
