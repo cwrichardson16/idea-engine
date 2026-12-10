@@ -36,6 +36,30 @@ const ATTEMPTS: u64 = 40;
 const KEEP_RING: usize = 20;
 /// A cut level meaning: one wall line beside the Keep only.
 const SPLIT: u8 = 9;
+/// The work one `layout` may do (skeptic 12-10: a time limit, but counted,
+/// not timed, so every machine gives up at the same point): a unit is one
+/// try, `build` call or flood fill of the map. Every village a player can
+/// own needs at most about 460 (tools/basegen-bench measures it); a village
+/// past any real one (three Keep 8 sets) gives up here in well under a
+/// second even as wasm on a phone.
+pub const BUDGET: u64 = 2_000;
+
+/// Work done so far against a budget.
+struct Work {
+    used: u64,
+    cap: u64,
+}
+
+impl Work {
+    /// Spends `n` units; false (and nothing more may be done) once over.
+    fn spend(&mut self, n: u64) -> bool {
+        self.used += n;
+        self.used <= self.cap
+    }
+    fn over(&self) -> bool {
+        self.used > self.cap
+    }
+}
 
 /// A layout style. Each has a short name the Layouts screen can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -342,14 +366,33 @@ impl Map {
 /// Lays out a village: `buildings` (kinds, one Keep among them), `walls`
 /// pieces and `traps` (kinds), in `template`'s style, varied by `seed`.
 /// None when no try fits them all on the map.
+/// None when no try fits them all on the map, or when the tries use up
+/// `BUDGET` units of work first (a very crowded village).
 pub fn layout(buildings: &[Kind], walls: usize, traps: &[Kind], template: Template, seed: u64) -> Option<Layout> {
-    if buildings.iter().filter(|&&k| k == Kind::TownHall).count() != 1 || buildings.iter().chain(traps).any(|&k| k == Kind::Wall) {
-        return None;
-    }
-    (0..ATTEMPTS).find_map(|a| attempt(buildings, walls, traps, template, seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ (a + 1).wrapping_mul(0x9e37_79b9), a))
+    layout_work(buildings, walls, traps, template, seed, BUDGET).0
 }
 
-fn attempt(buildings: &[Kind], walls: usize, traps: &[Kind], t: Template, seed: u64, a: u64) -> Option<Layout> {
+/// `layout` with its own work cap, and the work it did (for the measure).
+pub fn layout_work(buildings: &[Kind], walls: usize, traps: &[Kind], template: Template, seed: u64, cap: u64) -> (Option<Layout>, u64) {
+    if buildings.iter().filter(|&&k| k == Kind::TownHall).count() != 1 || buildings.iter().chain(traps).any(|&k| k == Kind::Wall) {
+        return (None, 0);
+    }
+    let mut work = Work { used: 0, cap };
+    for a in 0..ATTEMPTS {
+        if let Some(l) = attempt(buildings, walls, traps, template, seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ (a + 1).wrapping_mul(0x9e37_79b9), a, &mut work) {
+            return (Some(l), work.used);
+        }
+        if work.over() {
+            break;
+        }
+    }
+    (None, work.used)
+}
+
+fn attempt(buildings: &[Kind], walls: usize, traps: &[Kind], t: Template, seed: u64, a: u64, work: &mut Work) -> Option<Layout> {
+    if !work.spend(1) {
+        return None;
+    }
     let mut rng = Rng(seed);
     // Shape knobs: a tile of open ground inside the outer wall (the first
     // tries), the core's aspect, where things go round the Keep.
@@ -443,7 +486,10 @@ fn attempt(buildings: &[Kind], walls: usize, traps: &[Kind], t: Template, seed: 
             for levels in [3u8, 2, 1, SPLIT, 0].into_iter().filter(|&l| l >= min_levels) {
                 for margin in [margin, 1 - margin] {
                     let chosen: Vec<Cell> = cells.iter().take(n_in).map(|c| c.2).collect();
-                    if let Some(out) = build(buildings, walls, traps, t, &inner[..n_in], &chosen, Some(levels), margin, spin, shift, turn, mirror, &mut Rng(seed ^ 0x5eed)) {
+                    if work.over() {
+                        return None;
+                    }
+                    if let Some(out) = build(buildings, walls, traps, t, &inner[..n_in], &chosen, Some(levels), margin, spin, shift, turn, mirror, &mut Rng(seed ^ 0x5eed), work) {
                         return Some(out);
                     }
                 }
@@ -455,7 +501,10 @@ fn attempt(buildings: &[Kind], walls: usize, traps: &[Kind], t: Template, seed: 
         return None;
     }
     let chosen: Vec<Cell> = cells.iter().take(inner.len()).map(|c| c.2).collect();
-    build(buildings, walls, traps, t, &inner, &chosen, None, margin, spin, shift, turn, mirror, &mut Rng(seed ^ 0x0be7))
+    if work.over() {
+        return None;
+    }
+    build(buildings, walls, traps, t, &inner, &chosen, None, margin, spin, shift, turn, mirror, &mut Rng(seed ^ 0x0be7), work)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -473,7 +522,11 @@ fn build(
     turn: u8,
     mirror: bool,
     rng: &mut Rng,
+    work: &mut Work,
 ) -> Option<Layout> {
+    if !work.spend(1) {
+        return None;
+    }
     let has = |c: Cell| cells.contains(&c);
     // Cell rectangles in local tiles; inner building i goes in cell i.
     let rect = |c: Cell| (start(c.dc), start(c.dr), start(c.dc) + width(c.dc), start(c.dr) + width(c.dr));
@@ -581,15 +634,21 @@ fn build(
                 }
             }
             let plan = map_plan(&map);
+            if !work.spend(1) {
+                return None;
+            }
             if compartments(&plan) > 5 {
                 map = before;
             }
         }
-        if levels >= 1 && compartments(&map_plan(&map)) < 2 {
+        if !work.spend(1) || (levels >= 1 && compartments(&map_plan(&map)) < 2) {
             return None;
         }
         // Lone open tiles inside: a wall piece each.
         loop {
+            if !work.spend(1) {
+                return None;
+            }
             let holes = map.holes();
             let Some(&(x, z)) = holes.first() else { break };
             map.put(x, z, 1, 2);
@@ -610,7 +669,7 @@ fn build(
             }
         }
         walls_needed = map.what.iter().filter(|&&v| v == 2).count();
-        if !map.holes().is_empty() {
+        if !work.spend(1) || !map.holes().is_empty() {
             return None;
         }
     }
@@ -645,6 +704,9 @@ fn build(
             }
             // A gap-ring piece must stay a tile off the walls placed this pass too.
             map.put(x, z, 1, 2);
+            if !work.spend(2) {
+                return None;
+            }
             if !map.holes().is_empty() || compartments(&map_plan(&map)) > 5 {
                 map.put(x, z, 1, 0);
                 continue;
