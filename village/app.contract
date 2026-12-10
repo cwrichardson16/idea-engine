@@ -244,6 +244,9 @@ shape PresetRow
   defenses: string
   others: string
   traps: string
+  vx: number
+  vz: number
+  vs: number
 
 // The friends board (friends.rs): a ranked row (me or a friend) and a request (name only).
 shape FriendRow
@@ -2374,25 +2377,28 @@ component Village
                 // Ready-made (basegen.rs): each style lays out the village's own buildings,
                 // walls and traps; Try opens it in edit mode (nothing changes until Save, Undo
                 // goes back) and each Try of a style is another variation.
-                row testId="presets" flex=1 min-height=0 overflow-y="auto" gap=(big ? 16 : 6) padding=(big ? "16px 24px 22px" : "6px 8px 8px") align-items="stretch"
+                row testId="presets" flex=1 min-height=0 overflow-y="auto" flex-wrap=(big ? "wrap" : "nowrap") gap=(big ? 16 : 6) padding=(big ? "16px 24px 22px" : "6px 8px 8px") align-items="stretch" align-content="stretch"
                   for p in hud.presets key=p.index
-                    column testId=`preset-${p.index}` flex="1 1 0" min-width=0 gap=(big ? 8 : 3) padding=(big ? 14 : 6) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                      text p.name testId=`preset-name-${p.index}` font-family=bTitle() font-size=(big ? 26 : 15) line-height=1.05 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                      text p.blurb testId=`preset-blurb-${p.index}` font-size=(big ? 15 : 10) line-height=1.15 color="#8a6a4a" white-space=(big ? "normal" : "nowrap") overflow="hidden" text-overflow="ellipsis"
-                      box testId=`preset-map-${p.index}` flex=1 min-height=0 display="flex" align-items="center" justify-content="center"
-                        if p.fits
-                          svg testId=`preset-svg-${p.index}` width="100%" height="100%" viewBox="2 2 40 40" preserveAspectRatio="xMidYMid meet" aria-label=`A small map of the ${p.name} layout` max-height=(big ? 280 : 200)
-                            rect x=2 y=2 width=40 height=40 rx=3 fill="#9cc760"
-                            rect x=3 y=3 width=38 height=38 rx=2 fill="#a9d16b"
-                            path d=p.others fill="#d8b27a" stroke="#8a5a2a" stroke-width=0.25
-                            path d=p.defenses fill="#c0503a" stroke="#6e2216" stroke-width=0.25
-                            path d=p.keep fill="#f7c143" stroke="#8a5a10" stroke-width=0.3
-                            path d=p.walls fill="#7d7a76" stroke="#55524e" stroke-width=0.12
-                            path d=p.traps fill="#4a2e17" opacity=0.45
-                        else
-                          text (p.ready ? "Too crowded for this style right now" : "Drawing…") testId=`preset-note-${p.index}` font-size=(big ? 15 : 11) text-align="center" color="#8a6a4a"
-                      BButton(tid=`preset-try-${p.index}`, kind="amber", h=(big ? 50 : 30), big=big, label=`Try the ${p.name} layout`, press=layoutDo(`layout try ${p.index}`))
-                        text "Try"
+                    if big
+                      // Desktop: two by two, the map beside the name and Try.
+                      row testId=`preset-${p.index}` flex="1 1 calc(50% - 8px)" min-width=0 min-height=0 height="calc(50% - 8px)" box-sizing="border-box" gap=16 padding=14 border-radius=20 background-color="#fffaf0" box-shadow=bCard()
+                        box testId=`preset-map-${p.index}` height="100%" aspect-ratio="1 / 1" flex-shrink=0 display="flex" align-items="center" justify-content="center"
+                          PresetMap(p=p, big=big)
+                        column flex=1 min-width=0 gap=8
+                          text p.name testId=`preset-name-${p.index}` font-family=bTitle() font-size=30 line-height=1.05 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                          text p.blurb testId=`preset-blurb-${p.index}` font-size=16 line-height=1.2 color="#8a6a4a"
+                          text "Lays out your own buildings, walls and traps. Nothing changes until you Save." font-size=14 line-height=1.25 color="#a08466"
+                          box flex=1
+                          BButton(tid=`preset-try-${p.index}`, kind="amber", h=50, big=big, label=`Try the ${p.name} layout`, press=layoutDo(`layout try ${p.index}`))
+                            text "Try"
+                    else
+                      column testId=`preset-${p.index}` flex="1 1 0" min-width=0 gap=3 padding=6 border-radius=14 background-color="#fffaf0" box-shadow=bCard()
+                        text p.name testId=`preset-name-${p.index}` font-family=bTitle() font-size=15 line-height=1.05 color="#3d220c" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        text p.blurb testId=`preset-blurb-${p.index}` font-size=10 line-height=1.15 color="#8a6a4a" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        box testId=`preset-map-${p.index}` flex=1 min-height=0 display="flex" align-items="center" justify-content="center"
+                          PresetMap(p=p, big=big)
+                        BButton(tid=`preset-try-${p.index}`, kind="amber", h=30, big=big, label=`Try the ${p.name} layout`, press=layoutDo(`layout try ${p.index}`))
+                          text "Try"
           // M-05: a study chest opens. It pops in, shakes and its lid swings open (drawn
           // here, no image files), then each reward rises with its count, then Collect:
           // about 2.2 s in all. A tap anywhere shows everything at once.
@@ -4530,3 +4536,22 @@ component LoadBar
   view
     box testId=tid role="progressbar" aria-label="Loading your village" width="100%" height=h border-radius=h background-color="#1b2433cc" box-shadow="0 0 0 1px #0b122066" overflow="hidden" opacity=(stage == 2 ? 0 : 1) transition="opacity 450ms ease-in 200ms"
       box width="100%" height="100%" border-radius=h background-color="#f6b13a" background-image="linear-gradient(180deg, #ffd36b 0%, #f0a32c 100%)" transform-origin="left center" scale=(stage == 0 ? "0.15 1" : (stage == 1 ? "0.9 1" : "1 1")) animation=(stage == 0 ? "LoadCreep 40s cubic-bezier(0.2, 0.7, 0.3, 1) forwards" : "none") transition="scale 400ms ease-out"
+
+// A ready-made style's tiny map (edit.rs PresetRow): footprints from above, walls grey,
+// the Keep gold, defences red, the rest tan, traps faint; or why there is none.
+component PresetMap
+  props
+    p: PresetRow
+    big: bool
+  view
+    if p.fits
+      svg testId=`preset-svg-${p.index}` width="100%" height="100%" viewBox=`${p.vx} ${p.vz} ${p.vs} ${p.vs}` preserveAspectRatio="xMidYMid meet" aria-label=`A small map of the ${p.name} layout` max-height=(big ? 460 : 220)
+        rect x=p.vx y=p.vz width=p.vs height=p.vs rx=(p.vs / 14) fill="#9cc760"
+        rect x=(p.vx + p.vs / 40) y=(p.vz + p.vs / 40) width=(p.vs * 0.95) height=(p.vs * 0.95) rx=(p.vs / 16) fill="#a9d16b"
+        path d=p.others fill="#d8b27a" stroke="#8a5a2a" stroke-width=0.25
+        path d=p.defenses fill="#c0503a" stroke="#6e2216" stroke-width=0.25
+        path d=p.keep fill="#f7c143" stroke="#8a5a10" stroke-width=0.3
+        path d=p.walls fill="#7d7a76" stroke="#55524e" stroke-width=0.12
+        path d=p.traps fill="#4a2e17" opacity=0.45
+    else
+      text (p.ready ? "Too crowded for this style right now" : "Drawing…") testId=`preset-note-${p.index}` font-size=(big ? 15 : 11) text-align="center" color="#8a6a4a"

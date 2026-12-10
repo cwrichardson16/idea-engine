@@ -79,7 +79,7 @@ test "Presets: Try each style on a new village, Save applies, Cancel doesn't (84
   expect state hud.editing == false
   expect tree has "shop-open"
 
-test "Presets: a Keep 3 village in every style (844, 667)"
+test "Presets: a Keep 3 village in every style (844)"
   stored guideSeen true
   stored devHarness true
   size 844x390
@@ -118,16 +118,6 @@ test "Presets: a Keep 3 village in every style (844, 667)"
   tap "preset-try-4"
   clock +800
   screenshot "artifacts/presets/try-vault-k3-844.png"
-  size 667x375
-  clock +300
-  tap "edit-layouts"
-  clock +300
-  expect layout "layouts" bottom <= 375
-  expect layout "preset-try-4" right <= 667
-  expect layout "preset-try-4" bottom <= 375
-  screenshot "artifacts/presets/ready-k3-667.png"
-  tap "layouts-close"
-  clock +300
   tap "edit-save"
   clock +800
   expect state hud.editing == false
@@ -203,3 +193,27 @@ test "Presets: a Keep 7 village at 844"
   tap "preset-try-2"
   clock +800
   screenshot "artifacts/presets/try-compartments-k7-844.png"
+
+test "Presets: the Ready-made tab fits a small phone (667)"
+  stored guideSeen true
+  stored devHarness true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "dev-keep3"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +500
+  expect tree has "preset-svg-4"
+  expect layout "layouts" bottom <= 375
+  expect layout "preset-try-4" right <= 667
+  expect layout "preset-try-4" bottom <= 375
+  screenshot "artifacts/presets/ready-k3-667.png"
+  tap "preset-try-3"
+  clock +800
+  expect state hud.editing == true
+  screenshot "artifacts/presets/try-diamond-k3-667.png"

@@ -45,6 +45,10 @@ pub struct PresetRow {
     pub defenses: String,
     pub others: String,
     pub traps: String,
+    /// The map's square view round the layout (tiles): left, top, side.
+    pub vx: f64,
+    pub vz: f64,
+    pub vs: f64,
 }
 
 /// A tray card: one kind at one level, how many wait in storage.
@@ -346,10 +350,10 @@ pub struct EditHud {
 /// A style's one-line description on its card.
 fn blurb(t: Template) -> &'static str {
     match t {
-        Template::Ring => "Keep in a walled box, ringed by the rest",
-        Template::Compartments => "A wide core cut into walled rooms",
-        Template::Diamond => "A diamond of walls round the Keep",
-        Template::Vault => "The Keep alone in its own vault",
+        Template::Ring => "A walled box in a ring",
+        Template::Compartments => "A wide core of walled rooms",
+        Template::Diamond => "Walls in a diamond",
+        Template::Vault => "The Keep in its own vault",
     }
 }
 
@@ -367,9 +371,11 @@ fn preset_rows(w: &World) -> Vec<PresetRow> {
             row.ready = true;
             let Some(spots) = &p.spots else { return row };
             row.fits = true;
+            let (mut x0, mut z0, mut x1, mut z1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
             for &(id, x, z) in spots {
                 let Some(piece) = base.piece(id) else { continue };
                 let s = piece.kind.size();
+                (x0, z0, x1, z1) = (x0.min(x), z0.min(z), x1.max(x + s), z1.max(z + s));
                 let path = if piece.kind == Kind::Wall {
                     &mut row.walls
                 } else if piece.kind.is_trap() {
@@ -384,6 +390,13 @@ fn preset_rows(w: &World) -> Vec<PresetRow> {
                 // A building drawn a little inside its footprint, so neighbours read apart.
                 let (inset, side) = if s > 1 { (0.3, f64::from(s) - 0.6) } else { (0.0, 1.0) };
                 path.push_str(&format!("M{} {}h{side}v{side}h-{side}z", f64::from(x) + inset, f64::from(z) + inset));
+            }
+            // A small village fills its card too: the view is the layout and a 2-tile margin, 16 tiles at least.
+            if x0 <= x1 {
+                let side = (x1 - x0).max(z1 - z0).max(12) + 4;
+                row.vs = f64::from(side);
+                row.vx = f64::from(x0 + x1) / 2.0 - row.vs / 2.0;
+                row.vz = f64::from(z0 + z1) / 2.0 - row.vs / 2.0;
             }
             row
         })
