@@ -545,6 +545,9 @@ shape View
 
 // Whole numbers with a space between thousands, like the target ("935 660").
 fn fmt(n: number): string = formatNumber(n, "decimal").replaceAll(",", " ").replaceAll(".", " ").replaceAll(" ", " ")
+// fmt with a no-break space between thousands, for a line that wraps: a number never splits
+// across lines (round-2 skeptic 12-10: "25" / "200 an hour." in the Store at 667).
+fn fmtNb(n: number): string = fmt(n).replaceAll(" ", " ")
 // The HUD's resource bars (V-01): whole numbers up to a million, then "6.0M"
 // (rounded down: never more than you have), so a bar's number never wraps.
 fn fmtBar(n: number): string = n >= 1000000 ? `${formatDecimal(floor(n / 100000), 1)}M` : fmt(n)
@@ -760,9 +763,10 @@ component Village
   state devHarness = false persist
   state again = false
   state shopOpen = false
-  // Step 5.3 windows: the Store and its tab, a building's Info, the upgrade
+  // Batch B2 (owner 12-10): the Store is a tab of the Build window ("build" or "store").
+  state shopMode = "build"
+  // Step 5.3 windows: the Store's tab, a building's Info, the upgrade
   // confirm, "Finish now?" and "All masons are busy!".
-  state storeOpen = false
   // M-08: the Store opens on Gold (usable now); the coming-soon offers sit last.
   state storeTab = "gold"
   state infoOpen = false
@@ -806,7 +810,10 @@ component Village
   state sureWhat = ""
   // The single-player map's tapped level (-1: the next one to play).
   state campSel = -1
+  // Batch B1 (owner 12-10): the Profile window (the Keep ring and the name bar open it), on its
+  // "profile" or "settings" tab. Settings lives inside it.
   state accountOpen = false
+  state profileTab = "profile"
   // The friends board (FRIENDS-BOARD.md): open, its tab ("trophies" or "study"), the code
   // being typed, and the friend whose Remove was tapped once (a second tap removes).
   state friendsOpen = false
@@ -941,7 +948,7 @@ component Village
   // Where a reload (or the safety net) puts the tour: the first step whose result is missing.
   derive tutResume = tutResumeOf(tutStep, hud.tut.ballista, hud.tut.treasury, hud.tut.camp0, hud.tut.lodges, hud.tut.granary, hud.tut.barracks, hud.tut.muster, hud.tut.army, hud.tut.queued, hud.anki_linked, hud.raiding, hud.has_result, hud.placing != "")
   // The HUD element raised above the dim: the tour's target or the replay's.
-  derive replayIds = ["shop-open", "raid-open", "army-open", "study", "store-open", "log-open", "hud-profile"]
+  derive replayIds = ["shop-open", "raid-open", "army-open", "study", "hud-res", "log-open", "hud-profile"]
   derive replayId = replayOn ? replayIds.slice(replayAt, replayAt + 1).join("") : ""
   derive tutHi = replayOn ? replayId : (tutShow ? (tutTarget == "build" ? "shop-open" : (tutTarget == "study" ? "study" : "")) : "")
   // The window or list this step needs, shown by the tour (whatever was closed).
@@ -976,7 +983,9 @@ component Village
   // Narrow screens drop the name bar and move the masons under the level ring.
   derive compact = vp.width < 640
   // Wave 4: a window or panel is open (the toast then takes the bottom lane, clear of its title).
-  derive anyWindow = shopOpen or storeOpen or infoOpen or upOpen or finishOpen or busyOpen or researchOpen or resFinishOpen or trainFinishOpen or brewFinishOpen or resCancelOpen or armyOpen or campOpen or attackOpen or accountOpen or friendsOpen or studyOpen or logOpen or heroesOpen or privacyOpen or eraseOpen or fbOpen or layoutsOpen
+  // Batch B2: the Build window is on its Store tab.
+  derive storeOn = shopMode == "store"
+  derive anyWindow = shopOpen or infoOpen or upOpen or finishOpen or busyOpen or researchOpen or resFinishOpen or trainFinishOpen or brewFinishOpen or resCancelOpen or armyOpen or campOpen or attackOpen or accountOpen or friendsOpen or studyOpen or logOpen or heroesOpen or privacyOpen or eraseOpen or fbOpen or layoutsOpen
   // The chest being opened: "🎁 10-minute chest: +150 🪙 +150 🌾", its name and what it pays.
   derive chestLine = chestQ.slice(0, 1).join("")
   derive chestName = chestLine.split(": +").slice(0, 1).join("").split(" opened, but").slice(0, 1).join("").slice(3)
@@ -996,7 +1005,7 @@ component Village
   // A landscape phone (844×390): windows tighten up so nothing falls off the bottom.
   derive low = vp.height < 500
   // The screen under the feedback panel, for the report (names only).
-  derive fbScreen = hud.raiding ? "raid" : (campOpen ? "campaign-map" : (researchOpen ? "research" : (armyOpen ? "army" : (shopOpen ? "build-list" : (storeOpen ? "store" : (studyOpen ? "study" : (heroesOpen ? "heroes" : (attackOpen ? "attack" : (accountOpen ? "settings" : (hud.selected.id > 0 ? "building" : "village"))))))))))
+  derive fbScreen = hud.raiding ? "raid" : (campOpen ? "campaign-map" : (researchOpen ? "research" : (armyOpen ? "army" : (shopOpen ? (shopMode == "store" ? "store" : "build-list") : (studyOpen ? "study" : (heroesOpen ? "heroes" : (attackOpen ? "attack" : (accountOpen ? (profileTab == "settings" ? "settings" : "profile") : (hud.selected.id > 0 ? "building" : "village")))))))))
   // The camp card is always a sheet along the bottom (owner 2026-12-02:
   // a card beside a fort covered forts on desktop).
   derive campSheet = vp.height > 0
@@ -1228,6 +1237,20 @@ component Village
     note = ""
     accountOpen = not accountOpen
 
+  // Batch B1: the Keep ring (or the name bar) opens the Profile on its Profile tab.
+  action openProfile
+    note = ""
+    profileTab = "profile"
+    accountOpen = true
+    shopOpen = false
+    attackOpen = false
+    armyOpen = false
+    campOpen = false
+    heroesOpen = false
+
+  action profileTabTo(t: string)
+    profileTab = t
+
   // A button's click (sfx.rs): the world plays it when sound is on.
   action tapSfx
     postMessage("sfx tap", "world")
@@ -1288,7 +1311,7 @@ component Village
       replayOn = true
 
   derive replayName = ["Build", "Attack", "Army", "Study", "Store", "Log", "Your Keep"].slice(replayAt, replayAt + 1).join("")
-  derive replayLine = ["Build places new buildings; tap any building to upgrade it.", "Attack raids camps on the map and other players for gold and grain.", "Army trains troops at the Barracks.", "Study: Anki minutes earn Knowledge, which finishes jobs.", "The Store sells Crowns, Knowledge and resources.", "The Log shows who raided you, and lets you take revenge.", "Your Keep's level: grow it with gold to unlock more."].slice(replayAt, replayAt + 1).join("")
+  derive replayLine = ["Build places new buildings; tap any building to upgrade it.", "Attack raids camps on the map and other players for gold and grain.", "Army trains troops at the Barracks.", "Study: Anki minutes earn Knowledge, which finishes jobs.", "Tap a resource or + for the Store (it's a tab in Build too).", "The Log shows who raided you, and lets you take revenge.", "Tap your Keep for your profile, stats and settings."].slice(replayAt, replayAt + 1).join("")
 
   action replayNext
     if replayAt + 1 >= replayIds.length
@@ -1330,7 +1353,6 @@ component Village
     finishOpen = target == "finish"
     armyOpen = target == "train" or target == "trainfinish"
     trainFinishOpen = target == "trainfinish"
-    storeOpen = false
     accountOpen = false
     attackOpen = false
     infoOpen = false
@@ -1598,8 +1620,20 @@ component Village
     listJobTabs = hud.jobs.map(j => shopCat(j.key))
     listSugg = hud.shop.filter(r => r.group == "suggested").map(r => r.key)
     shopOpen = not shopOpen
+    shopMode = "build"
     armyOpen = false
     campOpen = false
+
+  // Batch B2: the Build window's Build and Store tabs (Store opens on Gold, as the old
+  // Store button did).
+  action shopModeTo(m: string)
+    if m == "store" and shopMode != "store"
+      storeTab = "gold"
+    if m == "build"
+      listJobs = hud.jobs.map(j => j.id)
+      listJobTabs = hud.jobs.map(j => shopCat(j.key))
+      listSugg = hud.shop.filter(r => r.group == "suggested").map(r => r.key)
+    shopMode = m
 
   action toggleArmy
     note = ""
@@ -1642,15 +1676,37 @@ component Village
     else
       note = "Raids between players open soon."
 
-  // A top-bar resource opens the Store on its tab (owner 2026-12-03 #12).
+  // A top-bar resource opens the Store on its tab (owner 2026-12-03 #12); Batch B2: the
+  // Store is the Build window's Store tab.
   action storeAt(t: string)
     note = ""
     storeTab = t
-    storeOpen = true
-    shopOpen = false
+    shopMode = "store"
+    listJobs = hud.jobs.map(j => j.id)
+    listJobTabs = hud.jobs.map(j => shopCat(j.key))
+    listSugg = hud.shop.filter(r => r.group == "suggested").map(r => r.key)
+    shopOpen = true
+    accountOpen = false
+    heroesOpen = false
     armyOpen = false
     campOpen = false
     attackOpen = false
+    // The Store panel sits under the centre windows: they go, so it is seen (skeptic 12-10: "Open the
+    // Store" from Get what's missing left it behind Upgrade or Research).
+    infoOpen = false
+    upOpen = false
+    finishOpen = false
+    busyOpen = false
+    researchOpen = false
+    resFinishOpen = false
+    resCancelOpen = false
+    trainFinishOpen = false
+    brewFinishOpen = false
+
+  // "Get what's missing"'s "Open the Store": that window goes, the Store opens on Crowns.
+  action getToStore
+    postMessage("getclose", "world")
+    storeAt("crowns")
 
   // "Are you sure?" before Crowns or Knowledge are spent (owner 2026-12-03 #7).
   // V-10: never "Are you sure?" for what can't be paid: say what is short at once.
@@ -1784,7 +1840,6 @@ component Village
     note = ""
     attackOpen = false
     shopOpen = false
-    storeOpen = false
     studyOpen = false
     armyOpen = false
     layoutsOpen = false
@@ -1908,16 +1963,6 @@ component Village
     else
       shopOpen = false
       postMessage(`buy ${key}`, "world")
-
-  action toggleStore
-    note = ""
-    attackOpen = false
-    if not storeOpen
-      storeTab = "gold"
-    storeOpen = not storeOpen
-    shopOpen = false
-    armyOpen = false
-    campOpen = false
 
   action tab(t: string)
     storeTab = t
@@ -2114,8 +2159,9 @@ component Village
             column testId="hud-profile" z-index=(tutHi == "hud-profile" ? "21" : "auto") pointer-events=(replayOn or (tutLive and tutHi != "hud-profile") ? "none" : "auto") position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
               if tutHi == "hud-profile"
                 TutArrow(at="below", big=big)
-              row gap=0 align-items="center"
-                button class=Press pointerdown=tapSfx press=showNote(`Your Keep is level ${hud.town_hall}.`) testId="hud-th" aria-label=`Keep level ${hud.town_hall}` position="relative" width=56 height=56 padding=0 border-width=0 background-color="transparent" flex-shrink=0 z-index=1
+              // Batch B1: the ring and the name bar are one button: the Profile (and Settings).
+              button class=Press pointerdown=tapSfx press=openProfile testId="hud-th" aria-label=`Profile: My village, Keep level ${hud.town_hall}` aria-expanded=accountOpen display="flex" flex-direction="row" gap=0 align-items="center" padding=0 border-width=0 background-color="transparent" text-align="left"
+                box position="relative" width=56 height=56 flex-shrink=0 z-index=1
                   svg width=56 height=56 viewBox="0 0 56 56" aria-hidden=true position="absolute" left=0 top=0
                     circle cx=28 cy=28 r=26 fill="#24364f" stroke="#1b2433" stroke-width=2
                     circle cx=28 cy=28 r=21.5 fill="none" stroke="#3b5878" stroke-width=6
@@ -2155,7 +2201,10 @@ component Village
           // hero is unlocked (Lore buys hero levels; the Dragon Knight unlocks at Keep 4, the
           // Heroes screen's own rule, `HeroRow.locked`). Batch A2: 6 px between the bars and 44 px
           // icons, so no icon reaches the bar above it.
-          column testId="hud-res" pointer-events=(tutLive ? "none" : "auto") display=(hud.editing or hud.town_hall == 0 ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=6 align-items="flex-end" scale=k transform-origin="top right"
+          column testId="hud-res" z-index=(tutHi == "hud-res" ? "21" : "auto") pointer-events=(tutLive or replayOn ? "none" : "auto") display=(hud.editing or hud.town_hall == 0 ? "none" : "flex") position="absolute" top="calc(env(safe-area-inset-top) + 6px)" right="calc(env(safe-area-inset-right) + 8px)" gap=6 align-items="flex-end" scale=k transform-origin="top right"
+            // The tour replay's Store stop (Batch B2: the Store opens from these bars and +).
+            if tutHi == "hud-res"
+              TutArrow(at="left", big=big)
             button class=Press pointerdown=tapSfx press=storeAt("gold") testId="bar-gold" aria-label="Gold: open the Store" padding=0 border-width=0 background-color="transparent"
               ResBar(tid="hud-gold", label=fmtBar(hud.gold_shown), fill=hud.gold_pct, color="#f6c343", icon="gold", wide=154)
             button class=Press pointerdown=tapSfx press=storeAt("grain") testId="bar-elixir" aria-label="Grain: open the Store" padding=0 border-width=0 background-color="transparent"
@@ -2206,9 +2255,6 @@ component Village
                 // Red "!" until the army is full (Clash), trained or training.
                 if hud.army_short
                   text "!" testId="army-short" position="absolute" right=-7 top=-7 width=20 height=20 line-height="20px" text-align="center" font-size=15 border-radius=10 background-color="#e53935" border-width=1.5 border-style="solid" border-color="#ffffff"
-              if hud.heroes_open and tutReveal >= 4
-                button class=Press pointerdown=tapSfx press=toggleHeroes testId="heroes-open" opacity=(tutHi == "army-open" or tutHi == "log-open" ? 0.35 : 1) aria-label="Heroes" aria-expanded=heroesOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#8e5bd6" background-image="linear-gradient(180deg, #b48af0 0%, #8e5bd6 55%, #6e3fb8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffff70, inset 0 -3px 0 #4a2a8a66, 0 0 0 1px #3d1f7066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                  text "🛡️" font-size=26
           // Bottom-left: Attack (the rival strongholds list). Not while a building is
           // placed or moved (V-12: it would be left floating).
           if hud.placing == "" and hud.moving == "" and not hud.raiding and not hud.editing and tutReveal >= 4
@@ -2247,23 +2293,14 @@ component Village
                     text "Opens soon" testId="attack-multiplayer-soon" font-family=bTitle() font-size=(big ? 17 : 14) color="#a8550a"
                 svg width=(big ? 22 : 16) height=(big ? 22 : 16) viewBox="0 0 20 20" flex-shrink=0 aria-hidden=true
                   path d="M 7 4 L 13 10 L 7 16" fill="none" stroke="#c9a978" stroke-width=3.4 stroke-linecap="round" stroke-linejoin="round"
-          // Right side, above Shop: Edit (base edit mode), the Store, feedback and settings.
+          // Right side, above Build: Edit (base edit mode). Batch B (owner 12-10): the Store is a tab
+          // of Build, Settings and feedback live in the Profile (the Keep ring), so Edit stands alone.
           if hud.placing == "" and hud.moving == "" and not hud.raiding and not hud.editing and tutReveal >= 4
             // Wave 4: clear of the Build button's masons badge (it stood 3-5 px into these).
-            column testId="hud-right" z-index=(tutHi == "store-open" ? "21" : "auto") pointer-events=(replayOn or tutLive ? "none" : "auto") position="absolute" bottom=`calc(env(safe-area-inset-bottom) + ${round(8 + 104 * k)}px)` right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
-              button class=Press pointerdown=tapSfx press=toggleStore testId="store-open" position="relative" opacity=1 aria-label="Store" aria-expanded=storeOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                if tutHi == "store-open"
-                  TutArrow(at="left", big=big)
-                Icon(name="crown", size=36)
-              // Feedback (the lightbulb) sits beside Settings.
-              row gap=6 align-items="center"
-                // Edit mode (BASE-EDIT-PLAN.md): rearrange the village and its saved layouts.
-                button class=Press pointerdown=tapSfx press=openEdit testId="edit-open" opacity=(tutHi == "store-open" ? 0.35 : 1) aria-label="Edit village layout" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #fffad2b3, inset 0 -4px 0 #b9650c, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                  Icon(name="move", size=34)
-                button class=Press pointerdown=tapSfx press=openFeedback testId="feedback-open" opacity=(tutHi == "store-open" ? 0.35 : 1) aria-label="Send feedback: something broken, an idea, or something that could be better" aria-expanded=fbOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe48a 0%, #f7c948 55%, #e3a52a 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                  Icon(name="bulb", size=36)
-                button class=Press pointerdown=tapSfx press=toggleAccount testId="cloud" opacity=(tutHi == "store-open" ? 0.35 : 1) aria-label=`Settings and account: ${hud.cloud}` aria-expanded=accountOpen width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#dcd8cc" background-image="linear-gradient(180deg, #ece9e1 0%, #dcd8cc 55%, #cbc6b8 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #a9a395, 0 0 0 1px #7d776a66, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
-                  Icon(name="gear", size=36)
+            column testId="hud-right" pointer-events=(replayOn or tutLive ? "none" : "auto") position="absolute" bottom=`calc(env(safe-area-inset-bottom) + ${round(8 + 104 * k)}px)` right="calc(env(safe-area-inset-right) + 10px)" gap=6 align-items="flex-end" scale=k transform-origin="bottom right"
+              // Edit mode (BASE-EDIT-PLAN.md): rearrange the village and its saved layouts.
+              button class=Press pointerdown=tapSfx press=openEdit testId="edit-open" aria-label="Edit village layout" width=48 height=48 box-sizing="border-box" padding=0 border-radius=11 background-color="#f7a42c" background-image="linear-gradient(180deg, #ffd36b 0%, #f7a42c 60%, #e88a18 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #fffad2b3, inset 0 -4px 0 #b9650c, 0 4px 7px #1b243388" display="flex" align-items="center" justify-content="center"
+                Icon(name="move", size=34)
           // Bottom-right: Build (the building list), with the masons' free/total tag.
           if hud.placing == "" and not hud.raiding and not hud.editing and tutReveal >= 1
             button class=Press pointerdown=tapSfx press=toggleShop testId="shop-open" z-index=(tutHi == "shop-open" ? "21" : "auto") pointer-events=(replayOn or (tutLive and tutHi != "shop-open") ? "none" : "auto") aria-label=`Build: ${hud.builders_free} of ${hud.builders} masons free` aria-expanded=shopOpen position="absolute" bottom="calc(env(safe-area-inset-bottom) + 8px)" right="calc(env(safe-area-inset-right) + 10px)" scale=k transform-origin="bottom right" width=90 height=88 box-sizing="border-box" padding=0 border-radius=16 background-color="#f3c440" background-image="linear-gradient(180deg, #ffe07a 0%, #f3c440 55%, #dca224 100%)" border-width=2 border-style="solid" border-color="#ffffff" box-shadow="inset 0 2px 0 #ffffffaa, inset 0 -4px 0 #b07c12, 0 0 0 1px #7d5a1066, 0 4px 7px #1b243388" display="flex" flex-direction="column" align-items="center" justify-content="center" gap=0
@@ -2445,60 +2482,92 @@ component Village
             // window open, along the bottom, clear of its title (beside the Build list, which is on
             // the right). One at a time: the world queues the rest.
             text hud.toast testId="toast" aria-live="polite" position="absolute" top=(anyWindow ? "auto" : (compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 96px)" : "calc(env(safe-area-inset-top) + 64px)"))) bottom=(anyWindow ? "calc(env(safe-area-inset-bottom) + 6px)" : "auto") left=(anyWindow and shopOpen ? "calc(env(safe-area-inset-left) + 12px)" : "50%") transform=(anyWindow and shopOpen ? "none" : "translateX(-50%)") max-width=(anyWindow ? (shopOpen ? (big ? "calc(100% - 516px)" : "calc(100% - 386px)") : "min(30rem, calc(100% - 40px))") : "min(30rem, calc(100% - 400px))") text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
-          // Settings (style B, owner 2026-12-03 #14): cream window in a stone frame, wood
-          // title bar, amber buttons. Landscape: the account side and the restore side as
-          // two cards next to each other.
-          if hud.cloud != "" and accountOpen and not hud.raiding
+          // Batch B1 (owner 12-10): the Profile, from the Keep ring or the name bar. Its Profile tab
+          // shows the village and study at a glance; its Settings tab is the old Settings window
+          // (style B, owner 2026-12-03 #14: the account side and the restore side as two cards).
+          if accountOpen and not hud.raiding
             box aria-hidden=true position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a8c" z-index=5
-          if hud.cloud != "" and accountOpen and not hud.raiding
-            column testId="account" animation="Pop 180ms ease-out" position="absolute" top="50%" left="50%" transform="translate(-50%, -50%)" width=(big ? "min(760px, calc(100% - 72px))" : "min(44rem, calc(100% - 28px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 18px)") box-sizing="border-box" border-radius=(big ? 30 : 18) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow=(big ? "0 0 0 8px #e9dcc2, 0 0 0 11px #a8977a, 0 0 0 13px #e9dcc2, 0 0 0 15px #7b6a52, 0 30px 60px #1e0f0080" : "0 0 0 3px #e9dcc2, 0 0 0 5px #a8977a, 0 0 0 6px #e9dcc2, 0 0 0 7px #7b6a52, 0 12px 26px #1e0f0080") color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 overflow="hidden" z-index=6
-              row flex-shrink=0 align-items="center" gap=8 padding=(big ? "12px 16px 12px 28px" : "5px 8px 5px 16px") background-color="#9b5c2b" background-image="linear-gradient(180deg, #b8743c 0%, #9b5c2b 50%, #844b20 100%)" box-shadow="inset 0 3px 0 #ffd2a066, inset 0 -4px 0 #3c190559, 0 4px 10px #50280a40"
-                column flex=1 min-width=0 gap=0
-                  text "Settings" testId="account-title" font-family=bTitle() font-weight=800 font-size=(big ? 36 : 23) line-height=1.05 color="#ffffff" text-shadow="0 3px 2px #5023058c"
-                  text hud.cloud testId="cloud-status" font-size=(big ? 16 : 14) color="#ffe2b8" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                BClose(tid="account-close", big=big, label="Close", press=toggleAccount)
-              row flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
-                column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                  text "Your village is saved online" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
-                  text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=(big ? 14 : 11) color="#8a6a4a"
-                  if hud.restore_code == ""
-                    BButton(tid="make-code", kind="amber", h=(big ? 50 : 34), big=big, label="Get my restore code", press=send("restorecode"))
-                      text "Get my restore code"
-                  else
-                    text hud.restore_code testId="restore-code" font-family=bTitle() font-size=(big ? 34 : 24) letter-spacing=4 text-align="center" color="#3d220c" padding="2px 8px" border-radius=12 background-color="#f3e6cb"
-                  row gap=8 align-items="center" justify-content="space-between" margin-top="auto"
-                    text "New here, or forgot how it works?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
-                    button class=Press pointerdown=tapSfx min-height=(big ? 44 : 32) press=guideReplay testId="guide-replay" flex-shrink=0 padding="0 14px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13)
-                      text "Replay the tour"
-                column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                  text "Have a code from another device?" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
-                  row gap=8 align-items="center"
-                    input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="claim-input" maxlength=8 flex=1 min-width=0 height=(big ? 50 : 34) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 16) letter-spacing=2 text-shadow="none"
-                    box width=(big ? 140 : 96) flex-shrink=0
-                      BButton(tid="claim", kind=(claimDraft.length == 8 ? "amber" : "off"), h=(big ? 50 : 34), big=big, label="Restore", press=claimCode)
-                        text "Restore"
-                  text "Restoring replaces the village on this device." font-size=(big ? 13 : 10) color="#a8550a"
-                  row gap=8 align-items="center" margin-top="auto" padding-top=(big ? 10 : 4) border-top="2px dashed #e2d2b4"
-                    text "Something broken, an idea, or something better?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
-                    button class=Press pointerdown=tapSfx press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
-                      Icon(name="bulb", size=(big ? 26 : 20))
-                      text "Send feedback"
-                // Sound and music (QA wave 3, M-06), kept on this device, and this build's stamp.
-                row testId="sound-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" flex-wrap="wrap" padding=(big ? "10px 16px" : "5px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                  BBtn(tid="sound-toggle", kind=(soundOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(soundOn ? "Sound on: turn it off" : "Sound off: turn it on"), press=toggleSound)
-                    text (soundOn ? "🔊 Sound on" : "🔈 Sound off")
-                  BBtn(tid="music-toggle", kind=(musicOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(musicOn ? "Music on: turn it off" : "Music off: turn it on"), press=toggleMusic)
-                    text (musicOn ? "🎵 Music on" : "🎵 Music off")
-                  text `Version ${hud.build}` testId="version" flex=1 min-width=0 text-align="right" font-size=(big ? 13 : 10) color="#8a6a4a" white-space="nowrap"
-                // Your study data (ship-kit/PRIVACY.md): what's kept, who sees it, and Erase.
-                row testId="data-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" padding=(big ? "12px 16px" : "6px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                  column flex=1 min-width=0 gap=0
-                    text "Your study data" font-family=bTitle() font-size=(big ? 19 : 14) line-height=1.1 color="#3d220c"
-                    text "Never your cards' words. Only friends see your study minutes." testId="data-line" font-size=(big ? 13 : 10) line-height=1.2 color="#8a6a4a"
-                  button class=Press pointerdown=tapSfx press=openPrivacy testId="privacy-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
-                    text "What we keep"
-                  button class=Press pointerdown=tapSfx press=openErase testId="erase-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#fbe3dc" border-width=0 box-shadow="inset 0 0 0 2px #e0a597, 0 3px 0 #b8705f" color="#a3271b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
-                    text "Erase my data"
+            column testId="profile" aria-label="Profile" position="absolute" top="50%" left="50%" translate="-50% -50%" width=(big ? "min(760px, calc(100% - 72px))" : "min(44rem, calc(100% - 28px))") max-height=(big ? "calc(100% - 64px)" : "calc(100% - 14px)") box-sizing="border-box" border-radius=(big ? 26 : 16) background-color="#fdf6e7" background-image="linear-gradient(180deg, #fdf6e7 0%, #f3e6cb 100%)" box-shadow=(big ? "0 0 0 6px #e9dcc2, 0 0 0 9px #7b6a52, 0 24px 48px #1e0f0080" : "0 0 0 3px #e9dcc2, 0 0 0 5px #7b6a52, 0 12px 26px #1e0f0080") color="#4a2e17" text-shadow="none" font-family=bBody() font-weight=800 overflow="hidden" z-index=6 animation="Pop 180ms ease-out"
+              // The wood bar: the name and the save line; the Profile and Settings tabs; ✕.
+              BBar(tid="profile-title", title="My village", sub=hud.cloud, big=big)
+                row testId="profile-tabs" flex-shrink=0 width=(big ? 300 : (compact ? 170 : 210)) gap=(big ? 8 : 5) align-items="center"
+                  StoreTab(tid="profile-tab-profile", label="Profile", on=(profileTab != "settings"), big=big, press=profileTabTo("profile"))
+                  StoreTab(tid="profile-tab-settings", label="Settings", on=(profileTab == "settings"), big=big, press=profileTabTo("settings"))
+                BClose(tid="profile-close", big=big, label="Close", press=toggleAccount)
+              if profileTab != "settings"
+                row testId="profile-body" flex=1 min-height=0 overflow-y="auto" gap=(big ? 16 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
+                  // The Keep: its picture and level, the name (unique names come later), trophies and stars.
+                  column testId="profile-keep" flex="1 1 0px" min-width=(portrait ? "100%" : 0) gap=(big ? 8 : 4) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard() align-items="center"
+                    BPic(pic="keep", level=hud.town_hall, size=(big ? 104 : (low ? 64 : 80)), tid="profile-keep-pic")
+                    text "My village" testId="profile-name" font-family=bTitle() font-size=(big ? 24 : 17) line-height=1.1 color="#3d220c" text-align="center"
+                    text `Keep level ${hud.town_hall}` testId="profile-keep-level" font-family=bTitle() font-size=(big ? 18 : 14) color="#a8550a"
+                    row gap=(big ? 14 : 10) align-items="center" justify-content="center" flex-wrap="wrap"
+                      row gap=3 align-items="center"
+                        Icon(name="trophy", size=(big ? 30 : 22))
+                        text fmt(hud.pvp_trophies) testId="profile-trophies" font-family=bTitle() font-size=(big ? 19 : 15) color="#3d220c"
+                      row gap=3 align-items="center"
+                        text "★" font-size=(big ? 24 : 18) color="#f2a516"
+                        text `${hud.campaign_stars}/${hud.campaign_stars_max}` testId="profile-stars" font-family=bTitle() font-size=(big ? 19 : 15) color="#3d220c"
+                  // The village: buildings (the Keep too), walls, army and masons.
+                  column testId="profile-village" flex="1 1 0px" min-width=(portrait ? "100%" : 0) gap=(big ? 8 : (low ? 3 : 5)) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    text "Village" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                    ProfStat(tid="profile-buildings", label="Buildings", value=fmt(1 + sum(hud.shop.filter(r => r.key != "wall").map(r => r.owned))), big=big)
+                    ProfStat(tid="profile-walls", label="Walls", value=fmt(sum(hud.shop.filter(r => r.key == "wall").map(r => r.owned))), big=big)
+                    ProfStat(tid="profile-army", label="Army", value=(hud.has_barracks ? `${hud.housing_used} / ${hud.housing_cap}` : "No Barracks yet"), big=big)
+                    ProfStat(tid="profile-masons", label="Masons", value=`${hud.builders}`, big=big)
+                  // Study (Anki): the streak, today's cards, the study level and, once the friends
+                  // board has been read, this week's minutes.
+                  column testId="profile-study" flex="1 1 0px" min-width=(portrait ? "100%" : 0) gap=(big ? 8 : (low ? 3 : 5)) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    text "Study" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                    ProfStat(tid="profile-streak", label="Streak", value=(hud.streak == 1 ? "1 day" : `${hud.streak} days`), big=big)
+                    ProfStat(tid="profile-cards", label="Cards today", value=fmt(hud.anki_cards), big=big)
+                    if hud.friends_fetched
+                      for f in hud.friends.filter(x => x.me) key=f.id
+                        ProfStat(tid="profile-week", label="This week", value=`${fmt(f.study)} min`, big=big)
+                    ProfStat(tid="profile-level", label="Study level", value=`${hud.player_level}`, big=big)
+              if profileTab == "settings"
+                row testId="account" flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
+                  column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    text "Your village is saved online" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                    text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=(big ? 14 : 11) color="#8a6a4a"
+                    if hud.restore_code == ""
+                      BButton(tid="make-code", kind="amber", h=(big ? 50 : 34), big=big, label="Get my restore code", press=send("restorecode"))
+                        text "Get my restore code"
+                    else
+                      text hud.restore_code testId="restore-code" font-family=bTitle() font-size=(big ? 34 : 24) letter-spacing=4 text-align="center" color="#3d220c" padding="2px 8px" border-radius=12 background-color="#f3e6cb"
+                    row gap=8 align-items="center" justify-content="space-between" margin-top="auto"
+                      text "New here, or forgot how it works?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
+                      button class=Press pointerdown=tapSfx min-height=(big ? 44 : 32) press=guideReplay testId="guide-replay" flex-shrink=0 padding="0 14px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13)
+                        text "Replay the tour"
+                  column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    text "Have a code from another device?" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                    row gap=8 align-items="center"
+                      input value=claimDraft input=editClaim submit=claimCode aria-label="Restore code" testId="claim-input" maxlength=8 flex=1 min-width=0 height=(big ? 50 : 34) box-sizing="border-box" padding="0 10px" border-radius=(big ? 14 : 10) background-color="#ffffff" border-width=2.5 border-style="solid" border-color="#e2d2b4" color="#2d1b0a" font-size=(big ? 20 : 16) letter-spacing=2 text-shadow="none"
+                      box width=(big ? 140 : 96) flex-shrink=0
+                        BButton(tid="claim", kind=(claimDraft.length == 8 ? "amber" : "off"), h=(big ? 50 : 34), big=big, label="Restore", press=claimCode)
+                          text "Restore"
+                    text "Restoring replaces the village on this device." font-size=(big ? 13 : 11) color="#a8550a"
+                    row gap=8 align-items="center" margin-top="auto" padding-top=(big ? 10 : 4) border-top="2px dashed #e2d2b4"
+                      text "Something broken, an idea, or something better?" font-size=(big ? 14 : 11) color="#8a6a4a" flex=1 min-width=0
+                      button class=Press pointerdown=tapSfx press=openFeedback testId="bug-send" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#f7a42c" background-image=bAmber(true) border-width=0 box-shadow=bAmberRing(true) color="#ffffff" text-shadow="0 2px 0 #7832008c" font-family=bTitle() font-size=(big ? 17 : 13) display="flex" align-items="center" justify-content="center" gap=4
+                        Icon(name="bulb", size=(big ? 26 : 20))
+                        text "Send feedback"
+                  // Sound and music (QA wave 3, M-06), kept on this device, and this build's stamp.
+                  row testId="sound-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" flex-wrap="wrap" padding=(big ? "10px 16px" : "5px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    BBtn(tid="sound-toggle", kind=(soundOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(soundOn ? "Sound on: turn it off" : "Sound off: turn it on"), press=toggleSound)
+                      text (soundOn ? "🔊 Sound on" : "🔈 Sound off")
+                    BBtn(tid="music-toggle", kind=(musicOn ? "amber" : "stone"), dis=false, big=big, h=(big ? 44 : 32), min=(big ? 150 : 104), label=(musicOn ? "Music on: turn it off" : "Music off: turn it on"), press=toggleMusic)
+                      text (musicOn ? "🎵 Music on" : "🎵 Music off")
+                    text `Version ${hud.build}` testId="version" flex=1 min-width=0 text-align="right" font-size=(big ? 13 : 11) color="#8a6a4a" white-space="nowrap"
+                  // Your study data (ship-kit/PRIVACY.md): what's kept, who sees it, and Erase.
+                  row testId="data-card" flex-basis="100%" min-width="100%" box-sizing="border-box" gap=(big ? 12 : 8) align-items="center" padding=(big ? "12px 16px" : "6px 10px") border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
+                    column flex=1 min-width=0 gap=0
+                      text "Your study data" font-family=bTitle() font-size=(big ? 19 : 14) line-height=1.1 color="#3d220c"
+                      text "Never your cards' words. Only friends see your study minutes." testId="data-line" font-size=(big ? 13 : 11) line-height=1.2 color="#8a6a4a"
+                    button class=Press pointerdown=tapSfx press=openPrivacy testId="privacy-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#e6dac2" border-width=0 box-shadow="inset 0 0 0 2px #d2c2a3, 0 3px 0 #b8a684" color="#6b430b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
+                      text "What we keep"
+                    button class=Press pointerdown=tapSfx press=openErase testId="erase-open" min-height=(big ? 44 : 32) flex-shrink=0 padding="0 12px" border-radius=(big ? 14 : 10) background-color="#fbe3dc" border-width=0 box-shadow="inset 0 0 0 2px #e0a597, 0 3px 0 #b8705f" color="#a3271b" font-family=bTitle() font-size=(big ? 17 : 13) white-space="nowrap"
+                      text "Erase my data"
           // The friends leaderboard (FRIENDS-BOARD.md): style B, a cream window in a stone
           // frame with a wood title bar. Left: the board (Friends by trophies, Study this
           // week by counted minutes); right: my code, add by code, and the requests.
@@ -2971,48 +3040,80 @@ component Village
           // now) and Other (at the limit, or waiting on the Keep). A row lifts
           // the new building near the Keep, with ✓ and ✗.
           if (shopOpen or tutWin == "card") and hud.placing == "" and not hud.raiding
-            BSide(z=(tutWin == "card" ? 21 : 5), tid="shop", title="Build", titleTid="shop-title", sub=`${hud.builders_free}/${hud.builders} ${hud.builders == 1 ? "mason" : "masons"} free`, left=false, width=(big ? "480px" : "min(350px, 100%)"), big=big, closeTid=(tutLive ? "" : "shop-close"), close=toggleShop)
+            BSide(z=(tutWin == "card" ? 21 : 5), tid="shop", title=(storeOn ? "Store" : "Build"), titleTid="shop-title", sub=(storeOn ? `${fmt(hud.gems)} Crowns · ${fmt(hud.knowledge)} Knowledge` : `${hud.builders_free}/${hud.builders} ${hud.builders == 1 ? "mason" : "masons"} free`), left=false, width=(big ? "480px" : "min(350px, 100%)"), big=big, closeTid=(tutLive ? "" : "shop-close"), close=toggleShop)
               // The tour's card step (B4 `tut list`): only its building, pulsing; no tabs.
               if tutLive
                 for r in hud.shop.filter(r => r.key == tutK) key=r.key
                   box testId="tut-card" animation="TutPulse 1.1s ease-in-out infinite" border-radius=14
                     BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
               else
-                // V-13: four tabs at the top of the list (the last one used stays).
-                row testId="shop-tabs" flex-shrink=0 gap=(big ? 6 : 4) padding-top=2
-                  StoreTab(tid="shop-tab-resources", label="Resources", on=(shopTab == "resources"), big=big, press=shopTabTo("resources"))
-                  StoreTab(tid="shop-tab-defenses", label="Defenses", on=(shopTab == "defenses"), big=big, press=shopTabTo("defenses"))
-                  StoreTab(tid="shop-tab-army", label="Army", on=(shopTab == "army"), big=big, press=shopTabTo("army"))
-                  StoreTab(tid="shop-tab-walls", label="Walls", on=(shopTab == "walls"), big=big, press=shopTabTo("walls"))
-                // Wave 4: each tab shows only its own jobs and upgrades.
-                if listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }).length > 0
-                  text "In progress" testId="shop-jobs" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                  for id in listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }) key=id
-                    for j in hud.jobs.filter(x => x.id == id) key=j.id
-                      row testId=`job-${j.id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#fffaf0" box-shadow=bCard()
-                        BPic(pic=j.pic, level=j.level, size=44, tid=`job-pic-${j.id}`)
-                        column gap=3 flex=1
-                          text `${j.name} → level ${j.level}` font-family=bTitle() font-size=15 color="#3d220c"
-                          box height=10 border-radius=5 background-color="#e2d2b4" box-shadow="inset 0 1px 2px #6e502840" overflow="hidden"
-                            box height="100%" width=`${j.pct}%` background-color="#5cb82e"
-                        text j.left_time testId=`job-time-${j.id}` font-family=bTitle() font-size=15 font-variant-numeric="tabular-nums" color="#3d220c"
-                    if hud.jobs.filter(x => x.id == id).length == 0
-                      row testId=`job-done-${id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#e3f2d0" box-shadow="0 0 0 2px #8bc56a"
-                        text "✓ Done" font-family=bTitle() font-size=16 color="#2e6b1c"
-                if hud.ups.filter(u => shopCat(u.key) == shopTab).length > 0
-                  text "Upgrades ready" testId="shop-ups" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                  for u in hud.ups.filter(u => shopCat(u.key) == shopTab) key=`${u.key}-${u.level}`
-                    UpgradeRow(u=u, press=upgradeFrom(u.id))
-                // V-13: the list for the tab chosen at the top: what can be built now,
-                // then the rest (at the limit, or "Needs Keep N", still shown).
-                if hud.shop.filter(r => shopCat(r.key) == shopTab and listSugg.includes(r.key)).length > 0
-                  text "Suggested" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                for r in hud.shop.filter(r => shopCat(r.key) == shopTab and listSugg.includes(r.key)) key=r.key
-                  BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
-                if hud.shop.filter(r => shopCat(r.key) == shopTab and not listSugg.includes(r.key)).length > 0
-                  text "Other" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
-                  for r in hud.shop.filter(r => shopCat(r.key) == shopTab and not listSugg.includes(r.key)) key=r.key
+                // Batch B2 (owner 12-10): Build and Store are the window's two big tabs; the
+                // bars, + and the shield open it on Store.
+                row testId="shop-modes" flex-shrink=0 gap=(big ? 8 : 6) padding=(big ? "2px 0 4px" : "0px 0 2px") border-bottom="2px dashed #e2d2b4"
+                  ModeTab(tid="shop-mode-build", label="Build", icon="mason", on=(not storeOn), big=big, press=shopModeTo("build"))
+                  ModeTab(tid="shop-mode-store", label="Store", icon="crown", on=storeOn, big=big, press=shopModeTo("store"))
+                if storeOn
+                  column testId="store" flex-shrink=0 gap=(big ? 10 : 6)
+                    row gap=(big ? 6 : 4) flex-shrink=0
+                      StoreTab(tid="store-tab-gold", label="Gold", on=(storeTab == "gold"), big=big, press=tab("gold"))
+                      StoreTab(tid="store-tab-grain", label="Grain", on=(storeTab == "grain"), big=big, press=tab("grain"))
+                      StoreTab(tid="store-tab-crowns", label="Crowns", on=(storeTab == "crowns"), big=big, press=tab("crowns"))
+                      StoreTab(tid="store-tab-shields", label="Shields", on=(storeTab == "shields"), big=big, press=tab("shields"))
+                      StoreTab(tid="store-tab-offers", label="Offers", on=(storeTab == "offers"), big=big, press=tab("offers"))
+                    column gap=(big ? 10 : 6) testId=`store-${storeTab}`
+                      if storeTab == "offers"
+                        StoreCard(title="Starter chest", pic="chest", line="Gold, grain and Crowns in one chest", big=big)
+                        StoreCard(title="Mason's offer", pic="builder", line="A Mason's Lodge, ready to place", big=big)
+                      if storeTab == "crowns"
+                        text `Crowns finish jobs at once. Knowledge comes from studying in Anki (the book tab); spend it like Crowns.` testId="store-crowns-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
+                        StoreCard(title="Pouch of Crowns", pic="pile-crowns-small", line="Crowns finish timers at once", big=big)
+                        StoreCard(title="Chest of Crowns", pic="pile-crowns-large", line="Earn them free from study chests too", big=big)
+                      if storeTab == "gold" or storeTab == "grain"
+                        text (storeTab == "gold" ? `Gold: ${fmtNb(hud.gold)} of ${fmtNb(hud.gold_cap)}. Your Mints make ${fmtNb(hud.gold_per_hour)} an hour.` : `Grain: ${fmtNb(hud.elixir)} of ${fmtNb(hud.elixir_cap)}. Your Farms grow ${fmtNb(hud.elixir_per_hour)} an hour.`) testId="store-res-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
+                        for res in [storeTab] key=res
+                          for f in hud.fills.filter(x => x.res == res) key=f.id
+                            FillCard(f=f, gems=hud.gems, knowledge=hud.knowledge, big=big, buyGems=askSure(`fill ${f.res} gems ${f.pct}`, f.price, "crowns", `${f.title}: +${fmt(f.n)} ${f.res}`), buyKnowledge=askSure(`fill ${f.res} knowledge ${f.pct}`, f.price, "knowledge", `${f.title}: +${fmt(f.n)} ${f.res}`))
+                      if storeTab == "shields"
+                        // Batch A3: the shield badge opens this tab; it says what the shield is now.
+                        text (hud.pvp_on ? (hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. Raiding someone ends it.` : "No shield. Being raided gives you one.") : "Shields come with raids between players: coming soon.") testId="store-shield-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
+                        StoreCard(title="Shield: 1 day", pic="shield", line="Keeps raiders away for a day", big=big)
+                        StoreCard(title="Shield: 2 days", pic="shield", line="Keeps raiders away for two days", big=big)
+                else
+                  // V-13: four tabs at the top of the list (the last one used stays).
+                  row testId="shop-tabs" flex-shrink=0 gap=(big ? 6 : 4) padding-top=2
+                    StoreTab(tid="shop-tab-resources", label="Resources", on=(shopTab == "resources"), big=big, press=shopTabTo("resources"))
+                    StoreTab(tid="shop-tab-defenses", label="Defenses", on=(shopTab == "defenses"), big=big, press=shopTabTo("defenses"))
+                    StoreTab(tid="shop-tab-army", label="Army", on=(shopTab == "army"), big=big, press=shopTabTo("army"))
+                    StoreTab(tid="shop-tab-walls", label="Walls", on=(shopTab == "walls"), big=big, press=shopTabTo("walls"))
+                  // Wave 4: each tab shows only its own jobs and upgrades.
+                  if listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }).length > 0
+                    text "In progress" testId="shop-jobs" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+                    for id in listJobs.filter((id, i) => match listJobTabs.at(i) { case some(t) => t == shopTab, case none => false }) key=id
+                      for j in hud.jobs.filter(x => x.id == id) key=j.id
+                        row testId=`job-${j.id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#fffaf0" box-shadow=bCard()
+                          BPic(pic=j.pic, level=j.level, size=44, tid=`job-pic-${j.id}`)
+                          column gap=3 flex=1
+                            text `${j.name} → level ${j.level}` font-family=bTitle() font-size=15 color="#3d220c"
+                            box height=10 border-radius=5 background-color="#e2d2b4" box-shadow="inset 0 1px 2px #6e502840" overflow="hidden"
+                              box height="100%" width=`${j.pct}%` background-color="#5cb82e"
+                          text j.left_time testId=`job-time-${j.id}` font-family=bTitle() font-size=15 font-variant-numeric="tabular-nums" color="#3d220c"
+                      if hud.jobs.filter(x => x.id == id).length == 0
+                        row testId=`job-done-${id}` flex-shrink=0 min-height=56 box-sizing="border-box" gap=8 align-items="center" padding=6 border-radius=12 background-color="#e3f2d0" box-shadow="0 0 0 2px #8bc56a"
+                          text "✓ Done" font-family=bTitle() font-size=16 color="#2e6b1c"
+                  if hud.ups.filter(u => shopCat(u.key) == shopTab).length > 0
+                    text "Upgrades ready" testId="shop-ups" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+                    for u in hud.ups.filter(u => shopCat(u.key) == shopTab) key=`${u.key}-${u.level}`
+                      UpgradeRow(u=u, press=upgradeFrom(u.id))
+                  // V-13: the list for the tab chosen at the top: what can be built now,
+                  // then the rest (at the limit, or "Needs Keep N", still shown).
+                  if hud.shop.filter(r => shopCat(r.key) == shopTab and listSugg.includes(r.key)).length > 0
+                    text "Suggested" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+                  for r in hud.shop.filter(r => shopCat(r.key) == shopTab and listSugg.includes(r.key)) key=r.key
                     BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
+                  if hud.shop.filter(r => shopCat(r.key) == shopTab and not listSugg.includes(r.key)).length > 0
+                    text "Other" font-family=bTitle() font-size=(big ? 18 : 15) color="#a8550a"
+                    for r in hud.shop.filter(r => shopCat(r.key) == shopTab and not listSugg.includes(r.key)) key=r.key
+                      BuildRow(r=r, press=pick(r.key, r.reason, r.res, r.cost, r.name))
           // Floating labels, placed over their buildings by Rust (Placed):
           // a building site's name, level, green timer bar and time left; the
           // selected building's name and level; a sleeping mason's Z. None in edit
@@ -3298,46 +3399,8 @@ component Village
                 if hud.offer.reason == "" and hud.gems < hud.offer.gems and hud.knowledge < hud.offer.knowledge
                   text "Not enough Crowns or Knowledge for this." testId="get-both-short" font-size=(big ? 14 : 11) color="#c0392b" text-align="center"
                   box width=(big ? 200 : 150)
-                    BButton(tid="get-store", kind="amber", h=(big ? 44 : 32), big=big, label="Open the Store", press=storeAt("crowns"))
+                    BButton(tid="get-store", kind="amber", h=(big ? 44 : 32), big=big, label="Open the Store", press=getToStore)
                       text "Open the Store"
-          // The Store (style B): tabs; Resources works (step 5.6).
-          if storeOpen and not hud.raiding
-            BDlg(tid="store", label="Store", title="Store", titleTid="store-title", sub="", width=(big ? "min(900px, calc(100% - 72px))" : "calc(100% - 28px)"), big=big, z=6, dim=true, block=true, icon1="crown", n1=hud.gems, icon2="knowledge", n2=hud.knowledge, closeTid="store-close", closeLabel="Close", close=toggleStore)
-              column flex=1 min-height=0 gap=(big ? 12 : 6) padding=(big ? "14px 20px 18px" : "6px 10px 8px")
-                row gap=(big ? 8 : 5) flex-shrink=0
-                  StoreTab(tid="store-tab-gold", label="Gold", on=(storeTab == "gold"), big=big, press=tab("gold"))
-                  StoreTab(tid="store-tab-grain", label="Grain", on=(storeTab == "grain"), big=big, press=tab("grain"))
-                  StoreTab(tid="store-tab-crowns", label="Crowns", on=(storeTab == "crowns"), big=big, press=tab("crowns"))
-                  StoreTab(tid="store-tab-shields", label="Shields", on=(storeTab == "shields"), big=big, press=tab("shields"))
-                  StoreTab(tid="store-tab-offers", label="Offers", on=(storeTab == "offers"), big=big, press=tab("offers"))
-                row gap=10 overflow-x="auto" flex=1 min-height=0 align-items="stretch" padding=3 testId=`store-${storeTab}`
-                  if storeTab == "offers"
-                    StoreCard(title="Starter chest", pic="chest", line="Gold, grain and Crowns in one chest", big=big)
-                    StoreCard(title="Mason's offer", pic="builder", line="A Mason's Lodge, ready to place", big=big)
-                  if storeTab == "crowns"
-                    column gap=8 flex=1 min-width=0 min-height=0
-                      text `Crowns: ${fmt(hud.gems)} · Knowledge: ${fmt(hud.knowledge)}. Knowledge comes from studying in Anki (the book tab); spend it like Crowns.` testId="store-crowns-line" font-size=(big ? 15 : 12) color="#6b4a2e"
-                      row gap=10 flex=1 min-height=0 align-items="stretch"
-                        StoreCard(title="Pouch of Crowns", pic="pile-crowns-small", line="Crowns finish timers at once", big=big)
-                        StoreCard(title="Chest of Crowns", pic="pile-crowns-large", line="Earn them free from study chests too", big=big)
-                  if storeTab == "gold" or storeTab == "grain"
-                    column gap=8 flex=1 min-width=0 min-height=0 overflow-y="auto"
-                      text (storeTab == "gold" ? `Gold: ${fmt(hud.gold)} of ${fmt(hud.gold_cap)}. Your Mints make ${fmt(hud.gold_per_hour)} an hour.` : `Grain: ${fmt(hud.elixir)} of ${fmt(hud.elixir_cap)}. Your Farms grow ${fmt(hud.elixir_per_hour)} an hour.`) testId="store-res-line" font-size=(big ? 15 : 12) color="#6b4a2e"
-                      for res in [storeTab] key=res
-                        row gap=8 flex-wrap="wrap" padding=3
-                          for f in hud.fills.filter(x => x.res == res) key=f.id
-                            FillCard(f=f, gems=hud.gems, knowledge=hud.knowledge, big=big, buyGems=askSure(`fill ${f.res} gems ${f.pct}`, f.price, "crowns", `${f.title}: +${fmt(f.n)} ${f.res}`), buyKnowledge=askSure(`fill ${f.res} knowledge ${f.pct}`, f.price, "knowledge", `${f.title}: +${fmt(f.n)} ${f.res}`))
-                  if storeTab == "shields"
-                    // Batch A3: the shield badge opens this tab; it says what the shield is now.
-                    text (hud.pvp_on ? (hud.pvp_shield_h > 0 ? `Shield: ${hud.pvp_shield_h} ${hud.pvp_shield_h == 1 ? "hour" : "hours"} left. Raiding someone ends it.` : "No shield. Being raided gives you one.") : "Shields come with raids between players: coming soon.") testId="store-shield-line" flex="0 1 220px" min-width=140 align-self="center" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
-                    StoreCard(title="Shield: 1 day", pic="shield", line="Keeps raiders away for a day", big=big)
-                    StoreCard(title="Shield: 2 days", pic="shield", line="Keeps raiders away for two days", big=big)
-                row gap=8 align-items="center" justify-content="flex-end" flex-shrink=0
-                  text "You have" font-size=(big ? 15 : 12) color="#8a6a4a"
-                  Icon(name="crown", size=(big ? 28 : 22))
-                  text fmt(hud.gems) testId="store-crowns" font-family=bTitle() font-size=(big ? 20 : 16) color="#3d220c"
-                  Icon(name="knowledge", size=(big ? 28 : 22))
-                  text fmt(hud.knowledge) testId="store-knowledge" font-family=bTitle() font-size=(big ? 20 : 16) color="#3d220c"
           // "Are you sure?" before Crowns or Knowledge are spent (owner 2026-12-03 #7), in style B.
           if sureCmd != "" and not hud.raiding
             box testId="sure-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a80" z-index=9
@@ -3956,8 +4019,9 @@ component StoreTab
       // the 80px tab on a phone; 13px with 4px sides fits, and 19px with 5px sides on a desktop).
       text label testId=`${tid}-label` flex-shrink=0 width="max-content" margin="0 auto" padding=(big ? "0 5px" : "0 4px")
 
-// A Store Resources card (step 5.6): fill gold or grain, for Crowns or
-// Knowledge (the same price); greyed with the reason when it can't.
+// A Store Resources row (step 5.6): fill gold or grain, for Crowns or Knowledge (the same
+// price); greyed with the reason when it can't. Batch B2: a row like the Build list's, since
+// the Store is now a tab of the Build window.
 component FillCard
   props
     f: FillRow
@@ -3967,24 +4031,25 @@ component FillCard
     buyGems: action
     buyKnowledge: action
   view
-    column testId=`fill-${f.id}` flex="1 1 150px" min-width=140 gap=(big ? 8 : 4) padding=(big ? 12 : 6) border-radius=(big ? 16 : 12) background-color=(f.reason == "" ? "#fffaf0" : "#ece1cb") box-shadow=bCard() opacity=(f.reason == "" ? 1 : 0.8) align-items="center"
+    row testId=`fill-${f.id}` width="100%" flex-shrink=0 min-height=(big ? 76 : 60) box-sizing="border-box" gap=(big ? 10 : 7) padding=(big ? 8 : 6) border-radius=12 background-color=(f.reason == "" ? "#fffaf0" : "#ece1cb") box-shadow=(f.reason == "" ? bCard() : "0 0 0 1.5px #d6c3a0") opacity=(f.reason == "" ? 1 : 0.85) align-items="center"
       // Batch D8: a pile as big as the offer (10% small, half medium, full large).
-      image `assets/icons/pile-${f.res}-${f.pct <= 10 ? "small" : (f.pct <= 50 ? "medium" : "large")}.webp` testId=`fill-pic-${f.id}` width=(big ? 96 : 52) height=(big ? 96 : 52) flex-shrink=0 aria-hidden=true opacity=(f.reason == "" ? 1 : 0.6)
-      // Title and amount share a line, so both rows fit a landscape phone.
-      row gap=6 align-items="center" justify-content="center" flex-wrap="wrap"
-        text f.title font-family=bTitle() font-size=(big ? 18 : 14) color="#3d220c" text-align="center"
-        Icon(name=(f.res == "gold" ? "gold" : "grain"), size=(big ? 34 : 26))
-        text (f.reason == "" ? `+${fmt(f.n)}` : f.reason) testId=`fill-line-${f.id}` font-family=bTitle() font-size=(f.reason == "" ? (big ? 19 : 15) : 12) color=(f.reason == "" ? "#3d220c" : "#8a6a4a")
+      image `assets/icons/pile-${f.res}-${f.pct <= 10 ? "small" : (f.pct <= 50 ? "medium" : "large")}.webp` testId=`fill-pic-${f.id}` width=(big ? 60 : 46) height=(big ? 60 : 46) flex-shrink=0 aria-hidden=true opacity=(f.reason == "" ? 1 : 0.6)
+      column gap=1 flex=1 min-width=0
+        text f.title font-family=bTitle() font-size=(big ? 17 : 14) line-height=1.15 color="#3d220c"
+        row gap=3 align-items="center"
+          if f.reason == ""
+            Icon(name=(f.res == "gold" ? "gold" : "grain"), size=(big ? 22 : 18))
+          text (f.reason == "" ? `+${fmt(f.n)}` : f.reason) testId=`fill-line-${f.id}` font-family=(f.reason == "" ? bTitle() : bBody()) font-size=(f.reason == "" ? (big ? 17 : 14) : 11) line-height=1.15 color=(f.reason == "" ? "#3d220c" : "#8a6a4a")
       if f.reason == ""
-        row gap=6
-          BBtn(tid=`fill-${f.id}-gems`, kind=(gems >= f.price ? "crown" : "off"), dis=(gems < f.price), big=big, h=(big ? 46 : 36), min=60, label=`${f.title} ${f.res}: ${f.price} ${f.price == 1 ? "Crown" : "Crowns"}`, press=buyGems)
-            Icon(name="crown", size=(big ? 24 : 19))
+        row gap=(big ? 6 : 4) flex-shrink=0
+          BBtn(tid=`fill-${f.id}-gems`, kind=(gems >= f.price ? "crown" : "off"), dis=(gems < f.price), big=big, h=(big ? 44 : 34), min=(big ? 64 : 54), label=`${f.title} ${f.res}: ${f.price} ${f.price == 1 ? "Crown" : "Crowns"}`, press=buyGems)
+            Icon(name="crown", size=(big ? 22 : 17))
             text `${f.price}`
-          BBtn(tid=`fill-${f.id}-knowledge`, kind=(knowledge >= f.price ? "amber" : "off"), dis=(knowledge < f.price), big=big, h=(big ? 46 : 36), min=60, label=`${f.title} ${f.res}: ${f.price} Knowledge`, press=buyKnowledge)
-            Icon(name="knowledge", size=(big ? 24 : 19))
+          BBtn(tid=`fill-${f.id}-knowledge`, kind=(knowledge >= f.price ? "amber" : "off"), dis=(knowledge < f.price), big=big, h=(big ? 44 : 34), min=(big ? 64 : 54), label=`${f.title} ${f.res}: ${f.price} Knowledge`, press=buyKnowledge)
+            Icon(name="knowledge", size=(big ? 22 : 17))
             text `${f.price}`
 
-// A Store card: still to come, and it says so.
+// A Store row still to come, and it says so.
 component StoreCard
   props
     title: string
@@ -3992,11 +4057,41 @@ component StoreCard
     line: string
     big: bool
   view
-    column width=(big ? 220 : 180) min-width=(big ? 190 : 150) flex-shrink=0 gap=(big ? 8 : 4) padding=(big ? 12 : 8) border-radius=(big ? 16 : 12) background-color="#fffaf0" box-shadow=bCard() align-items="center" justify-content="space-between"
-      text title font-family=bTitle() font-size=(big ? 19 : 15) color="#3d220c" text-align="center"
-      image (pic.startsWith("pile-") ? `assets/icons/${pic}.webp` : `assets/icons/${pic}.png`) width=(big ? 80 : 56) height=(big ? 80 : 56) aria-hidden=true
-      text line font-size=(big ? 14 : 11) color="#8a6a4a" text-align="center"
-      text "Coming soon" font-family=bTitle() font-size=(big ? 15 : 12) padding="2px 10px" border-radius=8 background-color="#ece1cb" color="#8a6a4a"
+    row width="100%" flex-shrink=0 min-height=(big ? 76 : 60) box-sizing="border-box" gap=(big ? 10 : 7) padding=(big ? 8 : 6) border-radius=12 background-color="#fffaf0" box-shadow=bCard() align-items="center"
+      image (pic.startsWith("pile-") ? `assets/icons/${pic}.webp` : `assets/icons/${pic}.png`) width=(big ? 60 : 46) height=(big ? 60 : 46) flex-shrink=0 aria-hidden=true
+      column gap=1 flex=1 min-width=0
+        text title font-family=bTitle() font-size=(big ? 17 : 14) line-height=1.15 color="#3d220c"
+        text line font-size=(big ? 13 : 11) line-height=1.2 color="#8a6a4a"
+      text "Soon" flex-shrink=0 font-family=bTitle() font-size=(big ? 15 : 12) padding="2px 10px" border-radius=8 background-color="#ece1cb" color="#8a6a4a"
+
+// Batch B1: one line of the Profile's stats: a label, and its number on the right.
+component ProfStat
+  props
+    tid: string
+    label: string
+    value: string
+    big: bool
+  view
+    row gap=8 align-items="baseline" justify-content="space-between" padding-bottom=(big ? 4 : 2) border-bottom="1.5px dashed #e2d2b4"
+      text label font-size=(big ? 15 : 12) color="#8a6a4a"
+      text value testId=tid font-family=bTitle() font-size=(big ? 18 : 14) color="#3d220c" text-align="right"
+
+// Batch B2: the Build window's two big tabs (Build, Store): an icon and a word.
+component ModeTab
+  props
+    tid: string
+    label: string
+    icon: string
+    on: bool
+    big: bool
+    press: action
+  // A button's click (sfx.rs).
+  action tapSfx
+    postMessage("sfx tap", "world")
+  view
+    button class=Press pointerdown=tapSfx press=press testId=tid aria-selected=on aria-label=label flex=1 min-width=0 height=(big ? 52 : 36) box-sizing="border-box" padding=0 display="flex" align-items="center" justify-content="center" gap=(big ? 8 : 5) border-radius=(big ? 14 : 10) border-width=0 background-color=(on ? "#f7a42c" : "#e9dcc2") background-image=(on ? bAmber(true) : "linear-gradient(180deg, #fffaf0 0%, #e9dcc2 100%)") box-shadow=(on ? bAmberRing(true) : "0 0 0 2px #c9b48e, 0 2px 0 #a8855a") color=(on ? "#ffffff" : "#6b430b") text-shadow=(on ? "0 2px 0 #78320073" : "none") font-family=bTitle() font-weight=800 font-size=(big ? 21 : 15) white-space="nowrap"
+      Icon(name=icon, size=(big ? 32 : 24))
+      text label testId=`${tid}-label`
 
 component ResBar
   props
