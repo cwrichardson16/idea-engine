@@ -151,7 +151,7 @@ test "Polish B: Get what's missing with no Crowns or Knowledge says where they c
   expect tree has "get-window"
   expect tree has "get-both-short"
   expect tree missing "get-store"
-  expect text "get-where" == "Study in Anki for Knowledge; study chests give Crowns."
+  expect text "get-where" == "Study in Anki for Knowledge; the weekly study chest gives Crowns."
   screenshot "artifacts/polishb/get-short-844.png"
 
 test "Polish B: offline, Settings says the village is saved on this device (844)"
@@ -230,3 +230,14 @@ test "Polish B: a Ready-made Try's toast stays off the base (1440)"
   expect layout "toast" top >= layout "edit-bar" bottom
   expect layout "toast" bottom <= 116
   screenshot "artifacts/polishb/try-toast-1440.png"
+
+test "Polish B: a kept save that can't be read: Settings says so, not saved online (844)"
+  stored guideSeen true
+  stored village "v2|5000|500,500,50,0,3;1,0,1,13,13,0,0,0,0;2,1,1,13,13,0,0,0,0#x#@1795849000000"
+  size 844x390
+  clock +1500
+  tap "hud-th"
+  tap "profile-tab-settings"
+  clock +300
+  expect text "settings-saved-title" == "Your saved village couldn't be read"
+  screenshot "artifacts/polishb/settings-unreadable-844.png"

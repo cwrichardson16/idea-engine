@@ -3394,7 +3394,7 @@ test "Get what's missing from Research: with nothing to pay, it says where Crown
   // Polish B: no dead "Open the Store" (its Crowns tab sells nothing yet): it says where more comes from.
   expect tree has "get-both-short"
   expect tree missing "get-store"
-  expect text "get-where" == "Study in Anki for Knowledge; study chests give Crowns."
+  expect text "get-where" == "Study in Anki for Knowledge; the weekly study chest gives Crowns."
   screenshot "artifacts/homeb/get-short-from-research-844.png"
 
 test "Get what's missing from Upgrade: with nothing to pay, it says where Crowns and Knowledge come from"
@@ -3429,5 +3429,5 @@ test "Get what's missing from Upgrade: with nothing to pay, it says where Crowns
   // Polish B: no dead "Open the Store" (its Crowns tab sells nothing yet): it says where more comes from.
   expect tree has "get-both-short"
   expect tree missing "get-store"
-  expect text "get-where" == "Study in Anki for Knowledge; study chests give Crowns."
+  expect text "get-where" == "Study in Anki for Knowledge; the weekly study chest gives Crowns."
   screenshot "artifacts/homeb/get-short-from-upgrade-844.png"

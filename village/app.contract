@@ -873,6 +873,10 @@ component Village
   // M-22: an erase just finished: the title says so once (gone on Play or a reload).
   state justErased = false
   derive offline = hud.cloud.startsWith("📴")
+  // Settings' save line, honest about the states where nothing uploads (skeptic 12-10): a kept
+  // save that couldn't be read, a village moved to another device, a cloud save from a newer
+  // version; offline it is on this device; else online. The words follow hud.cloud's.
+  derive savedLine = hud.cloud.startsWith("⚠️") ? "Your saved village couldn't be read" : (hud.moved or hud.cloud.includes("moved to another device") ? "This village moved to another device" : (hud.cloud.includes("needs a newer version") ? "The cloud save needs a newer version: not uploading" : (offline ? "Your village is saved on this device" : "Your village is saved online")))
   // A brand-new player (no village and no account on this device when Play is pressed)
   // gets the guided tour once; remembered here on the device, not in the save.
   state guideSeen = false persist
@@ -2530,7 +2534,7 @@ component Village
               if profileTab == "settings"
                 row testId="account" flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
                   column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                    text (offline ? "Your village is saved on this device" : "Your village is saved online") testId="settings-saved-title" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                    text savedLine testId="settings-saved-title" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
                     text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=(big ? 14 : 11) color="#8a6a4a"
                     if hud.restore_code == ""
                       BButton(tid="make-code", kind="amber", h=(big ? 50 : 34), big=big, label="Get my restore code", press=send("restorecode"))
@@ -3069,7 +3073,7 @@ component Village
                       if storeTab == "crowns"
                         text `Crowns finish jobs at once. Knowledge comes from studying in Anki (the book tab); spend it like Crowns.` testId="store-crowns-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
                         StoreCard(title="Pouch of Crowns", pic="pile-crowns-small", line="Crowns finish timers at once", big=big)
-                        StoreCard(title="Chest of Crowns", pic="pile-crowns-large", line="Earn them free from study chests too", big=big)
+                        StoreCard(title="Chest of Crowns", pic="pile-crowns-large", line="The weekly study chest gives 25 free", big=big)
                       if storeTab == "gold" or storeTab == "grain"
                         text (storeTab == "gold" ? `Gold: ${fmtNb(hud.gold)} of ${fmtNb(hud.gold_cap)}. Your Mints make ${fmtNb(hud.gold_per_hour)} an hour.` : `Grain: ${fmtNb(hud.elixir)} of ${fmtNb(hud.elixir_cap)}. Your Farms grow ${fmtNb(hud.elixir_per_hour)} an hour.`) testId="store-res-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
                         for res in [storeTab] key=res
@@ -3401,7 +3405,7 @@ component Village
                 // Crowns, where nothing can be bought yet, and its Gold and Grain need Crowns or Knowledge too).
                 if hud.offer.reason == "" and hud.gems < hud.offer.gems and hud.knowledge < hud.offer.knowledge
                   text "Not enough Crowns or Knowledge for this." testId="get-both-short" font-size=(big ? 14 : 11) color="#c0392b" text-align="center"
-                  text "Study in Anki for Knowledge; study chests give Crowns." testId="get-where" font-family=bTitle() font-size=(big ? 16 : 13) color="#6b430b" text-align="center" padding="0px 12px"
+                  text "Study in Anki for Knowledge; the weekly study chest gives Crowns." testId="get-where" font-family=bTitle() font-size=(big ? 16 : 13) color="#6b430b" text-align="center" padding="0px 12px"
           // "Are you sure?" before Crowns or Knowledge are spent (owner 2026-12-03 #7), in style B.
           if sureCmd != "" and not hud.raiding
             box testId="sure-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a80" z-index=9
