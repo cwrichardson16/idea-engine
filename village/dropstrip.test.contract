@@ -1,0 +1,58 @@
+// Drop strip (owner 12-10): in a raid, troops land on a 3-tile strip round the 44-tile plot on all
+// four sides. A Keep 5 village with 20 Spearmen raiding the next camp; the east strip at 844x390 runs
+// from about 758,222 (tile 45,10) to 689,294 (tile 45,20); at 667x375 from 657,214 to 590,283
+// (logic/tests/hold.rs drives every side; this drives the page with a phone's touch).
+
+test "Drop strip at 844x390: a tap and a hold-drag on the strip round the plot drop troops; past it is too far"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#20,0,0,0,0,0,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 844x390
+  clock +1500
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  tap "camp-attack"
+  clock +1500
+  expect state hud.raiding == true
+  expect state hud.deploy.0.count == 20
+  // A tap on the east strip (tile 45,15: two tiles off the plot): one lands.
+  tap "world" drag 2 0 from 723 258
+  clock +400
+  expect state hud.deploy.0.count == 19
+  // A finger held and dragged along the east strip (tiles 45,12 to 45,16): a stream.
+  tap "world" drag -28 29 from 744 236 over 900
+  clock +400
+  expect state hud.deploy.0.count <= 16
+  screenshot "artifacts/dropstrip/strip-844.png"
+  // Past the strip (tile 49,15): nothing lands, and the toast says why.
+  tap "world" drag 2 0 from 759 279
+  clock +300
+  expect state hud.deploy.0.count <= 16
+  expect text "toast" == "Too far: drop troops near the red line"
+
+test "Drop strip at 667x375: a tap and a hold-drag on the strip round the plot drop troops; past it is too far"
+  stored guideSeen true
+  stored village "v2|5000|3000,90000,500,0,9;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,4,3,25,16,0,0,0,0;5,5,1,34,30,0,0,0,0;6,3,1,30,20,0,0,0,0;7,18,1,14,24,0,0,0,0;8,15,3,2,2,0,0,0,0#20,0,0,0,0,0,0,0##3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#0,0,0,0,0,0,0,0,0,0#17,0###1,1,1,1,1,1,1#0;0;;1@9000"
+  size 667x375
+  clock +1500
+  tap "raid-open"
+  clock +300
+  tap "attack-campaign"
+  tap "camp-attack"
+  clock +1500
+  expect state hud.raiding == true
+  expect state hud.deploy.0.count == 20
+  // A tap on the east strip (tile 45,15: two tiles off the plot): one lands.
+  tap "world" drag 2 0 from 623 248
+  clock +400
+  expect state hud.deploy.0.count == 19
+  // A finger held and dragged along the east strip (tiles 45,12 to 45,16): a stream.
+  tap "world" drag -27 28 from 643 228 over 900
+  clock +400
+  expect state hud.deploy.0.count <= 16
+  screenshot "artifacts/dropstrip/strip-667.png"
+  // Past the strip (tile 49,15): nothing lands, and the toast says why.
+  tap "world" drag 2 0 from 656 267
+  clock +300
+  expect state hud.deploy.0.count <= 16
+  expect text "toast" == "Too far: drop troops near the red line"
