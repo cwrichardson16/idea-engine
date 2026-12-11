@@ -527,3 +527,57 @@ fn a_held_train_card_stops_when_grain_runs_out() {
     assert!(sim.world().resource::<Repeat>().cmd.is_empty());
     assert!(!sim.world().resource::<Ui>().toast.is_empty(), "says why");
 }
+
+/// Drop strip: looks at tile (x, z) (the camera pans there, as a drag would)
+/// and returns where its middle is on screen, inside the view.
+fn look_at(sim: &mut Sim<Village>, x: i32, z: i32) -> Vec2 {
+    let half = GRID as f32 / 2.0;
+    {
+        let mut v = sim.world_mut().resource_mut::<CamView>();
+        v.pan_x = x as f32 + 0.5 - half;
+        v.pan_z = z as f32 + 0.5 - half;
+    }
+    sim.run(100.0);
+    let at = px(sim, x, z);
+    assert!(at.x > 40.0 && at.x < VIEW.x - 40.0 && at.y > 40.0 && at.y < VIEW.y - 40.0, "tile {x},{z} on screen: {at:?}");
+    at
+}
+
+#[test]
+fn a_tap_and_a_hold_in_the_strip_round_the_plot_drop_there_and_past_it_is_too_far() {
+    let mut sim = raid("40,0,0,0,0,0,0");
+    let mut n = 0;
+    // A quick tap on each side's strip (one to three tiles off the plot).
+    for (x, z) in [(-2, 21), (GRID + 1, 21), (21, -3), (21, GRID + 2)] {
+        let at = look_at(&mut sim, x, z);
+        send(&mut sim, 1, PointerPhase::Down, at);
+        send(&mut sim, 1, PointerPhase::Up, at + Vec2::new(2.0, 0.0));
+        sim.run(70.0);
+        n += 1;
+        let b = battle(&sim);
+        assert_eq!(b.deployed, n, "a tap at {x},{z} drops one");
+        // It landed on the tapped strip tile (a tick or two of walking since).
+        let u = b.units.last().unwrap();
+        let (cx, cz) = (i64::from(x) * 1000 + 500, i64::from(z) * 1000 + 500);
+        assert!((u.x - cx).abs() <= 600 && (u.z - cz).abs() <= 600, "it lands on the tapped strip tile {x},{z}: {},{}", u.x, u.z);
+        sim.run(230.0);
+    }
+    // A held finger in the strip streams drops there.
+    let at = look_at(&mut sim, -2, 14);
+    send(&mut sim, 2, PointerPhase::Down, at);
+    sim.run(700.0);
+    send(&mut sim, 2, PointerPhase::Up, at);
+    sim.run(70.0);
+    let held = battle(&sim).deployed - n;
+    assert!(held >= 3, "a hold in the strip streams troops: {held}");
+    // The last ones dropped are still out on the strip (the first have walked on in).
+    assert!(battle(&sim).units.last().is_some_and(|u| u.x < 0), "dropped in the strip");
+    // Past the strip: nothing, and Too far.
+    let before = battle(&sim).deployed;
+    let at = look_at(&mut sim, -STRIP - 2, 21);
+    send(&mut sim, 3, PointerPhase::Down, at);
+    send(&mut sim, 3, PointerPhase::Up, at + Vec2::new(2.0, 0.0));
+    sim.run(300.0);
+    assert_eq!(battle(&sim).deployed, before, "nothing lands past the strip");
+    assert_eq!(sim.world().resource::<Ui>().toast, TOO_FAR);
+}

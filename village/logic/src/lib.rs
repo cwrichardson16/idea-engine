@@ -1654,30 +1654,38 @@ fn raid_mask_alpha(w: &mut World, now: u64) -> f32 {
 /// trap never blocks). Drawing only: the rule lives in battle.rs.
 pub fn no_drop_tiles(targets: &[battle::Target]) -> Vec<(i32, i32)> {
     let on = battle::no_drop_grid(targets);
-    (0..GRID).flat_map(|z| (0..GRID).map(move |x| (x, z))).filter(|&(x, z)| on[(z * GRID + x) as usize]).collect()
+    field_tiles().filter(|&(x, z)| on[battle::field_index(x, z)]).collect()
+}
+
+/// Every battlefield tile (the plot and the drop strip round it), by row then column.
+pub fn field_tiles() -> impl Iterator<Item = (i32, i32)> {
+    let span = -battle::STRIP..GRID + battle::STRIP;
+    span.clone().flat_map(move |z| span.clone().map(move |x| (x, z)))
 }
 
 /// Battle round 6: the no-drop area's outline, merged. Every tile side
-/// between a no-drop tile and a free one (or the map's edge), joined into
+/// between a no-drop tile and a free one (or the battlefield's edge: the
+/// drop strip's outer edge, never the plot's), joined into
 /// straight runs: (`along_x`, line, first, length). A run along x lies on the
 /// line z = `line` from x = `first`; one along z on x = `line` from z = `first`.
 /// One outline round the whole area: no edge inside it, none twice.
 pub fn mask_outline(strips: &[(i32, i32, i32)]) -> Vec<(bool, i32, i32, i32)> {
-    let mut on = vec![false; (GRID * GRID) as usize];
+    let (lo, hi) = (-battle::STRIP, GRID + battle::STRIP);
+    let mut on = vec![false; (battle::FIELD * battle::FIELD) as usize];
     for &(x, z, n) in strips {
         for t in x..x + n {
-            on[(z * GRID + t) as usize] = true;
+            on[battle::field_index(t, z)] = true;
         }
     }
-    let at = |x: i32, z: i32| (0..GRID).contains(&x) && (0..GRID).contains(&z) && on[(z * GRID + x) as usize];
+    let at = |x: i32, z: i32| battle::on_field(x, z) && on[battle::field_index(x, z)];
     let mut out: Vec<(bool, i32, i32, i32)> = Vec::new();
     for along_x in [true, false] {
-        for line in 0..=GRID {
+        for line in lo..=hi {
             let mut run: Option<(i32, i32)> = None;
-            for k in 0..=GRID {
+            for k in lo..=hi {
                 // Along x: the side between rows line - 1 and line at column k;
                 // along z: between columns line - 1 and line at row k.
-                let edge = k < GRID && if along_x { at(k, line) != at(k, line - 1) } else { at(line, k) != at(line - 1, k) };
+                let edge = k < hi && if along_x { at(k, line) != at(k, line - 1) } else { at(line, k) != at(line - 1, k) };
                 match (edge, run) {
                     (true, None) => run = Some((k, 1)),
                     (true, Some((s, n))) => run = Some((s, n + 1)),
@@ -1731,20 +1739,20 @@ pub fn raid_mask(w: &World, now: u64) -> Option<(Vec<(i32, i32, i32)>, bool)> {
 /// showed through the painting in diagonal stripes. It now never lies under
 /// a building at all, and sits a little below the pads. Drawing only.
 pub fn wash_strips(targets: &[battle::Target]) -> Vec<(i32, i32, i32)> {
-    let mut under = vec![false; (GRID * GRID) as usize];
+    let mut under = vec![false; (battle::FIELD * battle::FIELD) as usize];
     for t in targets {
         // A hidden trap leaves no hole (that would show where it is).
         if t.kind.is_trap() {
             continue;
         }
         let s = t.kind.size();
-        for z in t.z.max(0)..(t.z + s).min(GRID) {
-            for x in t.x.max(0)..(t.x + s).min(GRID) {
-                under[(z * GRID + x) as usize] = true;
+        for z in t.z.max(-battle::STRIP)..(t.z + s).min(GRID + battle::STRIP) {
+            for x in t.x.max(-battle::STRIP)..(t.x + s).min(GRID + battle::STRIP) {
+                under[battle::field_index(x, z)] = true;
             }
         }
     }
-    let tiles: Vec<(i32, i32)> = no_drop_tiles(targets).into_iter().filter(|&(x, z)| !under[(z * GRID + x) as usize]).collect();
+    let tiles: Vec<(i32, i32)> = no_drop_tiles(targets).into_iter().filter(|&(x, z)| !under[battle::field_index(x, z)]).collect();
     mask_strips(&tiles)
 }
 
@@ -3330,7 +3338,8 @@ fn taps(w: &mut World, input: &Input, dropped: &[u64]) {
                 }
             }
         }
-        let hit = tile_at(view, e.position, &w.resource::<CamView>());
+        // A raid's battlefield runs past the plot (the drop strip).
+        let hit = if fight::active(w) { field_tile_at } else { tile_at }(view, e.position, &w.resource::<CamView>());
         // V-15: a wall is one thin tile drawn standing up, so a tap on it often
         // lands on the empty tile behind: an empty tap near a wall picks it.
         if !fight::active(w) && !placing_or_moving && hit.map_or(true, |(x, z)| w.resource::<Town>().at(x, z).is_none()) {
@@ -3438,7 +3447,7 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
             if e.phase != PointerPhase::Down || down > 1 || w.resource::<CamView>().pinched {
                 continue;
             }
-            if tile_at(view, e.position, &w.resource::<CamView>()).is_none() {
+            if field_tile_at(view, e.position, &w.resource::<CamView>()).is_none() {
                 continue;
             }
             let troop = w.resource::<fight::Fight>().troop;
@@ -3493,7 +3502,7 @@ fn deploy_hold(w: &mut World, input: &Input) -> Vec<u64> {
         if picked != troop || !hold_ready(w) {
             w.resource_mut::<Hold>().done = true;
         } else if spaced {
-            let tile = tile_at(view, p.position, &w.resource::<CamView>());
+            let tile = field_tile_at(view, p.position, &w.resource::<CamView>());
             let result = match tile {
                 Some((x, z)) => fight::deploy_at(w, x, z),
                 None => Err(TOO_FAR.to_string()),
@@ -3970,6 +3979,16 @@ pub fn tile_at(view: Vec2, p: Vec2, v: &CamView) -> Option<(i32, i32)> {
     (0..GRID).contains(&x).then_some(())?;
     (0..GRID).contains(&z).then_some(())?;
     Some((x, z))
+}
+
+/// A raid's tile under a point on the screen: as `tile_at`, the drop strip
+/// round the plot too (`battle::on_field`). Raid taps and holds only; home
+/// and edit mode stay on the plot.
+pub fn field_tile_at(view: Vec2, p: Vec2, v: &CamView) -> Option<(i32, i32)> {
+    let hit = ground_at(view, p, v)?;
+    let half = GRID as f32 / 2.0;
+    let (x, z) = ((hit.x + half).floor() as i32, (hit.z + half).floor() as i32);
+    battle::on_field(x, z).then_some((x, z))
 }
 
 /// The point on the ground (y = 0) under a point on the screen, if any.

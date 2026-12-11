@@ -163,7 +163,8 @@ fn a_drop_off_the_battlefield_says_too_far_and_shows_where() {
     sim.world_mut().resource_mut::<Town>().army[0] = 10;
     sim.post("attack 0");
     sim.run(500.0);
-    sim.post("tap -3 5");
+    // Past the drop strip (3 tiles round the plot): too far.
+    sim.post("tap -4 5");
     sim.run(100.0);
     let h = hud_now(&sim);
     assert_eq!(h.toast, TOO_FAR);

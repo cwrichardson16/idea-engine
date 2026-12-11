@@ -151,3 +151,16 @@ Deno.test("check: a replay that fails still finishes (the client's result under 
   };
   assertEquals(await check(db2.deps, "att", RAID, {}), { ok: true, judged: "client" });
 });
+
+Deno.test("drop strip: drops 1 to 3 tiles off the plot land on every side; past it or in a ring, refused", async () => {
+  // A Keep in the middle, a Ballista on the plot's west edge (x 0) and three walls on its north edge.
+  // Seven drops land in the strip (-3..46) on all four sides and a corner; -1,11 sits in the Ballista's
+  // ring (refused) and -4,21 is past the strip (refused); a Thunderbolt lands in the strip by the Ballista.
+  const input = await Deno.readTextFile(new URL("fixtures/raid-strip.json", HERE));
+  const expect = JSON.parse(await Deno.readTextFile(new URL("fixtures/raid-strip.expect.json", HERE)));
+  const got = JSON.parse(replay(input));
+  assertEquals(got, expect, "the wasm referee gives the native referee's verdict");
+  assertEquals(got.error, undefined);
+  assertEquals(got.refused, 2, "the ring tile and the tile past the strip");
+  assert(got.destroyed > 0, "troops from the strip walked in");
+});

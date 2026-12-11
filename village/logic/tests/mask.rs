@@ -18,25 +18,25 @@ fn mask_has_no_duplicates_and_matches_can_deploy() {
         let plan = b.plan();
         let battle = Battle::on(&plan, vec![5; TROOPS.len()], 0);
         let tiles = no_drop_tiles(&battle.targets);
-        let mut seen = vec![0u8; (GRID * GRID) as usize];
+        let mut seen = vec![0u8; (FIELD * FIELD) as usize];
         for &(x, z) in &tiles {
-            seen[(z * GRID + x) as usize] += 1;
+            seen[field_index(x, z)] += 1;
         }
         assert!(seen.iter().all(|&n| n <= 1), "bot {}: a tile twice in the mask", b.id);
         let strips = mask_strips(&tiles);
-        let mut cover = vec![0u8; (GRID * GRID) as usize];
+        let mut cover = vec![0u8; (FIELD * FIELD) as usize];
         for &(x, z, n) in &strips {
             for t in x..x + n {
-                cover[(z * GRID + t) as usize] += 1;
+                cover[field_index(t, z)] += 1;
             }
         }
         assert_eq!(cover, seen, "bot {}: strips cover exactly the mask, once", b.id);
         worst = worst.max(tiles.len());
         // Battle round 6: walls are in the mask too (their ring), so no exception.
-        for z in 0..GRID {
-            for x in 0..GRID {
+        for z in -STRIP..GRID + STRIP {
+            for x in -STRIP..GRID + STRIP {
                 let refused = matches!(battle.can_deploy(Troop::Fighter, x, z), Err(e) if e.starts_with("Too close"));
-                let masked = seen[(z * GRID + x) as usize] == 1;
+                let masked = seen[field_index(x, z)] == 1;
                 assert_eq!(masked, refused, "bot {}: tile {x},{z} masked={masked} but refused={refused}", b.id);
             }
         }
@@ -68,27 +68,27 @@ fn the_red_wash_never_lies_under_a_building() {
     assert!(WASH_Y > 0.012, "and over the 3D buildings' bases");
     for b in bots() {
         let battle = Battle::on(&b.plan(), vec![5; TROOPS.len()], 0);
-        let mut under = vec![false; (GRID * GRID) as usize];
+        let mut under = vec![false; (FIELD * FIELD) as usize];
         for t in battle.targets.iter().filter(|t| !t.kind.is_trap()) {
             for z in t.z..t.z + t.kind.size() {
                 for x in t.x..t.x + t.kind.size() {
-                    if (0..GRID).contains(&x) && (0..GRID).contains(&z) {
-                        under[(z * GRID + x) as usize] = true;
+                    if on_field(x, z) {
+                        under[field_index(x, z)] = true;
                     }
                 }
             }
         }
-        let mut wash = vec![0u8; (GRID * GRID) as usize];
+        let mut wash = vec![0u8; (FIELD * FIELD) as usize];
         for &(x, z, n) in &wash_strips(&battle.targets) {
             for t in x..x + n {
-                wash[(z * GRID + t) as usize] += 1;
+                wash[field_index(t, z)] += 1;
             }
         }
-        let mut mask = vec![false; (GRID * GRID) as usize];
+        let mut mask = vec![false; (FIELD * FIELD) as usize];
         for (x, z) in no_drop_tiles(&battle.targets) {
-            mask[(z * GRID + x) as usize] = true;
+            mask[field_index(x, z)] = true;
         }
-        for i in 0..(GRID * GRID) as usize {
+        for i in 0..(FIELD * FIELD) as usize {
             assert!(wash[i] <= 1, "bot {}: a tile washed twice", b.id);
             assert_eq!(wash[i] == 1, mask[i] && !under[i], "bot {}: tile {i} washed={} masked={} under a building={}", b.id, wash[i], mask[i], under[i]);
         }

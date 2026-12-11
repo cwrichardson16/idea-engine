@@ -16,8 +16,10 @@ pub const S: f32 = GRID as f32 / 30.0;
 pub const ISLAND: f32 = 21.5 * S;
 /// How far the forest reaches (beyond it, forest-floor ground under haze).
 pub const FOREST: f32 = 52.0 * S;
-/// The stream runs along the plot's +x side (the near-right on screen).
-pub const RIVER_X: f32 = 17.9 * S;
+/// The stream runs along the plot's +x side (the near-right on screen), its
+/// water clear of the raid's drop strip (`battle::STRIP` tiles past the plot;
+/// owner 12-10): it was 17.9 S, which put water on the strip.
+pub const RIVER_X: f32 = 19.7 * S;
 
 pub const SKY: &str = "#a9c4de";
 /// Where the haze starts and where it hides everything, in metres from the
@@ -298,7 +300,8 @@ pub fn rock(w: &mut World, x: f32, z: f32, k: f32, dice: &mut Dice) -> Entity {
 /// with rocks along its edge.
 fn scenery(w: &mut World, cams: &Cams) {
     let mut dice = Dice(7);
-    let inner = GRID as f32 / 2.0 + 1.6;
+    // Clear of the raid's drop strip (troops land there), with a little room.
+    let inner = GRID as f32 / 2.0 + crate::battle::STRIP as f32 + 0.6;
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let mut tries = 0;
     while placed.len() < 26 && tries < 3000 {

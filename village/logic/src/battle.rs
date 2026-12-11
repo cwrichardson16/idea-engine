@@ -161,6 +161,25 @@ pub fn sin_milli(deg: i32) -> i64 {
 
 /// Tiles kept clear at the map's edge (troops drop there).
 const EDGE: i32 = 3;
+
+/// Drop strip (owner 12-10): a raid's battlefield runs `STRIP` tiles past the
+/// 44-tile plot on all four sides, open ground where troops, heroes and
+/// spells may always land (Clash's droppable outer border). Nothing is built
+/// there; the no-drop ring of a building on the plot's edge still reaches
+/// one tile into it.
+pub const STRIP: i32 = 3;
+/// The battlefield's width in tiles: the plot and the strip on both sides.
+pub const FIELD: i32 = GRID + 2 * STRIP;
+
+/// Whether tile (x, z) is on the battlefield (the plot or the strip).
+pub fn on_field(x: i32, z: i32) -> bool {
+    (-STRIP..GRID + STRIP).contains(&x) && (-STRIP..GRID + STRIP).contains(&z)
+}
+
+/// A battlefield tile's index in a `FIELD * FIELD` grid (`on_field` tiles only).
+pub fn field_index(x: i32, z: i32) -> usize {
+    ((z + STRIP) * FIELD + x + STRIP) as usize
+}
 /// The map's middle tile line: a camp's Keep stands on tiles MID-2..MID+1.
 const MID: i32 = GRID / 2;
 
@@ -1110,12 +1129,13 @@ impl Battle {
     }
 
     /// Why spell `s` can't be cast on (x, z): over, off the map, none left.
-    /// A spell may land anywhere on the map, buildings and all (Clash).
+    /// A spell may land anywhere on the battlefield, buildings and all, the
+    /// drop strip too (Clash).
     pub fn can_cast(&self, s: Spell, x: i32, z: i32) -> Result<(), String> {
         if self.over {
             return Err("The battle is over".into());
         }
-        if !(0..GRID).contains(&x) || !(0..GRID).contains(&z) {
+        if !on_field(x, z) {
             return Err("Off the map".into());
         }
         if self.spells.get(s.index()).copied().unwrap_or(0) == 0 {
@@ -1246,14 +1266,14 @@ impl Battle {
             .fold(0, |m, (i, _)| m | (1 << i))
     }
 
-    /// Why a troop can't be dropped on tile (x, z): off the map or inside the
-    /// red border (`blocks_drop`: a building's or standing wall's footprint
-    /// and the tile round it).
+    /// Why a troop can't be dropped on tile (x, z): off the battlefield (the
+    /// plot and the `STRIP` round it) or inside the red border (`blocks_drop`:
+    /// a building's or standing wall's footprint and the tile round it).
     pub fn can_deploy(&self, t: Troop, x: i32, z: i32) -> Result<(), String> {
         if self.over {
             return Err("The battle is over".into());
         }
-        if !(0..GRID).contains(&x) || !(0..GRID).contains(&z) {
+        if !on_field(x, z) {
             return Err("Off the map".into());
         }
         if self.reserve.get(t.index()).copied().unwrap_or(0) == 0 {
@@ -1811,17 +1831,19 @@ pub fn blocks_drop(t: &Target, x: i32, z: i32) -> bool {
     x >= t.x - 1 && x < t.x + s + 1 && z >= t.z - 1 && z < t.z + s + 1
 }
 
-/// Every tile's `blocks_drop` at once (the red border), by `z * GRID + x`.
+/// Every battlefield tile's `blocks_drop` at once (the red border), by
+/// `field_index` (the strip too: a building on the plot's edge closes the
+/// strip tile beside it).
 pub fn no_drop_grid(targets: &[Target]) -> Vec<bool> {
-    let mut on = vec![false; (GRID * GRID) as usize];
+    let mut on = vec![false; (FIELD * FIELD) as usize];
     for t in targets {
         if t.kind.is_trap() {
             continue;
         }
         let s = t.kind.size();
-        for z in (t.z - 1).max(0)..(t.z + s + 1).min(GRID) {
-            for x in (t.x - 1).max(0)..(t.x + s + 1).min(GRID) {
-                on[(z * GRID + x) as usize] = true;
+        for z in (t.z - 1).max(-STRIP)..(t.z + s + 1).min(GRID + STRIP) {
+            for x in (t.x - 1).max(-STRIP)..(t.x + s + 1).min(GRID + STRIP) {
+                on[field_index(x, z)] = true;
             }
         }
     }
@@ -2018,10 +2040,19 @@ pub enum Step {
 }
 
 /// The cheapest neighbouring tile toward the target, by `way_in`'s costs.
+/// A troop out on the drop strip (off the plot, where no wall stands) first
+/// steps onto the plot: from the strip tile next to the plot on its side,
+/// to the cheapest plot tile beside it (a wall there: break it), the same
+/// diagonal rule as on the plot.
 pub fn next_tile(walls: &[u32], cost: &[u32], x: i64, z: i64) -> Option<Step> {
     let g = i64::from(GRID);
-    let (tx, tz) = (x.div_euclid(MILLI).clamp(0, g - 1), z.div_euclid(MILLI).clamp(0, g - 1));
-    let here = cost[(tz * g + tx) as usize];
+    let (ux, uz) = (x.div_euclid(MILLI), z.div_euclid(MILLI));
+    let outside = !(0..g).contains(&ux) || !(0..g).contains(&uz);
+    // On the strip: the tile just off the plot on the troop's side; it has
+    // no cost of its own (the plot's search never leaves the plot), so any
+    // plot tile beside it is the next step.
+    let (tx, tz) = if outside { (ux.clamp(-1, g), uz.clamp(-1, g)) } else { (ux, uz) };
+    let here = if outside { u32::MAX } else { cost[(tz * g + tx) as usize] };
     let best = NEIGHBOURS
         .iter()
         .filter(|&&(dx, dz, _)| can_step(walls, tx, tz, dx, dz))

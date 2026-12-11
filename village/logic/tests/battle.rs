@@ -197,7 +197,8 @@ fn drops_inside_the_red_border_or_off_the_map_are_refused() {
     // One tile round the Keep is the border.
     let (kx, kz) = (b.targets[0].x, b.targets[0].z);
     assert_eq!(b.can_deploy(Troop::Fighter, kx - 1, kz - 1), Err("Too close: drop outside the red border".into()));
-    assert_eq!(b.can_deploy(Troop::Fighter, -1, 0), Err("Off the map".into()));
+    assert_eq!(b.can_deploy(Troop::Fighter, -STRIP - 1, 0), Err("Off the map".into()));
+    assert!(b.can_deploy(Troop::Fighter, -1, 0).is_ok(), "the drop strip round the plot");
     assert_eq!(b.can_deploy(Troop::Archer, 0, 0), Err("No Bowmen left".into()));
     assert!(b.can_deploy(Troop::Fighter, 0, 0).is_ok());
 }
