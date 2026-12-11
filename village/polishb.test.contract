@@ -1,0 +1,232 @@
+// Polish B (12-10 verifier/skeptic nits): the replay's Keep stop points at the Keep, the
+// Attack stop's bubble keeps clear of Attack, Get what's missing with nothing to pay says
+// where Crowns and Knowledge come from (no dead Store tab), offline Settings says "saved on
+// this device", and a Ready-made Try's toast stays off the base. Screenshots under
+// artifacts/polishb/ at 844x390, 667x375 and 1440x900 (Get what's missing at 844 only:
+// its world tap is placed for that size).
+
+test "Polish B: the replay's Attack, Army, Log and Keep stops show what they point at (844)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +1500
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "guide-replay"
+  clock +300
+  expect text "tut-who" == "Build"
+  screenshot "artifacts/polishb/replay-build-844.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Attack"
+  expect state replayId == "raid-open"
+  expect layout "tut-bubble" left >= layout "raid-open" right
+  screenshot "artifacts/polishb/replay-attack-844.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Army"
+  expect layout "tut-bubble" left >= layout "army-open" right
+  screenshot "artifacts/polishb/replay-army-844.png"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Log"
+  expect layout "tut-bubble" left >= layout "log-open" right
+  screenshot "artifacts/polishb/replay-log-844.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Your Keep"
+  expect text "tut-line" == "Tap your Keep for your profile, stats and settings."
+  expect tree has "tut-arrow"
+  expect layout "tut-arrow" left >= layout "hud-th" right
+  expect layout "tut-arrow" top <= layout "hud-th" bottom
+  expect layout "tut-arrow" bottom >= layout "hud-th" top
+  screenshot "artifacts/polishb/replay-keep-844.png"
+  tap "tour-replay-close"
+  expect tree missing "tut-bubble"
+
+test "Polish B: the replay's Attack, Army, Log and Keep stops show what they point at (667)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +1500
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "guide-replay"
+  clock +300
+  expect text "tut-who" == "Build"
+  screenshot "artifacts/polishb/replay-build-667.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Attack"
+  expect state replayId == "raid-open"
+  expect layout "tut-bubble" left >= layout "raid-open" right
+  screenshot "artifacts/polishb/replay-attack-667.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Army"
+  expect layout "tut-bubble" left >= layout "army-open" right
+  screenshot "artifacts/polishb/replay-army-667.png"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Log"
+  expect layout "tut-bubble" left >= layout "log-open" right
+  screenshot "artifacts/polishb/replay-log-667.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Your Keep"
+  expect text "tut-line" == "Tap your Keep for your profile, stats and settings."
+  expect tree has "tut-arrow"
+  expect layout "tut-arrow" left >= layout "hud-th" right
+  expect layout "tut-arrow" top <= layout "hud-th" bottom
+  expect layout "tut-arrow" bottom >= layout "hud-th" top
+  screenshot "artifacts/polishb/replay-keep-667.png"
+  tap "tour-replay-close"
+  expect tree missing "tut-bubble"
+
+test "Polish B: the replay's Attack, Army, Log and Keep stops show what they point at (1440)"
+  stored guideSeen true
+  size 1440x900
+  tap "play"
+  clock +1500
+  tap "hud-th"
+  tap "profile-tab-settings"
+  tap "guide-replay"
+  clock +300
+  expect text "tut-who" == "Build"
+  screenshot "artifacts/polishb/replay-build-1440.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Attack"
+  expect state replayId == "raid-open"
+  expect layout "tut-bubble" left >= layout "raid-open" right
+  screenshot "artifacts/polishb/replay-attack-1440.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Army"
+  expect layout "tut-bubble" left >= layout "army-open" right
+  screenshot "artifacts/polishb/replay-army-1440.png"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Log"
+  expect layout "tut-bubble" left >= layout "log-open" right
+  screenshot "artifacts/polishb/replay-log-1440.png"
+  tap "tour-replay-next"
+  clock +300
+  expect text "tut-who" == "Your Keep"
+  expect text "tut-line" == "Tap your Keep for your profile, stats and settings."
+  expect tree has "tut-arrow"
+  expect layout "tut-arrow" left >= layout "hud-th" right
+  expect layout "tut-arrow" top <= layout "hud-th" bottom
+  expect layout "tut-arrow" bottom >= layout "hud-th" top
+  screenshot "artifacts/polishb/replay-keep-1440.png"
+  tap "tour-replay-close"
+  expect tree missing "tut-bubble"
+
+test "Polish B: Get what's missing with no Crowns or Knowledge says where they come from (844)"
+  stored guideSeen true
+  stored village "v2|5000|0,0,0,0,21;1,0,5,20,20,0,0,0,0;2,6,7,7,7,0,0,0,0;3,7,2,12,7,0,0,0,0;4,1,2,16,16,0,0,0,0;5,3,8,25,16,0,0,0,0;11,11,1,30,20,0,0,0,0;12,12,2,8,30,0,0,0,0;13,13,1,9,32,0,0,0,0;14,15,2,30,10,0,0,0,0;15,5,1,34,30,0,0,0,0;16,16,1,20,34,0,0,0,0;17,17,1,25,34,0,0,0,0;18,18,1,2,2,0,0,0,0;19,19,1,5,40,0,0,0,0;20,19,2,7,40,0,0,0,0#4,3,1,2,0,1,1,61000#0,0#3,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0#500.500,250.100,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0#20000,260,3,2,0,1,20000,72000000,79200000,5#21,20001#9.10.30.1,10.11.30.2#12,19#2,1,1,1,1,1,1;1,60000,3660000#1;5000;0.15000;1#aaaaaaaa-0000-4000-8000-000000000001:lost_gold,aaaaaaaa-0000-4000-8000-000000000001:trap;300.100#350,1234;dragonknight.10#15,30@9000"
+  size 844x390
+  clock +700
+  expect state hud.gems == 0
+  expect state hud.knowledge == 0
+  tap "army-open"
+  clock +300
+  tap "train-fighter"
+  clock +300
+  tap "army-close"
+  clock +300
+  tap "world" drag 2 0 from 568 140
+  clock +300
+  expect state hud.selected.name == "Scholar's Hall"
+  tap "research"
+  clock +300
+  tap "research-start-balloon"
+  clock +300
+  expect tree has "get-window"
+  expect tree has "get-both-short"
+  expect tree missing "get-store"
+  expect text "get-where" == "Study in Anki for Knowledge; study chests give Crowns."
+  screenshot "artifacts/polishb/get-short-844.png"
+
+test "Polish B: offline, Settings says the village is saved on this device (844)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +500
+  clock data
+  clock +20000
+  clock data
+  clock +500
+  expect text "hud-name" == "📴 Offline"
+  tap "hud-th"
+  tap "profile-tab-settings"
+  clock +300
+  expect text "settings-saved-title" == "Your village is saved on this device"
+  screenshot "artifacts/polishb/settings-offline-844.png"
+
+test "Polish B: a Ready-made Try's toast stays off the base (844)"
+  stored guideSeen true
+  size 844x390
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +300
+  tap "preset-try-1"
+  clock +300
+  expect state hud.editing == true
+  expect tree has "toast"
+  expect layout "toast" top >= layout "edit-bar" bottom
+  expect layout "toast" bottom <= 86
+  screenshot "artifacts/polishb/try-toast-844.png"
+
+test "Polish B: a Ready-made Try's toast stays off the base (667)"
+  stored guideSeen true
+  size 667x375
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +300
+  tap "preset-try-1"
+  clock +300
+  expect state hud.editing == true
+  expect tree has "toast"
+  expect layout "toast" top >= layout "edit-bar" bottom
+  expect layout "toast" bottom <= 86
+  screenshot "artifacts/polishb/try-toast-667.png"
+
+test "Polish B: a Ready-made Try's toast stays off the base (1440)"
+  stored guideSeen true
+  size 1440x900
+  tap "play"
+  clock +500
+  tap "edit-open"
+  clock +300
+  tap "edit-layouts"
+  clock +300
+  tap "layouts-tab-ready"
+  clock +300
+  tap "preset-try-1"
+  clock +300
+  expect state hud.editing == true
+  expect tree has "toast"
+  expect layout "toast" top >= layout "edit-bar" bottom
+  expect layout "toast" bottom <= 116
+  screenshot "artifacts/polishb/try-toast-1440.png"

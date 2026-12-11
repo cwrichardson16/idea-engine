@@ -959,8 +959,12 @@ component Village
   // The bubble goes to the top while a big window fills the bottom (training); in the battle
   // it sits beside the deploy bar (bottom left), with no portrait.
   derive tutUp = false
+  // The bubble sits bottom right (portrait on its right) for Nell, and while the replay points at
+  // a bottom-left button (Attack, Army, Log) or the tour's last step reveals Attack (12.1), so
+  // Bram never covers what is meant (polish-b); else bottom left.
+  derive tutRight = replayOn ? ["raid-open", "army-open", "log-open"].includes(replayId) : (tutWho == "nell" or tutStep == "12.1")
   // Narrower beside the Build list (right) so it never covers the raised card.
-  derive tutWidth = tutTarget == "grass" ? (big ? "calc(100% - 360px)" : "calc(100% - 250px)") : tutTarget == "card" ? (big ? "calc(100% - 520px)" : "calc(100% - min(360px, 46%) - 24px)") : (big ? "min(760px, calc(100% - 40px))" : (tutTarget == "place" ? "calc(50% - 120px)" : "min(560px, calc(100% - 20px))"))
+  derive tutWidth = tutTarget == "grass" ? (big ? "calc(100% - 360px)" : "calc(100% - 250px)") : tutTarget == "card" ? (big ? "calc(100% - 520px)" : "calc(100% - min(360px, 46%) - 24px)") : (big ? "min(760px, calc(100% - 40px))" : (tutTarget == "place" ? "calc(50% - 120px)" : (tutRight and (replayOn or tutWho != "nell") ? "min(560px, calc(100% - 140px))" : "min(560px, calc(100% - 20px))")))
   // The portrait: hidden on a short phone when the bubble must stay small (training).
   derive tutPortrait = replayOn or not ((low and tutUp) or tutTarget == "grass")
   // Edit mode (BASE-EDIT-PLAN.md): the Layouts window, and the slot being renamed with its draft name.
@@ -1703,11 +1707,6 @@ component Village
     trainFinishOpen = false
     brewFinishOpen = false
 
-  // "Get what's missing"'s "Open the Store": that window goes, the Store opens on Crowns.
-  action getToStore
-    postMessage("getclose", "world")
-    storeAt("crowns")
-
   // "Are you sure?" before Crowns or Knowledge are spent (owner 2026-12-03 #7).
   // V-10: never "Are you sure?" for what can't be paid: say what is short at once.
   action askSure(cmd: string, cost: number, cur: string, what: string)
@@ -2157,10 +2156,10 @@ component Village
           // the first frame (wave 4: a bare "0" ring while the village loads).
           if not hud.raiding and not hud.editing and hud.town_hall > 0 and tutReveal >= 4
             column testId="hud-profile" z-index=(tutHi == "hud-profile" ? "21" : "auto") pointer-events=(replayOn or (tutLive and tutHi != "hud-profile") ? "none" : "auto") position="absolute" top="calc(env(safe-area-inset-top) + 8px)" left="calc(env(safe-area-inset-left) + 10px)" gap=6 scale=k transform-origin="top left"
-              if tutHi == "hud-profile"
-                TutArrow(at="below", big=big)
               // Batch B1: the ring and the name bar are one button: the Profile (and Settings).
-              button class=Press pointerdown=tapSfx press=openProfile testId="hud-th" aria-label=`Profile: My village, Keep level ${hud.town_hall}` aria-expanded=accountOpen display="flex" flex-direction="row" gap=0 align-items="center" padding=0 border-width=0 background-color="transparent" text-align="left"
+              // The replay's Keep stop points at it from its right (polish-b: under the whole
+              // column, the arrow pointed at Friends).
+              button class=Press pointerdown=tapSfx press=openProfile testId="hud-th" aria-label=`Profile: My village, Keep level ${hud.town_hall}` aria-expanded=accountOpen position="relative" display="flex" flex-direction="row" gap=0 align-items="center" padding=0 border-width=0 background-color="transparent" text-align="left"
                 box position="relative" width=56 height=56 flex-shrink=0 z-index=1
                   svg width=56 height=56 viewBox="0 0 56 56" aria-hidden=true position="absolute" left=0 top=0
                     circle cx=28 cy=28 r=26 fill="#24364f" stroke="#1b2433" stroke-width=2
@@ -2175,6 +2174,8 @@ component Village
                     box position="absolute" left=3 right=3 top=3 height=9 border-radius=6 background-color="#ffffff40"
                     // M-21/F-16: offline, the name bar says so (the village still plays and saves here).
                     text (offline ? "📴 Offline" : "My village") testId="hud-name" position="relative" font-size=17 text-shadow="0 1.5px 0.5px #0b1220"
+                if tutHi == "hud-profile"
+                  TutArrow(at="right", big=big)
               // The player's PvP trophies as the server holds them (players.trophies), the
               // same number as their row on the friends board; campaign stars are on the Campaign card.
               row testId="hud-trophies" gap=0 align-items="center"
@@ -2481,7 +2482,8 @@ component Village
             // Wave 4: the toast's own lane: under the top bar (clear of the shield) at home; with a
             // window open, along the bottom, clear of its title (beside the Build list, which is on
             // the right). One at a time: the world queues the rest.
-            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(anyWindow ? "auto" : (compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 96px)" : "calc(env(safe-area-inset-top) + 64px)"))) bottom=(anyWindow ? "calc(env(safe-area-inset-bottom) + 6px)" : "auto") left=(anyWindow and shopOpen ? "calc(env(safe-area-inset-left) + 12px)" : "50%") transform=(anyWindow and shopOpen ? "none" : "translateX(-50%)") max-width=(anyWindow ? (shopOpen ? (big ? "calc(100% - 516px)" : "calc(100% - 386px)") : "min(30rem, calc(100% - 40px))") : "min(30rem, calc(100% - 400px))") text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
+            // Edit mode (polish-b): one line, tucked under the edit bar, so it never wraps over the base.
+            text hud.toast testId="toast" aria-live="polite" position="absolute" top=(anyWindow ? "auto" : (hud.editing ? (big ? "calc(env(safe-area-inset-top) + 80px)" : "calc(env(safe-area-inset-top) + 52px)") : (compact ? "calc(env(safe-area-inset-top) + 200px)" : (big ? "calc(env(safe-area-inset-top) + 96px)" : "calc(env(safe-area-inset-top) + 64px)")))) bottom=(anyWindow ? "calc(env(safe-area-inset-bottom) + 6px)" : "auto") left=(anyWindow and shopOpen ? "calc(env(safe-area-inset-left) + 12px)" : "50%") transform=(anyWindow and shopOpen ? "none" : "translateX(-50%)") max-width=(anyWindow ? (shopOpen ? (big ? "calc(100% - 516px)" : "calc(100% - 386px)") : "min(30rem, calc(100% - 40px))") : (hud.editing ? "calc(100% - 40px)" : "min(30rem, calc(100% - 400px))")) width=(hud.editing and not anyWindow ? "max-content" : "auto") text-align="center" font-size=14 padding="5px 12px" z-index=20 pointer-events="none" border-radius=12 background-color="#1b2433d9" border-width=2 border-style="solid" border-color="#f3f6fa"
           // Batch B1 (owner 12-10): the Profile, from the Keep ring or the name bar. Its Profile tab
           // shows the village and study at a glance; its Settings tab is the old Settings window
           // (style B, owner 2026-12-03 #14: the account side and the restore side as two cards).
@@ -2528,7 +2530,7 @@ component Village
               if profileTab == "settings"
                 row testId="account" flex=1 min-height=0 overflow-y="auto" gap=(big ? 18 : (low ? 7 : 10)) padding=(big ? "20px 22px 22px" : (low ? "7px 10px 8px" : "9px 10px 10px")) align-items="stretch" flex-wrap="wrap"
                   column flex=1 min-width=(portrait ? "100%" : 0) gap=(big ? 12 : 6) padding=(big ? 16 : 10) border-radius=(big ? 20 : 14) background-color="#fffaf0" box-shadow=bCard()
-                    text "Your village is saved online" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
+                    text (offline ? "Your village is saved on this device" : "Your village is saved online") testId="settings-saved-title" font-family=bTitle() font-size=(big ? 21 : 15) line-height=1.1 color="#3d220c"
                     text "Playing on another phone or laptop? Get a code here, then type it there. The code works once." font-size=(big ? 14 : 11) color="#8a6a4a"
                     if hud.restore_code == ""
                       BButton(tid="make-code", kind="amber", h=(big ? 50 : 34), big=big, label="Get my restore code", press=send("restorecode"))
@@ -2812,7 +2814,7 @@ component Village
             box testId="tut-arrow-world" aria-hidden=true position="absolute" left=`${hud.tut.focus_x - 32}px` top=`${hud.tut.focus_y - 104}px` width=64 height=64 pointer-events="none" z-index=21
               TutArrow(at="above", big=big)
           if (tutShow and not ["defend", "home", "train", "trainfinish"].includes(tutTarget) and (tutLine != "" or tutPill != "")) or replayOn
-            row testId="tut-bubble" aria-live="polite" position="absolute" left=(tutWho == "nell" and not replayOn ? "auto" : (tutTarget == "grass" and not replayOn ? (big ? "calc(env(safe-area-inset-left) + 340px)" : "calc(env(safe-area-inset-left) + 232px)") : "calc(env(safe-area-inset-left) + 8px)")) right=(tutWho == "nell" and not replayOn ? "calc(env(safe-area-inset-right) + 8px)" : "auto") bottom=(tutUp ? "auto" : "calc(env(safe-area-inset-bottom) + 6px)") top=(tutUp ? "calc(env(safe-area-inset-top) + 6px)" : "auto") flex-direction=(tutWho == "nell" and not replayOn ? "row-reverse" : "row") align-items="flex-end" gap=(big ? 10 : 6) max-width=tutWidth z-index=25 pointer-events="none"
+            row testId="tut-bubble" aria-live="polite" position="absolute" left=(tutRight ? "auto" : (tutTarget == "grass" and not replayOn ? (big ? "calc(env(safe-area-inset-left) + 340px)" : "calc(env(safe-area-inset-left) + 232px)") : "calc(env(safe-area-inset-left) + 8px)")) right=(tutRight ? "calc(env(safe-area-inset-right) + 8px)" : "auto") bottom=(tutUp ? "auto" : "calc(env(safe-area-inset-bottom) + 6px)") top=(tutUp ? "calc(env(safe-area-inset-top) + 6px)" : "auto") flex-direction=(tutRight ? "row-reverse" : "row") align-items="flex-end" gap=(big ? 10 : 6) max-width=tutWidth z-index=25 pointer-events="none"
               if tutPortrait
                 box testId=(tutWho == "nell" and not replayOn ? "tut-nell" : "tut-bram") flex-shrink=0 width=(big ? 140 : (low ? 72 : 96)) height=(big ? 140 : (low ? 72 : 96)) border-radius="50%" overflow="hidden" box-sizing="border-box" border=(big ? "6px solid #8b8172" : "4px solid #8b8172") background-color="#cfc6b4" box-shadow="0 3px 0 #4d463c, 0 6px 14px #0007" animation=(tutWho == "nell" and not replayOn ? "TutSway 2.4s ease-in-out infinite" : "TutBob 1.8s ease-in-out infinite")
                   image (tutWho == "nell" and not replayOn ? "assets/portraits/looter.png" : "assets/icons/builder.png") width="100%" height="100%" object-fit="cover" aria-hidden=true
@@ -3395,12 +3397,11 @@ component Village
                       Icon(name="knowledge", size=(big ? 26 : 18))
                       text `${hud.offer.knowledge}` testId="get-knowledge-price"
                 text `You have ${fmt(hud.gems)} Crowns and ${fmt(hud.knowledge)} Knowledge.` font-size=(big ? 13 : 10) color="#8a6a4a"
-                // Both short: say so, and offer the Store.
+                // Both short: say so, and where more comes from (polish-b: "Open the Store" landed on
+                // Crowns, where nothing can be bought yet, and its Gold and Grain need Crowns or Knowledge too).
                 if hud.offer.reason == "" and hud.gems < hud.offer.gems and hud.knowledge < hud.offer.knowledge
                   text "Not enough Crowns or Knowledge for this." testId="get-both-short" font-size=(big ? 14 : 11) color="#c0392b" text-align="center"
-                  box width=(big ? 200 : 150)
-                    BButton(tid="get-store", kind="amber", h=(big ? 44 : 32), big=big, label="Open the Store", press=getToStore)
-                      text "Open the Store"
+                  text "Study in Anki for Knowledge; study chests give Crowns." testId="get-where" font-family=bTitle() font-size=(big ? 16 : 13) color="#6b430b" text-align="center" padding="0px 12px"
           // "Are you sure?" before Crowns or Knowledge are spent (owner 2026-12-03 #7), in style B.
           if sureCmd != "" and not hud.raiding
             box testId="sure-dim" position="absolute" top=0 left=0 right=0 bottom=0 background-color="#28190a80" z-index=9
