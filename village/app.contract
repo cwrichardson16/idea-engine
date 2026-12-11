@@ -545,6 +545,9 @@ shape View
 
 // Whole numbers with a space between thousands, like the target ("935 660").
 fn fmt(n: number): string = formatNumber(n, "decimal").replaceAll(",", " ").replaceAll(".", " ").replaceAll(" ", " ")
+// fmt with a no-break space between thousands, for a line that wraps: a number never splits
+// across lines (round-2 skeptic 12-10: "25" / "200 an hour." in the Store at 667).
+fn fmtNb(n: number): string = fmt(n).replaceAll(" ", " ")
 // The HUD's resource bars (V-01): whole numbers up to a million, then "6.0M"
 // (rounded down: never more than you have), so a bar's number never wraps.
 fn fmtBar(n: number): string = n >= 1000000 ? `${formatDecimal(floor(n / 100000), 1)}M` : fmt(n)
@@ -3066,7 +3069,7 @@ component Village
                         StoreCard(title="Pouch of Crowns", pic="pile-crowns-small", line="Crowns finish timers at once", big=big)
                         StoreCard(title="Chest of Crowns", pic="pile-crowns-large", line="Earn them free from study chests too", big=big)
                       if storeTab == "gold" or storeTab == "grain"
-                        text (storeTab == "gold" ? `Gold: ${fmt(hud.gold)} of ${fmt(hud.gold_cap)}. Your Mints make ${fmt(hud.gold_per_hour)} an hour.` : `Grain: ${fmt(hud.elixir)} of ${fmt(hud.elixir_cap)}. Your Farms grow ${fmt(hud.elixir_per_hour)} an hour.`) testId="store-res-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
+                        text (storeTab == "gold" ? `Gold: ${fmtNb(hud.gold)} of ${fmtNb(hud.gold_cap)}. Your Mints make ${fmtNb(hud.gold_per_hour)} an hour.` : `Grain: ${fmtNb(hud.elixir)} of ${fmtNb(hud.elixir_cap)}. Your Farms grow ${fmtNb(hud.elixir_per_hour)} an hour.`) testId="store-res-line" font-size=(big ? 15 : 12) line-height=1.3 color="#6b4a2e"
                         for res in [storeTab] key=res
                           for f in hud.fills.filter(x => x.res == res) key=f.id
                             FillCard(f=f, gems=hud.gems, knowledge=hud.knowledge, big=big, buyGems=askSure(`fill ${f.res} gems ${f.pct}`, f.price, "crowns", `${f.title}: +${fmt(f.n)} ${f.res}`), buyKnowledge=askSure(`fill ${f.res} knowledge ${f.pct}`, f.price, "knowledge", `${f.title}: +${fmt(f.n)} ${f.res}`))
