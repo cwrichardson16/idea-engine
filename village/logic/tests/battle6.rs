@@ -64,11 +64,11 @@ fn a_two_tile_gap_between_walls_is_closed_a_three_tile_gap_is_not() {
 /// Each outline run lies between a no-drop tile and a free one (or the map's
 /// edge), and every such side is drawn exactly once: one merged outline.
 fn check_outline(tiles: &[(i32, i32)], who: &str) {
-    let mut on = vec![false; (GRID * GRID) as usize];
+    let mut on = vec![false; (FIELD * FIELD) as usize];
     for &(x, z) in tiles {
-        on[(z * GRID + x) as usize] = true;
+        on[field_index(x, z)] = true;
     }
-    let at = |x: i32, z: i32| (0..GRID).contains(&x) && (0..GRID).contains(&z) && on[(z * GRID + x) as usize];
+    let at = |x: i32, z: i32| on_field(x, z) && on[field_index(x, z)];
     let mut drawn = std::collections::BTreeMap::new();
     for (along_x, line, first, n) in mask_outline(&mask_strips(tiles)) {
         assert!(n >= 1);
@@ -77,8 +77,8 @@ fn check_outline(tiles: &[(i32, i32)], who: &str) {
         }
     }
     let mut want = 0;
-    for line in 0..=GRID {
-        for k in 0..GRID {
+    for line in -STRIP..=GRID + STRIP {
+        for k in -STRIP..GRID + STRIP {
             for along_x in [true, false] {
                 let edge = if along_x { at(k, line) != at(k, line - 1) } else { at(line, k) != at(line - 1, k) };
                 let got = drawn.get(&(along_x, line, k)).copied().unwrap_or(0);

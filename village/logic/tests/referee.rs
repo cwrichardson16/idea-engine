@@ -148,3 +148,25 @@ fn a_surrendered_raid_replays_the_same() {
     assert!(out.destroyed > 0 && out.stars < 3, "{out:?}");
     println!("raid 3: {out:?}");
 }
+
+#[test]
+fn a_raid_dropped_only_in_the_strip_round_the_plot_replays_the_same() {
+    // Drop strip (owner 12-10): every troop and both spells land 1 to 3 tiles
+    // off the plot, on all four sides and a corner; none is refused.
+    let spell = TROOPS.len();
+    let taps = [
+        tap(0, -1, 10, 100.0),
+        tap(1, -3, 12, 100.0),
+        tap(2, 21, -2, 300.0),
+        tap(3, GRID + 2, 20, 100.0),
+        tap(4, GRID, 30, 100.0),
+        tap(5, 20, GRID + 1, 500.0),
+        tap(6, -3, -3, 200.0),
+        tap(spell, GRID + 2, 21, 1000.0),
+        tap(spell, -2, 18, 100.0),
+    ];
+    let out = record_and_replay(&keep5("1,1,1,1,1,1,1", "2;0;;1"), 3, &taps);
+    assert_eq!(out.refused, 0, "{out:?}");
+    assert!(out.destroyed > 0, "{out:?}");
+    println!("strip raid: {out:?}");
+}
