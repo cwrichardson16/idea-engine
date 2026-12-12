@@ -87,4 +87,40 @@ village-2d/sim/wasm/           alloc / call / out_len / dealloc
 village-2d/web/                PixiJS 8 + React + Tailwind
 ```
 
-The viewer is a parchment HUD (resources, Grown village / Keep 8, raid replay, Wall / Cannon / Mint / Lodge) over an isometric board. Sprites are procedural, bottom-anchored on the footprint's front corner, sorted by `x + z`. Pan is a drag on empty ground, wheel and pinch zoom, tap selects, drag places or moves through the wasm rules.
+The viewer is a parchment HUD over an isometric board. Sprites are bottom-anchored on the footprint's front corner and sorted by `x + z`. Pan is a drag on empty ground, wheel and pinch zoom.
+
+## Milestone 2 — real art, village HUD, Anki WebEngine
+
+Placeholder boxes are gone. `web/tools/pack-atlas.py` packs the painted buildings (`village/art/textures/paint_*.png`), the isometric icons for kinds that have no painting (walls, Ballista, Watchtower, Skyguard, traps, Roost), and the troop/hero portraits into `web/public/atlas.webp` (146 frames, 554,126 bytes). Trees are two painted sprites in that atlas. Grass is a warm checker, a river runs along the +x side, and each building has a grounded shadow. Pixi is created with `preference: ['webgl', 'canvas']`, so WebGL2 is tried first, then WebGL1, then canvas. WebGPU is not requested.
+
+The HUD (React + Tailwind) sits in a top bar and a bottom dock so controls do not overlap at 844×390 or 1440×812:
+
+- Top: Gold, Grain, Gems, Keep level, builders.
+- Build: every kind, live cost and count/limit from `catalog`. Tap enters placement; the footprint diamond is green or red from `can_place`. Confirm, Cancel, tap, or drag all call `Town::place`.
+- Tap a building: level and stats, Move (`can_move` / `move_to`), Upgrade (`upgrade`, cost and timer), Collect (`collect`) when it produces.
+- Army: housing, queue, and `train`.
+- Attack drops the trained army on legal tiles (`deploy`). Sample raid replays `raid.json`. End raid shows percent, stars, and loot. The sample raid's finish is still **100% and 3 stars**, matching `raid.expect.json`.
+
+New wasm ops (`catalog`, `inspect`, `upgrade`, `collect`, `army`, `train`, `raid_town`, `deploy`, `end_raid`) only call the existing `Town` and `Battle` methods. `cargo test --release` still passes, including the 18 game tests and the four raid-check byte matches (exit 0).
+
+### Anki Qt WebEngine (for Milestone 4)
+
+`village/anki-addon/stonehaven/addon.py` `open_village`: if config `village_in_anki` is not exactly true, or Qt is older than 6.3, it opens `core.GAME_URL` in the system browser. Otherwise `VillageWindow` loads that same URL in a non-modal `QWebEngineView` (about 1000×700), with its own `QWebEngineProfile` (`stonehaven-game-<profile>`, persistent cookies and storage under the add-on's `user_files`). The page's console is recorded via `javaScriptConsoleMessage`. The comment on `open_village` says no Anki WebEngine exposes WebGPU, so the current 3D game only shows "needs WebGPU" inside Anki.
+
+This viewer does not need WebGPU. Milestone 4 can point `GAME_URL` at a static host of `village-2d/web/dist` (http or https; Qt will not treat a random `file://` folder as a safe origin for wasm). The add-on's `setWebExports` only publishes `web/.*\.(png|ttf)` from the add-on package, so the game itself stays a URL, not files inside the add-on. No bridge calls exist yet; the page is just the URL.
+
+### Measurements (this milestone)
+
+| | |
+|---|---|
+| Wasm | **375,424 bytes**. Still no imports. Larger than Milestone 1 because catalog, inspect, upgrade, train, and deploy are linked. |
+| Cold load | `web/dist` **1,729,120 bytes raw**, **945,306 gzip**, including the atlas and the lazy WebGPU chunk. Under 2.5 MB raw. |
+| Atlas | 554,126 bytes, 146 frames. |
+| Wasm rebuild | **9.0 s** release wasm32, incremental. |
+| Tests | `cargo test --release` exit 0. `tsc --noEmit` clean. `npm run build` clean. |
+
+Screenshots: `shots/m2-grown-village-844.png`, `m2-keep8-busy-844.png`, `m2-shop-place-844.png`, `m2-mid-raid-844.png`, `m2-desktop-1440.png`.
+
+### Still for Milestone 3
+
+The village clock does not advance on its own, so builders do not finish and mines only collect what the save's clock already earned. Still unwired: spells and the Chapel, research, hero Lore, wall chains, the layout editor (`layout::Plan` is in the sim, the HUD is not), and a local save. Anki embedding is Milestone 4, not 3.

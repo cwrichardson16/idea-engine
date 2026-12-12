@@ -1,9 +1,9 @@
 import { Application, Container, Graphics, Sprite } from "pixi.js";
 import { depth, front, hits, iso, TILE_H, TILE_W, tileAt } from "./math";
-import { buildingTexture, SPRITE_SCALE, troopTexture } from "./sprites";
+import { buildingFrame, treeFrame, troopFrame } from "./sprites";
 import type { Building, Shot, Snap, Unit } from "../sim";
 
-export type Ghost = { kind: string; size: number; x: number; z: number; ok: boolean } | null;
+export type Ghost = { pic: string; size: number; x: number; z: number; ok: boolean } | null;
 
 type Handlers = {
   onTap: (x: number, z: number) => void;
@@ -15,6 +15,7 @@ export class Stage {
   private app: Application | null = null;
   private world = new Container();
   private ground = new Graphics();
+  private mark = new Graphics();
   private objects = new Container();
   private fx = new Graphics();
   private actors: Container[] = [];
@@ -31,19 +32,22 @@ export class Stage {
 
   constructor(private handlers: Handlers) {
     this.objects.sortableChildren = true;
-    this.world.addChild(this.ground, this.objects, this.fx);
+    this.world.addChild(this.ground, this.mark, this.objects, this.fx);
   }
 
   async mount(host: HTMLElement): Promise<void> {
     const app = new Application();
+    // WebGL2 first (Pixi tries 2, then 1). Canvas if the host has no WebGL —
+    // Anki's Qt WebEngine has no WebGPU. Never require WebGPU.
     await app.init({
       width: host.clientWidth,
       height: host.clientHeight,
-      background: 0x24312b,
+      background: 0x2c3824,
       antialias: true,
-      preference: "webgl",
+      preference: ["webgl", "canvas"],
       resolution: 1,
       autoDensity: true,
+      failIfMajorPerformanceCaveat: false,
     });
     host.appendChild(app.canvas);
     app.stage.addChild(this.world);
@@ -72,8 +76,14 @@ export class Stage {
   resize(): void {
     const host = this.app?.canvas.parentElement;
     if (!this.app || !host) return;
-    this.app.renderer.resize(host.clientWidth, host.clientHeight);
+    this.app.renderer.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight));
     if (!this.fitted) this.fit();
+  }
+
+  /** Reframe after the HUD dock opens or closes. */
+  refit(): void {
+    this.fitted = false;
+    this.fit();
   }
 
   setPlacing(on: boolean): void {
@@ -90,9 +100,12 @@ export class Stage {
     if (!g) {
       this.ghost?.destroy();
       this.ghost = null;
+      this.mark.clear();
       return;
     }
-    const tex = buildingTexture(g.kind, g.size, false);
+    const tex = buildingFrame(g.pic, 1);
+    if (!tex) return;
+    this.footprint(g.x, g.z, g.size, g.ok);
     if (!this.ghost) {
       this.ghost = new Sprite(tex);
       this.ghost.anchor.set(0.5, 1);
@@ -134,32 +147,57 @@ export class Stage {
     const snap = this.snap;
     if (!app || !snap) return;
     const grid = snap.grid;
-    const center = iso(grid / 2, grid / 2);
-    const worldW = grid * TILE_W;
-    const worldH = grid * TILE_H;
+    let minX = 0;
+    let minZ = 0;
+    let maxX = grid;
+    let maxZ = grid;
+    const visible = snap.buildings.filter((b) => !b.hidden);
+    if (snap.mode === "battle" && visible.length) {
+      minX = Math.min(...visible.map((b) => b.x)) - 4;
+      minZ = Math.min(...visible.map((b) => b.z)) - 4;
+      maxX = Math.max(...visible.map((b) => b.x + b.size)) + 4;
+      maxZ = Math.max(...visible.map((b) => b.z + b.size)) + 4;
+    }
+    const center = iso((minX + maxX) / 2, (minZ + maxZ) / 2);
+    const worldW = Math.max(TILE_W * 6, (maxX - minX) * TILE_W);
+    const worldH = Math.max(TILE_H * 6, (maxZ - minZ) * TILE_H);
     const scale = Math.min((app.screen.width - 16) / worldW, (app.screen.height - 16) / worldH);
     this.world.scale.set(Math.max(0.2, scale));
     this.world.position.set(app.screen.width / 2 - center.x * this.world.scale.x, app.screen.height / 2 - center.y * this.world.scale.y);
     this.fitted = true;
   }
 
+  private tile(g: Graphics, x: number, z: number, color: number, alpha = 1): void {
+    const a = iso(x, z);
+    const b = iso(x + 1, z);
+    const c = iso(x + 1, z + 1);
+    const d = iso(x, z + 1);
+    g.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color, alpha });
+  }
+
+  private footprint(x: number, z: number, size: number, ok: boolean): void {
+    this.mark.clear();
+    const a = iso(x, z);
+    const b = iso(x + size, z);
+    const c = iso(x + size, z + size);
+    const d = iso(x, z + size);
+    this.mark.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color: ok ? 0x3cba62 : 0xd64545, alpha: 0.42 });
+  }
+
   private paintGround(): void {
     const g = this.ground;
     g.clear();
-    // One polygon per tile. The plot is 44×44; the raid adds the 3-tile strip.
     const grid = this.snap?.grid ?? 44;
-    const lo = this.snap?.mode === "battle" ? -3 : 0;
-    const hi = grid + (this.snap?.mode === "battle" ? 3 : 0);
+    const lo = -4;
+    const hi = grid + 8;
     for (let z = lo; z < hi; z++) {
       for (let x = lo; x < hi; x++) {
-        const on = x >= 0 && z >= 0 && x < grid && z < grid;
-        const a = iso(x, z);
-        const b = iso(x + 1, z);
-        const c = iso(x + 1, z + 1);
-        const d = iso(x, z + 1);
+        const plot = x >= 0 && z >= 0 && x < grid && z < grid;
+        const river = x >= grid + 3 && x < grid + 7 && z >= -1 && z < grid + 1;
+        const apron = !plot && !river && x >= -2 && z >= -2 && x < grid + 2 && z < grid + 2;
         const alt = (x + z) % 2 === 0;
-        const color = !on ? 0x1e3328 : alt ? 0x8fbf86 : 0x7eb075;
-        g.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color, alpha: on ? 1 : 0.55 });
+        const color = river ? (alt ? 0x8ec4dc : 0x6aabc8) : plot ? (alt ? 0xdbe7ad : 0xc9d898) : apron ? 0xa9be78 : 0x243222;
+        this.tile(g, x, z, color, plot || river ? 1 : apron ? 0.95 : 1);
       }
     }
   }
@@ -175,19 +213,48 @@ export class Stage {
     for (const b of snap.buildings) {
       if (b.hidden) continue;
       const dead = b.alive === false;
-      const tex = buildingTexture(b.kind, b.size, dead);
+      const tex = buildingFrame(b.pic, b.level);
+      if (!tex) continue;
+      const at = front(b.x, b.z, b.size);
+      const shadow = new Graphics();
+      const mid = iso(b.x + b.size / 2, b.z + b.size / 2);
+      shadow.ellipse(mid.x, mid.y + 2, b.size * TILE_W * 0.34, b.size * TILE_H * 0.22).fill({ color: 0x3a4428, alpha: dead ? 0.15 : 0.32 });
+      shadow.zIndex = depth(b.x, b.z, b.size) - 1;
+      this.objects.addChild(shadow);
       const s = new Sprite(tex);
       s.anchor.set(0.5, 1);
-      const at = front(b.x, b.z, b.size);
       s.position.set(at.x, at.y);
       s.width = b.size * TILE_W;
       s.height = (tex.height / tex.width) * s.width;
       s.zIndex = depth(b.x, b.z, b.size);
-      if (snap.mode === "town" && b.id === this.selected) s.tint = 0xffe08a;
+      if (dead) s.tint = 0x8a8478;
+      else if (snap.mode === "town" && b.id === this.selected) s.tint = 0xfff4dc;
       this.objects.addChild(s);
       if (snap.mode === "battle" && b.alive && b.maxHp && b.hp != null && b.hp < b.maxHp) {
-        this.bar(at.x, at.y - s.height - 4, b.hp / b.maxHp, b.size * TILE_W * 0.7, s.zIndex + 1);
+        this.bar(at.x, at.y - s.height * 0.72, b.hp / b.maxHp, Math.max(18, b.size * TILE_W * 0.55), s.zIndex + 1);
       }
+    }
+    this.paintTrees();
+  }
+
+  private paintTrees(): void {
+    const grid = this.snap?.grid ?? 44;
+    let n = 0;
+    const spots: [number, number][] = [];
+    for (let i = -1; i <= grid; i += 4) {
+      spots.push([-2, i], [grid + 1, i], [i, -3], [i, grid + 2]);
+    }
+    for (const [x, z] of spots) {
+      const tex = treeFrame(n++);
+      if (!tex) continue;
+      const s = new Sprite(tex);
+      s.anchor.set(0.5, 1);
+      const at = front(x, z, 1);
+      s.position.set(at.x, at.y);
+      s.width = TILE_W * 1.35;
+      s.height = (tex.height / tex.width) * s.width;
+      s.zIndex = depth(x, z, 1);
+      this.objects.addChild(s);
     }
   }
 
@@ -204,18 +271,22 @@ export class Stage {
   }
 
   private drawUnit(u: Unit): void {
-    const tex = troopTexture(u.troop, u.dir, u.alive ? u.act : "dead");
+    const tex = troopFrame(u.troop, u.hero);
+    if (!tex) return;
     const s = new Sprite(tex);
     s.anchor.set(0.5, 1);
-    s.scale.set(SPRITE_SCALE);
     const at = iso(u.x / 1000, u.z / 1000);
-    const bob = u.act === "walk" && u.alive ? Math.sin(performance.now() / 90 + u.i) * 1.5 : 0;
-    s.position.set(at.x, at.y + bob);
+    const h = u.alive ? (u.act === "attack" ? 46 : 40) : 22;
+    s.height = h;
+    s.width = (tex.width / tex.height) * h;
+    if (u.dir >= 1 && u.dir <= 3) s.scale.x = -Math.abs(s.scale.x);
+    if (!u.alive) s.tint = 0x9a9288;
+    s.position.set(at.x, at.y);
     s.zIndex = depth(u.x / 1000, u.z / 1000, 0.2);
     this.objects.addChild(s);
     this.actors.push(s);
     if (u.alive && u.hp < u.maxHp) {
-      const bar = this.bar(at.x, at.y - 28, u.hp / Math.max(1, u.maxHp), 22, s.zIndex + 1);
+      const bar = this.bar(at.x, at.y - h - 3, u.hp / Math.max(1, u.maxHp), 22, s.zIndex + 1);
       this.actors.push(bar);
     }
   }
@@ -233,7 +304,6 @@ export class Stage {
     const g = this.fx;
     g.clear();
     const now = performance.now();
-    if (this.snap?.mode === "battle") this.paintUnits();
     for (const item of this.shots) {
       const life = Math.max(1, item.shot.ticks * 33);
       const t = Math.min(1, (now - item.born) / life);

@@ -8,10 +8,10 @@ use serde_json::{json, Value};
 use crate::battle::{Battle, Plan, BATTLE_TICKS, SCOUT_TICKS};
 use crate::dir8;
 use crate::door::{self, raid_from_json};
-use crate::economy::{Kind, Town, Troop, GRID, TROOPS};
+use crate::economy::{Kind, Res, Town, Troop, GRID, KINDS, TROOPS};
 use crate::heroes::HEROES;
 use crate::referee::{self, Act, Raid, MAX_STEPS};
-use crate::screens::pic;
+use crate::screens::{self, pic};
 
 struct Session {
     town: Town,
@@ -21,6 +21,9 @@ struct Session {
     steps: u32,
     next: usize,
     refused: u32,
+    /// A raid the player is dropping into (loot is credited on End). A sample
+    /// replay is not live: it only checks the referee.
+    live: bool,
 }
 
 impl Default for Session {
@@ -33,6 +36,7 @@ impl Default for Session {
             steps: 0,
             next: 0,
             refused: 0,
+            live: false,
         }
     }
 }
@@ -60,6 +64,7 @@ fn dispatch(s: &mut Session, text: &str) -> String {
                     s.now = now;
                     s.battle = None;
                     s.raid = None;
+                    s.live = false;
                     snapshot(s)
                 }
                 Err(e) => json!({"error": e}).to_string(),
@@ -125,6 +130,7 @@ fn dispatch(s: &mut Session, text: &str) -> String {
                     s.steps = 0;
                     s.next = 0;
                     s.refused = 0;
+                    s.live = false;
                     s.town = Town::new();
                     frame(s)
                 }
@@ -138,6 +144,72 @@ fn dispatch(s: &mut Session, text: &str) -> String {
             frame(s)
         }
         "bench" => bench_report(),
+        "catalog" => catalog(s),
+        "inspect" => {
+            let id = v.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+            inspect(s, id)
+        }
+        "upgrade" => {
+            let id = v.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+            match s.town.upgrade(id, s.now) {
+                Ok(()) => tagged(snapshot(s), true, None),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "collect" => {
+            let id = v.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let n = s.town.collect(id, s.now);
+            let mut snap: Value = serde_json::from_str(&snapshot(s)).unwrap();
+            snap["ok"] = json!(true);
+            snap["collected"] = json!(n);
+            snap.to_string()
+        }
+        "army" => army(s),
+        "train" => {
+            let key = v.get("troop").and_then(Value::as_str).unwrap_or("");
+            let Some(t) = Troop::from_key(key) else {
+                return json!({"ok": false, "error": "unknown troop"}).to_string();
+            };
+            match s.town.train(t, s.now) {
+                Ok(()) => tagged(army(s), true, None),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "raid_town" => {
+            let plan = plan_of(&s.town, s.now);
+            let mut army = s.town.army.clone();
+            if army.len() < TROOPS.len() {
+                army.resize(TROOPS.len(), 0);
+            }
+            if army.iter().all(|n| *n == 0) {
+                return json!({"ok": false, "error": "No troops trained"}).to_string();
+            }
+            let mut b = Battle::on(&plan, army, 0);
+            b.troop_levels = s.town.troop_levels.clone();
+            s.battle = Some(b);
+            s.raid = Some(Raid::default());
+            s.steps = 0;
+            s.next = 0;
+            s.refused = 0;
+            s.live = true;
+            frame(s)
+        }
+        "deploy" => {
+            let key = v.get("troop").and_then(Value::as_str).unwrap_or("fighter");
+            let Some(t) = Troop::from_key(key) else {
+                return json!({"ok": false, "error": "unknown troop"}).to_string();
+            };
+            let x = v.get("x").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let z = v.get("z").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let Some(b) = s.battle.as_mut() else {
+                return json!({"ok": false, "error": "no battle"}).to_string();
+            };
+            match b.deploy(t, x, z) {
+                Ok(()) => frame(s),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "end_raid" => end_raid(s),
         other => json!({"error": format!("unknown op {other}")}).to_string(),
     }
 }
@@ -181,7 +253,9 @@ fn snapshot(s: &Session) -> String {
                 "x": b.x,
                 "z": b.z,
                 "size": b.kind.size(),
+                "name": b.kind.name(),
                 "busy": b.busy(),
+                "collect": b.waiting(s.now),
             })
         })
         .collect();
@@ -191,6 +265,9 @@ fn snapshot(s: &Session) -> String {
         "grain": s.town.elixir,
         "gems": s.town.gems,
         "knowledge": s.town.knowledge,
+        "keep": s.town.town_hall_level(),
+        "builders": s.town.builders(),
+        "buildersBusy": s.town.builders_busy(),
         "grid": GRID,
         "now": s.now,
         "buildings": buildings,
@@ -367,6 +444,154 @@ pub fn bench_report() -> String {
         "scout_ticks": SCOUT_TICKS,
     })
     .to_string()
+}
+
+fn res_key(r: Res) -> &'static str {
+    match r {
+        Res::Gold => "gold",
+        Res::Elixir => "grain",
+        Res::Gems => "gems",
+    }
+}
+
+fn tagged(body: String, ok: bool, err: Option<&str>) -> String {
+    let mut v: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+    v["ok"] = json!(ok);
+    if let Some(e) = err {
+        v["error"] = json!(e);
+    }
+    v.to_string()
+}
+
+fn catalog(s: &Session) -> String {
+    let th = s.town.town_hall_level();
+    let kinds: Vec<Value> = KINDS
+        .iter()
+        .copied()
+        .map(|k| {
+            let (r, n) = s.town.price(k);
+            let err = s.town.can_buy(k).err();
+            json!({
+                "kind": k.key(),
+                "name": k.name(),
+                "pic": pic(k),
+                "size": k.size(),
+                "res": res_key(r),
+                "cost": n,
+                "count": s.town.count(k),
+                "max": k.max_count(th),
+                "ok": err.is_none(),
+                "error": err.unwrap_or_default(),
+            })
+        })
+        .collect();
+    json!({"kinds": kinds}).to_string()
+}
+
+fn inspect(s: &Session, id: u32) -> String {
+    let Some(b) = s.town.get(id) else {
+        return json!({"error": "No such building"}).to_string();
+    };
+    let next = b.level.saturating_add(1);
+    let (res, cost, secs) = if next <= b.kind.max_level() {
+        let (r, n) = b.kind.cost(next);
+        (res_key(r), n, b.kind.build_secs(next))
+    } else {
+        ("", 0, 0)
+    };
+    let stats: Vec<Value> = screens::info_rows(b.kind, b.level.max(1))
+        .into_iter()
+        .take(3)
+        .map(|row| json!({"label": row.label, "now": row.now, "next": row.next}))
+        .collect();
+    json!({
+        "id": id,
+        "name": b.kind.name(),
+        "kind": b.kind.key(),
+        "pic": pic(b.kind),
+        "level": b.level,
+        "maxLevel": b.kind.max_level_at(s.town.town_hall_level()),
+        "busy": b.busy(),
+        "collect": b.waiting(s.now),
+        "action": screens::action(b.kind),
+        "upgradeRes": res,
+        "upgradeCost": cost,
+        "upgradeSecs": secs,
+        "upgradeLeft": if b.busy() { crate::duration(b.done_at.saturating_sub(s.now) / 1000) } else { String::new() },
+        "upgradeError": s.town.can_upgrade(id).err().unwrap_or_default(),
+        "stats": stats,
+    })
+    .to_string()
+}
+
+fn army(s: &Session) -> String {
+    let troops: Vec<Value> = TROOPS
+        .iter()
+        .copied()
+        .map(|t| {
+            json!({
+                "key": t.key(),
+                "name": t.name(),
+                "have": s.town.trained(t),
+                "housing": t.housing(),
+                "cost": s.town.train_cost(t),
+                "secs": t.train_secs(),
+                "ok": s.town.can_train(t).is_ok(),
+                "error": s.town.can_train(t).err().unwrap_or_default(),
+            })
+        })
+        .collect();
+    let queue: Vec<Value> = screens::queue_rows(&s.town, s.now)
+        .into_iter()
+        .map(|r| json!({"key": r.key, "name": r.name, "count": r.count, "left": r.left, "pct": r.pct}))
+        .collect();
+    json!({
+        "cap": s.town.housing_cap(),
+        "used": s.town.housing_used(),
+        "troops": troops,
+        "queue": queue,
+    })
+    .to_string()
+}
+
+fn plan_of(town: &Town, now: u64) -> Vec<Plan> {
+    let stores = town.buildings.iter().filter(|b| b.kind == Kind::GoldStorage && b.level > 0).count().max(1) as u32;
+    let granaries = town.buildings.iter().filter(|b| b.kind == Kind::ElixirStorage && b.level > 0).count().max(1) as u32;
+    town.buildings
+        .iter()
+        .filter(|b| b.level > 0)
+        .map(|b| {
+            let (g, e) = match b.kind {
+                Kind::TownHall => {
+                    let (hg, he) = b.kind.holds(b.level);
+                    (hg.min(town.gold).min(2_000), he.min(town.elixir).min(2_000))
+                }
+                Kind::GoldStorage => (town.gold / stores, 0),
+                Kind::ElixirStorage => (0, town.elixir / granaries),
+                Kind::GoldMine => (b.waiting(now).max(40), 0),
+                Kind::ElixirCollector => (0, b.waiting(now).max(40)),
+                _ => (0, 0),
+            };
+            Plan { kind: b.kind, level: b.level, x: b.x, z: b.z, gold: g, elixir: e }
+        })
+        .collect()
+}
+
+fn end_raid(s: &mut Session) -> String {
+    let Some(b) = s.battle.take() else {
+        return snapshot(s);
+    };
+    let (percent, stars, gold, grain) = (b.percent(), b.stars(), b.gold, b.elixir);
+    if s.live {
+        let (gc, ec) = s.town.caps();
+        s.town.gold = s.town.gold.saturating_add(gold).min(gc.max(s.town.gold));
+        s.town.elixir = s.town.elixir.saturating_add(grain).min(ec.max(s.town.elixir));
+    }
+    s.raid = None;
+    s.live = false;
+    let mut snap: Value = serde_json::from_str(&snapshot(s)).unwrap();
+    snap["result"] = json!({"percent": percent, "stars": stars, "gold": gold, "grain": grain});
+    snap.to_string()
 }
 
 fn bench_frame(b: &Battle) -> String {

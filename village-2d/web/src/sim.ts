@@ -1,12 +1,14 @@
 export type Building = {
   id?: number;
   kind: string;
+  name?: string;
   pic: string;
   level: number;
   x: number;
   z: number;
   size: number;
   busy?: boolean;
+  collect?: number;
   hp?: number;
   maxHp?: number;
   alive?: boolean;
@@ -44,6 +46,9 @@ export type TownSnap = {
   grain: number;
   gems: number;
   knowledge: number;
+  keep?: number;
+  builders?: number;
+  buildersBusy?: number;
   grid: number;
   now: number;
   buildings: Building[];
