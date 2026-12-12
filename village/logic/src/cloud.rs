@@ -255,6 +255,12 @@ fn town_of(text: &str) -> &str {
 
 /// One tick: read an answer, then send the next request if one is due.
 pub fn step(w: &mut World, net: &str) {
+    // The full-base preview is a session view. Don't fetch, apply or upload
+    // while it is on: a cloud save would replace the preview, and an upload
+    // would write it over the player's village.
+    if w.try_resource::<crate::FullBaseDemo>().is_some_and(|d| d.on) {
+        return;
+    }
     let now = now_ms(w);
     if !w.resource::<Ui>().loaded {
         // Onboarding A: before the game is entered only the title's restore code goes

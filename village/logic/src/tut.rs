@@ -57,7 +57,7 @@ pub const DEFEND_FADE_TICKS: u32 = 21;
 /// view, never closer than `DEFEND_ZOOM_MIN` (onboarding_c.rs checks the
 /// Ballista and every thief stay on a phone's screen).
 pub const DEFEND_ZOOM: f32 = 0.7;
-pub const DEFEND_ZOOM_MIN: f32 = 0.35;
+pub const DEFEND_ZOOM_MIN: f32 = 0.32;
 
 /// The thieves are scrawny (C2 proof 1 tuning, inside the defence only; the
 /// Ballista's own stats are never touched): each lands with this share of a

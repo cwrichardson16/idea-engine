@@ -560,13 +560,13 @@ fn picking_follows_the_camera_when_panned_and_zoomed() {
     let panned = CamView { pan_x: 5.0, pan_z: -3.0, ..CamView::home() };
     assert_eq!(tile_at(view, view / 2.0, &panned), Some((home.0 + 5, home.1 - 3)));
     // The look point slides with the zoom (9.5 tiles per unit on each axis:
-    // about five tiles back at ZOOM_MIN) and picking follows it.
+    // six tiles back at ZOOM_MIN 0.38) and picking follows it.
     let close = CamView { zoom: ZOOM_MIN, ..CamView::home() };
-    assert_eq!(tile_at(view, view / 2.0, &close), Some((home.0 - 5, home.1 - 5)));
+    assert_eq!(tile_at(view, view / 2.0, &close), Some((home.0 - 6, home.1 - 6)));
     // Zoomed in, the same screen offset covers fewer tiles.
     let off = Vec2::new(900.0, 378.0);
     let far_x = tile_at(view, off, &CamView::home()).unwrap().0 - home.0;
-    let near_x = tile_at(view, off, &close).unwrap().0 - (home.0 - 5);
+    let near_x = tile_at(view, off, &close).unwrap().0 - (home.0 - 6);
     assert!(near_x < far_x, "{near_x} < {far_x}");
 }
 
@@ -927,7 +927,7 @@ fn in_a_raid_only_the_ballistas_crossbow_turns() {
         let now: Vec<(Entity, Transform)> = w
             .query::<&Mesh>()
             .iter()
-            .filter(|(_, m)| matches!(m, Mesh::Asset(n) if n == "ballista_base.model"))
+            .filter(|(_, m)| matches!(m, Mesh::Asset(n) if n == "kit_cannon_base.model"))
             .map(|(e, _)| (e, *w.get::<Transform>(e).unwrap()))
             .collect();
         for (e, t) in now {
@@ -942,7 +942,8 @@ fn in_a_raid_only_the_ballistas_crossbow_turns() {
         for t in f.turrets.iter().filter(|t| b.targets[t.index as usize].kind == Kind::Cannon) {
             frames += 1;
             assert_eq!(t.parts.len(), 1);
-            assert_eq!(mesh(&sim, t.parts[0]), Some(Mesh::asset("ballista_top.model")), "frame {frame}: the turret turns something other than the crossbow");
+            let top = mesh(&sim, t.parts[0]);
+            assert!(matches!(&top, Some(Mesh::Asset(n)) if n.starts_with("kit_cannon_") && n != "kit_cannon_base.model"), "frame {frame}: the turret turns {top:?}");
             if yaws.iter().all(|y| (y - t.yaw).abs() > 0.2) {
                 yaws.push(t.yaw);
             }

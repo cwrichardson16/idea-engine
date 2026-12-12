@@ -12,9 +12,10 @@ fn the_footman_runs_at_his_own_rate_and_no_other_troop_changes() {
     assert_eq!(clips[1], "Run");
     let rate = walk_rate(model, scale);
     assert!((rate - 1.2 * FOOTMAN_RUN_SCALE / scale).abs() < 1e-6);
-    assert!((rate - 0.675).abs() < 1e-3, "at scale 1.6 the Run plays at 0.675, got {rate}");
+    let drawn = 1.6 * village_logic::fight::PHONE_READ;
+    assert!((rate - 1.2 * FOOTMAN_RUN_SCALE / drawn).abs() < 1e-3, "at scale {drawn} the Run plays slower, got {rate}");
     // Ground swept per second by his feet, against the old 1.2 rate: 1.2 / 0.675 ≈ 1.78 too fast before.
-    assert!((1.2 / rate - 1.6 / 0.9).abs() < 1e-3);
+    assert!((1.2 / rate - drawn / FOOTMAN_RUN_SCALE).abs() < 1e-3);
     for t in TROOPS.iter().copied().filter(|&t| t != Troop::Fighter) {
         let (m, s, _) = troop_look(t);
         assert_eq!(walk_rate(m, s), 1.2, "{t:?}'s walk changed");

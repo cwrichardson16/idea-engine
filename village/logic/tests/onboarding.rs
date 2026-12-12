@@ -123,7 +123,8 @@ fn a_kept_village_loads_untouched_by_the_title_rule() {
 fn the_title_drift_moves_the_camera_and_play_brings_it_home() {
     let mut sim = new_sim();
     sim.viewport(844.0, 390.0);
-    sim.run(500.0);
+    // The wide phone eases from the authored zoom to its closer framing.
+    sim.run(4_000.0);
     let home = sim.world().require::<Transform>("camera").position;
     sim.post("drift on");
     sim.run(8_000.0);

@@ -310,8 +310,8 @@ fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
     let mesh = |sim: &Sim<Village>, e: Entity| sim.world().get::<Mesh>(e).map(|m| m.clone());
     let at = |sim: &Sim<Village>, e: Entity| sim.world().get::<Transform>(e).map(|t| *t).unwrap();
     let (base, top) = halves(&sim);
-    assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")));
-    assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")));
+    assert_eq!(mesh(&sim, base), Some(Mesh::asset("kit_cannon_base.model")));
+    assert_eq!(mesh(&sim, top), Some(Mesh::asset("kit_cannon_1.model")));
     let (b0, t0) = (at(&sim, base), at(&sim, top));
     assert_eq!((b0.position, b0.scale), (t0.position, t0.scale), "the two halves are drawn at one transform");
     sim.post("tut defend");
@@ -319,8 +319,8 @@ fn only_the_ballistas_crossbow_turns_its_platform_stays_put() {
     for frame in 0..(10 * 30) {
         sim.run(1000.0 / 30.0);
         let (base, top) = halves(&sim);
-        assert_eq!(mesh(&sim, base), Some(Mesh::asset("ballista_base.model")), "frame {frame}");
-        assert_eq!(mesh(&sim, top), Some(Mesh::asset("ballista_top.model")), "frame {frame}");
+        assert_eq!(mesh(&sim, base), Some(Mesh::asset("kit_cannon_base.model")), "frame {frame}");
+        assert_eq!(mesh(&sim, top), Some(Mesh::asset("kit_cannon_1.model")), "frame {frame}");
         assert_eq!(at(&sim, base), b0, "frame {frame}: the platform moved or turned");
         let w = sim.world();
         if let Some(t) = w.resource::<Fight>().turrets.first() {

@@ -21,11 +21,12 @@ pub const FOREST: f32 = 52.0 * S;
 /// owner 12-10): it was 17.9 S, which put water on the strip.
 pub const RIVER_X: f32 = 19.7 * S;
 
-pub const SKY: &str = "#a9c4de";
+pub const SKY: &str = "#8ec4ef";
 /// Where the haze starts and where it hides everything, in metres from the
 /// camera on a landscape screen; an upright phone's camera stands `fit`
-/// times further back, and its haze with it (`fog_for`).
-pub const FOG: [f32; 2] = [68.0 * S, 150.0 * S];
+/// times further back, and its haze with it (`fog_for`). Far enough that the
+/// village sits in clear daylight; the old 68 m start washed the plot grey-teal.
+pub const FOG: [f32; 2] = [120.0 * S, 220.0 * S];
 
 /// The haze for a camera standing `fit` times further back.
 pub fn fog_for(w: &mut World, fit: f32) {
@@ -34,15 +35,14 @@ pub fn fog_for(w: &mut World, fit: f32) {
         f.linear = Some([FOG[0] * fit, FOG[1] * fit]);
     }
 }
-// Soft mint-sage grass, muted brown cliffs, a calm blue river with thin
-// banks (art-review-r1: target grass ~#8fcb9b, cliffs ~#8d6a4f, river ~#4f9fe0).
-const GRASS: &str = "#a0d2ad";
+// Sunlit lawn, not the old mint that went grey-teal under the cool fill.
+const GRASS: &str = "#b6d47a";
 /// The buildable square, its alternate tiles, and its soft edge.
-const GRASS_BUILD: &str = "#a9d8b4";
-const PLOT_CHECK: &str = "#afdbb9";
-const PLOT_EDGE: &str = "#a5d5b0";
+const GRASS_BUILD: &str = "#c0dc88";
+const PLOT_CHECK: &str = "#c6e292";
+const PLOT_EDGE: &str = "#b7d67e";
 /// Ground under the forest: darker, so the distance reads as woodland.
-const FOREST_FLOOR: &str = "#7fb08e";
+const FOREST_FLOOR: &str = "#7ea85a";
 const BANK: &str = "#c9dfb4";
 const WATER: &str = "#4f9fe0";
 
@@ -76,15 +76,15 @@ pub fn river_x(z: f32) -> f32 {
 pub fn environment(w: &mut World) {
     w.insert_resource(Environment {
         background: None,
-        zenith: [0.95, 0.9, 0.82],
-        horizon: [0.07, 0.3, 0.66],
-        ground: [0.6, 0.79, 0.94],
-        ambient: 0.62,
+        zenith: [0.45, 0.72, 0.96],
+        horizon: [0.55, 0.74, 0.95],
+        ground: [0.98, 0.86, 0.62],
+        ambient: 0.48,
         sun_disc: 0.0,
-        exposure: 0.92,
+        exposure: 1.06,
         tone_mapping: ToneMapping::None,
         fog: Some(Fog {
-            color: Some(Color::hex("#a7c9e3")),
+            color: Some(Color::hex("#f6e6c4")),
             density: 0.0,
             height_falloff: 0.0,
             linear: Some(FOG),
@@ -112,13 +112,13 @@ pub fn environment(w: &mut World) {
         "sun",
         (
             Transform::at(-12.0, 34.0, 27.0).looking_at(Vec3::ZERO, Vec3::Y),
-            DirectionalLight { color: [1.0, 0.953, 0.875], illuminance: 10000.0, shadows: true },
+            DirectionalLight { color: [1.0, 0.93, 0.78], illuminance: 16000.0, shadows: true },
         ),
     );
-    // A cool fill from the other side keeps shadowed faces soft, not black.
+    // A warm fill, so a shadowed face stays sand-coloured instead of teal.
     w.spawn((
         Transform::at(26.0, 16.0, -8.0).looking_at(Vec3::ZERO, Vec3::Y),
-        DirectionalLight { color: [0.85, 0.88, 1.0], illuminance: 1800.0, shadows: false },
+        DirectionalLight { color: [1.0, 0.94, 0.84], illuminance: 700.0, shadows: false },
     ));
 }
 

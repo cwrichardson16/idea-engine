@@ -80,7 +80,7 @@ fn asset_budget() {
 fn the_footman_has_every_clip_it_plays() {
     let sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
     let (model, scale, played) = fight::troop_look(Troop::Fighter);
-    assert_eq!((model, scale), (fight::FOOTMAN_MODEL, 1.6));
+    assert_eq!((model, scale), (fight::FOOTMAN_MODEL, 1.6 * fight::PHONE_READ));
     let (_, m) = sim.presentation_models().find(|(n, _)| *n == model).expect("the Footman's model loads before setup");
     let mut clips: Vec<&str> = m.clips.iter().map(|c| c.name.as_str()).collect();
     clips.sort();

@@ -165,19 +165,20 @@ fn labels_sit_over_each_painting() {
     }
 }
 
-/// The village draws painted kinds through their cards: the Keep's `Mesh`
-/// names its card, which `Game::present` registers and whose texture loads.
+/// The Keep draws its chunky model and stays there. A painted neighbour (the
+/// Farm) still swaps to its card, which `Game::present` registers.
 #[test]
 fn the_keep_draws_its_card() {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
-    // Past its stand-in's first frames (`Shown::swaps`).
+    // Past a painting's stand-in (`Shown::swaps`).
     sim.run(300.0);
     let names: Vec<String> = sim.world().query::<&Mesh>().iter().filter_map(|(_, m)| if let Mesh::Asset(n) = m { Some(n.clone()) } else { None }).collect();
-    let keep = paint::model_name(Kind::TownHall, 1).unwrap();
-    assert!(names.contains(&keep), "the Keep draws {keep}: {names:?}");
-    assert!(!names.iter().any(|n| n.starts_with("keep_")), "no 3D keep left: {names:?}");
+    assert!(names.iter().any(|n| n == "kit_keep_1.model"), "the Keep draws its kit model: {names:?}");
+    assert!(!names.iter().any(|n| n.starts_with("paint_keep")), "the Keep does not swap to a painting: {names:?}");
+    let farm = paint::model_name(Kind::ElixirCollector, 1).unwrap();
+    assert!(names.contains(&farm), "the Farm still draws {farm}");
     let built: Vec<&str> = sim.presentation_models().map(|(n, _)| n).collect();
-    assert!(built.contains(&keep.as_str()), "present built {keep}: {built:?}");
+    assert!(built.contains(&farm.as_str()), "present built {farm}: {built:?}");
 }
 
 /// Every painting has its tap silhouette, the size of its texture in cells,
@@ -260,10 +261,10 @@ fn a_tap_on_the_top_of_the_keeps_painting_selects_the_keep() {
 fn a_painting_stands_in_with_its_model_and_keeps_its_entity_when_redrawn() {
     let mut sim: Sim<Village> = exact_game::sim_with_art!(Options::default()).unwrap();
     sim.viewport(VIEW.x, VIEW.y);
-    let card = paint::model_name(Kind::TownHall, 1).unwrap();
+    let card = paint::model_name(Kind::ElixirCollector, 1).unwrap();
     let keep_entity = |sim: &Sim<Village>| {
         let w = sim.world();
-        let d = w.resource::<Shown>().buildings.iter().find(|d| w.resource::<economy::Town>().get(d.id).is_some_and(|b| b.kind == Kind::TownHall)).map(|d| d.parts[0]);
+        let d = w.resource::<Shown>().buildings.iter().find(|d| w.resource::<economy::Town>().get(d.id).is_some_and(|b| b.kind == Kind::ElixirCollector)).map(|d| d.parts[0]);
         d.map(|e| (e, w.get::<Mesh>(e).map(|m| if let Mesh::Asset(n) = &*m { n.clone() } else { String::new() }).unwrap_or_default()))
     };
     let mut seen = Vec::new();
@@ -274,13 +275,17 @@ fn a_painting_stands_in_with_its_model_and_keeps_its_entity_when_redrawn() {
         }
     }
     let first = seen.first().expect("the Keep drawn").clone();
-    assert!(first.1.starts_with("keep_"), "first its 3D model: {seen:?}");
+    assert!(first.1.starts_with("farm"), "first its 3D model: {seen:?}");
     let last = seen.last().unwrap().clone();
     assert_eq!((last.0, last.1.as_str()), (first.0, card.as_str()), "then its painting, same entity: {seen:?}");
     // Selected: redrawn (a new signature), the same entity, its painting at once.
-    let (at, id, _) = over_keep(&sim, 0.5);
+    let farm_b = sim.world().resource::<economy::Town>().buildings.iter().find(|b| b.kind == Kind::ElixirCollector).unwrap().clone();
+    let half = GRID as f32 / 2.0;
+    let s = farm_b.kind.size() as f32;
+    let c = Vec3::new(farm_b.x as f32 + s / 2.0 - half, 0.5, farm_b.z as f32 + s / 2.0 - half);
+    let at = screen_at(VIEW, c, &sim.world().resource::<CamView>()).expect("the Farm is on screen");
     tap(&mut sim, at);
-    assert_eq!(sim.world().resource::<Ui>().selected, id);
+    assert_eq!(sim.world().resource::<Ui>().selected, farm_b.id);
     let now = keep_entity(&sim).unwrap();
     assert_eq!((now.0, now.1.as_str()), (first.0, card.as_str()), "kept across the redraw");
 }

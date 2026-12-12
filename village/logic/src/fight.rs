@@ -241,6 +241,11 @@ pub const BALLOONIST_MODEL: &str = CUTPURSE_MODEL;
 /// hat and a staff with a gold orb, tools/import_kaykit.py --props) until
 /// its Gemini sheet.
 pub const WIZARD_MODEL: &str = "wizard.model";
+/// Raid troops are drawn this much bigger than their authored size, so a
+/// footman is a figure on an 844×390 phone instead of a 15 px speck.
+/// Drawing only: battle numbers never see it. The Footman's Run rate divides
+/// by the scale he is actually drawn at, so his feet still match his step.
+pub const PHONE_READ: f32 = 1.7;
 /// A hero is drawn as its troop model this much bigger: a head taller than
 /// the troops round him, still well under a 3x3 building (owner review
 /// 2026-12-03: 1.6 read as a blob the size of the Roost).
@@ -276,9 +281,10 @@ const BALLOON_R: f32 = 0.78;
 
 /// A troop's model, drawn scale and clip names (idle, walk, attack, die).
 pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
-    match t {
-        // The Footman at 1.6 (art 1 follow-up, ART chat pick: about 70% of the old
-        // Knight's height); it runs (its Run loop is 0.5 s, timed to the walk speed factor below) and swings once a second,
+    let (model, scale, clips) = match t {
+        // The Footman at 1.6 before `PHONE_READ` (art 1 follow-up, ART chat pick:
+        // about 70% of the old Knight's height); it runs (its Run loop is 0.5 s,
+        // timed to the walk speed factor below) and swings once a second,
         // its hit every 30 ticks.
         Troop::Fighter => (FOOTMAN_MODEL, 1.6, ["Idle", "Run", "Attack", "Death"]),
         Troop::Archer => (BOWMAN_MODEL, 0.85, ["Idle", "Walking_A", "2H_Ranged_Shoot", "Death_A"]),
@@ -289,13 +295,14 @@ pub fn troop_look(t: Troop) -> (&'static str, f32, [&'static str; 4]) {
         Troop::Balloon => (BALLOONIST_MODEL, 0.6, ["Idle", "Idle", "1H_Melee_Attack_Stab", "Death_A"]),
         // It casts with a thrust of its staff.
         Troop::Wizard => (WIZARD_MODEL, 0.8, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"]),
-    }
+    };
+    (model, scale * PHONE_READ, clips)
 }
 
 /// A flyer's balloon, basket, ropes, burner and ground shadow, as children
 /// of its model (`scale` its drawn scale, `height` how high it flies), so
 /// they move and turn with it.
-fn balloon_parts(w: &mut World, parent: Entity, scale: f32, height: f32) {
+pub(crate) fn balloon_parts(w: &mut World, parent: Entity, scale: f32, height: f32) {
     let k = 1.0 / scale;
     let at = |x: f32, y: f32, z: f32| Transform::at(x * k, y * k, z * k).with_scale(k);
     let parts: Vec<(Transform, Mesh, Material)> = vec![
@@ -322,7 +329,7 @@ fn balloon_parts(w: &mut World, parent: Entity, scale: f32, height: f32) {
 /// A hero's model, drawn scale (before `HERO_SCALE`) and clip names (idle,
 /// walk, attack, die): the Knight, whatever troop the battle counts him as.
 pub fn hero_look() -> (&'static str, f32, [&'static str; 4]) {
-    (HERO_MODEL, 0.9, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"])
+    (HERO_MODEL, 0.9 * PHONE_READ, ["Idle", "Walking_A", "1H_Melee_Attack_Stab", "Death_A"])
 }
 
 /// A drawn unit's look: a hero's own, else its troop's.

@@ -74,17 +74,28 @@ fn raid_framing_is_unchanged_on_phones() {
     }
 }
 
-/// Home framing is main's at every size: the village's own zoom (`zoom_for`),
-/// the camera centred (no slide), on the grown village and a new one.
+/// Home framing is main's on a desktop and on a 667-wide phone. A wide
+/// landscape phone (844×390) pulls a small village in (`PHONE_CLOSE`) and
+/// leaves a grown one on `zoom_for`, so a full base still fits.
 #[test]
 fn home_framing_equals_main() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/fixtures/grown-village.txt")).unwrap();
     let (_, _, grown) = read_kept(text.trim().split_once(' ').unwrap().1).expect("the grown village loads");
-    for town in [grown, Town::new()] {
-        for view in [Vec2::new(844.0, 390.0), Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
+    for town in [grown.clone(), Town::new()] {
+        for view in [Vec2::new(667.0, 375.0), Vec2::new(1440.0, 900.0)] {
             assert_eq!(frame_target(None, zoom_for(&town), view), zoom_for(&town), "home at {view:?}");
         }
+        let phone = Vec2::new(844.0, 390.0);
+        let home = zoom_for(&town);
+        let t = ((home - ZOOM_SMALL) / (ZOOM_GROWN - ZOOM_SMALL)).clamp(0.0, 1.0);
+        let want = PHONE_CLOSE + (home - PHONE_CLOSE) * t;
+        assert!((frame_target(None, home, phone) - want).abs() < 1e-4, "phone {home} -> {want}");
     }
+    // A new village uses the close phone framing. A village that already
+    // fills the plot (zoom_for == ZOOM_GROWN) is not pulled in.
+    let phone = Vec2::new(844.0, 390.0);
+    assert!((frame_target(None, zoom_for(&Town::new()), phone) - PHONE_CLOSE).abs() < 1e-4);
+    assert!((frame_target(None, ZOOM_GROWN, phone) - ZOOM_GROWN).abs() < 1e-4);
     // Main's camera at its default pose (pan 0, zoom 1, fit 1) looks where main's did.
     let pose = camera_pose(&CamView::home());
     let slide = (9.5f32 - 3.7).max(0.0);

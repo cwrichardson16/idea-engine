@@ -61,9 +61,9 @@ pub const BACK: [f32; 3] = [0.541_516_8, 0.643_067_5, 0.541_516_8];
 /// The pad's height over the ground: over the grass and the selection, under
 /// the green or red footprint of a building being placed.
 pub const PAD_Y: f32 = 0.02;
-/// The scene's exposure (look.rs, 0.92) dims every colour; an unlit painting
+/// The scene's exposure (look.rs, 1.06) dims every colour; an unlit painting
 /// is lifted by its inverse so it draws in its own colours.
-pub const EXPOSURE: f32 = 0.92;
+pub const EXPOSURE: f32 = 1.06;
 
 /// The painting a kind draws at `level` (its top one above that), if painted.
 pub fn card(kind: Kind, level: u8) -> Option<&'static Card> {

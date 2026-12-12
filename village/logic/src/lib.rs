@@ -31,6 +31,17 @@ pub mod tut;
 #[derive(Default, Resource)]
 pub struct DevMode(pub bool);
 
+/// `?demo=full-base` (the page posts `demo fullbase`). A look at a full
+/// walled base with the kit models and a line of troops. Drawing and this
+/// session only: nothing is saved or uploaded, and a new game is unchanged
+/// until the page asks. Off in a release build.
+#[derive(Default, Resource)]
+pub struct FullBaseDemo {
+    pub on: bool,
+    pub units: Vec<Entity>,
+    pub hero: Option<Entity>,
+}
+
 /// A production-trust (release, deploy) build: `tools/release-build.sh` builds
 /// with `EXACT_UPDATE_TRUST=production`. There `devmode on` is ignored, so a
 /// player's stored `devHarness` (or anyone's posted message) never shows or
@@ -417,13 +428,29 @@ pub fn zoom_to_fit(parts: impl Iterator<Item = (i32, i32, i32)>) -> f32 {
     ZOOM_SMALL + (ZOOM_GROWN - ZOOM_SMALL) * t
 }
 
+/// How close a brand-new village sits on a wide landscape phone (844×390).
+/// At the 40° camera that village is about 36% of the 844 px width; 0.40
+/// brings it to about 55% and fills the 390 px height. Closer than that
+/// (a literal 70% of the width) pushes the roofs off the short screen.
+/// A grown village stays on `zoom_for`, so a full base still fits.
+pub const PHONE_CLOSE: f32 = 0.40;
+
+/// A short, very wide screen: 844×390 (2.16:1). 667×375 is 1.78:1 and stays
+/// on the desktop framing. A wide desktop is tall enough that this stays off.
+pub fn wide_phone(view: Vec2) -> bool {
+    view.y > 0.0 && view.y <= 500.0 && view.x >= view.y * 2.0
+}
+
 /// The camera's target zoom: a raid frames its camp (`raid_fit`, from
 /// `zoom_to_fit`) a little closer; home is the village's own zoom (`home`,
-/// from `zoom_for`). The same on every screen size (`view` is unused: phone
-/// framing was tried and deferred, ART-IN-GAME-PLAN.md).
-pub fn frame_target(raid_fit: Option<f32>, home: f32, _view: Vec2) -> f32 {
+/// from `zoom_for`). A wide phone pulls only the close end in (`PHONE_CLOSE`).
+pub fn frame_target(raid_fit: Option<f32>, home: f32, view: Vec2) -> f32 {
     match raid_fit {
         Some(fit) => fit * 0.92,
+        None if wide_phone(view) => {
+            let t = ((home - ZOOM_SMALL) / (ZOOM_GROWN - ZOOM_SMALL)).clamp(0.0, 1.0);
+            PHONE_CLOSE + (home - PHONE_CLOSE) * t
+        }
         None => home,
     }
 }
@@ -433,7 +460,7 @@ pub fn frame_target(raid_fit: Option<f32>, home: f32, _view: Vec2) -> f32 {
 pub const HUD_DROP: f32 = 2.5;
 
 pub const PAN_LIMIT: f32 = 12.0 * look::S;
-pub const ZOOM_MIN: f32 = 0.45;
+pub const ZOOM_MIN: f32 = 0.38;
 pub const ZOOM_MAX: f32 = 1.2 * look::S;
 
 /// The camera's pose for a view.
@@ -1146,6 +1173,7 @@ impl Game for Village {
         // The Dragon Knight in his own colours, at home and in a raid.
         let mut heroes: Vec<Entity> = p.resource::<fight::Fight>().map_or_else(Vec::new, |f| fight::hero_entities(&f));
         heroes.extend(p.resource::<Shown>().and_then(|s| s.hero));
+        heroes.extend(p.resource::<FullBaseDemo>().and_then(|d| d.hero));
         for e in heroes {
             p.insert(e, fight::hero_skin());
         }
@@ -1239,6 +1267,7 @@ impl Game for Village {
         w.insert_resource(edit::Edit::default());
         w.insert_resource(fight::Fight::default());
         w.insert_resource(DevMode::default());
+        w.insert_resource(FullBaseDemo::default());
         w.insert_resource(Tz::default());
         w.insert_resource(cloud::Cloud::default());
         w.insert_resource(friends::Friends::default());
@@ -1437,6 +1466,10 @@ pub fn away(w: &mut World, ms: u64) {
 /// seconds. Format: `save v1|<village ms>|<town>`; the page appends
 /// `@<real wall-clock ms>` when it keeps it.
 fn save(w: &mut World) {
+    // The full-base preview must not write over the village the page kept.
+    if w.resource::<FullBaseDemo>().on {
+        return;
+    }
     let blocked = {
         let ui = w.resource::<Ui>();
         !ui.loaded || ui.load_failed
@@ -1894,6 +1927,86 @@ pub fn raid_started(w: &mut World) {
     edit::end(w);
 }
 
+/// The full-base preview: a Keep 7 bot village (walls, upgraded buildings,
+/// defences) plus one of every troop and the hero standing in the near
+/// foreground. The page asks with `demo fullbase` from `?demo=full-base`.
+fn full_base_demo(w: &mut World, now: u64) {
+    edit::end(w);
+    clear_hands(w);
+    {
+        let mut town = w.resource_mut::<Town>();
+        bots::dev_village(&mut town, 7, now);
+        town.dev_rich();
+        town.dev_mixed(now);
+    }
+    w.resource_mut::<FullBaseDemo>().on = true;
+    let zoom = zoom_for(&w.resource::<Town>());
+    let pose = {
+        let mut v = w.resource_mut::<CamView>();
+        v.zoom = zoom;
+        v.auto = true;
+        v.pan_x = 0.0;
+        v.pan_z = 0.0;
+        camera_pose(&v)
+    };
+    *w.require_mut::<Transform>("camera") = pose;
+    draw(w);
+    parade(w);
+}
+
+/// Eight spots in the near foreground (toward the camera, +x and +z), so the
+/// troops read in front of the base on a landscape phone.
+fn parade_spots() -> Vec<(f32, f32)> {
+    let dist = 11.0;
+    let right = std::f32::consts::FRAC_1_SQRT_2;
+    (0..8)
+        .map(|i| {
+            let along = (i as f32 - 3.5) * 1.7;
+            (dist * right + along * right, dist * right - along * right)
+        })
+        .collect()
+}
+
+/// One of each troop, and the hero at the head of the line. Drawing only.
+fn parade(w: &mut World) {
+    let old = {
+        let mut demo = w.resource_mut::<FullBaseDemo>();
+        demo.hero = None;
+        std::mem::take(&mut demo.units)
+    };
+    for e in old {
+        w.despawn(e);
+    }
+    let yaw = std::f32::consts::FRAC_PI_4;
+    let mut units = Vec::new();
+    let mut hero = None;
+    for (i, (px, pz)) in parade_spots().into_iter().enumerate() {
+        if i == 0 {
+            let (model, scale, clips) = fight::hero_look();
+            let scale = scale * fight::HERO_SCALE;
+            let mut t = Transform::at(px, 0.0, pz).with_scale(scale);
+            t.rotation = Quat::from_rotation_y(yaw);
+            let e = w.spawn((t, Mesh::asset(model), Animation::play(clips[0])));
+            hero = Some(e);
+            units.push(e);
+        } else {
+            let troop = TROOPS[i - 1];
+            let (model, scale, clips) = fight::troop_look(troop);
+            let y = if troop.flies() { fight::FLY_HEIGHT } else { 0.0 };
+            let mut t = Transform::at(px, y, pz).with_scale(scale);
+            t.rotation = Quat::from_rotation_y(yaw);
+            let e = w.spawn((t, Mesh::asset(model), Animation::play(clips[0])));
+            if troop.flies() {
+                fight::balloon_parts(w, e, scale, fight::FLY_HEIGHT);
+            }
+            units.push(e);
+        }
+    }
+    let mut demo = w.resource_mut::<FullBaseDemo>();
+    demo.units = units;
+    demo.hero = hero;
+}
+
 pub(crate) fn clear_hands(w: &mut World) {
     let mut ui = w.resource_mut::<Ui>();
     ui.placing.clear();
@@ -2345,6 +2458,9 @@ pub fn command(w: &mut World, cmd: &str) {
             }
         }
         "devmode" => w.resource_mut::<DevMode>().0 = dev_allowed(RELEASE, arg == "on"),
+        // Look preview (`?demo=full-base`). Not a dev cheat: no dev buttons,
+        // and a release build ignores it. It does not save.
+        "demo" if arg == "fullbase" && !RELEASE => full_base_demo(w, now),
         // Heroes: `heroup <key>` recruits a hero (free) or levels it with Lore (instant, no mason).
         "heroup" => {
             let Some(h) = heroes::Hero::from_key(arg) else { return };
@@ -4082,6 +4198,22 @@ pub const MODELS: &[&str] = &[
     "rock_1.model",
     "rock_2.model",
     "rock_3.model",
+    "kit_keep_1.model",
+    "kit_keep_2.model",
+    "kit_keep_3.model",
+    "kit_hall_1.model",
+    "kit_hall_2.model",
+    "kit_hall_3.model",
+    "kit_hut.model",
+    "kit_tower_1.model",
+    "kit_tower_2.model",
+    "kit_tower_3.model",
+    "kit_cannon_base.model",
+    "kit_cannon_1.model",
+    "kit_cannon_2.model",
+    "kit_cannon_3.model",
+    "kit_wall_run.model",
+    "kit_wall_post.model",
     STAND_IN_BLOCK,
 ];
 
@@ -4114,6 +4246,14 @@ pub const WIZARD_CLIPS: &[&str] = &["Idle", "Walking_A", "1H_Melee_Attack_Stab",
 
 /// The model pieces for a kind: (model, x and z offset from the footprint's
 /// centre in tiles, scale, yaw).
+fn kit_band(level: u8, names: [&'static str; 3]) -> &'static str {
+    names[match level {
+        0..=3 => 0,
+        4..=6 => 1,
+        _ => 2,
+    }]
+}
+
 fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f32, f32)> {
     // The custom Blender set (tools/blender/README.md): 1 tile = 1 unit, origin
     // at the footprint centre, drawn at scale 1 and never turned (their
@@ -4121,24 +4261,23 @@ fn pieces(kind: Kind, level: u8, _enemy: bool) -> Vec<(&'static str, f32, f32, f
     // Each scaled so its widest side nearly fills the footprint, as the
     // target's buildings do (widths measured from the exported glbs).
     let (name, k) = match kind {
-        Kind::TownHall => match level {
-            0..=3 => ("keep_1.model", 1.1),
-            4..=6 => ("keep_2.model", 1.04),
-            _ => ("keep_3.model", 1.0),
-        },
+        // Chunky-toy kit (art/kit, tools/import_chunky.py): already fitted to
+        // the footprint, so the old squash-and-scale is 1.
+        Kind::TownHall => (kit_band(level, ["kit_keep_1.model", "kit_keep_2.model", "kit_keep_3.model"]), 1.0),
         Kind::GoldMine => ("mint.model", 1.0),
         Kind::ElixirCollector => ("farm.model", 1.02),
         Kind::GoldStorage => ("treasury.model", 1.1),
         Kind::ElixirStorage => ("granary.model", 1.06),
-        Kind::BuilderHut => ("lodge.model", 1.0),
-        Kind::Barracks => ("barracks.model", 1.02),
+        Kind::BuilderHut => ("kit_hut.model", 1.0),
+        Kind::Barracks => (kit_band(level, ["kit_hall_1.model", "kit_hall_2.model", "kit_hall_3.model"]), 1.0),
         Kind::ArmyCamp => ("muster.model", 1.04),
-        // The Ballista in two at one transform: its fixed platform, then the
-        // crossbow on its turntable, which a raid turns alone (`draw`). Both
-        // glbs have their origin at the footprint centre, on the swivel axis.
-        Kind::Cannon => return vec![("ballista_base.model", 0.0, 0.0, 1.2, 0.0), ("ballista_top.model", 0.0, 0.0, 1.2, 0.0)],
-        Kind::ArcherTower => ("watchtower.model", 1.2),
-        Kind::Wall => ("wall_post.model", 1.0),
+        // The pad stays put; the weapon (index 2, with the yard at 0) yaws.
+        Kind::Cannon => {
+            let weapon = kit_band(level, ["kit_cannon_1.model", "kit_cannon_2.model", "kit_cannon_3.model"]);
+            return vec![("kit_cannon_base.model", 0.0, 0.0, 1.0, 0.0), (weapon, 0.0, 0.0, 1.0, 0.0)];
+        }
+        Kind::ArcherTower => (kit_band(level, ["kit_tower_1.model", "kit_tower_2.model", "kit_tower_3.model"]), 1.0),
+        Kind::Wall => ("kit_wall_post.model", 1.0),
         // No models yet (art pass): drawn from shapes (`spawn_trebuchet`, `spawn_trap`).
         // The Scholar's Hall too (`spawn_hall`), the Skyguard (`spawn_skyguard`)
         // and the Mage Tower (`spawn_mage_tower`).
@@ -4528,7 +4667,10 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     // Painted kinds (paint.rs): the painting's hinged card on its own pad. A
     // ghost is the real thing too (the green or red footprint under it says
     // whether it fits).
-    if let Some(c) = paint::card(kind, level.max(1)) {
+    // The chunky kit draws these in 3D. Their paintings stay in the catalogue
+    // (menus, `paint::card`) but the village shows the model.
+    let chunky = matches!(kind, Kind::TownHall | Kind::Barracks | Kind::BuilderHut);
+    if let Some(c) = paint::card(kind, level.max(1)).filter(|_| !chunky) {
         // First its stand-in (`Shown::swaps`): the kind's 3D model, or a
         // plain block for the kinds without one.
         let stand = pieces(kind, level.max(1), enemy).first().map_or_else(|| STAND_IN_BLOCK.to_string(), |p| p.0.to_string());
@@ -4602,18 +4744,14 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     if !models.is_empty() {
         for (name, dx, dz, k, yaw) in models {
             // Towers and the castle drawn squatter (and the castle wider), like the target.
-            let (wide, tall) = match kind {
-                Kind::TownHall => (1.08, 0.75),
-                Kind::ArcherTower => (1.0, 0.75),
-                _ => (1.0, 1.0),
-            };
+            let (wide, tall) = (1.0, 1.0);
             let mut t = Transform::at(cx + dx, 0.012, cz + dz).with_scale(Vec3::new(k * wide, k * tall, k * wide));
             t.rotation = Quat::from_rotation_y(yaw);
             parts.push(w.spawn((t, Mesh::asset(name))));
         }
         if kind == Kind::ArcherTower {
             // An archer on the deck, bow in hand (turns to its target in a raid).
-            for (e, ..) in archer(w, cx, cz, ARCHER_REST) {
+            for (e, ..) in archer(w, cx, cz, ARCHER_REST, tower_deck(level)) {
                 parts.push(e);
             }
         }
@@ -4644,8 +4782,15 @@ fn spawn_building(w: &mut World, kind: Kind, x: i32, z: i32, level: u8, busy: bo
     parts
 }
 
-/// The Watchtower's deck, where its archer stands (world height).
-const ARCHER_DECK: f32 = 1.66;
+/// The Watchtower's deck for a kit band (tools/import_chunky.py heights:
+/// the walkway sits just under that band's roof).
+fn tower_deck(level: u8) -> f32 {
+    match level {
+        0..=3 => 1.85,
+        4..=6 => 2.25,
+        _ => 2.6,
+    }
+}
 /// The archer at rest faces the camera's side of the map.
 const ARCHER_REST: f32 = std::f32::consts::FRAC_PI_4;
 /// The Ballista model's bolt points this way at yaw 0 (tools/blender: turned
@@ -4658,8 +4803,8 @@ pub const BALLISTA_TOP: usize = 2;
 /// The Watchtower's archer facing `yaw`: a green tunic, a face, a bow held
 /// out in front. Each part with its offset and turn from the deck centre
 /// when facing +z (for `fight::add_turret`).
-fn archer(w: &mut World, cx: f32, cz: f32, yaw: f32) -> Vec<(Entity, Vec3, Quat)> {
-    let pivot = Vec3::new(cx, ARCHER_DECK, cz);
+fn archer(w: &mut World, cx: f32, cz: f32, yaw: f32, deck: f32) -> Vec<(Entity, Vec3, Quat)> {
+    let pivot = Vec3::new(cx, deck, cz);
     let turn = Quat::from_rotation_y(yaw);
     let shapes: [(Vec3, Quat, Mesh, Material); 4] = [
         (Vec3::new(0.0, 0.24, 0.0), Quat::IDENTITY, Mesh::capsule(0.11, 0.36), Material::hex("#3f7a3a")),
@@ -4730,15 +4875,15 @@ fn spawn_wall(w: &mut World, x: i32, z: i32, joins: u8) -> Vec<Entity> {
     let mut parts = Vec::new();
     let through = joins == 0b0011 || joins == 0b1100;
     if !through {
-        parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset("wall_post.model"))));
+        parts.push(w.spawn((Transform::at(cx, 0.0, cz), Mesh::asset("kit_wall_post.model"))));
     }
     if joins & 1 != 0 {
-        parts.push(w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset("wall_straight.model"))));
+        parts.push(w.spawn((Transform::at(cx + 0.5, 0.0, cz), Mesh::asset("kit_wall_run.model"))));
     }
     if joins & 4 != 0 {
         let mut t = Transform::at(cx, 0.0, cz + 0.5);
         t.rotation = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
-        parts.push(w.spawn((t, Mesh::asset("wall_straight.model"))));
+        parts.push(w.spawn((t, Mesh::asset("kit_wall_run.model"))));
     }
     parts
 }
@@ -5678,9 +5823,10 @@ fn draw(w: &mut World) {
                 for e in parts.split_off(parts.len().saturating_sub(4)) {
                     w.despawn(e);
                 }
-                let bow = archer(w, cx, cz, ARCHER_REST);
+                let deck = tower_deck(level);
+                let bow = archer(w, cx, cz, ARCHER_REST, deck);
                 parts.extend(bow.iter().map(|p| p.0));
-                fight::add_turret(w, id - 1000, Vec3::new(cx, ARCHER_DECK, cz), 0.0, ARCHER_REST, bow, 0.25, 0.42);
+                fight::add_turret(w, id - 1000, Vec3::new(cx, deck, cz), 0.0, ARCHER_REST, bow, 0.25, 0.42);
                 parts
             } else if ready && kind == Kind::AirDefense {
                 // The Skyguard's crossbow turns to the flyer it aims at.

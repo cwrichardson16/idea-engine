@@ -756,6 +756,8 @@ component Village
   // (a leaked or stray QR never links silently), then forgets the token either way.
   state linkDone = false
   derive linkToken = searchParam(top(nav), "link")
+  // Look preview only. A normal visit never sets this, and it is not saved.
+  derive demoFull = searchParam(top(nav), "demo") == "full-base"
   derive askLink = playing and not linkDone and linkToken != "" and not hud.raiding
   // Dev shortcuts: no switch on the page. Only a page test's `stored devHarness true`
   // (or a local agent's `post world "devmode on"`) turns them on. A new name, so
@@ -927,7 +929,7 @@ component Village
   derive loadTip = match loadTips.at(tipAt % 10) { case some(t) => t, case none => "" }
   // The tour (B1-B5): on while this session's tour runs; shown unless something it waits
   // behind is up (the QR link prompt, the feedback panel, the Study panel after Link Anki).
-  derive tutLive = playing and tutRun and tutStep != "" and tutStep != "done" and not restoring
+  derive tutLive = playing and tutRun and tutStep != "" and tutStep != "done" and not restoring and not demoFull
   // Not over the cloud wipe into or out of a raid: Bram waits until the village is in view.
   derive tutShow = tutLive and hud.town_hall > 0 and not askLink and not fbOpen and not studyOpen and not hud.wipe
   // This step's target, building kind, speaker, pill and line (B3).
@@ -1068,7 +1070,7 @@ component Village
     // The title's drift ends: the camera eases home (about 0.6 s).
     postMessage("drift off", "world")
     // A brand-new player starts the tour (B5); an unfinished one resumes after the load.
-    if village == "" and cred == "" and not guideSeen and tutStep == ""
+    if village == "" and cred == "" and not guideSeen and tutStep == "" and not demoFull
       tutStep = "1.1"
     // The account first, so the world never makes a second one for this device.
     if cred != ""
@@ -1085,6 +1087,8 @@ component Village
     postMessage(soundOn ? "sound on" : "sound off", "world")
     postMessage(musicOn ? "music on" : "music off", "world")
     postMessage(`load ${time.epochAtZero + performanceNow()} ${village}`, "world")
+    if demoFull
+      postMessage("demo fullbase", "world")
     if devHarness
       postMessage("devmode on", "world")
 
@@ -1546,8 +1550,12 @@ component Village
 
   // The tour (B5): starts or resumes once the world's village is in (a kept one included).
   // Not while a restore code is checking (A2/B6): that player is likely not new.
-  task tutBoot when playing and not tutRun and tutStep != "" and tutStep != "done" and hud.tut.loaded and hud.town_hall > 0 and not restoring and not claimBusy
+  task tutBoot when playing and not tutRun and tutStep != "" and tutStep != "done" and hud.tut.loaded and hud.town_hall > 0 and not restoring and not claimBusy and not demoFull
     after(1, tutBegin)
+  // The look preview opens straight onto the full base. A visit without the
+  // query stays on the title until Play.
+  task demoBoot when demoFull and not playing
+    after(400, play)
   // A step whose result is in moves on by itself.
   task tutAuto when tutLive and tutMet key=tutStep
     after(1, tutAdvance)
