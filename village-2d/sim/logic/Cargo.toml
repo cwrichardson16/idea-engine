@@ -1,0 +1,97 @@
+[package]
+name = "village-logic"
+version = "0.1.0"
+edition = "2021"
+publish = false
+autotests = false
+
+[dependencies]
+exact_game = { path = "../exact_game" }
+serde_json = "1"
+
+[dev-dependencies]
+exact_game = { path = "../exact_game" }
+
+[[test]]
+name = "army_screen"
+path = "tests/army_screen.rs"
+
+[[test]]
+name = "art"
+path = "tests/art.rs"
+
+[[test]]
+name = "balance"
+path = "tests/balance.rs"
+
+[[test]]
+name = "bases"
+path = "tests/bases.rs"
+
+[[test]]
+name = "battle"
+path = "tests/battle.rs"
+
+[[test]]
+name = "battle6"
+path = "tests/battle6.rs"
+
+[[test]]
+name = "bots"
+path = "tests/bots.rs"
+
+[[test]]
+name = "campaign"
+path = "tests/campaign.rs"
+
+[[test]]
+name = "drop_strip"
+path = "tests/drop_strip.rs"
+
+[[test]]
+name = "footman_run"
+path = "tests/footman_run.rs"
+
+[[test]]
+name = "mask"
+path = "tests/mask.rs"
+
+[[test]]
+name = "paint"
+path = "tests/paint.rs"
+
+[[test]]
+name = "path_cache"
+path = "tests/path_cache.rs"
+
+[[test]]
+name = "pvp_tables"
+path = "tests/pvp_tables.rs"
+
+[[test]]
+name = "readable"
+path = "tests/readable.rs"
+
+[[test]]
+name = "save_rules"
+path = "tests/save_rules.rs"
+
+[[test]]
+name = "showcase"
+path = "tests/showcase.rs"
+
+[[test]]
+name = "training"
+path = "tests/training.rs"
+
+[[test]]
+name = "referee_fixtures"
+path = "tests/referee_fixtures.rs"
+
+[[example]]
+name = "bench"
+path = "examples/bench.rs"
+
+[[example]]
+name = "verdict"
+path = "examples/verdict.rs"

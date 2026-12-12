@@ -1,0 +1,9 @@
+[package]
+name = "exact_game"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Stand-in for the Exact engine surface the pure village rules actually use."
+
+[dependencies]
+exact_game_derive = { path = "../exact_game_derive" }
