@@ -1,0 +1,41 @@
+{
+  "harness": {
+    "navMs": 75,
+    "wasmMs": 10,
+    "wasmBytes": 501023,
+    "coldTransfer": 727858,
+    "renderer": "WebKit WebGL",
+    "webgl2": true,
+    "cloud": "off",
+    "frameP50": 50,
+    "frameP95": 100,
+    "readyMs": 1230
+  },
+  "desktop": {
+    "navMs": 64,
+    "wasmMs": 7,
+    "wasmBytes": 501023,
+    "coldTransfer": 727558,
+    "renderer": "WebKit WebGL",
+    "webgl2": true,
+    "cloud": "off",
+    "frameP50": 100,
+    "frameP95": 183.3,
+    "readyMs": 920
+  },
+  "mobile": {
+    "navMs": 77,
+    "wasmMs": 7,
+    "wasmBytes": 501023,
+    "coldTransfer": 727558,
+    "renderer": "WebKit WebGL",
+    "webgl2": true,
+    "cloud": "off",
+    "frameP50": 50,
+    "frameP95": 100,
+    "readyMs": 1177
+  },
+  "distRaw": 1980294,
+  "distGzip": 1086768,
+  "wasm": 501023
+}

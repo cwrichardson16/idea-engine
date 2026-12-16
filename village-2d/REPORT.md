@@ -151,3 +151,58 @@ Screenshots (headless Chrome, WebGL2, SwiftShader), inspected after the last reb
 - `shots/m3-desktop-1440.png` — same village at 1440×812. Layout is fully inside the frame.
 
 Query shots (`?shot=grown|keep8|campaign|mid`) skip the saved town and the tutorial so these files stay on the fixture.
+
+## Milestone 3.5 — the three review fixes
+
+The campaign screen is a scrolling map, not a list. Nodes sit on a winding path over the same grass and river colours, one region at a time (Millbrook Vale, Greystone Moor, Fenreach, Ashford Hills, Wychwood Deep, Blackmere, Crowncrag). Each node shows drawn star icons. A camp is locked until the one before it has a star, and the node then shows a lock. Tapping a node opens a card with Gold, Grain, and Attack. The old `· ·` reward text is gone. `?shot=campaign` loads the grown village with the first five camps already starred so the screenshot shows both states. A normal village still starts with only Bandit Camp open.
+
+Destroyed buildings no longer keep their sprite or the dark contact shadow. They draw a brown scorch, a few stones, and a timber line, and the lawn shows through. `?shot=mid` loads the Keep 8 fixture and runs `showcase_raid`: a fixed army dropped on the strip, stepped until at least six scoring buildings are down and troops are still fighting. The sample `raid.json` replay is unchanged and still matches the referee.
+
+The raid controls are one pill: percent, three star icons, Gold, Grain, Play, Finish. They do not wrap.
+
+Screenshots: `shots/m35-campaign-map-844.png`, `shots/m35-mid-raid-844.png`.
+
+## Milestone 4 — sync, Anki, parity, speed
+
+### Cloud and matchmaking
+
+`web/src/cloud.ts` speaks the shapes of `put_save`, `get_state`, `find_match`, `begin_raid`, and `finish_raid`. `MemoryCloud` enforces the version check (base 0 inserts version 1, a stale base returns the server text, a match bumps the version and marks those events applied). `MemoryMatchmaker` uses the same filters as `find_match` (shield, last-seen window, 600 trophies, skip list, no raid already fighting) and the SQL for `pvp_offer` and `pvp_star_gain`. The nearest opponent is chosen so the fixture is stable. `CLOUD_SYNC` is `false`. `remoteCloud()` throws. The page sets `data-cloud="off"`. No URL is fetched.
+
+`node --experimental-strip-types src/cloud.test.ts`: 5 passed, 0 failed.
+
+### Anki
+
+`village-2d/anki/open_village.py` is the window choice from `open_village`, aimed at an http host of this build. `GAME_URL` is `http://127.0.0.1:4173/`. `village_in_anki` must be exactly true and Qt must be 6.3 or newer, or the result is `browser`. `village-2d/serve-dist.sh` serves `web/dist` on that port. `python3 -m unittest test_open.py`: 3 passed.
+
+`village/anki-addon` was not edited. Qt is not installed on this machine, so a `QWebEngineView` was not opened. The harness is headless Chrome with `--disable-webgpu`, WebGL forced through SwiftShader. The page reported WebGL2, renderer `WebKit WebGL`, and `data-cloud="off"`. The badge on `shots/m4-anki-harness.png` reads WebGL.
+
+### Test parity and the sim hash
+
+`cargo test --release` exit 0, including `sim_guard`. The 19 test files shared with `village/logic/tests` are byte-identical. 36 other village tests construct `Sim<Village>` or call `sim_with_art!`; they are counted and not copied, because they need the Exact world. A new pure test in `village/logic/tests` that is neither identical here nor engine-bound fails `sim_guard`.
+
+`sim/SIM_GUARD.txt` pins the rule sources (`logic/src`, `exact_game/src`, `exact_game_derive/src`, `wasm/src`) at `c1d6458636ec35a7d1bc783bee0cf735d1741f6e99bdb78e81fd9171d0ffe435` and the wasm at sha256 `12583a9d03f3539fda379bc58e05f8d28122b4b538c1c4d82402b267295ddc38`, **501,023 bytes**. `./check-sim.sh` checks both.
+
+`tsc --noEmit` and `npm run build` are clean.
+
+### Performance
+
+Headless Chrome, SwiftShader, WebGL2. Cold load is the built tree, not the localhost transfer size.
+
+| | |
+|---|---|
+| Wasm | **501,023 bytes** |
+| `web/dist` | **1,980,294 bytes raw**, **1,086,768 gzip** (under 2.5 MB raw) |
+| Ready, 844×390 mobile | **1,230 ms** to `data-ready`, wasm resource **10 ms** |
+| Ready, 1440×812 | **920 ms** to `data-ready` |
+| Frame interval, 844×390, mobile, device pixel ratio 2 | p50 **50 ms**, p95 **100 ms** |
+| Frame interval, 1440×812 | p50 **100 ms**, p95 **183 ms** |
+
+The frame samples land on 50 ms and 100 ms steps. That is this headless scheduler under SwiftShader, so it is an upper bound for this VM, not a phone GPU. The native battle step measured in Milestone 1 is still 32 µs, under the 33 ms tick.
+
+`shots/m4-desktop-1440.png` is the grown village at 1440×812. Layout is inside the frame.
+
+## Adversarial review
+
+What holds up. The grown, Keep 8, and desktop views still have a transparent Roost plate, full-bleed lawn, river, and trees, and a corner HUD. The campaign map shows regions, a path, filled and empty stars, a lock on a later camp, and an Attack card with Gold and Grain. The mid-raid is the Keep 8 village, not the empty sample base: walls, troops on the east side, 12% destruction, one pill bar, star icons. The WebGL harness renders that village with WebGPU disabled. Cloud tests never leave the process.
+
+What is still weak. At 844 the whole Keep 8 base is in frame, so a rubble pile is a few pixels and easy to miss among the buildings. The campaign card covers the path; the path does not stop at the card. `?shot=campaign` writes stars into the loaded text so the screenshot has something to show; it does not change a player's save. The live Supabase client does not exist, on purpose, and the real add-on still points `GAME_URL` at the 3D host until someone edits `village/`, which this branch does not. The 36 engine tests are not running here. Frame time on this VM is the headless clock, so it does not prove 60 fps on a phone. Qt WebEngine itself was not launched.
