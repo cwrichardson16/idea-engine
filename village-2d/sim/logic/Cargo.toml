@@ -88,6 +88,10 @@ path = "tests/training.rs"
 name = "referee_fixtures"
 path = "tests/referee_fixtures.rs"
 
+[[test]]
+name = "sim_guard"
+path = "tests/sim_guard.rs"
+
 [[example]]
 name = "bench"
 path = "examples/bench.rs"
