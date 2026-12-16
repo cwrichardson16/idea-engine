@@ -41,11 +41,12 @@ def unground(im: Image.Image) -> Image.Image:
 
     def lawn(x: int, y: int) -> bool:
         r, g, b, a = px[x, y]
-        if a < 12:
+        if a < 16:
             return True
-        if a < 80 and g > r and g > 110:
+        if a < 90 and g > r and g > 100:
             return True
-        return g > 165 and r > 130 and b > 145 and g + 8 > r and g + 8 > b
+        # Pale lawn pads. A roof is a stronger green (much greener than its blue).
+        return g > 118 and g + 6 >= r and g + 8 >= b and (g - b) < 42 and (g - r) < 90
 
     seen = bytearray(w * h)
     stack = []

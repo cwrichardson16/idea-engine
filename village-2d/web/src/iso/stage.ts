@@ -234,7 +234,7 @@ export class Stage {
       this.objects.addChild(s);
       if (snap.mode === "town" && b.collect && b.collect > 0) {
         const bubble = new Text({
-          text: `+${b.collect}`,
+          text: `+${b.collect >= 1000 ? `${Math.round(b.collect / 1000)}k` : b.collect}`,
           style: { fill: 0xfff4c4, fontSize: 13, fontWeight: "700", stroke: { color: 0x3a4a22, width: 3 } },
         });
         bubble.anchor.set(0.5, 1);
