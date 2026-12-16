@@ -29,6 +29,47 @@ PICS_ICON = [
 TROOPS = ["fighter", "archer", "brute", "looter", "sapper", "balloon", "wizard", "dragonknight"]
 
 
+def unground(im: Image.Image) -> Image.Image:
+    """Drop edge-connected pale lawn (the Roost's mint plate, level-1 pads).
+
+    A pixel goes if it touches the border through other lawn pixels. Roofs and
+    stone stay: they are darker or not this pale mint.
+    """
+    im = im.convert("RGBA")
+    w, h = im.size
+    px = im.load()
+
+    def lawn(x: int, y: int) -> bool:
+        r, g, b, a = px[x, y]
+        if a < 12:
+            return True
+        if a < 80 and g > r and g > 110:
+            return True
+        return g > 165 and r > 130 and b > 145 and g + 8 > r and g + 8 > b
+
+    seen = bytearray(w * h)
+    stack = []
+    for x in range(w):
+        stack.append((x, 0))
+        stack.append((x, h - 1))
+    for y in range(h):
+        stack.append((0, y))
+        stack.append((w - 1, y))
+    while stack:
+        x, y = stack.pop()
+        if x < 0 or y < 0 or x >= w or y >= h:
+            continue
+        i = y * w + x
+        if seen[i] or not lawn(x, y):
+            continue
+        seen[i] = 1
+        r, g, b, a = px[x, y]
+        if a:
+            px[x, y] = (r, g, b, 0)
+        stack.extend(((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)))
+    return im
+
+
 def trim(im: Image.Image) -> Image.Image:
     im = im.convert("RGBA")
     box = im.getbbox()
@@ -66,12 +107,12 @@ def collect() -> list[tuple[str, Image.Image]]:
     for pic in PICS_PAINT:
         for path in sorted(ART.glob(f"paint_{pic}_*.png")):
             level = path.stem.rsplit("_", 1)[-1]
-            items.append((f"b:{pic}:{level}", fit(Image.open(path), 168, 150)))
+            items.append((f"b:{pic}:{level}", fit(unground(Image.open(path)), 168, 150)))
     for pic in PICS_ICON:
         for path in sorted(ICONS.glob(f"b-{pic}-*.webp")):
             level = path.stem.rsplit("-", 1)[-1]
             cap = 96 if pic == "wall" else 140
-            items.append((f"b:{pic}:{level}", fit(Image.open(path), cap, cap)))
+            items.append((f"b:{pic}:{level}", fit(unground(Image.open(path)), cap, cap)))
     for key in TROOPS:
         path = PORTS / f"{key}-1.webp"
         if path.exists():
