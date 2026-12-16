@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Text } from "pixi.js";
 import { depth, front, hits, iso, TILE_H, TILE_W, tileAt } from "./math";
 import { buildingFrame, treeFrame, troopFrame } from "./sprites";
 import type { Building, Shot, Snap, Unit } from "../sim";
@@ -42,7 +42,7 @@ export class Stage {
     await app.init({
       width: host.clientWidth,
       height: host.clientHeight,
-      background: 0x2c3824,
+      background: 0xc5d492,
       antialias: true,
       preference: ["webgl", "canvas"],
       resolution: 1,
@@ -188,16 +188,18 @@ export class Stage {
     const g = this.ground;
     g.clear();
     const grid = this.snap?.grid ?? 44;
-    const lo = -4;
-    const hi = grid + 8;
+    // Far past the plot so a zoomed-out view is still lawn, shore, and trees.
+    const lo = -28;
+    const hi = grid + 36;
     for (let z = lo; z < hi; z++) {
       for (let x = lo; x < hi; x++) {
         const plot = x >= 0 && z >= 0 && x < grid && z < grid;
-        const river = x >= grid + 3 && x < grid + 7 && z >= -1 && z < grid + 1;
-        const apron = !plot && !river && x >= -2 && z >= -2 && x < grid + 2 && z < grid + 2;
+        const river = x >= grid + 5 && x < grid + 12 && z > lo + 2 && z < hi - 2;
+        const shore = !river && x >= grid + 2 && x < grid + 5 && z > lo + 2 && z < hi - 2;
         const alt = (x + z) % 2 === 0;
-        const color = river ? (alt ? 0x8ec4dc : 0x6aabc8) : plot ? (alt ? 0xdbe7ad : 0xc9d898) : apron ? 0xa9be78 : 0x243222;
-        this.tile(g, x, z, color, plot || river ? 1 : apron ? 0.95 : 1);
+        const color = river ? (alt ? 0x8ec4dc : 0x6aabc8) : shore ? (alt ? 0xd7e2a4 : 0xc6d48a) : alt ? 0xdbe7ad : 0xc9d898;
+        this.tile(g, x, z, color);
+        if (plot) continue;
       }
     }
   }
@@ -230,6 +232,16 @@ export class Stage {
       if (dead) s.tint = 0x8a8478;
       else if (snap.mode === "town" && b.id === this.selected) s.tint = 0xfff4dc;
       this.objects.addChild(s);
+      if (snap.mode === "town" && b.collect && b.collect > 0) {
+        const bubble = new Text({
+          text: `+${b.collect}`,
+          style: { fill: 0xfff4c4, fontSize: 13, fontWeight: "700", stroke: { color: 0x3a4a22, width: 3 } },
+        });
+        bubble.anchor.set(0.5, 1);
+        bubble.position.set(at.x, at.y - s.height * 0.62);
+        bubble.zIndex = s.zIndex + 3;
+        this.objects.addChild(bubble);
+      }
       if (snap.mode === "battle" && b.alive && b.maxHp && b.hp != null && b.hp < b.maxHp) {
         this.bar(at.x, at.y - s.height * 0.72, b.hp / b.maxHp, Math.max(18, b.size * TILE_W * 0.55), s.zIndex + 1);
       }
@@ -241,8 +253,11 @@ export class Stage {
     const grid = this.snap?.grid ?? 44;
     let n = 0;
     const spots: [number, number][] = [];
-    for (let i = -1; i <= grid; i += 4) {
-      spots.push([-2, i], [grid + 1, i], [i, -3], [i, grid + 2]);
+    for (const ring of [-3, -8, -14, -22, grid + 2, grid + 8, grid + 16, grid + 24]) {
+      const step = Math.abs(ring) > grid ? 5 : 4;
+      for (let i = -24; i <= grid + 24; i += step) {
+        spots.push([ring, i], [i, ring]);
+      }
     }
     for (const [x, z] of spots) {
       const tex = treeFrame(n++);
