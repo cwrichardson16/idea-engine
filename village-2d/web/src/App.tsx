@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Stage, type Ghost } from "./iso/stage";
 import { atlasMeta, loadArt } from "./iso/sprites";
 import { loadMute, setMuted, sfx } from "./sfx";
-import { CampaignMap, campOpen, seedCampaignStars, type Camp } from "./campaign";
+import { CampaignMap, Stars, campOpen, seedCampaignStars, type Camp } from "./campaign";
 import { loadSim, loadText, type Sim, type Snap, type TownSnap, type Verdict } from "./sim";
 
 const SAVE_KEY = "stonehaven-2d";
@@ -513,7 +513,7 @@ export function App() {
                 : `Builders ${Math.max(0, (town.builders ?? 0) - (town.buildersBusy ?? 0))}/${town.builders ?? 0}`}
             </span>
           ) : battle ? (
-            <span className="rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896]">{battle.percent}% {"★".repeat(battle.stars)}{"☆".repeat(Math.max(0, 3 - battle.stars))}</span>
+            <span className="flex items-center gap-1 rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896]">{battle.percent}% <Stars n={battle.stars} /></span>
           ) : null}
         </div>
 
@@ -575,8 +575,11 @@ export function App() {
         )}
 
         {raidOn && battle && (
-          <div className="pointer-events-auto absolute bottom-2 left-1/2 flex max-w-[96%] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full bg-[#f3e6c8]/95 px-2 py-1 text-[12px] shadow-md ring-1 ring-[#c9b896]">
-            <span className="shrink-0 font-semibold">{battle.percent}% · {battle.stars}★ · {comma(battle.gold)}/{comma(battle.grain)}</span>
+          <div className="pointer-events-auto absolute bottom-2 left-1/2 flex max-w-[calc(100%-0.75rem)] -translate-x-1/2 flex-nowrap items-center gap-1.5 whitespace-nowrap rounded-full bg-[#f3e6c8]/95 px-2.5 py-1 text-[12px] leading-none shadow-md ring-1 ring-[#c9b896]">
+            <span className="font-semibold">{battle.percent}%</span>
+            <Stars n={battle.stars} />
+            <span className="text-[#6a5428]">Gold {comma(battle.gold)}</span>
+            <span className="text-[#3f6b48]">Grain {comma(battle.grain)}</span>
             {live && ["fighter", "archer", "brute", "wizard", "hero"].map((key) => (
               <button key={key} type="button" className={dropTroop === key && !spellMode ? btnOn : btn} onClick={() => { setDropTroop(key); setSpellMode(false); sfx.tap(); }}>{key}</button>
             ))}
@@ -608,7 +611,7 @@ export function App() {
                 setNote(end.result ? `Raid ended · ${end.result.percent}% · ${end.result.stars}★` : "Raid ended");
               }
             }}>{live ? "End raid" : "Finish"}</button>
-            {checked === "pass" ? <span className="text-[#2f6b3a]">match</span> : checked === "fail" ? <span className="text-[#8d3d32]">mismatch</span> : null}
+            {checked === "pass" ? <span className="rounded-full bg-[#d7e8cf] px-1.5 py-0.5 text-[#2f6b3a]">Referee</span> : checked === "fail" ? <span className="rounded-full bg-[#f0d2cc] px-1.5 py-0.5 text-[#8d3d32]">Mismatch</span> : null}
           </div>
         )}
 
