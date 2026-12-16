@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Stage, type Ghost } from "./iso/stage";
 import { atlasMeta, loadArt } from "./iso/sprites";
 import { loadMute, setMuted, sfx } from "./sfx";
+import { CampaignMap, campOpen, seedCampaignStars, type Camp } from "./campaign";
 import { loadSim, loadText, type Sim, type Snap, type TownSnap, type Verdict } from "./sim";
 
 const SAVE_KEY = "stonehaven-2d";
@@ -121,7 +122,8 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [dev, setDev] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
-  const [camps, setCamps] = useState<{ n: number; name: string; region: string; keep: number; gold: number; grain: number; stars: number; x: number }[]>([]);
+  const [camps, setCamps] = useState<Camp[]>([]);
+  const [mapPick, setMapPick] = useState<number | null>(null);
   const [tut, setTut] = useState<number | null>(null);
   const [muted, setMute] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -337,8 +339,12 @@ export function App() {
           setDrawer("shop");
         }
         if (shot === "campaign") {
-          const list = engine.call({ op: "campaign" }) as { levels: typeof camps };
+          const raw = await loadText(FIXTURES[0].url);
+          const loaded = engine.call({ op: "load", text: seedCampaignStars(raw) });
+          if (isSnap(loaded)) apply(loaded);
+          const list = engine.call({ op: "campaign" }) as { levels: Camp[] };
           setCamps(list.levels ?? []);
+          setMapPick(4);
           setMapOpen(true);
         }
       }
@@ -509,8 +515,11 @@ export function App() {
               const engine = sim.current;
               if (!engine) return;
               sfx.tap();
-              const list = engine.call({ op: "campaign" }) as { levels: typeof camps };
+              const list = engine.call({ op: "campaign" }) as { levels: Camp[] };
               setCamps(list.levels ?? []);
+              const levels = list.levels ?? [];
+              const next = levels.findIndex((c, i) => campOpen(levels, i) && c.stars === 0);
+              setMapPick(next >= 0 ? next : 0);
               setMapOpen(true);
             }}>Campaign</button>
           </div>
@@ -729,41 +738,24 @@ export function App() {
       </div>
 
       {mapOpen && (
-        <div className="absolute inset-0 z-10 overflow-auto bg-[#efe2c4] p-3" data-screen="campaign">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Campaign</h2>
-            <button type="button" className={btn} onClick={() => setMapOpen(false)}>Close</button>
-          </div>
-          <div className="mx-auto flex max-w-lg flex-col gap-1 pb-16">
-            {camps.map((c, i) => {
-              const head = i === 0 || camps[i - 1].region !== c.region;
-              return (
-                <div key={c.n}>
-                  {head ? <div className="mt-2 text-[11px] font-semibold uppercase tracking-wide text-[#6d624e]">{c.region}</div> : null}
-                  <button
-                    type="button"
-                    className="flex w-full items-center justify-between rounded-xl bg-[#f7edd4] px-3 py-1.5 text-left text-[13px] ring-1 ring-[#e4d3ae]"
-                    onClick={() => {
-                      const engine = sim.current;
-                      if (!engine) return;
-                      const res = engine.call({ op: "raid_camp", n: c.n });
-                      if (!isSnap(res)) { setNote((res as { error?: string }).error ?? "Train troops first"); return; }
-                      sfx.cannon();
-                      setMapOpen(false);
-                      setRaidOn(true);
-                      setLive(true);
-                      setPlaying(true);
-                      apply(res);
-                    }}
-                  >
-                    <span>{c.n + 1}. {c.name}</span>
-                    <span className="shrink-0 text-[#6d624e]">{c.stars ? "★".repeat(c.stars) : "·"} · {comma(c.gold)}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <CampaignMap
+          camps={camps}
+          pick={mapPick}
+          onPick={setMapPick}
+          onClose={() => setMapOpen(false)}
+          onAttack={(c) => {
+            const engine = sim.current;
+            if (!engine) return;
+            const res = engine.call({ op: "raid_camp", n: c.n });
+            if (!isSnap(res)) { setNote((res as { error?: string }).error ?? "Train troops first"); return; }
+            sfx.cannon();
+            setMapOpen(false);
+            setRaidOn(true);
+            setLive(true);
+            setPlaying(true);
+            apply(res);
+          }}
+        />
       )}
     </div>
   );
