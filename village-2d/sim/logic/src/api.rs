@@ -599,16 +599,17 @@ pub fn bench_report() -> String {
     .to_string()
 }
 
-/// A mid-fight on a full Keep 5 camp, for the viewer. Not a referee fixture:
-/// the army and the drops are fixed so the picture is a populated battle.
+/// A mid-fight on the loaded village, for the viewer. Not a referee fixture.
+/// The army and the drops are fixed so a full Keep shows a real battle.
 fn showcase_raid(s: &mut Session) -> String {
-    let n = 14usize;
+    let plan = plan_of(&s.town, s.now);
     let mut army = vec![0u32; TROOPS.len()];
-    army[Troop::Fighter.index()] = 48;
-    army[Troop::Archer.index()] = 24;
-    army[Troop::Brute.index()] = 6;
-    let levels = vec![4u8; TROOPS.len()];
-    let mut b = Battle::level(n, (0, 0), levels, army);
+    army[Troop::Fighter.index()] = 60;
+    army[Troop::Archer.index()] = 36;
+    army[Troop::Brute.index()] = 8;
+    army[Troop::Wizard.index()] = 8;
+    let mut b = Battle::on(&plan, army, 0);
+    b.troop_levels = vec![4u8; TROOPS.len()];
     for z in [-2_i32, -1, 0] {
         for x in -2..46 {
             if b.reserve.get(Troop::Fighter.index()).copied().unwrap_or(0) == 0 {
@@ -628,11 +629,14 @@ fn showcase_raid(s: &mut Session) -> String {
     for x in [8_i32, 14, 20, 26, 32, 38] {
         let _ = b.deploy(Troop::Brute, x, -2);
     }
+    for x in [6_i32, 12, 18, 24, 30, 36, 42] {
+        let _ = b.deploy(Troop::Wizard, x, -1);
+    }
     let mut steps = 0u32;
-    while steps < 1600 && !b.over {
+    while steps < 900 && !b.over {
         b.step();
         steps += 1;
-        if steps >= 240 && b.percent() >= 42 && b.destroyed() >= 4 {
+        if steps >= 200 && b.destroyed() >= 6 {
             break;
         }
     }
@@ -642,7 +646,7 @@ fn showcase_raid(s: &mut Session) -> String {
     s.next = 0;
     s.refused = 0;
     s.live = false;
-    s.camp = Some(n);
+    s.camp = None;
     frame(s)
 }
 

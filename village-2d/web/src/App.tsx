@@ -320,7 +320,11 @@ export function App() {
       (window as unknown as { __stonehaven?: Sim }).__stonehaven = engine;
       setMute(loadMute());
       const shot = new URLSearchParams(location.search).get("shot");
-      if (shot === "mid") startShowcase(engine, view);
+      if (shot === "mid") {
+        const text = await loadText(FIXTURES[1].url);
+        engine.call({ op: "load", text });
+        startShowcase(engine, view);
+      }
       else if (shot === "raid") await startReplay(engine, view, false);
       else if (!shot) {
         const saved = localStorage.getItem(SAVE_KEY);
@@ -423,7 +427,7 @@ export function App() {
     view.setGhost(null);
     apply(frame);
     if (isSnap(frame) && frame.mode === "battle") {
-      setNote(`Oakheart Bastion · ${frame.percent}% · ${frame.destroyed} down`);
+      setNote(`Keep 8 raid · ${frame.percent}% · ${frame.destroyed} down`);
     }
   }
 
