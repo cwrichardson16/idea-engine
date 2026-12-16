@@ -121,6 +121,33 @@ This viewer does not need WebGPU. Milestone 4 can point `GAME_URL` at a static h
 
 Screenshots: `shots/m2-grown-village-844.png`, `m2-keep8-busy-844.png`, `m2-shop-place-844.png`, `m2-mid-raid-844.png`, `m2-desktop-1440.png`.
 
-### Still for Milestone 3
+## Milestone 3 — visual fixes and the offline loop
 
-The village clock does not advance on its own, so builders do not finish and mines only collect what the save's clock already earned. Still unwired: spells and the Chapel, research, hero Lore, wall chains, the layout editor (`layout::Plan` is in the sim, the HUD is not), and a local save. Anki embedding is Milestone 4, not 3.
+Part A. The Roost's mint plate and the pale lawn pads under painted buildings are flood-filled to transparent in `pack-atlas.py` before the atlas is trimmed. The Roost's dark stone dais stays. Farm and granary roofs stay: a roof is a stronger green than its blue, and the key only removes pale lawn. The board is full-bleed grass (`0xc5d492`) with a shore, a river, and tree rings out to the viewport edge. The parchment bars are gone. The HUD floats: Keep badge and village name top-left, Gold/Grain/Gems/Builders top-right, Attack and Campaign bottom-left, Build/Army/Research/Layout bottom-right. The canvas is the whole 844×390 and 1440×812 frame.
+
+Part B. The page ticks the village every 250 ms (`tick` → `Town::settle`) unless a raid is playing. Builders finish, mines and farms fill, and a producer with loot shows a `+N` bubble (`+100k` when the amount is large). Tap collects. The town encode is written to `localStorage` key `stonehaven-2d` (skipped when `?shot=` is set, so screenshots stay on the fixture). A dev menu (`···`) switches fixtures, runs the sample raid, resets the village, and mutes sound. Mute is `stonehaven-2d-mute`.
+
+The campaign drawer lists all 42 camps by region (name, loot) from `campaign`. Launching one builds `Battle::level` with the trained army, spells, and heroes. Finish calls `Town::record_raid` and writes stars. The lab lists `screens::research_rows` and starts research. The army drawer brews Thunderbolt and levels the Dragon Knight (`level_hero`, Lore cost and cap). In a raid, Bolt drops `cast` thunderbolt and the hero drops with `deploy_hero`. Holding place on a wall follows `next_wall_spot` (`nextX` / `nextZ`). Layout mode is `layout::Plan`: drag calls `layout_put`, Keep applies, Cancel restores the backup town.
+
+A five-step tutorial opens once (`stonehaven-2d-tut`) and can be skipped. `sfx.ts` plays short Web Audio tones for tap, collect, place, upgrade, sword, arrow, and cannon. There is a mute toggle. No audio files.
+
+`village/` is still untouched. Nothing here calls Supabase. Anki embedding is still Milestone 4 (the note in Milestone 2 is unchanged).
+
+### Measurements (this milestone)
+
+| | |
+|---|---|
+| Wasm | **496,243 bytes**, no imports. Larger because tick, campaign, lab, spells, hero Lore, and the layout editor are linked. |
+| Cold load | `web/dist` **1,967,329 bytes raw**, **1,083,392 gzip**. Under 2.5 MB raw. |
+| Atlas | **645,518 bytes**, 2048×1455, 146 frames, after the wider lawn key. |
+| Tests | `cargo test --release` exit 0. All 18 game tests pass (`army_screen`, `art`, `balance`, `bases`, `battle`, `battle6`, `bots`, `campaign`, `drop_strip`, `footman_run`, `mask`, `paint`, `path_cache`, `pvp_tables`, `readable`, `save_rules`, `showcase`, `training`). `referee_fixtures` matches `raid.json`, `raid-balloon`, `raid-strip`, and `raid-wallring` to their `.expect.json` files. `tsc --noEmit` clean. `npm run build` clean. |
+
+Screenshots (headless Chrome, WebGL2, SwiftShader), inspected after the last rebuild:
+
+- `shots/m3-grown-village-844.png` — full-bleed lawn, river, forest. Floating HUD. Roost is the dark stone dais, not a mint box. Keep 7, builders 5/5.
+- `shots/m3-keep8-busy-844.png` — Keep 8, gold and grain at the 6,000,000 cap, builders busy, collect bubbles.
+- `shots/m3-campaign-map-844.png` — opaque campaign list. Millbrook Vale through Fenreach, no HUD showing through.
+- `shots/m3-mid-raid-844.png` — `raid.json` at 34% and 0 stars, troops, hit points, a projectile. Badge says Raid. Verdict chip is `match`. Finish is still 100% and 3 stars.
+- `shots/m3-desktop-1440.png` — same village at 1440×812. Layout is fully inside the frame.
+
+Query shots (`?shot=grown|keep8|campaign|mid`) skip the saved town and the tutorial so these files stay on the fixture.
