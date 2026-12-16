@@ -320,7 +320,8 @@ export function App() {
       (window as unknown as { __stonehaven?: Sim }).__stonehaven = engine;
       setMute(loadMute());
       const shot = new URLSearchParams(location.search).get("shot");
-      if (shot === "mid" || shot === "raid") await startReplay(engine, view, shot === "mid");
+      if (shot === "mid") startShowcase(engine, view);
+      else if (shot === "raid") await startReplay(engine, view, false);
       else if (!shot) {
         const saved = localStorage.getItem(SAVE_KEY);
         const next = saved ? engine.call({ op: "load", text: saved }) : engine.call({ op: "fresh" });
@@ -409,6 +410,21 @@ export function App() {
     refreshCatalog(engine);
     refreshArmy(engine);
     setNote(url.includes("keep8") ? "Keep 8" : "Grown village");
+  }
+
+  function startShowcase(engine: Sim, view: Stage) {
+    const frame = engine.call({ op: "showcase_raid" });
+    setRaidOn(true);
+    setLive(false);
+    setPlaying(false);
+    setPlacing(null);
+    setDrawer("none");
+    view.setPlacing(false);
+    view.setGhost(null);
+    apply(frame);
+    if (isSnap(frame) && frame.mode === "battle") {
+      setNote(`Oakheart Bastion · ${frame.percent}% · ${frame.destroyed} down`);
+    }
   }
 
   async function startReplay(engine: Sim, view: Stage, jumpMid: boolean) {

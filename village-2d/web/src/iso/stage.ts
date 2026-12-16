@@ -215,12 +215,16 @@ export class Stage {
     for (const b of snap.buildings) {
       if (b.hidden) continue;
       const dead = b.alive === false;
+      if (dead) {
+        this.rubble(b);
+        continue;
+      }
       const tex = buildingFrame(b.pic, b.level);
       if (!tex) continue;
       const at = front(b.x, b.z, b.size);
       const shadow = new Graphics();
       const mid = iso(b.x + b.size / 2, b.z + b.size / 2);
-      shadow.ellipse(mid.x, mid.y + 2, b.size * TILE_W * 0.34, b.size * TILE_H * 0.22).fill({ color: 0x3a4428, alpha: dead ? 0.15 : 0.32 });
+      shadow.ellipse(mid.x, mid.y + 2, b.size * TILE_W * 0.22, b.size * TILE_H * 0.12).fill({ color: 0x3a3428, alpha: 0.2 });
       shadow.zIndex = depth(b.x, b.z, b.size) - 1;
       this.objects.addChild(shadow);
       const s = new Sprite(tex);
@@ -229,8 +233,7 @@ export class Stage {
       s.width = b.size * TILE_W;
       s.height = (tex.height / tex.width) * s.width;
       s.zIndex = depth(b.x, b.z, b.size);
-      if (dead) s.tint = 0x8a8478;
-      else if (snap.mode === "town" && b.id === this.selected) s.tint = 0xfff4dc;
+      if (snap.mode === "town" && b.id === this.selected) s.tint = 0xfff4dc;
       this.objects.addChild(s);
       if (snap.mode === "town" && b.collect && b.collect > 0) {
         const bubble = new Text({
@@ -247,6 +250,26 @@ export class Stage {
       }
     }
     this.paintTrees();
+  }
+
+  /** Scorched earth and a few stones. The lawn shows through; no solid pad. */
+  private rubble(b: Building): void {
+    const g = new Graphics();
+    const mid = iso(b.x + b.size / 2, b.z + b.size / 2);
+    const w = Math.max(8, b.size * TILE_W * 0.28);
+    const h = Math.max(5, b.size * TILE_H * 0.2);
+    g.ellipse(mid.x, mid.y + 1, w, h).fill({ color: 0x6a5336, alpha: 0.42 });
+    g.ellipse(mid.x + 1, mid.y, w * 0.45, h * 0.45).fill({ color: 0x3e342c, alpha: 0.28 });
+    const seed = Math.abs(b.x * 13 + b.z * 7 + b.size * 3);
+    const stones = 2 + (seed % 3);
+    for (let i = 0; i < stones; i++) {
+      const ox = ((seed * (i + 3)) % 11) - 5;
+      const oy = ((seed * (i + 5)) % 7) - 3;
+      g.roundRect(mid.x + ox, mid.y + oy, 3 + (i % 2), 2, 0.5).fill({ color: i % 2 === 0 ? 0x8b7355 : 0x5a5048, alpha: 0.92 });
+    }
+    g.moveTo(mid.x - w * 0.35, mid.y).lineTo(mid.x + w * 0.2, mid.y + 1).stroke({ width: 1.2, color: 0x6b4a32, alpha: 0.7 });
+    g.zIndex = depth(b.x, b.z, b.size);
+    this.objects.addChild(g);
   }
 
   private paintTrees(): void {

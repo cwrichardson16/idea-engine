@@ -169,6 +169,7 @@ fn dispatch(s: &mut Session, text: &str) -> String {
             frame(s)
         }
         "bench" => bench_report(),
+        "showcase_raid" => showcase_raid(s),
         "catalog" => catalog(s),
         "inspect" => {
             let id = v.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -596,6 +597,53 @@ pub fn bench_report() -> String {
         "scout_ticks": SCOUT_TICKS,
     })
     .to_string()
+}
+
+/// A mid-fight on a full Keep 5 camp, for the viewer. Not a referee fixture:
+/// the army and the drops are fixed so the picture is a populated battle.
+fn showcase_raid(s: &mut Session) -> String {
+    let n = 14usize;
+    let mut army = vec![0u32; TROOPS.len()];
+    army[Troop::Fighter.index()] = 48;
+    army[Troop::Archer.index()] = 24;
+    army[Troop::Brute.index()] = 6;
+    let levels = vec![4u8; TROOPS.len()];
+    let mut b = Battle::level(n, (0, 0), levels, army);
+    for z in [-2_i32, -1, 0] {
+        for x in -2..46 {
+            if b.reserve.get(Troop::Fighter.index()).copied().unwrap_or(0) == 0 {
+                break;
+            }
+            let _ = b.deploy(Troop::Fighter, x, z);
+        }
+    }
+    for x in [-2_i32, 46] {
+        for z in 2..40 {
+            if b.reserve.get(Troop::Archer.index()).copied().unwrap_or(0) == 0 {
+                break;
+            }
+            let _ = b.deploy(Troop::Archer, x, z);
+        }
+    }
+    for x in [8_i32, 14, 20, 26, 32, 38] {
+        let _ = b.deploy(Troop::Brute, x, -2);
+    }
+    let mut steps = 0u32;
+    while steps < 1600 && !b.over {
+        b.step();
+        steps += 1;
+        if steps >= 240 && b.percent() >= 42 && b.destroyed() >= 4 {
+            break;
+        }
+    }
+    s.battle = Some(b);
+    s.raid = Some(Raid::default());
+    s.steps = steps;
+    s.next = 0;
+    s.refused = 0;
+    s.live = false;
+    s.camp = Some(n);
+    frame(s)
 }
 
 fn campaign_json(s: &Session) -> String {
