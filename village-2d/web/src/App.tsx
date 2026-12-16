@@ -3,6 +3,7 @@ import { Stage, type Ghost } from "./iso/stage";
 import { atlasMeta, loadArt } from "./iso/sprites";
 import { loadMute, setMuted, sfx } from "./sfx";
 import { CampaignMap, Stars, campOpen, seedCampaignStars, type Camp } from "./campaign";
+import { CLOUD_SYNC } from "./cloud";
 import { loadSim, loadText, type Sim, type Snap, type TownSnap, type Verdict } from "./sim";
 
 const SAVE_KEY = "stonehaven-2d";
@@ -495,13 +496,16 @@ export function App() {
   const btnOn = "shrink-0 rounded-full bg-fern px-2 py-0.5 text-[12px] leading-none text-parchment";
 
   return (
-    <div className="relative h-full overflow-hidden bg-[#c5d492] font-serif text-ink" data-ready={ready ? "1" : "0"} data-verdict={checked} data-selected={selected} data-drawer={mapOpen ? "campaign" : raidOn ? "raid" : drawer}>
+    <div className="relative h-full overflow-hidden bg-[#c5d492] font-serif text-ink" data-ready={ready ? "1" : "0"} data-verdict={checked} data-selected={selected} data-cloud={CLOUD_SYNC ? "on" : "off"} data-drawer={mapOpen ? "campaign" : raidOn ? "raid" : drawer}>
       <div ref={host} className="absolute inset-0" />
       <div className="pointer-events-none absolute inset-0">
         <div className="pointer-events-auto absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[#f3e6c8]/95 px-2 py-1 text-[12px] shadow-md ring-1 ring-[#c9b896]">
           <Icon pic="keep" level={town?.keep ?? 1} />
           <span className="font-semibold">Stonehaven</span>
           <span>{town ? `Keep ${town.keep ?? 1}` : "Raid"}</span>
+          {new URLSearchParams(location.search).get("harness") === "webgl" ? (
+            <span className="rounded-full bg-[#d7e8cf] px-1.5 text-[10px] text-[#2f6b3a]">WebGL</span>
+          ) : null}
           <button type="button" className="text-[#6d624e]" onClick={() => { setDev((d) => !d); sfx.tap(); }} aria-label="Dev">
             ···
           </button>

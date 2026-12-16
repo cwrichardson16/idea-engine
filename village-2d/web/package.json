@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 4173"
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "test:cloud": "node --experimental-strip-types src/cloud.test.ts"
   },
   "dependencies": {
     "pixi.js": "^8.16.0",
