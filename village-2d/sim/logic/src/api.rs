@@ -8,7 +8,9 @@ use serde_json::{json, Value};
 use crate::battle::{Battle, Plan, BATTLE_TICKS, SCOUT_TICKS};
 use crate::dir8;
 use crate::door::{self, raid_from_json};
-use crate::economy::{Kind, Res, Town, Troop, GRID, KINDS, TROOPS};
+use crate::economy::{Kind, Res, Spell, Town, Troop, GRID, KINDS, TROOPS};
+use crate::heroes::Hero;
+use crate::layout::Plan as EditPlan;
 use crate::heroes::HEROES;
 use crate::referee::{self, Act, Raid, MAX_STEPS};
 use crate::screens::{self, pic};
@@ -24,6 +26,12 @@ struct Session {
     /// A raid the player is dropping into (loot is credited on End). A sample
     /// replay is not live: it only checks the referee.
     live: bool,
+    /// Last wall placed, so the next one continues the chain.
+    chain: Option<(i32, i32)>,
+    edit: Option<EditPlan>,
+    edit_backup: Option<Town>,
+    /// Campaign level in progress, if this raid is one.
+    camp: Option<usize>,
 }
 
 impl Default for Session {
@@ -37,6 +45,10 @@ impl Default for Session {
             next: 0,
             refused: 0,
             live: false,
+            chain: None,
+            edit: None,
+            edit_backup: None,
+            camp: None,
         }
     }
 }
@@ -91,6 +103,19 @@ fn dispatch(s: &mut Session, text: &str) -> String {
                     let mut snap: Value = serde_json::from_str(&snapshot(s)).unwrap();
                     snap["ok"] = json!(true);
                     snap["id"] = json!(id);
+                    if kind == Kind::Wall {
+                        if let Some(b) = s.town.get(id) {
+                            let dir = s.chain.map(|(lx, lz)| (b.x - lx, b.z - lz)).unwrap_or((1, 0));
+                            let (bx, bz) = (b.x, b.z);
+                            s.chain = Some((bx, bz));
+                            if let Some((nx, nz)) = s.town.next_wall_spot(bx, bz, dir) {
+                                snap["nextX"] = json!(nx);
+                                snap["nextZ"] = json!(nz);
+                            }
+                        }
+                    } else {
+                        s.chain = None;
+                    }
                     snap.to_string()
                 }
                 Err(e) => json!({"ok": false, "error": e}).to_string(),
@@ -186,7 +211,9 @@ fn dispatch(s: &mut Session, text: &str) -> String {
             }
             let mut b = Battle::on(&plan, army, 0);
             b.troop_levels = s.town.troop_levels.clone();
+            b = b.with_spells(s.town.spells.clone(), s.town.spell_levels.clone()).with_heroes(s.town.battle_heroes());
             s.battle = Some(b);
+            s.camp = None;
             s.raid = Some(Raid::default());
             s.steps = 0;
             s.next = 0;
@@ -210,6 +237,131 @@ fn dispatch(s: &mut Session, text: &str) -> String {
             }
         }
         "end_raid" => end_raid(s),
+        "tick" => {
+            let ms = v.get("ms").and_then(Value::as_u64).unwrap_or(0).min(60_000);
+            s.now = s.now.saturating_add(ms);
+            s.town.settle(s.now);
+            snapshot(s)
+        }
+        "encode" => json!({"text": format!("v2|{}|{}@0", s.now, s.town.encode())}).to_string(),
+        "fresh" => {
+            s.town = Town::new();
+            s.now = 3_600_000;
+            s.town.settle(s.now);
+            s.battle = None;
+            s.raid = None;
+            s.live = false;
+            s.edit = None;
+            snapshot(s)
+        }
+        "campaign" => campaign_json(s),
+        "raid_camp" => raid_camp(s, v.get("n").and_then(Value::as_u64).unwrap_or(0) as usize),
+        "lab" => lab_json(s),
+        "research" => {
+            let key = v.get("troop").and_then(Value::as_str).unwrap_or("");
+            let done = if let Some(t) = Troop::from_key(key) {
+                s.town.start_research(t, s.now)
+            } else if let Some(sp) = Spell::from_key(key) {
+                s.town.start_spell_research(sp, s.now)
+            } else {
+                Err("unknown research".into())
+            };
+            match done {
+                Ok(()) => tagged(lab_json(s), true, None),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "brew" => {
+            let key = v.get("spell").and_then(Value::as_str).unwrap_or("");
+            let Some(sp) = Spell::from_key(key) else {
+                return json!({"ok": false, "error": "unknown spell"}).to_string();
+            };
+            match s.town.brew(sp, s.now) {
+                Ok(()) => tagged(army(s), true, None),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "cast" => {
+            let key = v.get("spell").and_then(Value::as_str).unwrap_or("thunderbolt");
+            let Some(sp) = Spell::from_key(key) else {
+                return json!({"ok": false, "error": "unknown spell"}).to_string();
+            };
+            let x = v.get("x").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let z = v.get("z").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let Some(b) = s.battle.as_mut() else {
+                return json!({"ok": false, "error": "no battle"}).to_string();
+            };
+            match b.cast(sp, x, z) {
+                Ok(()) => frame(s),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "hero" => hero_json(s),
+        "level_hero" => match s.town.level_hero(Hero::DragonKnight) {
+            Ok(level) => {
+                let mut body: Value = serde_json::from_str(&hero_json(s)).unwrap();
+                body["ok"] = json!(true);
+                body["level"] = json!(level);
+                body.to_string()
+            }
+            Err(e) => json!({"ok": false, "error": e}).to_string(),
+        },
+        "deploy_hero" => {
+            let x = v.get("x").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let z = v.get("z").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let Some(b) = s.battle.as_mut() else {
+                return json!({"ok": false, "error": "no battle"}).to_string();
+            };
+            match b.deploy_hero(Hero::DragonKnight, x, z) {
+                Ok(()) => frame(s),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "layout_begin" => {
+            s.edit_backup = Some(s.town.clone());
+            s.edit = Some(EditPlan::home(&s.town));
+            json!({"ok": true, "spots": s.town.buildings.len()}).to_string()
+        }
+        "layout_put" => {
+            let id = v.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let x = v.get("x").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let z = v.get("z").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let Some(plan) = s.edit.as_mut() else {
+                return json!({"ok": false, "error": "not editing"}).to_string();
+            };
+            match plan.put(id, x, z) {
+                Ok(()) => {
+                    if let Some(b) = s.town.buildings.iter_mut().find(|b| b.id == id) {
+                        b.x = x;
+                        b.z = z;
+                    }
+                    tagged(snapshot(s), true, None)
+                }
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            }
+        }
+        "layout_apply" => {
+            let Some(plan) = s.edit.take() else {
+                return json!({"ok": false, "error": "not editing"}).to_string();
+            };
+            match plan.apply(&mut s.town) {
+                Ok(()) => {
+                    s.edit_backup = None;
+                    tagged(snapshot(s), true, None)
+                }
+                Err(e) => {
+                    s.edit = Some(plan);
+                    json!({"ok": false, "error": e}).to_string()
+                }
+            }
+        }
+        "layout_cancel" => {
+            if let Some(town) = s.edit_backup.take() {
+                s.town = town;
+            }
+            s.edit = None;
+            snapshot(s)
+        }
         other => json!({"error": format!("unknown op {other}")}).to_string(),
     }
 }
@@ -446,6 +598,84 @@ pub fn bench_report() -> String {
     .to_string()
 }
 
+fn campaign_json(s: &Session) -> String {
+    let levels: Vec<Value> = crate::battle::CAMPAIGN
+        .iter()
+        .enumerate()
+        .map(|(n, l)| {
+            let (gold, grain) = s.town.loot_left(n);
+            json!({
+                "n": n,
+                "name": l.name,
+                "region": l.region,
+                "keep": l.keep,
+                "gold": gold,
+                "grain": grain,
+                "stars": s.town.stars.get(n).copied().unwrap_or(0),
+                "x": crate::battle::map_x(n),
+            })
+        })
+        .collect();
+    json!({"levels": levels}).to_string()
+}
+
+fn raid_camp(s: &mut Session, n: usize) -> String {
+    if n >= crate::battle::CAMPAIGN.len() {
+        return json!({"ok": false, "error": "no such camp"}).to_string();
+    }
+    let mut army = s.town.army.clone();
+    if army.len() < TROOPS.len() {
+        army.resize(TROOPS.len(), 0);
+    }
+    if army.iter().all(|c| *c == 0) {
+        return json!({"ok": false, "error": "No troops trained"}).to_string();
+    }
+    let levels = if s.town.troop_levels.is_empty() {
+        vec![1u8; TROOPS.len()]
+    } else {
+        s.town.troop_levels.clone()
+    };
+    let b = crate::battle::Battle::level(n, (s.town.taken_gold.get(n).copied().unwrap_or(0), s.town.taken_grain.get(n).copied().unwrap_or(0)), levels, army)
+        .with_spells(s.town.spells.clone(), s.town.spell_levels.clone())
+        .with_heroes(s.town.battle_heroes());
+    s.battle = Some(b);
+    s.raid = Some(Raid::default());
+    s.steps = 0;
+    s.next = 0;
+    s.refused = 0;
+    s.live = true;
+    s.camp = Some(n);
+    frame(s)
+}
+
+fn lab_json(s: &Session) -> String {
+    let rows: Vec<Value> = screens::research_rows(&s.town)
+        .into_iter()
+        .map(|r| json!({"key": r.key, "name": r.name, "level": r.level, "cost": r.cost, "time": r.time, "next": r.next}))
+        .collect();
+    json!({
+        "rows": rows,
+        "left": crate::duration(s.town.research_left(s.now).div_ceil(1000)),
+        "running": s.town.research_left(s.now) > 0,
+    })
+    .to_string()
+}
+
+fn hero_json(s: &Session) -> String {
+    let h = Hero::DragonKnight;
+    let level = s.town.hero_level(h);
+    let cost = h.lore_cost(level).unwrap_or(0);
+    json!({
+        "name": "Dragon Knight",
+        "level": level,
+        "cap": h.cap(s.town.town_hall_level()),
+        "lore": s.town.lore,
+        "cost": cost,
+        "error": s.town.can_level_hero(h).err().unwrap_or_default(),
+    })
+    .to_string()
+}
+
 fn res_key(r: Res) -> &'static str {
     match r {
         Res::Gold => "gold",
@@ -583,12 +813,17 @@ fn end_raid(s: &mut Session) -> String {
     };
     let (percent, stars, gold, grain) = (b.percent(), b.stars(), b.gold, b.elixir);
     if s.live {
-        let (gc, ec) = s.town.caps();
-        s.town.gold = s.town.gold.saturating_add(gold).min(gc.max(s.town.gold));
-        s.town.elixir = s.town.elixir.saturating_add(grain).min(ec.max(s.town.elixir));
+        if let Some(n) = s.camp {
+            s.town.record_raid(n, stars, gold, grain);
+        } else {
+            let (gc, ec) = s.town.caps();
+            s.town.gold = s.town.gold.saturating_add(gold).min(gc.max(s.town.gold));
+            s.town.elixir = s.town.elixir.saturating_add(grain).min(ec.max(s.town.elixir));
+        }
     }
     s.raid = None;
     s.live = false;
+    s.camp = None;
     let mut snap: Value = serde_json::from_str(&snapshot(s)).unwrap();
     snap["result"] = json!({"percent": percent, "stars": stars, "gold": gold, "grain": grain});
     snap.to_string()
