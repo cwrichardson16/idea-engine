@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Stage, type Ghost } from "./iso/stage";
 import { atlasMeta, loadArt } from "./iso/sprites";
+import { loadMute, setMuted, sfx } from "./sfx";
 import { loadSim, loadText, type Sim, type Snap, type TownSnap, type Verdict } from "./sim";
+
+const SAVE_KEY = "stonehaven-2d";
+const TUT_KEY = "stonehaven-2d-tut";
 
 const FIXTURES = [
   { id: "grown", label: "Grown", url: "/fixtures/grown-village.txt" },
@@ -44,7 +48,7 @@ type Army = {
   queue: { key: string; name: string; count: number; left: string; pct: number }[];
 };
 
-type Drawer = "none" | "shop" | "army" | "place" | "select";
+type Drawer = "none" | "shop" | "army" | "place" | "select" | "lab";
 
 function comma(n: number): string {
   return Math.floor(n).toLocaleString("en-US");
@@ -101,12 +105,13 @@ export function App() {
   const sim = useRef<Sim | null>(null);
   const [snap, setSnap] = useState<Snap | null>(null);
   const [note, setNote] = useState("Loading simulation…");
-  const [fixture, setFixture] = useState<(typeof FIXTURES)[number]["id"]>("grown");
+  const [, setFixture] = useState<(typeof FIXTURES)[number]["id"]>("grown");
   const [placing, setPlacing] = useState<KindCard | null>(null);
   const [selected, setSelected] = useState(0);
   const [info, setInfo] = useState<Inspect | null>(null);
   const [catalog, setCatalog] = useState<KindCard[]>([]);
   const [army, setArmy] = useState<Army | null>(null);
+  const [hero, setHero] = useState<{ level: number; cap: number; lore: number; cost: number; error: string } | null>(null);
   const [drawer, setDrawer] = useState<Drawer>("none");
   const [raidOn, setRaidOn] = useState(false);
   const [live, setLive] = useState(false);
@@ -114,7 +119,14 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [checked, setChecked] = useState<"pass" | "fail" | "">("");
   const [ready, setReady] = useState(false);
-  const [result, setResult] = useState<{ percent: number; stars: number; gold: number; grain: number } | null>(null);
+  const [dev, setDev] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [camps, setCamps] = useState<{ n: number; name: string; region: string; keep: number; gold: number; grain: number; stars: number; x: number }[]>([]);
+  const [tut, setTut] = useState<number | null>(null);
+  const [muted, setMute] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [spellMode, setSpellMode] = useState(false);
+  const [, setResult] = useState<{ percent: number; stars: number; gold: number; grain: number } | null>(null);
   const placingRef = useRef(placing);
   const selectedRef = useRef(selected);
   const snapRef = useRef(snap);
@@ -123,11 +135,15 @@ export function App() {
   const replayOk = useRef(false);
   const liveRef = useRef(false);
   const dropRef = useRef(dropTroop);
+  const spellRef = useRef(false);
+  const editingRef = useRef(false);
   placingRef.current = placing;
   selectedRef.current = selected;
   snapRef.current = snap;
   liveRef.current = live;
   dropRef.current = dropTroop;
+  spellRef.current = spellMode;
+  editingRef.current = editing;
 
   const apply = useCallback((next: unknown) => {
     if (!isSnap(next)) {
@@ -148,6 +164,7 @@ export function App() {
 
   const refreshArmy = useCallback((engine: Sim) => {
     setArmy(engine.call({ op: "army" }) as Army);
+    setHero(engine.call({ op: "hero" }) as { level: number; cap: number; lore: number; cost: number; error: string });
   }, []);
 
   const openInfo = useCallback((engine: Sim, id: number) => {
@@ -177,26 +194,53 @@ export function App() {
         if (!s || !cur) return;
         if (cur.mode === "battle") {
           if (!liveRef.current) return;
-          const res = s.call({ op: "deploy", troop: dropRef.current, x, z });
-          if (isSnap(res)) apply(res);
-          else setNote((res as { error?: string }).error ?? "Can't drop");
+          const res = spellRef.current
+            ? s.call({ op: "cast", spell: "thunderbolt", x, z })
+            : dropRef.current === "hero"
+              ? s.call({ op: "deploy_hero", x, z })
+              : s.call({ op: "deploy", troop: dropRef.current, x, z });
+          if (isSnap(res)) {
+            apply(res);
+            sfx.sword();
+          } else setNote((res as { error?: string }).error ?? "Can't drop");
           return;
         }
         const place = placingRef.current;
         if (place) {
           const res = s.call({ op: "place", kind: place.kind, x, z });
           if (isSnap(res) && (res as TownSnap).ok) {
-            setPlacing(null);
-            view.setPlacing(false);
-            showGhost(null);
+            const next = res as TownSnap & { nextX?: number; nextZ?: number };
             apply(res);
-            setDrawer("shop");
+            sfx.place();
+            persist(s);
             refreshCatalog(s);
-            setNote(`Placed ${place.name}`);
+            if (place.kind === "wall" && next.nextX != null && next.nextZ != null) {
+              showGhost({ pic: place.pic, size: 1, x: next.nextX, z: next.nextZ, ok: true });
+              setNote("Next wall");
+            } else {
+              setPlacing(null);
+              view.setPlacing(false);
+              showGhost(null);
+              setDrawer("shop");
+              setNote(`Placed ${place.name}`);
+            }
           } else setNote((res as { error?: string }).error ?? "Can't place");
           return;
         }
         const hit = [...cur.buildings].reverse().find((b) => b.id && x >= b.x && x < b.x + b.size && z >= b.z && z < b.z + b.size);
+        if (hit?.id && hit.collect && hit.collect > 0 && !editingRef.current) {
+          const got = s.call({ op: "collect", id: hit.id }) as TownSnap & { collected?: number };
+          if (isSnap(got)) {
+            apply(got);
+            sfx.collect();
+            persist(s);
+            setNote(got.collected ? `Collected ${comma(got.collected)}` : "Nothing to collect");
+          }
+          return;
+        }
+        if (editingRef.current && hit?.id) {
+          /* drag handles the move; a tap just selects */
+        }
         const id = hit?.id ?? 0;
         selectedRef.current = id;
         view.setSelected(id);
@@ -235,18 +279,26 @@ export function App() {
           const res = s.call({ op: "place", kind: place.kind, x, z });
           showGhost(null);
           if (isSnap(res) && (res as TownSnap).ok) {
-            setPlacing(null);
-            view.setPlacing(false);
+            const next = res as TownSnap & { nextX?: number; nextZ?: number };
             apply(res);
-            setDrawer("shop");
+            sfx.place();
+            persist(s);
             refreshCatalog(s);
-            setNote(`Placed ${place.name}`);
+            if (place.kind === "wall" && next.nextX != null && next.nextZ != null) {
+              showGhost({ pic: place.pic, size: 1, x: next.nextX, z: next.nextZ, ok: true });
+              setNote("Next wall");
+            } else {
+              setPlacing(null);
+              view.setPlacing(false);
+              setDrawer("shop");
+              setNote(`Placed ${place.name}`);
+            }
           } else setNote((res as { error?: string }).error ?? "Can't place");
           return;
         }
         const id = selectedRef.current;
         if (!id) return;
-        const res = s.call({ op: "move", id, x, z });
+        const res = s.call({ op: editingRef.current ? "layout_put" : "move", id, x, z });
         showGhost(null);
         if (isSnap(res)) {
           apply(res);
@@ -263,15 +315,31 @@ export function App() {
       const engine = await loadSim();
       if (dead) return;
       sim.current = engine;
+      (window as unknown as { __stonehaven?: Sim }).__stonehaven = engine;
+      setMute(loadMute());
       const shot = new URLSearchParams(location.search).get("shot");
       if (shot === "mid" || shot === "raid") await startReplay(engine, view, shot === "mid");
-      else {
+      else if (!shot) {
+        const saved = localStorage.getItem(SAVE_KEY);
+        const next = saved ? engine.call({ op: "load", text: saved }) : engine.call({ op: "fresh" });
+        if (!isSnap(next)) throw new Error("could not start");
+        apply(next);
+        refreshCatalog(engine);
+        refreshArmy(engine);
+        if (!localStorage.getItem(TUT_KEY)) setTut(0);
+        setNote(saved ? "Village restored" : "A new village");
+      } else {
         const which = shot === "keep8" ? FIXTURES[1] : FIXTURES[0];
         setFixture(which.id);
         await openFixture(engine, view, which.url);
         if (shot === "shop") {
           refreshCatalog(engine);
           setDrawer("shop");
+        }
+        if (shot === "campaign") {
+          const list = engine.call({ op: "campaign" }) as { levels: typeof camps };
+          setCamps(list.levels ?? []);
+          setMapOpen(true);
         }
       }
       if (!dead) setReady(true);
@@ -286,9 +354,34 @@ export function App() {
     };
   }, [apply, openInfo, refreshCatalog, showGhost]);
 
+  function persist(engine: Sim) {
+    if (new URLSearchParams(location.search).get("shot")) return;
+    try {
+      const enc = engine.call({ op: "encode" }) as { text?: string };
+      if (enc.text) localStorage.setItem(SAVE_KEY, enc.text);
+    } catch {
+      /* ignore */
+    }
+  }
+
   useEffect(() => {
-    stage.current?.refit();
-  }, [drawer, raidOn]);
+    if (!ready) return;
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const engine = sim.current;
+      if (!engine || snapRef.current?.mode === "battle") {
+        last = performance.now();
+        return;
+      }
+      const now = performance.now();
+      const ms = Math.min(2000, Math.round(now - last));
+      last = now;
+      if (ms < 80) return;
+      const next = engine.call({ op: "tick", ms });
+      if (isSnap(next)) apply(next);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [ready, apply]);
 
   async function openFixture(engine: Sim, view: Stage, url: string) {
     setRaidOn(false);
@@ -359,6 +452,10 @@ export function App() {
         return;
       }
       const next = engine.call({ op: "step", n: cur.units.length ? 2 : 8 });
+      if (isSnap(next) && next.mode === "battle" && next.shots.length) {
+        if (next.shots.some((s) => s.ball || s.lob)) sfx.cannon();
+        else sfx.arrow();
+      }
       apply(next);
       id = requestAnimationFrame(tick);
     };
@@ -372,158 +469,130 @@ export function App() {
   const btnOn = "shrink-0 rounded-full bg-fern px-2 py-0.5 text-[12px] leading-none text-parchment";
 
   return (
-    <div
-      className="flex h-full flex-col bg-[#2c3824] font-serif text-ink"
-      data-ready={ready ? "1" : "0"}
-      data-verdict={checked}
-      data-selected={selected}
-      data-drawer={raidOn ? "raid" : drawer}
-    >
-      <header className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-[#c9b896] bg-parchment px-2 text-[12px]">
-        <span className="shrink-0 font-semibold tracking-wide">Stonehaven</span>
-        <span className="shrink-0 text-[#6a5428]">Gold {comma(town?.gold ?? battle?.gold ?? 0)}</span>
-        <span className="shrink-0 text-[#3f6b48]">Grain {comma(town?.grain ?? battle?.grain ?? 0)}</span>
-        <span className="shrink-0 text-[#7a4ea3]">{town ? `Gems ${comma(town.gems)}` : ""}</span>
-        <span className="shrink-0">{town ? `Keep ${town.keep ?? 1}` : battle ? `${battle.percent}%  ${"★".repeat(battle.stars)}${"☆".repeat(Math.max(0, 3 - battle.stars))}` : ""}</span>
-        <span className="shrink-0">
-          {town
-            ? (town.builders ?? 0) > 0 && (town.builders ?? 0) === (town.buildersBusy ?? 0)
-              ? `Builders ${town.builders} busy`
-              : `Builders ${Math.max(0, (town.builders ?? 0) - (town.buildersBusy ?? 0))}/${town.builders ?? 0}`
-            : ""}
-        </span>
-        <span className="mx-1 h-3 w-px shrink-0 bg-[#d9c8a4]" />
-        {FIXTURES.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className={fixture === f.id && !raidOn ? btnOn : btn}
-            onClick={() => {
-              const engine = sim.current;
-              const view = stage.current;
-              if (!engine || !view) return;
-              setFixture(f.id);
-              void openFixture(engine, view, f.url).catch((e: unknown) => setNote(String(e)));
-            }}
-          >
-            {f.label}
+    <div className="relative h-full overflow-hidden bg-[#c5d492] font-serif text-ink" data-ready={ready ? "1" : "0"} data-verdict={checked} data-selected={selected} data-drawer={mapOpen ? "campaign" : raidOn ? "raid" : drawer}>
+      <div ref={host} className="absolute inset-0" />
+      <div className="pointer-events-none absolute inset-0">
+        <div className="pointer-events-auto absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[#f3e6c8]/95 px-2 py-1 text-[12px] shadow-md ring-1 ring-[#c9b896]">
+          <Icon pic="keep" level={town?.keep ?? 1} />
+          <span className="font-semibold">Stonehaven</span>
+          <span>Keep {town?.keep ?? battle?.percent ?? ""}</span>
+          <button type="button" className="text-[#6d624e]" onClick={() => { setDev((d) => !d); sfx.tap(); }} aria-label="Dev">
+            ···
           </button>
-        ))}
-        <span className="min-w-0 truncate text-[#6d624e]">{note}</span>
-      </header>
-      <div ref={host} className="relative min-h-0 flex-1" />
-      <footer className="shrink-0 border-t border-[#c9b896] bg-parchment">
-        {raidOn && battle ? (
-          <div className="flex items-center gap-1 overflow-x-auto px-2 py-1.5 text-[12px]">
-            <span className="shrink-0 font-semibold">
-              {battle.percent}% · {battle.stars}★ · loot {comma(battle.gold)}/{comma(battle.grain)}
+        </div>
+        <div className="pointer-events-auto absolute right-2 top-2 flex max-w-[62%] flex-wrap justify-end gap-1 text-[12px]">
+          <span className="rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896] text-[#6a5428]">Gold {comma(town?.gold ?? battle?.gold ?? 0)}</span>
+          <span className="rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896] text-[#3f6b48]">Grain {comma(town?.grain ?? battle?.grain ?? 0)}</span>
+          {town ? <span className="rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896] text-[#7a4ea3]">Gems {comma(town.gems)}</span> : null}
+          {town ? (
+            <span className="rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896]">
+              {(town.builders ?? 0) > 0 && (town.builders ?? 0) === (town.buildersBusy ?? 0)
+                ? `Builders ${town.builders} busy`
+                : `Builders ${Math.max(0, (town.builders ?? 0) - (town.buildersBusy ?? 0))}/${town.builders ?? 0}`}
             </span>
-            {live &&
-              ["fighter", "archer", "brute", "looter", "sapper", "balloon", "wizard"].map((key) => (
-                <button key={key} type="button" className={dropTroop === key ? btnOn : btn} onClick={() => setDropTroop(key)}>
-                  {key}
-                </button>
-              ))}
-            <button type="button" className={btn} onClick={() => setPlaying((p) => !p)}>
-              {playing ? "Pause" : "Play"}
-            </button>
-            <button
-              type="button"
-              data-action="finish"
-              className={btn}
-              onClick={() => {
+          ) : battle ? (
+            <span className="rounded-full bg-[#f3e6c8]/95 px-2 py-1 shadow-md ring-1 ring-[#c9b896]">{battle.percent}% {"★".repeat(battle.stars)}{"☆".repeat(Math.max(0, 3 - battle.stars))}</span>
+          ) : null}
+        </div>
+
+        {!raidOn && (
+          <div className="pointer-events-auto absolute bottom-2 left-2 flex gap-1">
+            <button type="button" className={btnOn} onClick={() => {
+              const engine = sim.current;
+              if (!engine) return;
+              sfx.tap();
+              const res = engine.call({ op: "raid_town" });
+              if (!isSnap(res)) { setNote((res as { error?: string }).error ?? "Train troops first"); return; }
+              setRaidOn(true); setLive(true); setPlaying(true); setMapOpen(false); apply(res); setNote("Tap outside the walls");
+            }}>Attack</button>
+            <button type="button" data-action="campaign" className={btn} onClick={() => {
+              const engine = sim.current;
+              if (!engine) return;
+              sfx.tap();
+              const list = engine.call({ op: "campaign" }) as { levels: typeof camps };
+              setCamps(list.levels ?? []);
+              setMapOpen(true);
+            }}>Campaign</button>
+          </div>
+        )}
+
+        {!raidOn && (
+          <div className="pointer-events-auto absolute bottom-2 right-2 flex gap-1">
+            <button type="button" data-action="shop" className={drawer === "shop" || drawer === "place" ? btnOn : btn} onClick={() => { sfx.tap(); setMapOpen(false); setDrawer(drawer === "shop" ? "none" : "shop"); setPlacing(null); stage.current?.setPlacing(false); stage.current?.setGhost(null); }}>Build</button>
+            <button type="button" data-action="army" className={drawer === "army" ? btnOn : btn} onClick={() => { sfx.tap(); if (sim.current) refreshArmy(sim.current); setDrawer(drawer === "army" ? "none" : "army"); }}>Army</button>
+            <button type="button" className={drawer === "lab" ? btnOn : btn} onClick={() => { sfx.tap(); setDrawer(drawer === "lab" ? "none" : "lab"); }}>Research</button>
+            <button type="button" className={editing ? btnOn : btn} onClick={() => {
+              const engine = sim.current;
+              if (!engine) return;
+              sfx.tap();
+              if (editing) {
+                const res = engine.call({ op: "layout_apply" });
+                if (isSnap(res)) { apply(res); persist(engine); setEditing(false); setNote("Layout saved"); }
+                else setNote((res as { error?: string }).error ?? "Can't save");
+              } else {
+                engine.call({ op: "layout_begin" });
+                setEditing(true);
+                setDrawer("none");
+                setNote("Drag buildings, then Keep layout");
+              }
+            }}>{editing ? "Keep layout" : "Layout"}</button>
+            {editing && (
+              <button type="button" className={btn} onClick={() => {
                 const engine = sim.current;
                 if (!engine) return;
-                if (!live) {
-                  const next = engine.call({ op: "step", n: 8000 });
-                  apply(next);
-                  setPlaying(false);
-                  const expected = expectRef.current;
-                  if (isSnap(next) && next.mode === "battle" && expected) {
-                    const ok = next.percent === expected.percent && next.stars === expected.stars && replayOk.current;
-                    setChecked(ok ? "pass" : "fail");
-                    setNote(ok ? `Final ${next.percent}% · ${next.stars}★ matches referee` : `Final mismatch`);
-                  }
-                  return;
-                }
-                const end = engine.call({ op: "end_raid" }) as TownSnap & { result?: { percent: number; stars: number; gold: number; grain: number } };
-                if (isSnap(end)) {
-                  apply(end);
-                  setResult(end.result ?? null);
-                  setRaidOn(false);
-                  setLive(false);
-                  setPlaying(false);
-                  setDrawer("none");
-                  setNote(end.result ? `Raid ended · ${end.result.percent}% · ${end.result.stars}★` : "Raid ended");
-                }
-              }}
-            >
-              {live ? "End raid" : "Finish"}
-            </button>
-            {checked === "pass" ? <span className="shrink-0 text-[#2f6b3a]">match</span> : checked === "fail" ? <span className="shrink-0 text-[#8d3d32]">mismatch</span> : null}
+                const res = engine.call({ op: "layout_cancel" });
+                if (isSnap(res)) apply(res);
+                setEditing(false);
+                setNote("Layout cancelled");
+              }}>Cancel</button>
+            )}
           </div>
-        ) : (
-          <>
-            <div className="flex items-center gap-1 overflow-x-auto px-2 py-1 text-[12px]">
-              <button type="button" data-action="shop" className={drawer === "shop" || drawer === "place" ? btnOn : btn} onClick={() => { setDrawer(drawer === "shop" ? "none" : "shop"); setPlacing(null); stage.current?.setPlacing(false); stage.current?.setGhost(null); }}>
-                Build
-              </button>
-              <button type="button" data-action="army" className={drawer === "army" ? btnOn : btn} onClick={() => { if (sim.current) refreshArmy(sim.current); setDrawer(drawer === "army" ? "none" : "army"); setPlacing(null); }}>
-                Army
-              </button>
-              <button
-                type="button"
-                data-action="attack"
-                className={btn}
-                onClick={() => {
-                  const engine = sim.current;
-                  if (!engine) return;
-                  const res = engine.call({ op: "raid_town" });
-                  if (!isSnap(res)) {
-                    setNote((res as { error?: string }).error ?? "Can't raid");
-                    return;
-                  }
-                  setRaidOn(true);
-                  setLive(true);
-                  setPlaying(true);
-                  setDrawer("none");
-                  apply(res);
-                  setNote("Tap the grass outside the walls to drop");
-                }}
-              >
-                Attack
-              </button>
-              <button
-                type="button"
-                data-action="raid"
-                className={btn}
-                onClick={() => {
-                  const engine = sim.current;
-                  const view = stage.current;
-                  if (!engine || !view) return;
-                  void startReplay(engine, view, false);
-                }}
-              >
-                Sample raid
-              </button>
-              {result ? <span className="shrink-0">Last raid {result.percent}% · {result.stars}★</span> : null}
-            </div>
+        )}
+
+        {raidOn && battle && (
+          <div className="pointer-events-auto absolute bottom-2 left-1/2 flex max-w-[96%] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-full bg-[#f3e6c8]/95 px-2 py-1 text-[12px] shadow-md ring-1 ring-[#c9b896]">
+            <span className="shrink-0 font-semibold">{battle.percent}% · {battle.stars}★ · {comma(battle.gold)}/{comma(battle.grain)}</span>
+            {live && ["fighter", "archer", "brute", "wizard", "hero"].map((key) => (
+              <button key={key} type="button" className={dropTroop === key && !spellMode ? btnOn : btn} onClick={() => { setDropTroop(key); setSpellMode(false); sfx.tap(); }}>{key}</button>
+            ))}
+            {live && <button type="button" className={spellMode ? btnOn : btn} onClick={() => { setSpellMode(true); sfx.tap(); }}>Bolt</button>}
+            <button type="button" className={btn} onClick={() => setPlaying((p) => !p)}>{playing ? "Pause" : "Play"}</button>
+            <button type="button" data-action="finish" className={btn} onClick={() => {
+              const engine = sim.current;
+              if (!engine) return;
+              if (!live) {
+                const next = engine.call({ op: "step", n: 8000 });
+                apply(next);
+                setPlaying(false);
+                const expected = expectRef.current;
+                if (isSnap(next) && next.mode === "battle" && expected) {
+                  const ok = next.percent === expected.percent && next.stars === expected.stars && replayOk.current;
+                  setChecked(ok ? "pass" : "fail");
+                  setNote(ok ? `Final ${next.percent}% · ${next.stars}★ matches referee` : "Final mismatch");
+                }
+                return;
+              }
+              const end = engine.call({ op: "end_raid" }) as TownSnap & { result?: { percent: number; stars: number; gold: number; grain: number } };
+              if (isSnap(end)) {
+                apply(end);
+                persist(engine);
+                setResult(end.result ?? null);
+                setRaidOn(false);
+                setLive(false);
+                setPlaying(false);
+                setNote(end.result ? `Raid ended · ${end.result.percent}% · ${end.result.stars}★` : "Raid ended");
+              }
+            }}>{live ? "End raid" : "Finish"}</button>
+            {checked === "pass" ? <span className="text-[#2f6b3a]">match</span> : checked === "fail" ? <span className="text-[#8d3d32]">mismatch</span> : null}
+          </div>
+        )}
+
+        {drawer !== "none" && !raidOn && (
+          <div className="pointer-events-auto absolute bottom-12 right-2 max-h-[46%] w-[min(440px,calc(100%-1rem))] overflow-auto rounded-2xl bg-[#f3e6c8]/95 p-2 text-[12px] shadow-lg ring-1 ring-[#c9b896]">
             {drawer === "shop" && (
-              <div className="flex gap-1 overflow-x-auto border-t border-[#ead9b4] px-2 py-1">
+              <div className="flex gap-1 overflow-x-auto">
                 {catalog.map((k) => (
-                  <button
-                    key={k.kind}
-                    type="button"
-                    title={k.ok ? `${k.count}/${k.max}` : k.error}
-                    className="flex h-[78px] w-[84px] shrink-0 flex-col items-center overflow-hidden rounded bg-[#f7edd4] px-1 py-1 text-[11px] leading-tight disabled:opacity-40"
-                    disabled={!k.ok}
-                    onClick={() => {
-                      setPlacing(k);
-                      setDrawer("place");
-                      stage.current?.setPlacing(true);
-                      setNote(`Place ${k.name} — ${comma(k.cost)} ${resWord(k.res)}`);
-                    }}
-                  >
+                  <button key={k.kind} type="button" title={k.ok ? `${k.count}/${k.max}` : k.error} disabled={!k.ok} className="flex h-[78px] w-[84px] shrink-0 flex-col items-center overflow-hidden rounded bg-[#f7edd4] px-1 py-1 text-[11px] leading-tight disabled:opacity-40" onClick={() => { sfx.tap(); setPlacing(k); setDrawer("place"); stage.current?.setPlacing(true); setNote(`Place ${k.name}`); }}>
                     <Icon pic={k.pic} level={1} />
                     <span className="mt-0.5 w-full truncate text-center">{k.name}</span>
                     <span className="w-full truncate text-center text-[#6a5428]">{comma(k.cost)} · {k.count}/{k.max}</span>
@@ -532,137 +601,224 @@ export function App() {
               </div>
             )}
             {drawer === "place" && placing && (
-              <div className="flex items-center gap-2 border-t border-[#ead9b4] px-2 py-1.5 text-[12px]">
+              <div className="flex items-center gap-2">
                 <Icon pic={placing.pic} level={1} />
                 <span className="font-semibold">{placing.name}</span>
                 <span>{comma(placing.cost)} {resWord(placing.res)}</span>
-                <button
-                  type="button"
-                  className={btnOn}
-                  onClick={() => {
-                    const h = hover.current;
-                    const engine = sim.current;
-                    if (!h || !engine) {
-                      setNote("Point at a free tile");
-                      return;
-                    }
-                    const res = engine.call({ op: "place", kind: placing.kind, x: h.x, z: h.z });
-                    if (isSnap(res) && (res as TownSnap).ok) {
-                      setPlacing(null);
-                      stage.current?.setPlacing(false);
-                      showGhost(null);
-                      apply(res);
-                      setDrawer("shop");
-                      refreshCatalog(engine);
-                      setNote(`Placed ${placing.name}`);
-                    } else setNote((res as { error?: string }).error ?? "Can't place");
-                  }}
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  className={btn}
-                  onClick={() => {
-                    setPlacing(null);
-                    stage.current?.setPlacing(false);
-                    showGhost(null);
-                    setDrawer("shop");
-                  }}
-                >
-                  Cancel
-                </button>
+                <button type="button" className={btnOn} onClick={() => {
+                  const h = hover.current;
+                  const engine = sim.current;
+                  if (!h || !engine) { setNote("Point at a free tile"); return; }
+                  const res = engine.call({ op: "place", kind: placing.kind, x: h.x, z: h.z });
+                  if (isSnap(res) && (res as TownSnap).ok) {
+                    apply(res); sfx.place(); persist(engine); refreshCatalog(engine);
+                    setPlacing(null); stage.current?.setPlacing(false); showGhost(null); setDrawer("shop"); setNote(`Placed ${placing.name}`);
+                  } else setNote((res as { error?: string }).error ?? "Can't place");
+                }}>Confirm</button>
+                <button type="button" className={btn} onClick={() => { setPlacing(null); stage.current?.setPlacing(false); showGhost(null); setDrawer("shop"); }}>Cancel</button>
               </div>
             )}
             {drawer === "select" && info && (
-              <div className="flex items-center gap-2 overflow-x-auto border-t border-[#ead9b4] px-2 py-1.5 text-[12px]">
+              <div className="flex items-center gap-2 overflow-x-auto">
                 <Icon pic={info.pic} level={info.level} />
                 <span className="shrink-0 font-semibold">{info.name} {info.level}</span>
                 <span className="shrink-0 text-[#6d624e]">{info.stats.map((s) => `${s.label} ${s.now}`).join(" · ")}</span>
-                <button
-                  type="button"
-                  className={btn}
-                  onClick={() => {
-                    setNote("Drag the building to a free tile");
-                    stage.current?.setSelected(info.id);
-                  }}
-                >
-                  Move
-                </button>
-                <button
-                  type="button"
-                  className={btnOn}
-                  title={info.upgradeError}
-                  onClick={() => {
+                <button type="button" className={btn} onClick={() => setNote("Drag it to a free tile")}>Move</button>
+                <button type="button" className={btnOn} onClick={() => {
+                  const engine = sim.current;
+                  if (!engine) return;
+                  const res = engine.call({ op: "upgrade", id: info.id });
+                  if (isSnap(res)) { apply(res); sfx.upgrade(); persist(engine); openInfo(engine, info.id); setNote("Upgrading"); }
+                  else setNote((res as { error?: string }).error ?? (info.upgradeError || "Can't upgrade"));
+                }}>Upgrade {info.upgradeCost ? `${comma(info.upgradeCost)}` : ""}</button>
+                {info.action === "collect" && (
+                  <button type="button" className={btn} onClick={() => {
                     const engine = sim.current;
                     if (!engine) return;
-                    const res = engine.call({ op: "upgrade", id: info.id });
-                    if (isSnap(res)) {
-                      apply(res);
-                      openInfo(engine, info.id);
-                      refreshCatalog(engine);
-                      setNote(info.upgradeSecs ? `Upgrading · ${info.upgradeSecs}s` : "Upgraded");
-                    } else setNote((res as { error?: string }).error ?? (info.upgradeError || "Can't upgrade"));
-                  }}
-                >
-                  Upgrade {info.upgradeCost ? `${comma(info.upgradeCost)} ${resWord(info.upgradeRes)}` : ""}
-                  {info.upgradeLeft ? ` · ${info.upgradeLeft}` : ""}
-                </button>
-                {info.action === "collect" && (
-                  <button
-                    type="button"
-                    className={btn}
-                    onClick={() => {
-                      const engine = sim.current;
-                      if (!engine) return;
-                      const res = engine.call({ op: "collect", id: info.id }) as TownSnap & { collected?: number };
-                      if (isSnap(res)) {
-                        apply(res);
-                        openInfo(engine, info.id);
-                        setNote(res.collected ? `Collected ${comma(res.collected)}` : "Nothing to collect");
-                      }
-                    }}
-                  >
-                    Collect {info.collect ? comma(info.collect) : ""}
-                  </button>
+                    const res = engine.call({ op: "collect", id: info.id }) as TownSnap & { collected?: number };
+                    if (isSnap(res)) { apply(res); sfx.collect(); persist(engine); openInfo(engine, info.id); setNote(res.collected ? `Collected ${comma(res.collected)}` : "Nothing waiting"); }
+                  }}>Collect {info.collect ? comma(info.collect) : ""}</button>
                 )}
-                <button type="button" className={btn} onClick={() => { setDrawer("none"); setInfo(null); setSelected(0); stage.current?.setSelected(0); }}>
-                  Close
-                </button>
+                <button type="button" className={btn} onClick={() => { setDrawer("none"); setInfo(null); setSelected(0); stage.current?.setSelected(0); }}>Close</button>
               </div>
             )}
             {drawer === "army" && army && (
-              <div className="border-t border-[#ead9b4] px-2 py-1 text-[12px]">
-                <div className="mb-1 text-[#6d624e]">Housing {army.used}/{army.cap}{army.queue.length ? ` · ${army.queue.map((q) => `${q.name} ×${q.count} ${q.left}`).join(", ")}` : ""}</div>
+              <div>
+                <div className="mb-1 text-[#6d624e]">Housing {army.used}/{army.cap}</div>
                 <div className="flex gap-1 overflow-x-auto">
                   {army.troops.map((t) => (
-                    <button
-                      key={t.key}
-                      type="button"
-                      title={t.ok ? `${t.secs}s` : t.error}
-                      disabled={!t.ok}
-                      className="shrink-0 rounded bg-[#f7edd4] px-2 py-1 disabled:opacity-40"
-                      onClick={() => {
-                        const engine = sim.current;
-                        if (!engine) return;
-                        const res = engine.call({ op: "train", troop: t.key });
-                        if ((res as { cap?: number }).cap != null) {
-                          setArmy(res as Army);
-                          const townNow = engine.call({ op: "snapshot" });
-                          if (isSnap(townNow)) apply(townNow);
-                          setNote(`Training ${t.name}`);
-                        } else setNote((res as { error?: string }).error ?? "Can't train");
-                      }}
-                    >
-                      {t.name} {t.have} · {comma(t.cost)} · {t.housing} housing
-                    </button>
+                    <button key={t.key} type="button" disabled={!t.ok} title={t.error} className="shrink-0 rounded bg-[#f7edd4] px-2 py-1 disabled:opacity-40" onClick={() => {
+                      const engine = sim.current;
+                      if (!engine) return;
+                      const res = engine.call({ op: "train", troop: t.key });
+                      if ((res as Army).cap != null) { setArmy(res as Army); const snapNow = engine.call({ op: "snapshot" }); if (isSnap(snapNow)) apply(snapNow); persist(engine); sfx.tap(); setNote(`Training ${t.name}`); }
+                      else setNote((res as { error?: string }).error ?? "Can't train");
+                    }}>{t.name} {t.have} · {comma(t.cost)}</button>
                   ))}
+                  <button type="button" className="shrink-0 rounded bg-[#f7edd4] px-2 py-1" onClick={() => {
+                    const engine = sim.current;
+                    if (!engine) return;
+                    const res = engine.call({ op: "brew", spell: "thunderbolt" });
+                    if ((res as Army).cap != null) { setArmy(res as Army); sfx.tap(); setNote("Brewing Thunderbolt"); persist(engine); }
+                    else setNote((res as { error?: string }).error ?? "Can't brew");
+                  }}>Brew bolt</button>
                 </div>
+                {hero && (
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <span>Dragon Knight {hero.level}/{hero.cap} · Lore {hero.lore} · {hero.cost ? `${comma(hero.cost)} Lore` : ""}</span>
+                    <button type="button" className={btn} title={hero.error} onClick={() => {
+                      const engine = sim.current;
+                      if (!engine) return;
+                      const res = engine.call({ op: "level_hero" }) as { ok?: boolean; error?: string };
+                      if (res.ok) { refreshArmy(engine); persist(engine); sfx.upgrade(); setNote("Hero levelled"); }
+                      else setNote(res.error ?? hero.error);
+                    }}>Level hero</button>
+                  </div>
+                )}
               </div>
             )}
-          </>
+            {drawer === "lab" && (
+              <LabPanel onStart={(key) => {
+                const engine = sim.current;
+                if (!engine) return;
+                const res = engine.call({ op: "research", troop: key });
+                if ((res as { ok?: boolean }).ok) { sfx.upgrade(); persist(engine); setNote("Research started"); }
+                else setNote((res as { error?: string }).error ?? "Can't research");
+              }} />
+            )}
+          </div>
         )}
-      </footer>
+
+        {dev && (
+          <div className="pointer-events-auto absolute left-2 top-14 flex flex-col gap-1 rounded-xl bg-[#f3e6c8]/95 p-2 text-[12px] shadow-md ring-1 ring-[#c9b896]">
+            {FIXTURES.map((f) => (
+              <button key={f.id} type="button" className={btn} onClick={() => {
+                const engine = sim.current;
+                const view = stage.current;
+                if (!engine || !view) return;
+                void openFixture(engine, view, f.url).then(() => persist(engine));
+              }}>{f.label}</button>
+            ))}
+            <button type="button" className={btn} onClick={() => {
+              const engine = sim.current;
+              const view = stage.current;
+              if (!engine || !view) return;
+              void startReplay(engine, view, false);
+            }}>Sample raid</button>
+            <button type="button" className={btn} onClick={() => {
+              localStorage.removeItem(SAVE_KEY);
+              const engine = sim.current;
+              if (!engine) return;
+              const next = engine.call({ op: "fresh" });
+              if (isSnap(next)) { apply(next); persist(engine); setNote("Reset"); }
+            }}>Reset</button>
+            <button type="button" className={btn} onClick={() => { const on = !muted; setMute(on); setMuted(on); }}>{muted ? "Unmute" : "Mute"}</button>
+          </div>
+        )}
+
+        {tut != null && !raidOn && (
+          <div className="pointer-events-auto absolute bottom-14 left-1/2 w-[min(360px,calc(100%-1rem))] -translate-x-1/2 rounded-2xl bg-[#f3e6c8]/95 p-3 text-[13px] shadow-lg ring-1 ring-[#c9b896]">
+            <p>{["Welcome to Stonehaven. This village is yours.", "Open Build and place a building on the grass.", "Tap a Mint or Farm when a +number floats over it.", "Open Army and train troops, then Attack or Campaign.", "That's the loop. The clock keeps running."][tut]}</p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" className={btnOn} onClick={() => { if (tut >= 4) { localStorage.setItem(TUT_KEY, "1"); setTut(null); } else setTut(tut + 1); }}> {tut >= 4 ? "Done" : "Next"}</button>
+              <button type="button" className={btn} onClick={() => { localStorage.setItem(TUT_KEY, "1"); setTut(null); }}>Skip</button>
+            </div>
+          </div>
+        )}
+
+        {note && <div className="pointer-events-none absolute left-1/2 top-14 max-w-[70%] -translate-x-1/2 truncate rounded-full bg-[#2c2416]/80 px-3 py-1 text-[12px] text-parchment">{note}</div>}
+      </div>
+
+      {mapOpen && (
+        <div className="absolute inset-0 z-10 overflow-auto bg-[#e7d3a4]/95 p-3" data-screen="campaign">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Campaign</h2>
+            <button type="button" className={btn} onClick={() => setMapOpen(false)}>Close</button>
+          </div>
+          <div className="relative mx-auto h-[640px] max-w-md">
+            {camps.map((c, i) => (
+              <button
+                key={c.n}
+                type="button"
+                className="absolute flex -translate-x-1/2 flex-col items-center text-[11px]"
+                style={{ left: `${c.x}%`, top: `${8 + (i / Math.max(1, camps.length - 1)) * 84}%` }}
+                onClick={() => {
+                  const engine = sim.current;
+                  if (!engine) return;
+                  const res = engine.call({ op: "raid_camp", n: c.n });
+                  if (!isSnap(res)) { setNote((res as { error?: string }).error ?? "Can't raid"); return; }
+                  sfx.cannon();
+                  setMapOpen(false);
+                  setRaidOn(true);
+                  setLive(true);
+                  setPlaying(true);
+                  apply(res);
+                  setNote(c.name);
+                }}
+              >
+                <span className="rounded-full bg-[#f7edd4] px-2 py-1 shadow ring-1 ring-[#c9b896]">{c.stars ? "★".repeat(c.stars) : "·"} {c.name}</span>
+                <span className="text-[#6d624e]">{c.region} · {comma(c.gold)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LabPanel({ onStart }: { onStart: (key: string) => void }) {
+  return <LabRows onStart={onStart} />;
+}
+
+function LabRows({ onStart }: { onStart: (key: string) => void }) {
+  const [rows, setRows] = useState<{ key: string; name: string; level: number; cost: number; time: string; next: number }[]>([]);
+  const [left, setLeft] = useState("");
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <span>Scholar's Hall {left}</span>
+        <button type="button" className="rounded-full bg-[#e7d7b4] px-2 py-0.5" onClick={() => {
+          const ev = new CustomEvent("lab-refresh");
+          window.dispatchEvent(ev);
+        }}>Refresh</button>
+      </div>
+      <LabList rows={rows} setRows={setRows} setLeft={setLeft} onStart={onStart} />
+    </div>
+  );
+}
+
+function LabList({
+  rows,
+  setRows,
+  setLeft,
+  onStart,
+}: {
+  rows: { key: string; name: string; level: number; cost: number; time: string; next: number }[];
+  setRows: (r: { key: string; name: string; level: number; cost: number; time: string; next: number }[]) => void;
+  setLeft: (s: string) => void;
+  onStart: (key: string) => void;
+}) {
+  useEffect(() => {
+    const pull = () => {
+      const sim = (window as unknown as { __stonehaven?: Sim }).__stonehaven;
+      if (!sim) return;
+      const lab = sim.call({ op: "lab" }) as { rows: typeof rows; left: string };
+      setRows(lab.rows ?? []);
+      setLeft(lab.left ?? "");
+    };
+    pull();
+    window.addEventListener("lab-refresh", pull);
+    return () => window.removeEventListener("lab-refresh", pull);
+  }, [setLeft, setRows]);
+  return (
+    <div className="flex max-h-40 flex-col gap-1 overflow-auto">
+      {rows.filter((r) => r.next > 0).slice(0, 8).map((r) => (
+        <button key={r.key} type="button" className="flex justify-between rounded bg-[#f7edd4] px-2 py-1 text-left" onClick={() => onStart(r.key)}>
+          <span>{r.name} {r.level}</span>
+          <span>{comma(r.cost)} · {r.time}</span>
+        </button>
+      ))}
     </div>
   );
 }
