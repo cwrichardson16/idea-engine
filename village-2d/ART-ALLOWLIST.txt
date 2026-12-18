@@ -1,0 +1,17 @@
+village-2d/shots/grown-village.png
+village-2d/shots/keep8-busy.png
+village-2d/shots/m2-desktop-1440.png
+village-2d/shots/m2-grown-village-844.png
+village-2d/shots/m2-keep8-busy-844.png
+village-2d/shots/m2-mid-raid-844.png
+village-2d/shots/m2-shop-place-844.png
+village-2d/shots/m3-campaign-map-844.png
+village-2d/shots/m3-desktop-1440.png
+village-2d/shots/m3-grown-village-844.png
+village-2d/shots/m3-keep8-busy-844.png
+village-2d/shots/m3-mid-raid-844.png
+village-2d/shots/m35-campaign-map-844.png
+village-2d/shots/m35-mid-raid-844.png
+village-2d/shots/m4-anki-harness.png
+village-2d/shots/m4-desktop-1440.png
+village-2d/shots/mid-raid.png

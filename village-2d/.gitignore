@@ -2,3 +2,7 @@ sim/target/
 web/node_modules/
 web/dist/
 web/public/sim.wasm
+web/public/atlas.webp
+web/public/atlas.json
+web/public/atlas*.webp
+web/public/atlas*.json

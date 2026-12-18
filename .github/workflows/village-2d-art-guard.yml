@@ -1,0 +1,16 @@
+# Public repo: refuse picture/model files under village-2d/ that are not on the allowlist.
+name: village-2d-art-guard
+on:
+  push:
+    paths: ["village-2d/**", ".github/workflows/village-2d-art-guard.yml"]
+  pull_request:
+    paths: ["village-2d/**"]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh village-2d/check-art.sh
