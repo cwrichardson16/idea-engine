@@ -6,3 +6,4 @@ web/public/atlas.webp
 web/public/atlas.json
 web/public/atlas*.webp
 web/public/atlas*.json
+rust-tests.log
