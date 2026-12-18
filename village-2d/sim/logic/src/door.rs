@@ -1,0 +1,130 @@
+//! JSON door copied from `village/referee`: the same raid in, the same verdict
+//! out, so a fixture the edge function accepts matches this crate byte for byte.
+//! No Supabase. The caller passes a fixture string.
+
+use serde_json::{json, Map, Value};
+
+use crate::battle::Plan;
+use crate::economy::{Kind, Spell, Troop, SPELLS, TROOPS};
+use crate::referee::{replay, Act, Drop, Outcome, Raid};
+
+fn num(v: &Value, key: &str) -> Result<i64, String> {
+    v.get(key).and_then(Value::as_i64).ok_or_else(|| format!("missing number {key}"))
+}
+
+fn opt(v: &Value, key: &str) -> i64 {
+    v.get(key).and_then(Value::as_i64).unwrap_or(0)
+}
+
+fn by_key(v: Option<&Value>, keys: &[&str]) -> Result<Vec<i64>, String> {
+    let empty = Map::new();
+    let m = match v {
+        None => &empty,
+        Some(v) => v.as_object().ok_or("expected an object of counts")?,
+    };
+    for k in m.keys() {
+        if !keys.contains(&k.as_str()) {
+            return Err(format!("unknown key {k}"));
+        }
+    }
+    Ok(keys.iter().map(|k| m.get(*k).and_then(Value::as_i64).unwrap_or(0)).collect())
+}
+
+fn small<T: TryFrom<i64>>(n: i64, what: &str) -> Result<T, String> {
+    T::try_from(n).map_err(|_| format!("{what} out of range: {n}"))
+}
+
+pub fn raid_from_json(text: &str) -> Result<Raid, String> {
+    let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let troop_keys: Vec<&str> = TROOPS.iter().map(|t| t.key()).collect();
+    let spell_keys: Vec<&str> = SPELLS.iter().map(|s| s.key()).collect();
+    let mut plan = Vec::new();
+    for p in v.get("plan").and_then(Value::as_array).ok_or("missing plan")? {
+        let key = p.get("kind").and_then(Value::as_str).ok_or("plan entry without kind")?;
+        let kind = Kind::from_key(key).ok_or_else(|| format!("unknown kind {key}"))?;
+        plan.push(Plan {
+            kind,
+            level: small(num(p, "level")?, "level")?,
+            x: small(num(p, "x")?, "x")?,
+            z: small(num(p, "z")?, "z")?,
+            gold: small(opt(p, "gold"), "gold")?,
+            elixir: small(opt(p, "grain"), "grain")?,
+        });
+    }
+    let counts = |key: &str, keys: &[&str]| -> Result<Vec<u32>, String> {
+        by_key(v.get(key), keys)?.into_iter().map(|n| small(n, key)).collect()
+    };
+    let levels = |key: &str, keys: &[&str]| -> Result<Vec<u8>, String> {
+        by_key(v.get(key), keys)?.into_iter().map(|n| small::<u8>(n, key).map(|l| l.max(1))).collect()
+    };
+    let mut drops = Vec::new();
+    for d in v.get("drops").and_then(Value::as_array).ok_or("missing drops")? {
+        let at = small(num(d, "at")?, "at")?;
+        let act = if d.get("surrender").and_then(Value::as_bool) == Some(true) {
+            Act::Surrender
+        } else {
+            let (x, z) = (small(num(d, "x")?, "x")?, small(num(d, "z")?, "z")?);
+            if let Some(k) = d.get("troop").and_then(Value::as_str) {
+                Act::Troop(Troop::from_key(k).ok_or_else(|| format!("unknown troop {k}"))?, x, z)
+            } else if let Some(k) = d.get("spell").and_then(Value::as_str) {
+                Act::Spell(Spell::from_key(k).ok_or_else(|| format!("unknown spell {k}"))?, x, z)
+            } else {
+                return Err("a drop needs troop, spell or surrender".into());
+            }
+        };
+        drops.push(Drop { at, act });
+    }
+    drops.sort_by_key(|d| d.at);
+    Ok(Raid {
+        plan,
+        looted: small(opt(&v, "looted"), "looted")?,
+        army: counts("army", &troop_keys)?,
+        troop_levels: levels("troop_levels", &troop_keys)?,
+        spells: counts("spells", &spell_keys)?,
+        spell_levels: levels("spell_levels", &spell_keys)?,
+        untimed: v.get("untimed").and_then(Value::as_bool).unwrap_or(false),
+        camp: small(opt(&v, "camp"), "camp")?,
+        drops,
+    })
+}
+
+pub fn outcome_to_json(o: &Outcome) -> String {
+    json!({
+        "destroyed": o.destroyed,
+        "buildings": o.buildings,
+        "percent": o.percent,
+        "stars": o.stars,
+        "gold": o.gold,
+        "grain": o.grain,
+        "steps": o.steps,
+        "destroyed_ids": o.destroyed_ids,
+        "refused": o.refused,
+    })
+    .to_string()
+}
+
+pub fn loot_of(b: &crate::battle::Battle) -> Vec<[u32; 3]> {
+    b.targets
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| (t.paid_gold > 0 || t.paid_elixir > 0) && (t.kind != Kind::TownHall || !t.alive()))
+        .map(|(i, t)| [i as u32, t.paid_gold.min(t.gold), t.paid_elixir.min(t.elixir)])
+        .collect()
+}
+
+pub fn verdict_json(b: &crate::battle::Battle, o: &Outcome) -> String {
+    let mut v: Value = serde_json::from_str(&outcome_to_json(o)).expect("outcome JSON");
+    v["loot"] = json!(loot_of(b));
+    v["sprung"] = json!(b.sprung());
+    v.to_string()
+}
+
+pub fn replay_json(text: &str) -> String {
+    match raid_from_json(text) {
+        Ok(raid) => {
+            let (b, o) = replay(&raid);
+            verdict_json(&b, &o)
+        }
+        Err(e) => json!({ "error": e }).to_string(),
+    }
+}

@@ -1,0 +1,18 @@
+# Standalone simulation workspace for the Stonehaven 2D spike.
+# Does not build or deploy village/. The pure rules live in `logic`
+# (crate name `village_logic`, so the original tests compile unchanged).
+[workspace]
+members = ["exact_game_derive", "exact_game", "logic", "wasm"]
+resolver = "2"
+
+# The path-cache suite replays 168 full raids. opt-level 1 keeps `cargo test`
+# honest (same integer results) without a debug-mode multi-minute run.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
