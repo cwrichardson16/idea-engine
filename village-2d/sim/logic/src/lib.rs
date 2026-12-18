@@ -1,9 +1,11 @@
 //! Stonehaven's pure integer rules, compiled without the Exact engine.
 //!
-//! The modules below are the game's own sources (`village/logic/src`). Each
-//! `use exact_game::*` was replaced with `use crate::host::*` (see `host` and
-//! the `exact_game` crate). Placement and economy *rules* live in `economy`
-//! and `layout`. `village/logic/src/lib.rs::command` and `edit.rs` only route
+//! The 13 shared rule modules below are compiled straight from
+//! `village/logic/src` by `#[path]` (one copy of the rules; their
+//! `use exact_game::*` resolves to the `exact_game` stand-in crate).
+//! `tests/sim_guard.rs` fails if a copy reappears here or a path changes.
+//! `fight`, `look`, `pvp`, `api`, `door`, `host` and this file are 2D-only.
+//! Placement and economy *rules* live in `economy` and `layout`. `village/logic/src/lib.rs::command` and `edit.rs` only route
 //! HUD strings onto those rules and then update engine resources (toasts,
 //! selection, camera). Those adapters are not linked; the 2D shell calls
 //! `Town::can_place`, `Town::place`, and `Town::move_to` directly.
@@ -16,21 +18,34 @@
 
 pub mod host;
 
+#[path = "../../../../village/logic/src/basegen.rs"]
 pub mod basegen;
+#[path = "../../../../village/logic/src/battle.rs"]
 pub mod battle;
+#[path = "../../../../village/logic/src/bots.rs"]
 pub mod bots;
+#[path = "../../../../village/logic/src/camps.rs"]
 pub mod camps;
+#[path = "../../../../village/logic/src/economy.rs"]
 pub mod economy;
 pub mod fight;
+#[path = "../../../../village/logic/src/heroes.rs"]
 pub mod heroes;
+#[path = "../../../../village/logic/src/layout.rs"]
 pub mod layout;
 pub mod look;
+#[path = "../../../../village/logic/src/paint.rs"]
 pub mod paint;
+#[path = "../../../../village/logic/src/paint_cards.rs"]
 mod paint_cards;
+#[path = "../../../../village/logic/src/paint_masks.rs"]
 mod paint_masks;
 pub mod pvp;
+#[path = "../../../../village/logic/src/referee.rs"]
 pub mod referee;
+#[path = "../../../../village/logic/src/roost.rs"]
 pub mod roost;
+#[path = "../../../../village/logic/src/screens.rs"]
 pub mod screens;
 
 pub mod api;

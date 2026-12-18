@@ -14,10 +14,19 @@ for d in dirs:
         for f in fns:
             if f.endswith(".rs"):
                 files.append(os.path.join(dp, f))
+files = [(os.path.relpath(f, root), f) for f in files]
+# The shared rule modules compiled from village/logic/src (#[path] in lib.rs).
+lines = open(os.path.join(root, "logic/src/lib.rs")).read().splitlines()
+pre = "../../../../village/logic/src/"
+for line in lines:
+    t = line.strip()
+    if t.startswith('#[path = "'):
+        p = t[len('#[path = "'):-len('"]')]
+        rel = "village/logic/src/" + (p[len(pre):] if p.startswith(pre) else p)
+        files.append((rel, os.path.join(root, "logic/src", p)))
 files.sort()
 h = hashlib.sha256()
-for f in files:
-    rel = os.path.relpath(f, root)
+for rel, f in files:
     h.update(rel.encode())
     h.update(b"\0")
     h.update(open(f, "rb").read())
