@@ -30,7 +30,9 @@ mkdirSync(OUT, { recursive: true });
 const pw = [join(village, ".exact/checkout/node_modules/playwright-core/index.mjs"), join(homedir(), "Projects/exact/node_modules/playwright-core/index.mjs")].find(existsSync);
 const { chromium } = await import(pw);
 // A real Chrome if there is one, else Playwright's Chromium (the mini has only that).
+// OVERLAP_BROWSER overrides (the Meridian mini has a Chrome that cannot start over ssh).
 function browserPath() {
+  if (process.env.OVERLAP_BROWSER && existsSync(process.env.OVERLAP_BROWSER)) return process.env.OVERLAP_BROWSER;
   const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
   if (existsSync(chrome)) return chrome;
   const cache = join(homedir(), "Library/Caches/ms-playwright");

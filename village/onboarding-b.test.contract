@@ -1026,6 +1026,9 @@ test "Onboarding B: the whole tour, every prompt, the money after each beat, a s
   expect state tutStep == "12.1"
   expect state tutReveal == 4
   expect text "tut-line" == "Your Keep grows at 1,000 gold, and Raider Outpost has plenty. Good hunting, my lord!"
+  // Polish B: at 12.1 the bubble sits bottom right, so the Attack button it reveals shows.
+  expect layout "tut-bubble" left >= layout "raid-open" right
+  screenshot "artifacts/onboardB/t12.1-667.png"
   expect tree missing "tut-skip"
   expect tree missing "guide-skip"
   expect text "tut-pill" == "Let's go!"
