@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "uv run --no-project --with pillow==11.3.0 python tools/pack-atlas.py",
+    "predev": "uv run --no-project --python 3.12 --with pillow==11.3.0 python tools/pack-atlas.py",
     "dev": "vite",
-    "prebuild": "uv run --no-project --with pillow==11.3.0 python tools/pack-atlas.py",
+    "prebuild": "uv run --no-project --python 3.12 --with pillow==11.3.0 python tools/pack-atlas.py",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "test:cloud": "node --experimental-strip-types src/cloud.test.ts"
