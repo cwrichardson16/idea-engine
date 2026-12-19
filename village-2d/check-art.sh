@@ -5,6 +5,7 @@
 # Checks tracked files plus anything staged.
 set -eu
 cd "$(dirname "$0")/.."
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "art guard: not a git checkout, cannot check" >&2; exit 2; }
 allow=village-2d/ART-ALLOWLIST.txt
 bad=$( { git ls-files village-2d; git diff --cached --name-only --diff-filter=ACR -- village-2d; } \
   | sort -u \
